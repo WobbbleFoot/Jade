@@ -283,3 +283,35 @@ fn in_memory_collection_has_no_media_folder() {
     let err = col.add_media_file("a.jpg", b"x").unwrap_err();
     assert_eq!(err.kind, AppErrorKind::InvalidInput);
 }
+
+/// UNCHECKED-AREAS 56: the tag the editor writes for an added file must read back as its stored
+/// name (Anki cleans it on add, `rslib/src/media/files.rs:74-81, 105-113`).
+#[test]
+fn a_file_the_user_adds_gets_a_name_its_sound_tag_can_carry() {
+    let dir = TempDir::new("user-add");
+    let mut col = open(&dir);
+    for (name, stored) in [
+        ("song[1].mp3", "song1.mp3"),
+        ("x^2.mp3", "x2.mp3"),
+        ("a\u{a0}b.mp3", "a b.mp3"),
+        ("con[].mp3", "con_.mp3"),
+        ("Q#1 50%.mp3", "Q#1 50%.mp3"),
+        ("e^\u{301}.mp3", "\u{e9}.mp3"),
+    ] {
+        let got = col.add_user_media_file(name, name.as_bytes()).unwrap();
+        assert_eq!(got, stored);
+        // As the editor's `escapeText` writes it.
+        let tag = format!("[sound:{}]", got.replace('\u{a0}', "&nbsp;"));
+        let refs = crate::text::extract_media_refs(&tag);
+        assert_eq!(refs.len(), 1, "{tag}");
+        let path = col.media_file_path(&refs[0].fname).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), name.as_bytes(), "{tag}");
+    }
+    for nothing_left in ["[]", "^", "[.]"] {
+        let err = col.add_user_media_file(nothing_left, b"x").unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::InvalidInput);
+    }
+    // A file from a package keeps its name (ANALYSIS §15).
+    let kept = col.add_media_file("song[1].mp3", b"package").unwrap();
+    assert_eq!(kept, "song[1].mp3");
+}

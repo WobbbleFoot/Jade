@@ -493,8 +493,33 @@ fn answer_result_reports_leeches_at_threshold_and_halfway_repeats() {
     assert!(!answer(&mut col, id, Rating::Again).output.leeched);
 }
 
+/// ANALYSIS §9.1, §9.2 (RULE): an interday learning answer uses the review limit, so a rebuilt
+/// queue holds one review less (Anki answering/mod.rs:432; fixture `answer_effects`).
+#[test]
+fn interday_learning_answer_uses_the_review_limit() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    set_preset(&mut col, |c| c.reviews_per_day = 2);
+    let day = today(&col);
+    let learning = add_card(&mut col, CardType::Learn, CardQueue::DayLearn, day);
+    for _ in 0..3 {
+        add_card(&mut col, CardType::Review, CardQueue::Review, day);
+    }
+    let counts = col.get_queued_cards(10, false).unwrap().counts;
+    assert_eq!((counts.learning, counts.review), (1, 1));
+    col.clear_study_queues();
+
+    answer(&mut col, learning.id, Rating::Good);
+    let common = deck_common(&col, DeckId(1));
+    assert_eq!((common.new_studied, common.review_studied), (0, 1));
+    let counts = col.get_queued_cards(10, false).unwrap().counts;
+    assert_eq!((counts.learning, counts.review), (0, 1));
+}
+
 /// ANALYSIS §10: siblings that are new / review / interday learning are buried (queue −2)
-/// per the preset's bury options; others are left alone.
+/// per the preset's bury options, except in the queues gathered before the answered card's
+/// (Anki bury_and_suspend.rs:132-165; fixture `answer_effects`): a new card never buries
+/// reviews or interday learning.
 #[test]
 fn siblings_are_buried_per_preset() {
     let clock = FixedClock::at_secs(NOW);
@@ -523,7 +548,7 @@ fn siblings_are_buried_per_preset() {
         [
             CardQueue::Learn,
             CardQueue::SchedBuried,
-            CardQueue::SchedBuried,
+            CardQueue::Review,
             CardQueue::DayLearn,
             CardQueue::Learn,
         ]
@@ -542,7 +567,46 @@ fn siblings_are_buried_per_preset() {
     );
     answer(&mut col, cards[0].id, Rating::Good);
     assert_eq!(card(&col, cards[1].id).queue, CardQueue::New);
-    assert_eq!(card(&col, cards[2].id).queue, CardQueue::SchedBuried);
+    assert_eq!(card(&col, cards[2].id).queue, CardQueue::DayLearn);
+}
+
+/// Every bury option on, one sibling per queue: what survives depends on the answered card's
+/// queue (learning 0, interday learning 1, review 2, new 3; Anki bury_and_suspend.rs:146-165).
+#[test]
+fn earlier_gathered_siblings_are_not_buried() {
+    use CardQueue::{DayLearn, Learn, New, Review, SchedBuried};
+    let clock = FixedClock::at_secs(NOW);
+    for (ctype, queue, day_learn, review) in [
+        (CardType::Learn, Learn, SchedBuried, SchedBuried),
+        (CardType::Learn, DayLearn, SchedBuried, SchedBuried),
+        (CardType::Review, Review, DayLearn, SchedBuried),
+        (CardType::New, New, DayLearn, Review),
+    ] {
+        let mut col = col_at(&clock);
+        set_preset(&mut col, |c| {
+            c.bury_new = true;
+            c.bury_reviews = true;
+            c.bury_interday_learning = true;
+        });
+        let day = today(&col);
+        let due = if queue == Learn { NOW as i32 } else { day };
+        let (_, cards) = add_note(
+            &mut col,
+            &[
+                (ctype, queue, due),
+                (CardType::New, New, 1),
+                (CardType::Learn, DayLearn, day),
+                (CardType::Review, Review, day),
+            ],
+        );
+        answer(&mut col, cards[0].id, Rating::Good);
+        let queues: Vec<CardQueue> = cards[1..].iter().map(|c| card(&col, c.id).queue).collect();
+        assert_eq!(
+            queues,
+            [SchedBuried, day_learn, review],
+            "{queue:?} answered"
+        );
+    }
 }
 
 /// ADR-0003, ANALYSIS §6.6: one undo restores the card, siblings, note tags, revlog and

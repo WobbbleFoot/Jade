@@ -116,6 +116,21 @@ pub async fn notetypes_change(
     mutate(&window, &state, move |col| col.change_notetype(request)).await
 }
 
+/// The mapping Change Note Type starts from. (NOTETYPE-SAFE)
+#[tauri::command]
+#[specta::specta]
+pub async fn notetypes_change_defaults(
+    state: State<'_, AppState>,
+
+    old_notetype_id: jade_core::ids::NotetypeId,
+    new_notetype_id: jade_core::ids::NotetypeId,
+) -> Result<jade_core::notetype::NotetypeChangeDefaults, AppError> {
+    with_col(&state, move |col| {
+        col.notetype_change_defaults(old_notetype_id, new_notetype_id)
+    })
+    .await
+}
+
 /// Schema change and per-item name problems for an unsaved draft (pure, no collection lock).
 /// (SCHEMA-CHECK-CORE, CCR-SCHEMA-1)
 #[tauri::command]

@@ -15,8 +15,8 @@
 //! - A conditional is true when the field is non-empty: anything but whitespace and bare
 //!   `<br>`/`<div>` tags (Anki's `field_is_empty`).
 //!
-//! Template errors (syntax, `{{}}`, unknown field) replace the whole side with one inline,
-//! styled error block, as in Anki. Only internal failures are `Err`.
+//! Template errors (syntax, `{{}}`, unknown field, too much output) replace the whole side with
+//! one inline, styled error block, as in Anki. Only internal failures are `Err`.
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -29,6 +29,7 @@ use super::parser::is_cloze_conditional;
 use super::{EmptyCard, ParsedNode, ParsedTemplate, RenderContext, TemplateError};
 use crate::cloze::cloze_ordinals;
 use crate::error::{AppError, Result};
+use crate::limits::MAX_RENDERED_BYTES;
 use crate::text::regex;
 
 pub(super) fn render_template(template: &str, ctx: &RenderContext) -> Result<String> {
@@ -205,6 +206,9 @@ impl<'a> Renderer<'a> {
                     }
                 }
             }
+            if out.len() > MAX_RENDERED_BYTES {
+                return Err(TemplateError::OutputTooLarge.into());
+            }
         }
         Ok(())
     }
@@ -249,6 +253,15 @@ pub(crate) fn field_is_empty(text: &str) -> bool {
 const ERROR_STYLE: &str = "display:inline-block;max-width:36em;margin:1em auto;\
 padding:.75em 1em;border:1px solid rgba(255,69,58,.55);border-radius:10px;\
 background:rgba(255,69,58,.08);font:15px/1.45 system-ui,sans-serif;text-align:left";
+
+/// `html`, or the inline error if later steps grew it past [`MAX_RENDERED_BYTES`].
+pub(super) fn within_output_limit(html: String, answer_side: bool) -> String {
+    if html.len() > MAX_RENDERED_BYTES {
+        error_html(&TemplateError::OutputTooLarge, answer_side)
+    } else {
+        html
+    }
+}
 
 /// The inline error that replaces a side. `data-code` lets the card frame localise it.
 fn error_html(err: &TemplateError, answer_side: bool) -> String {

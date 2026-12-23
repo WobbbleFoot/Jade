@@ -1,7 +1,10 @@
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import { connectKeyPort } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
+import { createCommandBus } from "../../platform";
 import { errorSentence } from "../../i18n/errors";
 import {
   type CardInsights,
@@ -81,28 +84,47 @@ function install(h: Handlers = {}, extra: Parameters<typeof mockCommands>[0] = {
   return calls;
 }
 
-function renderDetail(props: Partial<CardDetailProps> = {}, dir?: "rtl") {
+function renderDetail(props: Partial<CardDetailProps> = {}, dir?: "rtl", bus = createCommandBus()) {
   const onNavigate = vi.fn();
   const onBack = vi.fn();
   const onOpenCardInfo = vi.fn();
   const view = renderThemed(
-    <IpcQueryProvider client={createQueryClient()}>
-      <div dir={dir}>
-        <CardDetail
-          cardId={11}
-          orderedIds={IDS}
-          fsrs
-          now={() => NOW}
-          onNavigate={onNavigate}
-          onBack={onBack}
-          onOpenCardInfo={onOpenCardInfo}
-          {...props}
-        />
-      </div>
-    </IpcQueryProvider>,
+    <CommandBusContext value={bus}>
+      <IpcQueryProvider client={createQueryClient()}>
+        <div dir={dir}>
+          <CardDetail
+            cardId={11}
+            orderedIds={IDS}
+            fsrs
+            now={() => NOW}
+            onNavigate={onNavigate}
+            onBack={onBack}
+            onOpenCardInfo={onOpenCardInfo}
+            {...props}
+          />
+        </div>
+      </IpcQueryProvider>
+    </CommandBusContext>,
   );
   return { onNavigate, onBack, onOpenCardInfo, ...view };
 }
+
+// STUDY-WIRE B
+it("a link the user opens on the card goes to the browser", async () => {
+  install();
+  const { container } = renderDetail();
+  await waitFor(() => {
+    expect(container.querySelector("iframe")).not.toBeNull();
+  });
+  const opened: unknown[] = [];
+  mockIPC((cmd, args) => {
+    opened.push([cmd, (args as { url?: string }).url]);
+  });
+  connectKeyPort(container.querySelector("iframe")).link("https://example.org/x");
+  await waitFor(() => {
+    expect(opened).toEqual([["plugin:opener|open_url", "https://example.org/x"]]);
+  });
+});
 
 const termsIn = () =>
   [...screen.getByRole("group", { name: "Card statistics" }).querySelectorAll("dt, h2")].map(
@@ -110,6 +132,26 @@ const termsIn = () =>
   );
 
 describe("Card Detail: the card and the answer toggle", () => {
+  it("Ctrl+B and Ctrl+F work with the card focused; the arrows still walk (KEYS-FOLLOWUP)", async () => {
+    install();
+    const bus = createCommandBus();
+    const ran: string[] = [];
+    for (const action of ["openBrowse", "find", "flagRed", "deleteNote", "undo"] as const)
+      bus.register(action, () => void ran.push(action));
+    const { onNavigate } = renderDetail({}, undefined, bus);
+    const send = connectKeyPort(await screen.findByTitle<HTMLIFrameElement>("Card, question"));
+    send("1", { ctrlKey: true, code: "Digit1" });
+    send("Backspace", { ctrlKey: true, code: "Backspace" });
+    send("z", { ctrlKey: true, code: "KeyZ" });
+    expect(ran).toEqual([]);
+    send("b", { ctrlKey: true, code: "KeyB" });
+    send("f", { ctrlKey: true, code: "KeyF" });
+    expect(ran).toEqual(["openBrowse", "find"]);
+    expect(onNavigate).not.toHaveBeenCalled();
+    send("ArrowRight");
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith(12);
+  });
+
   it("draws the question in the sandboxed frame; no card HTML in the app page", async () => {
     install();
     const { container } = renderDetail();

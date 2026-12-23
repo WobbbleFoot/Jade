@@ -54,6 +54,7 @@ function ModalSurface({
   className,
 }: ModalCommonProps & { placement: "centered" | "attached"; dismissible: boolean }) {
   const opener = useOpenerMemory();
+  const surface = useRef<HTMLDivElement>(null);
   return (
     <BaseDialog.Root
       open={open}
@@ -68,9 +69,10 @@ function ModalSurface({
           className={placement === "attached" ? MODAL_VIEWPORT_ATTACHED : MODAL_VIEWPORT_CENTERED}
         >
           <BaseDialog.Popup
+            ref={surface}
             className={cx(MODAL_POPUP[placement], MODAL_SIZES[size], className)}
             data-placement={placement}
-            initialFocus={initialFocus}
+            initialFocus={initialFocus === "surface" ? surface : initialFocus}
             finalFocus={opener.finalFocus}
           >
             {opener.memory}

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
+use super::raw_copy::keep_closed_copy_hooked;
 use super::*;
 use crate::collection::{Collection, CollectionBuilder};
 use crate::error::{AppError, AppErrorKind};
@@ -16,6 +17,7 @@ use crate::import_export::ImportAnkiPackageOptions;
 use crate::import_export::package::test_writer::TestDir;
 use crate::notes::Note;
 use crate::progress::CancellationToken;
+use crate::storage::sidecar;
 use crate::time::FixedClock;
 
 /// 2026-11-26 12:00:00 UTC.
@@ -495,4 +497,219 @@ fn a_truncated_file_does_not_open() {
     drop(file);
     let opened = CollectionBuilder::new(&path).clock(clock).build();
     assert!(opened.is_err());
+}
+
+// --- closed files (DAMAGED-WAY-OUT, part B) ---
+
+/// A collection file as a killed app leaves it: a committed deck is only in its `-wal`.
+fn crashed_file(dir: &TestDir) -> PathBuf {
+    let clock = clock();
+    let mut col = seeded(dir, &clock);
+    let reader = Connection::open(dir.file("col.anki2")).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let _: i64 = reader
+        .query_row("SELECT count(*) FROM col", [], |r| r.get(0))
+        .unwrap();
+    // The reader keeps the checkpointer from moving this into the main file.
+    col.add_deck("Only in the WAL").unwrap();
+    let crashed = dir.file("crashed.anki2");
+    for sibling in ["", "-wal"] {
+        let from = sidecar(&dir.file("col.anki2"), sibling);
+        std::fs::copy(from, sidecar(&crashed, sibling)).unwrap();
+    }
+    reader.execute_batch("COMMIT").unwrap();
+    crashed
+}
+
+fn names_in(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn data_safety_closed_copy_has_the_rows_of_the_wal() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let crashed = crashed_file(&dir);
+    let before = [
+        std::fs::read(&crashed).unwrap(),
+        std::fs::read(sidecar(&crashed, "-wal")).unwrap(),
+    ];
+
+    let copy = keep_closed_copy(&crashed, &folder, TimestampSecs(NOW))
+        .unwrap()
+        .expect("a copy");
+
+    // Both files, byte for byte; the originals untouched; nothing else left behind.
+    for (sibling, bytes) in ["", "-wal"].iter().zip(&before) {
+        assert_eq!(&std::fs::read(sidecar(&copy, sibling)).unwrap(), bytes);
+        assert_eq!(&std::fs::read(sidecar(&crashed, sibling)).unwrap(), bytes);
+    }
+    let name = "unrepaired-2026-11-26-12.00.00.db";
+    assert_eq!(names_in(&folder), [name.to_owned(), format!("{name}-wal")]);
+    assert!(list_backups(&folder).unwrap().is_empty());
+
+    // The main file alone lacks the deck, so it came from the copied `-wal`.
+    let alone = dir.file("alone.anki2");
+    std::fs::copy(&crashed, &alone).unwrap();
+    let has_deck = |path: &Path| {
+        CollectionBuilder::new(path)
+            .clock(clock())
+            .build()
+            .unwrap()
+            .get_deck_by_name("Only in the WAL")
+            .unwrap()
+            .is_some()
+    };
+    assert!(!has_deck(&alone));
+    assert!(has_deck(&copy));
+}
+
+// Whatever state the file is in: the copy is its bytes, and nothing about the file changes.
+#[test]
+fn data_safety_closed_copy_of_every_unopenable_file() {
+    let dir = TestDir::new();
+    let clock = clock();
+    seeded(&dir, &clock).close().unwrap();
+    let good = std::fs::read(dir.file("col.anki2")).unwrap();
+    let mut no_header = good.clone();
+    no_header[..100].fill(0);
+    let mut bad_schema = good.clone();
+    bad_schema[100..4000].fill(0xFF);
+    // Name, the file itself, its -wal.
+    type Case = (&'static str, Option<Vec<u8>>, Option<&'static [u8]>);
+    let cases: [Case; 7] = [
+        ("zeroed header", Some(no_header), None),
+        ("broken schema page", Some(bad_schema), None),
+        ("half", Some(good[..good.len() / 2].to_vec()), None),
+        ("text", Some(b"not a database".to_vec()), None),
+        ("empty", Some(Vec::new()), None),
+        ("empty with a -wal", Some(Vec::new()), Some(b"wal")),
+        ("missing with a -wal", None, Some(b"wal")),
+    ];
+    for (i, (name, main, wal)) in cases.into_iter().enumerate() {
+        let file = dir.file(&format!("case{i}.db"));
+        let folder = dir.file(&format!("backups{i}"));
+        if let Some(main) = &main {
+            std::fs::write(&file, main).unwrap();
+        }
+        if let Some(wal) = wal {
+            std::fs::write(sidecar(&file, "-wal"), wal).unwrap();
+        }
+        let copy = keep_closed_copy(&file, &folder, TimestampSecs(NOW))
+            .unwrap()
+            .expect(name);
+        assert_eq!(
+            std::fs::read(&copy).unwrap(),
+            main.clone().unwrap_or_default(),
+            "{name}"
+        );
+        assert_eq!(
+            std::fs::read(sidecar(&copy, "-wal")).ok().as_deref(),
+            wal,
+            "{name}"
+        );
+        assert_eq!(std::fs::read(&file).ok(), main, "{name}: the original");
+        assert!(list_backups(&folder).unwrap().is_empty(), "{name}");
+        assert_eq!(leftovers(&folder), 0, "{name}");
+    }
+
+    // Nothing there: nothing to copy, and no folder made for it. An empty `-wal` is nothing.
+    let file = dir.file("none.db");
+    std::fs::write(sidecar(&file, "-wal"), "").unwrap();
+    let folder = dir.file("backups-none");
+    let copy = keep_closed_copy(&file, &folder, TimestampSecs(NOW)).unwrap();
+    assert_eq!(copy, None);
+    assert!(!folder.exists());
+}
+
+// The `.db` gets its name last. Killed before that, only siblings are there: no copy, never the
+// "first" one, and gone with the next copy.
+#[test]
+fn data_safety_closed_copy_publishes_the_db_last() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let crashed = crashed_file(&dir);
+    std::fs::write(sidecar(&crashed, "-journal"), "journal").unwrap();
+    let mut order = Vec::new();
+    let copy = keep_closed_copy_hooked(&crashed, &folder, TimestampSecs(NOW), &mut |file| {
+        order.push(file.to_path_buf());
+        true
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        order,
+        [
+            sidecar(&copy, "-wal"),
+            sidecar(&copy, "-journal"),
+            copy.clone()
+        ]
+    );
+
+    // Killed after the first file of a second copy, a minute earlier than the whole one.
+    let killed = TimestampSecs(NOW - 60);
+    let mut left = Vec::new();
+    keep_closed_copy_hooked(&crashed, &folder, killed, &mut |file| {
+        left.push(file.to_path_buf());
+        false
+    })
+    .unwrap_err();
+    assert_eq!(left.len(), 1);
+    assert!(left[0].exists() && left[0].extension().unwrap() == "db-wal");
+    // The next copy keeps the first whole one and clears the leftovers.
+    let next = keep_closed_copy(&crashed, &folder, TimestampSecs(NOW + 60))
+        .unwrap()
+        .unwrap();
+    assert!(!left[0].exists());
+    for whole in [&copy, &next] {
+        for sibling in ["", "-wal", "-journal"] {
+            assert!(sidecar(whole, sibling).exists());
+        }
+    }
+}
+
+#[test]
+fn a_closed_copy_that_fails_says_why_and_changes_nothing() {
+    let dir = TestDir::new();
+    let crashed = crashed_file(&dir);
+    let before = std::fs::read(&crashed).unwrap();
+    let folder = dir.file("backups");
+    std::fs::write(&folder, "x").unwrap();
+    let err = keep_closed_copy(&crashed, &folder, TimestampSecs(NOW)).unwrap_err();
+    assert_eq!(detail(&err, "reason"), Some("noCopy"));
+    assert_eq!(detail(&err, "cause"), Some("notWritable"));
+    assert_eq!(std::fs::read(&crashed).unwrap(), before);
+
+    // A source that can't be read is not the backup folder's fault.
+    let unreadable = dir.file("a-folder.db");
+    std::fs::create_dir(&unreadable).unwrap();
+    let folder = dir.file("backups2");
+    let err = keep_closed_copy(&unreadable, &folder, TimestampSecs(NOW)).unwrap_err();
+    assert_eq!(detail(&err, "cause"), Some("other"));
+    assert_eq!(names_in(&folder), Vec::<String>::new());
+}
+
+// Replacing an open collection: closed as it is, copied, and the rows of its `-wal` are in the
+// copy. An ordinary close would write them into a file that may be damaged.
+#[test]
+fn data_safety_closing_without_a_checkpoint_leaves_the_files_to_copy() {
+    let dir = TestDir::new();
+    let mut col = seeded(&dir, &clock());
+    col.add_deck("Still in the WAL").unwrap();
+    let file = dir.file("col.anki2");
+    col.close_without_checkpoint().unwrap();
+    assert!(std::fs::metadata(sidecar(&file, "-wal")).unwrap().len() > 0);
+
+    let copy = keep_closed_copy(&file, &dir.file("backups"), TimestampSecs(NOW))
+        .unwrap()
+        .unwrap();
+    for path in [&file, &copy] {
+        let col = CollectionBuilder::new(path).clock(clock()).build().unwrap();
+        assert!(col.get_deck_by_name("Still in the WAL").unwrap().is_some());
+    }
 }

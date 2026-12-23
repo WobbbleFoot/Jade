@@ -1319,3 +1319,18 @@ fn browser_notes_due_ignores_hidden_new_and_filtered_cards() {
         .unwrap();
     assert_eq!(rows[0].cells[0].value, CellValue::Empty);
 }
+
+/// A cell shows the file's name, not the encoded path a web view needs (Anki encodes only in
+/// `prepare_card_text_for_display`, qt/aqt/main.py:640-643).
+#[test]
+fn question_cell_shows_media_names_as_written() {
+    let mut f = Fixture::new();
+    let nt = f.col.get_note(f.notes[0]).unwrap().unwrap().notetype_id;
+    let note = add(&mut f.col, nt, r#"<img src="Q #1 50%.png">"#, "x", &[]);
+    let card = f.col.card_ids_of_note(note).unwrap()[0];
+    let rows = f
+        .col
+        .browser_rows(&[card.0], BrowserMode::Cards, &[BrowserColumn::Question])
+        .unwrap();
+    assert_eq!(rows[0].cells[0].value, t("Q #1 50%.png"));
+}

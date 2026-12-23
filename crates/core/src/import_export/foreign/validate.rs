@@ -2,8 +2,9 @@
 //!
 //! - A-Q6: ids, mtimes and usns must fit in ±(2⁵³−1) so the UI (TS `number`) never loses
 //!   precision. Anything outside fails the import with an error naming the object.
-//! - A-P08.02: values the reader fixes (negative counters clamped to 0, Easy Days lists of the
-//!   wrong length reset) are counted so the import summary can report them.
+//! - A-P08.02: values the reader fixes (negative counters clamped to 0, fractional or
+//!   out-of-range ones cut or replaced, Easy Days lists of the wrong length reset) are counted so
+//!   the import summary can report them.
 
 use rusqlite::Connection;
 
@@ -165,18 +166,26 @@ pub(super) fn check_ranges(set: &ImportSet) -> Result<()> {
 
 /// A-P08.02: how many values the reader fixed, by kind.
 pub(super) fn count_fixes(db: &Connection, ver: i64, set: &mut ImportSet) -> Result<()> {
-    let count = |sql_text: &str| -> Result<u32> {
-        let n: i64 = db.query_row(sql_text, [], |r| r.get(0)).map_err(sql)?;
-        Ok(u32::try_from(n).unwrap_or(u32::MAX))
-    };
-    let clamped = count(
-        "SELECT coalesce(sum((ivl < 0) + (factor < 0) + (reps < 0) + (lapses < 0) + (left < 0)), 0) \
+    // Negative counters, then the values `read_cards` and `read_revlog` cut or replaced.
+    for sql_text in [
+        "SELECT coalesce(sum((ivl < 0) + (factor < 0) + (reps < 0) + (lapses < 0) + (left < 0)), 0), \
+         coalesce(sum((typeof(mod) <> 'integer') + (typeof(ivl) <> 'integer') \
+         + (typeof(due) <> 'integer' OR due NOT BETWEEN -2147483648 AND 2147483647) \
+         + (typeof(odue) <> 'integer' OR odue NOT BETWEEN -2147483648 AND 2147483647)), 0) \
          FROM cards",
-    )?
-    .saturating_add(count(
-        "SELECT coalesce(sum((factor < 0) + (time < 0)), 0) FROM revlog",
-    )?);
-    set.add_fix(ImportFixKind::NegativeValueClamped, clamped);
+        "SELECT coalesce(sum((factor < 0) + (time < 0)), 0), \
+         coalesce(sum((typeof(ivl) <> 'integer') + (typeof(lastIvl) <> 'integer') \
+         + (time >= 0 AND (typeof(time) <> 'integer' OR time > 4294967295)) \
+         + (typeof(type) <> 'integer' OR type NOT BETWEEN 0 AND 5)), 0) \
+         FROM revlog",
+    ] {
+        let (clamped, replaced): (i64, i64) = db
+            .query_row(sql_text, [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(sql)?;
+        let count = |n: i64| u32::try_from(n).unwrap_or(u32::MAX);
+        set.add_fix(ImportFixKind::NegativeValueClamped, count(clamped));
+        set.add_fix(ImportFixKind::OddValueReplaced, count(replaced));
+    }
     // Easy Days lists that exist but don't have 7 entries are reset to all 1.0.
     let bad_len = |len: usize| len != 0 && len != 7;
     let mut easy_days_reset = 0u32;

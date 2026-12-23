@@ -27,6 +27,8 @@ mod export;
 mod foreign;
 #[cfg(test)]
 mod media_name_parity_tests;
+#[cfg(test)]
+mod old_packages_tests;
 mod other_store;
 pub(crate) mod package;
 #[cfg(test)]
@@ -116,7 +118,7 @@ pub struct ImportLog {
     pub empty_first_field: Vec<LogNote>,
     pub found_notes: u32,
     /// Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
-    /// negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+    /// negative counters clamped, fractional and out-of-range values replaced, Easy Days lists reset, deck names cleaned up (A-Q20), note
     /// field counts fixed.
     pub fixed_values: u32,
     /// Add-on data (`other`) blobs dropped for being over 64 KiB (A-P08.04, CCR-17).
@@ -133,6 +135,9 @@ pub struct ImportLog {
 pub(crate) enum ImportFixKind {
     /// A negative interval, ease, review/lapse count, step count or answer time set to 0.
     NegativeValueClamped,
+    /// A fractional interval or time stamp cut to a whole number, or a due, answer time or review
+    /// type that can't be read set to 0.
+    OddValueReplaced,
     /// An Easy Days list without 7 entries reset to all 100%.
     EasyDaysReset,
     /// A preset option holding NaN or an infinity reset to its default (a list counts as one).
@@ -304,14 +309,15 @@ impl Collection {
         self.export_apkg_file(out_path, &options, job)
     }
 
-    /// Exports the whole collection (+ media) as `.colpkg`.
+    /// Exports the whole collection (+ media) as `.colpkg`. Returns the media files left out
+    /// because a package can't carry their names; Check Media renames most of them.
     pub fn export_colpkg(
         &mut self,
         out_path: &Path,
         include_media: bool,
         legacy: bool,
         job: &JobContext,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         self.export_colpkg_file(out_path, include_media, legacy, job)
     }
 
@@ -394,9 +400,11 @@ impl Collection {
 /// collection first). Returns the media files restored.
 ///
 /// A-FIX-IMPORT-1: refuses (`AppErrorKind::Conflict`, details `{reason: "noVerifiedBackup"}`)
-/// unless `backup` is the file the caller's forced backup just wrote: it must exist, open as a
-/// package and have been written at or after `not_before`. The existing collection is then left
-/// untouched. A `col_path` that does not exist yet has nothing to protect and skips the check.
+/// unless `backup` is the file the caller just wrote: its forced backup, or the raw copy
+/// ([`crate::backup::keep_closed_copy`]) of a collection that can't be backed up. It must exist,
+/// open as a package unless it is a raw copy, and have been written at or after `not_before`. The
+/// existing collection is then left untouched. A `col_path` that does not exist yet, with nothing
+/// beside it, has nothing to protect and skips the check.
 pub fn import_colpkg(
     colpkg: &Path,
     col_path: &Path,

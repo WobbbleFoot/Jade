@@ -1905,12 +1905,393 @@
      "none": 2
     }
    }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 500,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 510,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 29
+   },
+   "name": "fsrs_start_difficulty_4_6",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 10,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 322,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 30
+   },
+   "name": "fsrs_start_one_review",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 4,
+      "factor": 100,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 120,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 31
+   },
+   "name": "fsrs_start_easiest",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 2,
+      "factor": 1100,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 1090,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 32
+   },
+   "name": "fsrs_start_hardest",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 1101,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 1300,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 33
+   },
+   "name": "sm2_start_just_above_fsrs_range",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 40,
+      "ease": 3,
+      "factor": 480,
+      "ivl": 2,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 455,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 460,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "idx": 34
+   },
+   "name": "fsrs_start_after_cutoff",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 2,
+     "none": 2
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 8,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 4,
+      "factor": 550,
+      "ivl": 8,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     }
+    ],
+    "idx": 35
+   },
+   "name": "cutoff_after_only_learning_answer",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 0,
+     "ivl": 0,
+     "type": 1
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 50000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": -600,
+      "offSecs": 49000,
+      "type": 0
+     }
+    ],
+    "idx": 36
+   },
+   "name": "cutoff_after_two_learning_answers",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 8,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 4,
+      "factor": 550,
+      "ivl": 8,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 5,
+      "ease": 3,
+      "factor": 0,
+      "ivl": 1,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 3
+     }
+    ],
+    "idx": 37
+   },
+   "name": "cutoff_after_learning_answer_then_cram",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 8,
+     "type": 2
+    },
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 4,
+      "factor": 550,
+      "ivl": 8,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 5,
+      "ease": 0,
+      "factor": 2500,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     }
+    ],
+    "idx": 38
+   },
+   "name": "cutoff_after_learning_answer_then_manual",
+   "output": {
+    "itemsByCutoffDaysAgo": {
+     "12": 0,
+     "4": 0,
+     "40": 0,
+     "none": 0
+    }
+   }
   }
  ],
  "generator": "tools/parity/generate_fsrs_history.py",
  "kind": "fsrs_training",
  "wholeCollectionItems": {
   "12": 7,
-  "none": 50
+  "none": 52
  }
 }

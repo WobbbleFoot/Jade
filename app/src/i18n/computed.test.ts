@@ -203,9 +203,11 @@ describe("selects at every branch", () => {
     expect(DECK.comingUp.day(4, 3)).toBe("In 4 days: 3 cards");
   });
   it("deck next-day line: today, tomorrow, later", () => {
-    expect(DECK.done.nextDay("today", "04:00")).toBe("New cards arrive today at 04:00.");
-    expect(DECK.done.nextDay("tomorrow", "04:00")).toBe("New cards arrive tomorrow at 04:00.");
-    expect(DECK.done.nextDay("later", "04:00")).toBe("New cards arrive later, at 04:00.");
+    expect(DECK.done.nextDay("today", "04:00")).toBe("The next study day starts today at 04:00.");
+    expect(DECK.done.nextDay("tomorrow", "04:00")).toBe(
+      "The next study day starts tomorrow at 04:00.",
+    );
+    expect(DECK.done.nextDay("later", "04:00")).toBe("The next study day starts later, at 04:00.");
   });
   it("study flag toast", () => {
     expect(STUDY_STRINGS.actions.flagged("Red")).toBe("Flagged red");
@@ -238,6 +240,9 @@ describe("selects at every branch", () => {
     );
     expect(lintMessage({ kind: "unexpectedClose", name: "X", expected: "Y" })).toBe(
       "Found \u2068{{/X}}\u2069 where \u2068{{/Y}}\u2069 was expected.",
+    );
+    expect(lintMessage({ kind: "sectionsTooDeep", limit: 99 })).toBe(
+      "Sections can be nested at most 99 deep.",
     );
     expect(lintMessage({ kind: "unclosedTag" })).toBe("A {{ isn’t closed with }}.");
     expect(lintMessage({ kind: "noFrontField" })).toBe(

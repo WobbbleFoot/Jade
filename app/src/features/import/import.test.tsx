@@ -411,6 +411,86 @@ describe("Import", () => {
       );
     });
 
+    it.each([
+      // The two ways to take the file's deck column away.
+      { how: "set to nothing", select: "Deck", option: "(Nothing)", fields: [1, 2] },
+      { how: "given to a field", select: "Back", option: "3: Place", fields: [1, 3] },
+    ])("shows the current deck once the deck column is $how", async (way) => {
+      // Core's answer for `#deck column:3`: no deck, until it is asked without that column.
+      const importCsvMetadata = vi.fn<TransferApi["importCsvMetadata"]>(async (...args) => {
+        const r = await commands.importCsvMetadata(...args);
+        if (r.status === "error") return r;
+        const header = { tagsColumn: null, deckColumn: 3, notetypeColumn: null, guidColumn: null };
+        const roles = args[3] ?? header;
+        const deckId = roles.deckColumn === null ? 1 : null;
+        const columnLabels = ["Front", "Back", "Place"];
+        return { ...r, data: { ...r.data, columnLabels, fieldColumns: [1, 2], ...roles, deckId } };
+      });
+      const importCsv = vi.fn(commands.importCsv);
+      const api = withApi({ importCsv, importCsvMetadata });
+      renderThemed(<ImportFlow initialPath="/x/words.csv" api={api} files={fakeFiles()} />);
+      await screen.findByRole("table", { name: "Preview" });
+      const [deck = document.body, column = document.body] = screen.getAllByRole("combobox", {
+        name: "Deck",
+      });
+      expect(column).toHaveTextContent("3: Place");
+      expect(deck).not.toHaveTextContent("Default");
+
+      const field =
+        way.select === "Deck" ? column : await screen.findByRole("combobox", { name: way.select });
+      await pick(field, way.option);
+      await waitFor(() => {
+        expect(deck).toHaveTextContent("Default");
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByText("Import complete");
+      expect(importCsv).toHaveBeenCalledWith(
+        "/x/words.csv",
+        expect.objectContaining({ deckId: 1, deckColumn: null, fieldColumns: way.fields }),
+        expect.any(Number),
+      );
+    });
+
+    it("doesn't import when the current deck can't be read, and Retry keeps the mapping", async () => {
+      let broken = true;
+      const importCsvMetadata = vi.fn<TransferApi["importCsvMetadata"]>(async (...args) => {
+        const r = await commands.importCsvMetadata(...args);
+        if (r.status === "error") return r;
+        const withoutColumn = args[3]?.deckColumn === null;
+        if (withoutColumn && broken) {
+          return { status: "error", error: { kind: "Internal", message: "locked" } };
+        }
+        const columnLabels = ["Front", "Back", "Place"];
+        return {
+          ...r,
+          data: {
+            ...r.data,
+            columnLabels,
+            fieldColumns: [1, 2],
+            deckColumn: withoutColumn ? null : 3,
+            deckId: withoutColumn ? 1 : null,
+          },
+        };
+      });
+      const api = withApi({ importCsvMetadata });
+      renderThemed(<ImportFlow initialPath="/x/words.csv" api={api} files={fakeFiles()} />);
+      await screen.findByRole("table", { name: "Preview" });
+      const [, column = document.body] = screen.getAllByRole("combobox", { name: "Deck" });
+      await pick(column, "(Nothing)");
+      expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "Internal");
+      expect(screen.queryByRole("button", { name: "Import" })?.hasAttribute("disabled")).not.toBe(
+        false,
+      );
+
+      broken = false;
+      await userEvent.click(screen.getByRole("button", { name: "Try Again" }));
+      await screen.findByRole("table", { name: "Preview" });
+      const [deck, again] = screen.getAllByRole("combobox", { name: "Deck" });
+      expect(deck).toHaveTextContent("Default");
+      expect(again).toHaveTextContent("(Nothing)");
+      expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+    });
+
     it("keeps the other choices when the delimiter changes, and forgets them for another file", async () => {
       const importCsvMetadata = vi.fn(commands.importCsvMetadata);
       renderThemed(
@@ -649,6 +729,25 @@ describe("Export", () => {
     renderThemed(<ExportFlow files={fakeFiles(null, "/out/broken.apkg")} />);
     await userEvent.click(screen.getByRole("button", { name: "Export…" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be written");
+  });
+
+  it("names the media files a full export left out", async () => {
+    const exportColpkg: TransferApi["exportColpkg"] = () =>
+      Promise.resolve({ status: "ok", data: ["_a:b.ttf", "what?.png"] });
+    renderThemed(
+      <ExportFlow api={withApi({ exportColpkg })} files={fakeFiles(null, "/out/all.colpkg")} />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: /Collection package/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+    expect(await screen.findByText("Exported without some files")).toBeInTheDocument();
+    expect(screen.queryByText("Export complete")).not.toBeInTheDocument();
+    expect(screen.getByText(/^2 media files were left out.*Run Check Media/)).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Files left out" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["_a:b.ttf", "what?.png"]);
   });
 
   // The save dialog asks about replacing the name the user typed, not the one with the extension.

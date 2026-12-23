@@ -47,6 +47,11 @@ export interface StudyScreenProps {
   onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
   /** An undo or redo made another deck current (it undid a Custom Study build): study that one. */
   onCurrentDeckChanged?: (() => void) | undefined;
+  /**
+   * How many times Custom Study has raised today's limits. When it goes up on the end screen the
+   * session asks for cards again; mid-session the card on show stays.
+   */
+  limitsRaised?: number | undefined;
 }
 
 /** The deck a card belongs to: its original deck while a filtered deck borrows it. */
@@ -72,6 +77,7 @@ export function StudyScreen({
   endApi = commands,
   onStudyDeck,
   onCurrentDeckChanged,
+  limitsRaised = 0,
 }: StudyScreenProps) {
   const [{ session, customizer, scope: firstScope, setScope, reread, editApi }] = useState(() => {
     let scope = peekStudyScope();
@@ -134,7 +140,8 @@ export function StudyScreen({
   });
   const [scope, showScope] = useState(firstScope);
   useConfigChanged(reread);
-  // Deck Options (its own window) or an Undo in another window: the queue is stale. This window's
+  // Deck Options (its own window) or an Undo in another window: the queue is stale, and the deck's
+  // options with it (another preset chosen for the deck says `studyQueues` as well). This window's
   // answers say `studyQueues` too, and its other changes restart the session themselves.
   const redraw = useOnceFocused(() => void session.refreshCurrent());
   useOpApplied((changes, _op, own) => {
@@ -240,6 +247,12 @@ export function StudyScreen({
     void session.start();
     return true;
   };
+  const raisesSeen = useRef(limitsRaised);
+  useEffect(() => {
+    if (raisesSeen.current === limitsRaised) return;
+    raisesSeen.current = limitsRaised;
+    if (session.getSnapshot().phase === "done") void session.start();
+  }, [session, limitsRaised]);
   // Settings › Study, as saved in the collection (this session or an earlier one).
   const { ui, prefs } = useAppSettings();
   return (

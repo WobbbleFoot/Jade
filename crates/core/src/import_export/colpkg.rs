@@ -17,15 +17,20 @@ use super::package::PackageReader;
 use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
 use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_temp};
+use crate::backup::{has_content_beside, is_raw_copy};
 use crate::collection::{CollectionBuilder, CollectionPaths};
+use crate::config::{BoolKey, ConfigKey};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
+use crate::limits::flatten_levels;
 use crate::media::{
     add_hash_suffix_to_file_stem, file_sha1, normalize_filename, sha1_digest_hex, sha1_hex,
     validate_filename, windows_device_safe_name,
 };
 use crate::progress::JobContext;
+use crate::storage::sidecar;
+use crate::tags::TAG_LEVEL_SEPARATOR;
 use crate::text::rewrite_media_refs;
 use crate::time::{SystemClock, TimestampSecs};
 
@@ -38,7 +43,15 @@ pub(crate) fn restore_colpkg(
     job: &JobContext,
 ) -> Result<u32> {
     let mut reader = PackageReader::open(colpkg)?;
-    let set = ImportSet::read_package(&mut reader, job)?;
+    let mut set = ImportSet::read_package(&mut reader, job)?;
+    // Anki restores a scheduler v1 collection as it is and won't schedule until the user runs this
+    // upgrade (`SchedulerUpgradeRequired`); Jade has no v1, so it runs here. Jade's own packages
+    // hold v2 answers whatever their `schedVer` says (see `export_colpkg_file`): they restore as
+    // they are.
+    if set.sched_v1 && reader.written_by_jade() {
+        set.sched_v1 = false;
+    }
+    set.upgrade_to_v2_scheduler();
     // Every media name is decided before anything is built or written, so a refused package
     // leaves the collection and the media folder untouched.
     let media = plan_media(&mut reader, &set, media_folder)?;
@@ -53,34 +66,61 @@ pub(crate) fn restore_colpkg(
     build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
     let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
     job.check_cancelled()?;
-    for sibling in ["-wal", "-shm", "-journal"] {
-        let mut name = col_path.as_os_str().to_owned();
-        name.push(sibling);
-        match std::fs::remove_file(&name) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
-        }
-    }
-    std::fs::rename(temp.path(), col_path)?;
+    replace_file(temp.path(), col_path)?;
     Ok(restored)
 }
 
-/// A-FIX-IMPORT-1: `backup` must exist, open as a package and be written at or after
-/// `not_before` (an older file is not a backup of the current collection).
+/// Renames `new` over the database `target`. The old file's siblings go first, or SQLite would
+/// read them with the new file. They are only moved aside until the rename has worked, and put
+/// back if it fails: the old `-wal` can hold rows the old file alone doesn't have.
+fn replace_file(new: &Path, target: &Path) -> Result<()> {
+    let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let replace = |aside: &mut Vec<(PathBuf, PathBuf)>| {
+        for sibling in ["-wal", "-shm", "-journal"] {
+            let from = sidecar(target, sibling);
+            // Named after the temp file, so the sweep that clears those after a crash knows it.
+            let to = sidecar(new, &format!(".old{sibling}"));
+            match std::fs::rename(&from, &to) {
+                Ok(()) => aside.push((from, to)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        std::fs::rename(new, target)
+    };
+    let replaced = replace(&mut aside);
+    for (from, to) in aside {
+        // Best effort both ways: a file left aside is swept as a stale temporary, and the
+        // caller's safety copy has its rows.
+        let _ = match replaced {
+            Ok(()) => std::fs::remove_file(to),
+            Err(_) => std::fs::rename(to, from),
+        };
+    }
+    Ok(replaced?)
+}
+
+/// A-FIX-IMPORT-1: `backup` must exist and be written at or after `not_before` (an older file is
+/// not a backup of the current collection). It must open as a package, or be a raw copy
+/// (`backup::keep_closed_copy`): the only safety copy a damaged collection can have. A raw copy
+/// can't be judged by its content, so it must be a regular file, and only as empty as the
+/// collection it was made of.
 pub(crate) fn verify_fresh_backup(
     col_path: &Path,
     backup: &Path,
     not_before: TimestampSecs,
 ) -> Result<()> {
-    if !col_path.exists() {
-        return Ok(());
-    }
     let refuse = |why: String| {
         AppError::conflict(format!(
             "refusing to replace the collection: {why}; back it up first"
         ))
         .with_details(serde_json::json!({ "reason": "noVerifiedBackup" }))
     };
+    match col_path.try_exists() {
+        Ok(false) if !has_content_beside(col_path) => return Ok(()),
+        Ok(_) => {}
+        Err(e) => return Err(refuse(format!("the collection can't be read ({e})"))),
+    }
     let written = std::fs::metadata(backup)
         .and_then(|m| m.modified())
         .map_err(|_| refuse("the backup was not written".into()))?;
@@ -90,6 +130,19 @@ pub(crate) fn verify_fresh_backup(
     if secs < not_before.0 {
         return Err(refuse("the backup is older than this restore".into()));
     }
+    if is_raw_copy(backup) {
+        let regular = std::fs::symlink_metadata(backup).is_ok_and(|m| m.is_file());
+        let empty = std::fs::metadata(backup).is_ok_and(|m| m.len() == 0);
+        let was_empty = match std::fs::metadata(col_path) {
+            Ok(m) => m.len() == 0,
+            Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+        };
+        return if regular && (!empty || was_empty) {
+            Ok(())
+        } else {
+            Err(refuse("the raw backup copy is empty or not a file".into()))
+        };
+    }
     PackageReader::open(backup)
         .map(|_| ())
         .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
@@ -97,8 +150,9 @@ pub(crate) fn verify_fresh_backup(
 
 /// Builds the restored collection at `path`. Notes referencing a media file the Windows device
 /// fallback renamed (`renamed`: package name → stored name) get the new name in their fields,
-/// mtime now, usn -1 and a recomputed sort field and checksum; every other row is copied as it
-/// is.
+/// mtime now, usn -1 and a recomputed sort field and checksum. Deck names and tags with too many
+/// levels (`limits::MAX_NESTING`) are flattened, with mtime now and usn -1. Every other row is
+/// copied as it is.
 fn build_collection(
     path: &Path,
     media_folder: &Path,
@@ -126,9 +180,22 @@ fn build_collection(
         for preset in &set.presets {
             col.storage.put_deck_config(preset)?;
         }
+        let mut deep_decks = Vec::new();
         for deck in &set.decks {
             let name = NativeDeckName::from_human_name(&deck.name)?;
-            col.storage.put_deck(&name, deck)?;
+            match name.flattened() {
+                Some(flat) => deep_decks.push((flat, deck)),
+                None => col.storage.put_deck(&name, deck)?,
+            }
+        }
+        // Names with too many levels are flattened, a local change. Last, so that every other
+        // deck keeps its name.
+        for (flat, deck) in deep_decks {
+            let flat = col.unique_deck_name(flat, Some(deck.id))?;
+            let mut deck = deck.clone();
+            deck.mtime = col.now_secs();
+            deck.usn = Usn::PENDING;
+            col.storage.put_deck(&flat, &deck)?;
         }
         if set.decks.iter().all(|d| d.id.0 != 1) {
             col.storage.ensure_default_deck(col.now_secs())?;
@@ -144,6 +211,17 @@ fn build_collection(
                 let note = note.to_mut();
                 note.tags = col.register_tags(&note.tags)?;
                 note.usn = set.notes[i].usn;
+            }
+            if note.tags.iter().any(|tag| flat_tag(tag).is_some()) {
+                let now = col.now_secs();
+                let note = note.to_mut();
+                for tag in &mut note.tags {
+                    if let Some(flat) = flat_tag(tag) {
+                        *tag = flat;
+                    }
+                }
+                note.mtime = now;
+                note.usn = Usn::PENDING;
             }
             if let Some(fields) = rewritten_fields(&note.fields, renamed) {
                 let now = col.now_secs();
@@ -169,7 +247,7 @@ fn build_collection(
     })?;
     // Rows outside the model, written raw after the transaction so nothing (e.g. `col.mod`
     // bumping) overwrites them.
-    restore_extras(&col, &set.extras)?;
+    restore_extras(&col, set)?;
     // Add-on data (A-P08.04): our own backups carry it in the config rows restored above;
     // packages from Anki carry it on the objects.
     for (&(kind, id), blob) in &set.others.blobs {
@@ -180,7 +258,19 @@ fn build_collection(
     col.close()
 }
 
-fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras) -> Result<()> {
+/// The flat form of a tag with too many levels (`limits::MAX_NESTING`).
+fn flat_tag(tag: &str) -> Option<String> {
+    flatten_levels(tag, TAG_LEVEL_SEPARATOR)
+}
+
+/// The stored JSON text of a config key.
+fn config_value<'a>(extras: &'a CollectionExtras, key: &str) -> Option<&'a str> {
+    let row = extras.config.iter().find(|(k, ..)| k == key)?;
+    Some(&row.3)
+}
+
+fn restore_extras(col: &crate::collection::Collection, set: &ImportSet) -> Result<()> {
+    let extras = &set.extras;
     let db = col.storage.db();
     let tx = db.unchecked_transaction()?;
     if !extras.config.is_empty() {
@@ -192,12 +282,44 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
             )?;
         }
     }
+    let put_config = |key: &str, value: &str| {
+        tx.execute(
+            "INSERT OR REPLACE INTO config VALUES (?1, 0, 0, ?2)",
+            [key, value],
+        )
+    };
+    // Anki stores `fsrs` only once the user has switched it and reads a missing key as off
+    // (`config/bool.rs` `get_config_bool`); Jade reads it as on, so an SM-2 user's is written out.
+    if config_value(extras, BoolKey::Fsrs.as_str()).is_none() {
+        put_config(BoolKey::Fsrs.as_str(), "false")?;
+    }
+    if set.sched_v1 {
+        // The rest of Anki's upgrade (`scheduler/upgrade.rs:115-125`).
+        put_config(ConfigKey::SchedulerVersion.as_str(), "2")?;
+        if set.creation_offset.is_none() {
+            let offset = col.clock().local_offset_mins_at(set.crt);
+            put_config(ConfigKey::CreationOffset.as_str(), &offset.to_string())?;
+        }
+    }
     if !extras.tags.is_empty() {
         tx.execute("DELETE FROM tags", [])?;
+        let mut deep_tags = Vec::new();
+        // Schema 11 holds tags that differ only in case and repeated deletion records; Anki
+        // keeps the first (`storage/tag/mod.rs:150-155`, `schema18_upgrade.sql`).
         for (tag, usn, collapsed, config) in &extras.tags {
+            if let Some(flat) = flat_tag(tag) {
+                deep_tags.push(flat);
+                continue;
+            }
             tx.execute(
-                "INSERT INTO tags VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR IGNORE INTO tags VALUES (?1, ?2, ?3, ?4)",
                 rusqlite::params![tag, usn, collapsed, config],
+            )?;
+        }
+        for flat in deep_tags {
+            tx.execute(
+                "INSERT OR IGNORE INTO tags VALUES (?1, ?2, 0, NULL)",
+                rusqlite::params![flat, Usn::PENDING.0],
             )?;
         }
     } else {
@@ -207,7 +329,7 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
     tx.execute("DELETE FROM graves", [])?;
     for (oid, kind, usn) in &extras.graves {
         tx.execute(
-            "INSERT INTO graves VALUES (?1, ?2, ?3)",
+            "INSERT OR IGNORE INTO graves VALUES (?1, ?2, ?3)",
             rusqlite::params![oid, kind, usn],
         )?;
     }
@@ -218,6 +340,12 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
         )?;
     }
     if let Some([modified, scm, dty, usn, ls]) = extras.col_row {
+        // The scheduler upgrade asks for a full sync (`set_schema_modified`).
+        let scm = if set.sched_v1 {
+            col.clock().now_millis().0
+        } else {
+            scm
+        };
         tx.execute(
             "UPDATE col SET mod = ?1, scm = ?2, dty = ?3, usn = ?4, ls = ?5",
             rusqlite::params![modified, scm, dty, usn, ls],

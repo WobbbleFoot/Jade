@@ -15,7 +15,10 @@ pub async fn media_add_file(
     desired_name: String,
     data: Vec<u8>,
 ) -> Result<String, AppError> {
-    with_col(&state, move |col| col.add_media_file(&desired_name, &data)).await
+    with_col(&state, move |col| {
+        col.add_user_media_file(&desired_name, &data)
+    })
+    .await
 }
 
 /// Check Media. (core step P07.02) A check that rewrites notes broadcasts `op_changes`, so the

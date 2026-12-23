@@ -9,7 +9,7 @@ import {
 } from "./bus";
 import table from "./actions.json";
 import { MENU_ACTIONS, actionShortcut, isPageKey } from "./catalogue";
-import { connectMenuEvents, installCommandBus } from "./index";
+import { connectMenuEvents, installCommandBus, registerDefaultHandlers } from "./index";
 import { hasCommandModifier } from "./shortcuts";
 import { currentWindowKind } from "./windows";
 
@@ -365,6 +365,56 @@ describe("KEYS-GUARD: nothing reaches a card behind a sheet", () => {
       "openMain",
       "openBrowseWindow",
     ]);
+  });
+});
+
+describe("KEYS-FOLLOWUP: under a sheet", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it("Mod+F does nothing but is still taken: WebView2 would open its own Find bar", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    bus.register("find", ran);
+    bus.register("openBrowse", ran);
+    const off = installKeyboardShortcuts(bus, window, { platform: "win", nativeMenu: false });
+    const input = document.createElement("input");
+    openSheet("dialog").append(input);
+    const F = { key: "f", code: "KeyF", ctrlKey: true };
+    expect(press(F).defaultPrevented).toBe(true);
+    expect(press(F, input).defaultPrevented).toBe(true);
+    // Every other refused key keeps its normal effect.
+    expect(press({ key: "b", code: "KeyB", ctrlKey: true }, input).defaultPrevented).toBe(false);
+    off();
+    expect(ran).not.toHaveBeenCalled();
+  });
+
+  it("Settings and Note Types open where they are a window, and not where a screen shows them", async () => {
+    const { handlers } = buildMockHandlers("empty");
+    const windowsOpen = vi.fn(handlers.windowsOpen);
+    mockCommands({ ...handlers, windowsOpen });
+    const bus = createCommandBus();
+    const off = registerDefaultHandlers(bus, "linux");
+    openSheet("dialog");
+    expect(bus.dispatch("openSettings", "menu")).toBe(true);
+    expect(bus.dispatch("openNoteTypes", "keyboard")).toBe(true);
+    await vi.waitFor(() => {
+      expect(windowsOpen.mock.calls.map(([args]) => args.window)).toEqual([
+        "settings",
+        "noteTypes",
+      ]);
+    });
+    // Deck Options follows the current deck, which the sheet covers.
+    expect(bus.dispatch("openDeckOptions", "menu")).toBe(false);
+    // The main window's frame shows Settings as a screen, over the default.
+    const go = vi.fn();
+    const offFrame = bus.register("openSettings", go);
+    expect(bus.dispatch("openSettings", "menu")).toBe(false);
+    expect(go).not.toHaveBeenCalled();
+    offFrame();
+    expect(bus.dispatch("openSettings", "menu")).toBe(true);
+    off();
   });
 });
 

@@ -6071,6 +6071,2060 @@
      }
     }
    }
+  },
+  {
+   "input": {
+    "card": {
+     "queue": 0,
+     "type": 0
+    },
+    "cardId": 100100,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps/new",
+   "output": {
+    "again": {
+     "normal": {
+      "learning": {
+       "memoryState": {
+        "difficulty": 6.4133,
+        "stability": 0.212
+       },
+       "scheduledSecs": 18316
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "new": {
+       "position": 1
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "scheduledDays": 8
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 2.118104,
+        "stability": 2.3065
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 5.1121707,
+        "stability": 1.2931
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": 0,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 2,
+     "type": 1
+    },
+    "cardId": 100200,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps/learning_last_step",
+   "output": {
+    "again": {
+     "normal": {
+      "learning": {
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.11529336
+       },
+       "scheduledSecs": 9961
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "learning": {
+       "memoryState": {
+        "difficulty": 8.0,
+        "stability": 0.3
+       },
+       "remainingSteps": 1
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.58697367
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "learning": {
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.34120378
+       },
+       "remainingSteps": 1,
+       "scheduledSecs": 29480
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "learning": {
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3
+       },
+       "remainingSteps": 1,
+       "scheduledSecs": 25920
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100300,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps/review_due_today",
+   "output": {
+    "again": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 9.327842,
+         "stability": 0.11529336
+        },
+        "scheduledSecs": 9961
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 9.327842,
+         "stability": 0.11529336
+        },
+        "scheduledDays": 1
+       }
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "elapsedDays": 10,
+       "memoryState": {
+        "difficulty": 8.0,
+        "stability": 0.3
+       },
+       "scheduledDays": 10
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.65,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.58697367
+       },
+       "scheduledDays": 3
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.34120378
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.35,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": 0,
+     "factor": 2300,
+     "ivl": 5,
+     "lapses": 1,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 6,
+     "type": 3
+    },
+    "cardId": 100400,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps/relearning",
+   "output": {
+    "again": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 9.327842,
+         "stability": 0.11529336
+        },
+        "scheduledSecs": 9961
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 9.327842,
+         "stability": 0.11529336
+        },
+        "scheduledDays": 1
+       }
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "remainingSteps": 1
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "scheduledDays": 5
+       }
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.58697367
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 7.9872284,
+         "stability": 0.34120378
+        },
+        "scheduledSecs": 29480
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 7.9872284,
+         "stability": 0.34120378
+        },
+        "scheduledDays": 1
+       }
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 8.657535,
+         "stability": 0.3
+        },
+        "remainingSteps": 1,
+        "scheduledSecs": 25920
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.657535,
+         "stability": 0.3
+        },
+        "scheduledDays": 1
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": -600,
+     "factor": 2300,
+     "ivl": 5,
+     "lapses": 1,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 6,
+     "type": 3
+    },
+    "cardId": 100500,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps/relearning_late",
+   "output": {
+    "again": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 9.327842,
+         "stability": 0.11529336
+        },
+        "scheduledSecs": 9961
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 9.327842,
+         "stability": 0.11529336
+        },
+        "scheduledDays": 1
+       }
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "elapsedSecs": 600,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "remainingSteps": 1
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "scheduledDays": 5
+       }
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.58697367
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "elapsedSecs": 600,
+        "memoryState": {
+         "difficulty": 7.9872284,
+         "stability": 0.34120378
+        },
+        "scheduledSecs": 29480
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 7.9872284,
+         "stability": 0.34120378
+        },
+        "scheduledDays": 1
+       }
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "elapsedSecs": 600,
+        "memoryState": {
+         "difficulty": 8.657535,
+         "stability": 0.3
+        },
+        "remainingSteps": 1,
+        "scheduledSecs": 25920
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.657535,
+         "stability": 0.3
+        },
+        "scheduledDays": 1
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "queue": 0,
+     "type": 0
+    },
+    "cardId": 100100,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.0,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w17_zero/new",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 6.4133,
+        "stability": 0.212
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "new": {
+       "position": 1
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "scheduledDays": 8
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 2.118104,
+        "stability": 2.3065
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 5.1121707,
+        "stability": 1.2931
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": 0,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 2,
+     "type": 1
+    },
+    "cardId": 100200,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.0,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w17_zero/learning_last_step",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "learning": {
+       "memoryState": {
+        "difficulty": 8.0,
+        "stability": 0.3
+       },
+       "remainingSteps": 1
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100300,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.0,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w17_zero/review_due_today",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "elapsedDays": 10,
+       "memoryState": {
+        "difficulty": 8.0,
+        "stability": 0.3
+       },
+       "scheduledDays": 10
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.65,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 3
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.35,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": 0,
+     "factor": 2300,
+     "ivl": 5,
+     "lapses": 1,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 6,
+     "type": 3
+    },
+    "cardId": 100400,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.0,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w17_zero/relearning",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "remainingSteps": 1
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "scheduledDays": 5
+       }
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": -600,
+     "factor": 2300,
+     "ivl": 5,
+     "lapses": 1,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 6,
+     "type": 3
+    },
+    "cardId": 100500,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.0,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w17_zero/relearning_late",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "elapsedSecs": 600,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "remainingSteps": 1
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "scheduledDays": 5
+       }
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "queue": 0,
+     "type": 0
+    },
+    "cardId": 100100,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w18_zero/new",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 6.4133,
+        "stability": 0.212
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "new": {
+       "position": 1
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 1.0,
+        "stability": 8.2956
+       },
+       "scheduledDays": 8
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 2.118104,
+        "stability": 2.3065
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 5.1121707,
+        "stability": 1.2931
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": 0,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 2,
+     "type": 1
+    },
+    "cardId": 100200,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w18_zero/learning_last_step",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.10972793
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "learning": {
+       "memoryState": {
+        "difficulty": 8.0,
+        "stability": 0.3
+       },
+       "remainingSteps": 1
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.5586392
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 0,
+     "factor": 2500,
+     "ivl": 10,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 2,
+     "reps": 5,
+     "type": 2
+    },
+    "cardId": 100300,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w18_zero/review_due_today",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.10972793
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "elapsedDays": 10,
+       "memoryState": {
+        "difficulty": 8.0,
+        "stability": 0.3
+       },
+       "scheduledDays": 10
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.65,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.5586392
+       },
+       "scheduledDays": 3
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.5,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.35,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": 0,
+     "factor": 2300,
+     "ivl": 5,
+     "lapses": 1,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 6,
+     "type": 3
+    },
+    "cardId": 100400,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w18_zero/relearning",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.10972793
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "remainingSteps": 1
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "scheduledDays": 5
+       }
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.5586392
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "dueSecs": -600,
+     "factor": 2300,
+     "ivl": 5,
+     "lapses": 1,
+     "left": 1,
+     "memory": {
+      "difficulty": 8.0,
+      "stability": 0.3
+     },
+     "queue": 1,
+     "reps": 6,
+     "type": 3
+    },
+    "cardId": 100500,
+    "fsrs": true,
+    "preset": {
+     "desiredRetention": 0.9,
+     "easyBonus": 1.3,
+     "easyIvl": 4,
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0,
+      0.0658,
+      0.1542
+     ],
+     "graduatingIvl": 1,
+     "hardFactor": 1.2,
+     "initialEase": 2500,
+     "interdayLearningMix": 0,
+     "ivlMod": 1.0,
+     "lapseMult": 0.0,
+     "learnSteps": [],
+     "leechAction": 1,
+     "leechThreshold": 8,
+     "maxIvl": 36500,
+     "minLapseIvl": 1,
+     "newGatherPriority": 0,
+     "newMix": 0,
+     "newPerDay": 20,
+     "newSortOrder": 0,
+     "relearnSteps": [],
+     "reviewOrder": 0,
+     "reviewsPerDay": 200
+    }
+   },
+   "name": "fsrs_no_steps_w18_zero/relearning_late",
+   "output": {
+    "again": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 9.327842,
+        "stability": 0.10972793
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "current": {
+     "normal": {
+      "relearning": {
+       "learning": {
+        "elapsedSecs": 600,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "remainingSteps": 1
+       },
+       "review": {
+        "easeFactor": 2.3,
+        "elapsedDays": 5,
+        "lapses": 1,
+        "memoryState": {
+         "difficulty": 8.0,
+         "stability": 0.3
+        },
+        "scheduledDays": 5
+       }
+      }
+     }
+    },
+    "easy": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.3169217,
+        "stability": 0.5586392
+       },
+       "scheduledDays": 2
+      }
+     }
+    },
+    "good": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 7.9872284,
+        "stability": 0.3247332
+       },
+       "scheduledDays": 1
+      }
+     }
+    },
+    "hard": {
+     "normal": {
+      "review": {
+       "easeFactor": 2.3,
+       "elapsedDays": 5,
+       "lapses": 1,
+       "memoryState": {
+        "difficulty": 8.657535,
+        "stability": 0.3
+       },
+       "scheduledDays": 1
+      }
+     }
+    }
+   }
   }
  ]
 }

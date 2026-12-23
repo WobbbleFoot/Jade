@@ -37,6 +37,7 @@ export const STRINGS = {
     reschedule: t("filtered.sheet.reschedule"),
     rescheduleHint: t("filtered.sheet.rescheduleHint"),
     previewDelays: t("filtered.sheet.previewDelays"),
+    previewDelaysHint: t("filtered.sheet.previewDelaysHint"),
     again: t("filtered.sheet.again"),
     hard: t("filtered.sheet.hard"),
     good: t("filtered.sheet.good"),

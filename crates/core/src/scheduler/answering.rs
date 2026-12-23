@@ -161,7 +161,11 @@ impl Collection {
             timing.days_elapsed,
             StudiedDelta {
                 new: i32::from(original.queue == CardQueue::New),
-                review: i32::from(original.queue == CardQueue::Review),
+                // Interday learning uses the review limit (ANALYSIS §9.1; Anki :432).
+                review: i32::from(matches!(
+                    original.queue,
+                    CardQueue::Review | CardQueue::DayLearn
+                )),
                 learning: 0,
                 millis: i32::try_from(taken_millis).unwrap_or(i32::MAX),
             },
@@ -182,18 +186,26 @@ impl Collection {
     }
 
     /// Buries (queue −2) the note's other new / review / interday-learning cards as the
-    /// preset's bury options say (ANALYSIS §10). Returns the buried cards.
+    /// preset's bury options say (ANALYSIS §10), except those in queues gathered before the
+    /// queue `card` was answered from: they are still to be shown today (Anki
+    /// `exclude_earlier_gathered_queues`, scheduler/bury_and_suspend.rs:146-165). Returns the
+    /// buried cards.
     fn bury_siblings(&mut self, card: &Card, config: &DeckConfigInner) -> Result<Vec<CardId>> {
-        if !(config.bury_new || config.bury_reviews || config.bury_interday_learning) {
+        let answered = gather_order(card.queue);
+        let bury_new = config.bury_new;
+        let bury_reviews = config.bury_reviews && answered <= gather_order(CardQueue::Review);
+        let bury_interday_learning =
+            config.bury_interday_learning && answered <= gather_order(CardQueue::DayLearn);
+        if !(bury_new || bury_reviews || bury_interday_learning) {
             return Ok(Vec::new());
         }
         let mut buried = Vec::new();
         for mut sibling in self.get_cards_of_note(card.note_id)? {
             let bury = sibling.id != card.id
                 && match sibling.queue {
-                    CardQueue::New => config.bury_new,
-                    CardQueue::Review => config.bury_reviews,
-                    CardQueue::DayLearn => config.bury_interday_learning,
+                    CardQueue::New => bury_new,
+                    CardQueue::Review => bury_reviews,
+                    CardQueue::DayLearn => bury_interday_learning,
                     _ => false,
                 };
             if bury {
@@ -224,6 +236,18 @@ impl Collection {
         note.mtime = self.now_secs();
         note.usn = Usn::PENDING;
         self.update_note_only(&note)
+    }
+}
+
+/// The order the queue builder gathers in (Anki `CardQueue::gather_ord`, ANALYSIS §9.1).
+fn gather_order(queue: CardQueue) -> u8 {
+    match queue {
+        CardQueue::Learn | CardQueue::PreviewRepeat => 0,
+        CardQueue::DayLearn => 1,
+        CardQueue::Review => 2,
+        CardQueue::New => 3,
+        // Not gathered.
+        CardQueue::Suspended | CardQueue::SchedBuried | CardQueue::UserBuried => u8::MAX,
     }
 }
 

@@ -1,0 +1,2641 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate_fsrs_history.py",
+ "kind": "fsrs_set_deck",
+ "scenarios": [
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_first_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2002,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_left_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1001,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 5,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_more_left_than_steps"
+     },
+     {
+      "card": {
+       "factor": 2300,
+       "ivl": 6,
+       "left": 1,
+       "type": 3
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 700,
+        "ivl": -600,
+        "lastIvl": 21,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "relearning"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "left": 1,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [],
+      "name": "review_no_revlog"
+     },
+     {
+      "card": {
+       "factor": 2200,
+       "ivl": 15,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 9,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "review_only_manual"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "type": 0
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 2,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "new_with_history"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "filtered": true,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review_in_filtered_deck"
+     }
+    ],
+    "fsrs": true,
+    "samePreset": true,
+    "stale": {
+     "d": 9.0,
+     "decay": 0.3,
+     "dr": 0.8,
+     "s": 99.0
+    },
+    "target": {
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "learnSteps": [
+      1.0,
+      10.0
+     ],
+     "relearnSteps": [
+      10.0
+     ],
+     "retention": 0.9
+    }
+   },
+   "name": "same_preset",
+   "output": {
+    "after": [
+     {
+      "d": 2.118,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.3065
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 2002,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 2.118,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1001,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.3065
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 7.675,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.7448
+     },
+     {
+      "d": 2.973,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 2,
+      "s": 60.6116
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 0,
+      "s": null
+     },
+     {
+      "d": 2.973,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": 60.6116
+     }
+    ],
+    "moved": 11
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_first_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2002,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_left_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1001,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 5,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_more_left_than_steps"
+     },
+     {
+      "card": {
+       "factor": 2300,
+       "ivl": 6,
+       "left": 1,
+       "type": 3
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 700,
+        "ivl": -600,
+        "lastIvl": 21,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "relearning"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "left": 1,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [],
+      "name": "review_no_revlog"
+     },
+     {
+      "card": {
+       "factor": 2200,
+       "ivl": 15,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 9,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "review_only_manual"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "type": 0
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 2,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "new_with_history"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "filtered": true,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review_in_filtered_deck"
+     }
+    ],
+    "fsrs": true,
+    "samePreset": false,
+    "stale": {
+     "d": 9.0,
+     "decay": 0.3,
+     "dr": 0.8,
+     "s": 99.0
+    },
+    "target": {
+     "fsrsParams": [
+      0.2968,
+      1.5517,
+      2.9985,
+      7.466,
+      6.0926,
+      0.9167,
+      3.1704,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.2
+     ],
+     "learnSteps": [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     "relearnSteps": [
+      10.0,
+      30.0
+     ],
+     "retention": 0.85
+    }
+   },
+   "name": "longer_steps_other_params",
+   "output": {
+    "after": [
+     {
+      "d": 1.0,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.9985
+     },
+     {
+      "d": 6.093,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 3,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.2968
+     },
+     {
+      "d": 6.093,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 3,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.2968
+     },
+     {
+      "d": 1.0,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.9985
+     },
+     {
+      "d": 6.093,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 3,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.2968
+     },
+     {
+      "d": 7.646,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.8773
+     },
+     {
+      "d": 2.089,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 2,
+      "s": 64.983
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 0,
+      "s": null
+     },
+     {
+      "d": 2.089,
+      "decay": 0.2,
+      "dr": 0.85,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": 64.983
+     }
+    ],
+    "moved": 11
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_first_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2002,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_left_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1001,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 5,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_more_left_than_steps"
+     },
+     {
+      "card": {
+       "factor": 2300,
+       "ivl": 6,
+       "left": 1,
+       "type": 3
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 700,
+        "ivl": -600,
+        "lastIvl": 21,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "relearning"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "left": 1,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [],
+      "name": "review_no_revlog"
+     },
+     {
+      "card": {
+       "factor": 2200,
+       "ivl": 15,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 9,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "review_only_manual"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "type": 0
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 2,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "new_with_history"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "filtered": true,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review_in_filtered_deck"
+     }
+    ],
+    "fsrs": true,
+    "samePreset": false,
+    "stale": {
+     "d": 9.0,
+     "decay": 0.3,
+     "dr": 0.8,
+     "s": 99.0
+    },
+    "target": {
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "learnSteps": [
+      15.0
+     ],
+     "relearnSteps": [],
+     "retention": 0.9
+    }
+   },
+   "name": "shorter_steps",
+   "output": {
+    "after": [
+     {
+      "d": 2.118,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.3065
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 2.118,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1001,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.3065
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 7.675,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.7448
+     },
+     {
+      "d": 2.973,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 2,
+      "s": 60.6116
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 0,
+      "s": null
+     },
+     {
+      "d": 2.973,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": 60.6116
+     }
+    ],
+    "moved": 11
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_first_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2002,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_left_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1001,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 5,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_more_left_than_steps"
+     },
+     {
+      "card": {
+       "factor": 2300,
+       "ivl": 6,
+       "left": 1,
+       "type": 3
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 700,
+        "ivl": -600,
+        "lastIvl": 21,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "relearning"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "left": 1,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [],
+      "name": "review_no_revlog"
+     },
+     {
+      "card": {
+       "factor": 2200,
+       "ivl": 15,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 9,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "review_only_manual"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "type": 0
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 2,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "new_with_history"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "filtered": true,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review_in_filtered_deck"
+     }
+    ],
+    "fsrs": true,
+    "samePreset": false,
+    "stale": {
+     "d": 9.0,
+     "decay": 0.3,
+     "dr": 0.8,
+     "s": 99.0
+    },
+    "target": {
+     "fsrsParams": [
+      0.212,
+      1.2931,
+      2.3065,
+      8.2956,
+      6.4133,
+      0.8334,
+      3.0194,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.1542
+     ],
+     "learnSteps": [
+      5.0,
+      6.0,
+      20.0,
+      30.0
+     ],
+     "relearnSteps": [
+      1.0,
+      2.0
+     ],
+     "retention": 0.9
+    }
+   },
+   "name": "other_steps",
+   "output": {
+    "after": [
+     {
+      "d": 2.118,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 4,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.3065
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 4,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 4,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 2.118,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 4,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.3065
+     },
+     {
+      "d": 6.413,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 4,
+      "odid": 0,
+      "queue": 1,
+      "s": 0.212
+     },
+     {
+      "d": 7.675,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": 2.7448
+     },
+     {
+      "d": 2.973,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 2,
+      "s": 60.6116
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 0,
+      "s": null
+     },
+     {
+      "d": 2.973,
+      "decay": 0.154,
+      "dr": 0.9,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": 60.6116
+     }
+    ],
+    "moved": 11
+   }
+  },
+  {
+   "input": {
+    "cards": [
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_first_step"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 2002,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_left_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 1001,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_last_step_with_today"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "left": 5,
+       "type": 1
+      },
+      "entries": [
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 0,
+        "ivl": -60,
+        "lastIvl": 0,
+        "offSecs": 50000,
+        "type": 0
+       }
+      ],
+      "name": "learning_more_left_than_steps"
+     },
+     {
+      "card": {
+       "factor": 2300,
+       "ivl": 6,
+       "left": 1,
+       "type": 3
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 0,
+        "ease": 1,
+        "factor": 700,
+        "ivl": -600,
+        "lastIvl": 21,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "relearning"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "left": 1,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [],
+      "name": "review_no_revlog"
+     },
+     {
+      "card": {
+       "factor": 2200,
+       "ivl": 15,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 9,
+        "ease": 0,
+        "factor": 2500,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "review_only_manual"
+     },
+     {
+      "card": {
+       "ivl": 0,
+       "type": 0
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 2,
+        "ease": 0,
+        "factor": 0,
+        "ivl": 0,
+        "lastIvl": 0,
+        "offSecs": 3600,
+        "type": 4
+       }
+      ],
+      "name": "new_with_history"
+     },
+     {
+      "card": {
+       "factor": 2500,
+       "filtered": true,
+       "ivl": 21,
+       "type": 2
+      },
+      "entries": [
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 0,
+        "ivl": -600,
+        "lastIvl": 0,
+        "offSecs": 80000,
+        "type": 0
+       },
+       {
+        "daysAgo": 20,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 1,
+        "lastIvl": -600,
+        "offSecs": 79000,
+        "type": 0
+       },
+       {
+        "daysAgo": 18,
+        "ease": 3,
+        "factor": 2500,
+        "ivl": 4,
+        "lastIvl": 1,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 10,
+        "ease": 2,
+        "factor": 2500,
+        "ivl": 8,
+        "lastIvl": 4,
+        "offSecs": 3600,
+        "type": 1
+       },
+       {
+        "daysAgo": 3,
+        "ease": 4,
+        "factor": 2500,
+        "ivl": 21,
+        "lastIvl": 8,
+        "offSecs": 3600,
+        "type": 1
+       }
+      ],
+      "name": "review_in_filtered_deck"
+     }
+    ],
+    "fsrs": false,
+    "samePreset": false,
+    "stale": {
+     "d": 9.0,
+     "decay": 0.3,
+     "dr": 0.8,
+     "s": 99.0
+    },
+    "target": {
+     "fsrsParams": [
+      0.2968,
+      1.5517,
+      2.9985,
+      7.466,
+      6.0926,
+      0.9167,
+      3.1704,
+      0.001,
+      1.8722,
+      0.1666,
+      0.796,
+      1.4835,
+      0.0614,
+      0.2629,
+      1.6483,
+      0.6014,
+      1.8729,
+      0.5425,
+      0.0912,
+      0.0658,
+      0.2
+     ],
+     "learnSteps": [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     "relearnSteps": [
+      10.0,
+      30.0
+     ],
+     "retention": 0.85
+    }
+   },
+   "name": "longer_steps_other_params_fsrs_off",
+   "output": {
+    "after": [
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 3,
+      "odid": 0,
+      "queue": 1,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 3,
+      "odid": 0,
+      "queue": 1,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 3,
+      "odid": 0,
+      "queue": 1,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 2,
+      "odid": 0,
+      "queue": 1,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 1,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 0,
+      "s": null
+     },
+     {
+      "d": null,
+      "decay": null,
+      "dr": null,
+      "inTarget": true,
+      "left": 0,
+      "odid": 0,
+      "queue": 2,
+      "s": null
+     }
+    ],
+    "moved": 11
+   }
+  }
+ ]
+}

@@ -24,6 +24,9 @@ import {
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
+import { connectKeyPort } from "../../card-frame/test-key-port";
+import { commandBus } from "../../platform";
+import { fakeRendered } from "../study/test-fixtures";
 import { STRINGS } from "../editor/strings";
 import { saveOpenEditors } from "../editor/useAutosave";
 import type { BrowserApi } from "./api";
@@ -535,6 +538,40 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     expect(renderCard).toHaveBeenCalled();
   });
 
+  // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the card has a formula.
+  it("the preview keeps its frame from row to row, and shows no old card when one fails", async () => {
+    const w = world();
+    const card = {
+      questionHtml: "q",
+      answerHtml: "a",
+      css: "",
+      questionAvTags: [],
+      answerAvTags: [],
+      notetypeKind: "normal" as const,
+      ord: 0,
+      templateName: "Card 1",
+      latexMissing: false,
+    };
+    const renderCard = vi.fn<BrowserApi["renderCard"]>((id) =>
+      id === 3 ? Promise.resolve(FAILED) : ok({ ...card, answerHtml: `a${String(id)}` }),
+    );
+    w.api.renderCard = renderCard;
+    const { grid, inspector } = await mount(w);
+    fireEvent.click(within(inspector).getByRole("tab", { name: "Preview" }));
+    await settle();
+    const frame = inspector.querySelector("iframe");
+    expect(frame).not.toBeNull();
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    await settle();
+    expect(renderCard.mock.lastCall?.[0]).toBe(2);
+    expect(inspector.querySelector("iframe")).toBe(frame);
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    await settle();
+    expect(renderCard.mock.lastCall?.[0]).toBe(3);
+    expect(inspector.querySelector("iframe")).toBeNull();
+  });
+
   it("hiding the window saves what is waiting", async () => {
     const w = world();
     await mount(w);
@@ -817,6 +854,41 @@ describe("bulk keys from the inspector's editor (KEYS-GUARD)", { timeout: 30_000
     await settle();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(w.browserToggleMark).not.toHaveBeenCalled();
+  });
+});
+
+describe("keys from the inspector's card preview (KEYS-FOLLOWUP)", { timeout: 30_000 }, () => {
+  it("Ctrl+F goes to the search box, Ctrl+B to the app, and nothing else does anything", async () => {
+    const dispatch = vi.spyOn(commandBus, "dispatch");
+    const w = world();
+    w.api.renderCard = () => ok(fakeRendered(1));
+    const { inspector } = await mount(w);
+    fireEvent.click(within(inspector).getByRole("tab", { name: "Preview" }));
+    await settle();
+    const send = connectKeyPort(inspector.querySelector("iframe"));
+    const search = screen.getByRole("combobox", { name: "Search cards" });
+    for (const [key, code] of [
+      ["1", "Digit1"],
+      ["Backspace", "Backspace"],
+      ["z", "KeyZ"],
+      ["j", "KeyJ"],
+    ] as const)
+      send(key, { ctrlKey: true, code });
+    for (const key of ["-", "f", " ", "1"]) send(key);
+    expect(dispatch).not.toHaveBeenCalled();
+    // Not behind a dialog.
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    document.body.append(sheet);
+    send("f", { ctrlKey: true, code: "KeyF" });
+    sheet.remove();
+    expect(search).not.toHaveFocus();
+    send("f", { ctrlKey: true, code: "KeyF" });
+    expect(search).toHaveFocus();
+    expect(dispatch).not.toHaveBeenCalled();
+    send("b", { ctrlKey: true, code: "KeyB" });
+    expect(dispatch.mock.calls).toEqual([["openBrowse", "keyboard"]]);
+    dispatch.mockRestore();
   });
 });
 

@@ -6,6 +6,7 @@
  * stays on the note with its alert. Leaving again gives the edit up, with one toast.
  */
 import { useEffect, useRef, useState } from "react";
+import { useFrameChords } from "../../app-frame/useFrameChords";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { useAppearance } from "../../design/theme";
 import { Button } from "../../design/primitives/Button";
@@ -20,9 +21,31 @@ import { STRINGS } from "./strings";
 
 const PANEL = "flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-y-auto";
 
-function Preview({ api, cardId }: { api: BrowserApi; cardId: number }) {
+function Preview({
+  api,
+  cardId,
+  revision,
+  onFind,
+}: {
+  api: BrowserApi;
+  cardId: number;
+  /** Another value: the note may have changed, so the card is rendered again. */
+  revision: string;
+  onFind: () => void;
+}) {
   const { resolved } = useAppearance();
-  const [card] = useAsync(() => api.renderCard(cardId, { browser: true, partial: false }), true);
+  const onKey = useFrameChords(onFind);
+  const [card, , setCard, refresh] = useAsync(
+    () => api.renderCard(cardId, { browser: true, partial: false }),
+    false,
+  );
+  // MATHJAX: one frame for every row, given each new card. A new frame per row would load MathJax
+  // again at every arrow key.
+  useEffect(() => {
+    void refresh((r) => {
+      if (r.status === "error") setCard({ state: "error", error: r.error });
+    });
+  }, [cardId, revision, refresh, setCard]);
   if (card.state === "error") {
     return <EmptyState size="inline" title={STRINGS.inspector.loadFailed} />;
   }
@@ -36,6 +59,7 @@ function Preview({ api, cardId }: { api: BrowserApi; cardId: number }) {
       autoplay={false}
       title={STRINGS.inspector.previewTitle}
       className="min-h-64 w-full flex-1"
+      onKey={onKey}
     />
   );
 }
@@ -57,6 +81,7 @@ export function Inspector({
   revision,
   elsewhere,
   onSaved,
+  onFind,
 }: {
   api: BrowserApi;
   mode: BrowserMode;
@@ -72,6 +97,8 @@ export function Inspector({
   elsewhere: number;
   /** The editor saved the note. */
   onSaved: () => void;
+  /** Mod+F with the card preview focused: to the search box. */
+  onFind: () => void;
 }) {
   const s = STRINGS.inspector;
   const wanted: Target | null =
@@ -188,7 +215,12 @@ export function Inspector({
         </TabPanel>
         <TabPanel value="preview" className={PANEL}>
           {shown.mode === "cards" ? (
-            <Preview key={`${String(shown.id)}:${String(revision)}:${String(elsewhere)}`} api={api} cardId={shown.id} />
+            <Preview
+              api={api}
+              cardId={shown.id}
+              revision={`${String(revision)}:${String(elsewhere)}`}
+              onFind={onFind}
+            />
           ) : (
             <EmptyState size="inline" title={s.previewNotes} />
           )}

@@ -323,6 +323,7 @@ impl Collection {
     fn replay(&mut self, entry: &UndoEntry, undo: bool) -> Result<OpChanges> {
         self.storage.begin_trx()?;
         let result = (|| {
+            let only_flags = entry.op == Op::SetFlag && self.cards_unchanged_since(entry, undo)?;
             if undo {
                 for change in entry.rows.iter().rev() {
                     self.storage.restore_row(
@@ -341,17 +342,22 @@ impl Collection {
                 }
             }
             self.storage.set_modified(self.now_millis())?;
-            self.storage.commit_trx()
+            self.storage.commit_trx()?;
+            Ok(only_flags)
         })();
-        if let Err(err) = result {
-            let _ = self.storage.rollback_trx();
-            self.clear_undo();
-            return Err(err);
-        }
+        let only_flags = match result {
+            Ok(only_flags) => only_flags,
+            Err(err) => {
+                let _ = self.storage.rollback_trx();
+                self.clear_undo();
+                return Err(err);
+            }
+        };
         // Undo restores card rows wholesale, so cached queues can never be patched in place
-        // (even for Answer Card, which updates them in place going forward).
+        // (even for Answer Card, which updates them in place going forward). Only a flag leaves
+        // them as they are (Anki `ops.rs:168-170`).
         let changes = OpChanges {
-            study_queues: entry.changes.study_queues || entry.changes.cards,
+            study_queues: entry.changes.study_queues || (entry.changes.cards && !only_flags),
             mtime: true,
             ..entry.changes.clone()
         };
@@ -359,6 +365,24 @@ impl Collection {
             self.clear_study_queues();
         }
         Ok(changes)
+    }
+
+    /// True if every card is still as `entry` left it (undo), or as it was before (redo). A write
+    /// without an undo entry can land in between: the day rollover unburies cards, keeping their
+    /// mtime, so the queues' own mtime check would not notice the old row coming back.
+    fn cards_unchanged_since(&self, entry: &UndoEntry, undo: bool) -> Result<bool> {
+        // Only the cards: the `col` row (its `mod`) is in every entry and changes on every write.
+        for change in entry.rows.iter().filter(|c| c.table == Table::Cards) {
+            let expected = if undo { &change.after } else { &change.before };
+            let Some(row) = expected else {
+                return Ok(false);
+            };
+            let key = &row[..change.table.key_len()];
+            if self.storage.get_row(change.table, key)?.as_ref() != Some(row) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 }
 

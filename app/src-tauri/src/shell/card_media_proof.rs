@@ -1,6 +1,7 @@
 //! Real-webview proof that a card finds its media by relative name (CARD-MEDIA-BASE): the built
 //! card frame and runtime, served by the card protocol with its CSP, render a card whose image,
-//! stylesheet and `[sound:]` are plain file names, as real notes have them.
+//! stylesheet and `[sound:]` are plain file names, as real notes have them. A second card is an image
+//! occlusion note imported from Anki's own package: its masks lie over its picture (IO-PARITY).
 //!
 //! It needs the built frontend in `app/dist` (`pnpm -C app exec vite build`) and a display, so it is
 //! ignored by default. How to run it: `webrtc_proof.rs`, with `test(/card_media_proof/)`.
@@ -9,6 +10,10 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use jade_core::import_export::ImportAnkiPackageOptions;
+use jade_core::progress::JobContext;
+use jade_core::search::SearchOrder;
+use jade_core::template::RenderOptions;
 use serde_json::{Value, json};
 use tauri::http::{HeaderValue, header};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
@@ -16,6 +21,7 @@ use tauri::{Assets, Builder, Runtime, Wry};
 
 use super::webrtc_harness::run_page;
 use super::webrtc_proof::{media_bytes, open_hidden, profile_with_media};
+use crate::profile::AppState;
 use crate::profile::store::tests::TempDir;
 use crate::protocols::card::{self, FRAME_ASSET, FRAME_PATH};
 use crate::protocols::csp::{CARD_SCHEME, MEDIA_SCHEME, base_url, card_frame_csp};
@@ -34,7 +40,37 @@ const CARD_HTML: &str = r#"<link rel="stylesheet" href="_probe.css"><img src="pr
 }
 </script>"#;
 
-/// The host's half of the frame protocol: answers `ready` with one render and reports.
+/// Added to the imported occlusion card: where its canvas lies and what is painted there. The colours
+/// are Anki's own, from the note type's CSS, and the ellipse's green is the shape's.
+const MASK_PROBE: &str = r##"<script>
+{
+  const img = document.querySelector("#image-occlusion-container img");
+  const canvas = document.getElementById("image-occlusion-canvas");
+  const look = () => {
+    const [a, b] = [img, canvas].map((el) => el.getBoundingClientRect());
+    const at = (x, y) => document.elementFromPoint(b.left + x * b.width, b.top + y * b.height);
+    const same = ["left", "top", "width", "height"].every((k) => Math.abs(a[k] - b[k]) <= 1);
+    const over = same && a.width > 100 && at(0.2, 0.2) === canvas;
+    const pixel = (x, y) =>
+      canvas.getContext("2d").getImageData(x * canvas.width, y * canvas.height, 1, 1).data.join();
+    // Inside the card's own mask: a rect turned by 45 degrees about its corner.
+    const own = [0.05 * canvas.width, 0.05 * canvas.height];
+    const turned = [(own[0] - own[1]) * Math.SQRT1_2, (own[0] + own[1]) * Math.SQRT1_2];
+    parent.postMessage({ cardProbe: {
+      masks: over ? "over the picture" : JSON.stringify([a, b]),
+      own: pixel(0.5 + turned[0] / canvas.width, 0.1 + turned[1] / canvas.height),
+      other: pixel(0.2, 0.2),
+      unmasked: pixel(0.15, 0.85),
+    } }, "*");
+  };
+  // After the card's own script, which draws when the picture has loaded.
+  if (img.complete) look();
+  else img.addEventListener("load", look);
+}
+</script>"##;
+
+/// The host's half of the frame protocol: answers `ready` with one render and reports once the card
+/// has said everything in `__WANTED__`.
 const TOP_PAGE: &str = r#"<!doctype html><html><body><script>
 const seen = {};
 let sent = false;
@@ -45,6 +81,7 @@ const send = () => {
 };
 const frame = document.createElement("iframe");
 frame.setAttribute("sandbox", "allow-scripts");
+frame.width = frame.height = 600;
 addEventListener("message", (e) => {
   if (e.source !== frame.contentWindow) return;
   const m = e.data;
@@ -55,7 +92,7 @@ addEventListener("message", (e) => {
   if (m.cardProbe) Object.assign(seen, m.cardProbe);
   if (m.type === "audio:error") seen.sound = "error";
   if (m.type === "audio:end") seen.sound ??= "played";
-  if (seen.image && seen.stylesheet && seen.sound) send();
+  if (__WANTED__.every((name) => seen[name])) send();
 });
 setTimeout(send, 20000);
 frame.src = __FRAME__;
@@ -79,17 +116,19 @@ impl Built {
         Built { dist, pages }
     }
 
-    fn new() -> Self {
+    /// A page that shows one question and waits for what the card says about `wanted`.
+    fn card(html: &str, css: &str, av_tags: Value, wanted: &[&str]) -> Self {
         let payload = json!({
-            "html": CARD_HTML, "css": "", "side": "question", "ord": 0, "theme": "light",
+            "html": html, "css": css, "side": "question", "ord": 0, "theme": "light",
             "platform": "linux", "fontScale": 1, "autoplay": true, "seq": 1,
-            "avTags": [{"kind": "sound", "filename": "probe.wav"}],
+            "avTags": av_tags,
             "mediaBase": base_url(MEDIA_SCHEME),
         });
         let script_safe = |v: Value| v.to_string().replace("</", "<\\/");
         let frame = base_url(CARD_SCHEME) + FRAME_PATH.trim_start_matches('/');
         let top = TOP_PAGE
             .replace("__PAYLOAD__", &script_safe(payload))
+            .replace("__WANTED__", &json!(wanted).to_string())
             .replace("__FRAME__", &script_safe(json!(frame)));
         Built::with(FRAME_ASSET, vec![("/index.html", top)])
     }
@@ -111,6 +150,21 @@ impl<R: Runtime> Assets<R> for Built {
     }
 }
 
+/// Shows a card made of `html`, with one sound to play, and returns what it reported.
+fn show(html: &str, builder: Builder<Wry>, dir: &TempDir, state: AppState) -> Value {
+    let builder = builder.manage(state).any_thread();
+    let page = Built::card(
+        html,
+        "",
+        json!([{"kind": "sound", "filename": "probe.wav"}]),
+        &["image", "stylesheet", "sound"],
+    );
+    run_page(builder, dir.path(), page, None, |app| {
+        open_hidden(app, true)
+    })
+    .unwrap()
+}
+
 fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
     let dir = TempDir::new("card-media-proof");
     let [gif, wav] = media_bytes();
@@ -119,13 +173,7 @@ fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
         ("probe.wav", wav),
         ("_probe.css", b"p { color: red }".to_vec()),
     ];
-    let builder = builder
-        .manage(profile_with_media(&dir, &files))
-        .any_thread();
-    let seen = run_page(builder, dir.path(), Built::new(), None, |app| {
-        open_hidden(app, true)
-    })
-    .unwrap();
+    let seen = show(CARD_HTML, builder, &dir, profile_with_media(&dir, &files));
     println!("SUMMARY card media by relative name, {scenario}: {seen}");
     seen
 }
@@ -138,7 +186,47 @@ fn a_card_finds_its_media_by_relative_name() {
     assert_eq!(seen, want);
 }
 
-/// The control: the same card under the CSP as it was, with no allowed base. The runtime runs, and
+/// The whole way of a shared deck: Anki's package imported with its picture, its card rendered by
+/// core, and drawn by the built frame under the shipped CSP.
+#[test]
+#[ignore = "opens a real webview"]
+fn an_imported_occlusion_card_shows_its_masks_over_the_picture() {
+    let dir = TempDir::new("card-media-proof");
+    let state = profile_with_media(&dir, &[]);
+    let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/testkit/fixtures/parity/packages/io_shapes.apkg");
+    let card = state
+        .with_col_blocking(|col| {
+            let options = ImportAnkiPackageOptions::default();
+            col.import_apkg(&package, options, &JobContext::none())?;
+            // The first card's own mask is the turned rect.
+            for id in col.search_cards("", SearchOrder::None)? {
+                let card = col.render_card(id, RenderOptions::default())?;
+                if card.ord == 0 {
+                    return Ok(card);
+                }
+            }
+            panic!("the package has a first card")
+        })
+        .unwrap();
+    let html = card.question_html + MASK_PROBE;
+    let page = Built::card(&html, &card.css, json!([]), &["masks"]);
+    let builder = crate::shell_builder(Builder::default())
+        .manage(state)
+        .any_thread();
+    let seen = run_page(builder, dir.path(), page, None, |app| {
+        open_hidden(app, true)
+    })
+    .unwrap();
+    println!("SUMMARY imported occlusion card: {seen}");
+    let want = json!({
+        "ready": true, "masks": "over the picture",
+        "own": "255,142,142,255", "other": "0,255,0,255", "unmasked": "0,0,0,0",
+    });
+    assert_eq!(seen, want);
+}
+
+/// The control: the first card under the CSP as it was, with no allowed base. The runtime runs, and
 /// every name resolves against the card's own URL and fails.
 #[test]
 #[ignore = "opens a real webview"]
@@ -173,4 +261,219 @@ fn a_card_finds_no_media_when_the_csp_refuses_the_base() {
     let seen = observe("control, base-uri 'none'", builder);
     let want = json!({"ready": true, "image": "error", "stylesheet": "error", "sound": "error"});
     assert_eq!(seen, want);
+}
+
+/// A profile whose media folder also holds large files, which take no disk space: each is `head`
+/// and then zeros up to `len` bytes.
+fn profile_with_large_media(dir: &TempDir, files: &[(&str, Vec<u8>, u64)]) -> AppState {
+    let [gif, _] = media_bytes();
+    let state = profile_with_media(dir, &[("probe.gif", gif)]);
+    for (name, head, len) in files {
+        let path = state.with_col_blocking(|col| col.media_file_path(name));
+        let path = path.unwrap();
+        std::fs::write(&path, head).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_len(*len).unwrap();
+    }
+    state
+}
+
+/// `seconds` of silence at 1.536 MB a second.
+fn large_wav(name: &str, seconds: u32) -> (&str, Vec<u8>, u64) {
+    let (rate, bytes) = (192_000u32, seconds * 1_536_000);
+    let mut head = b"RIFF".to_vec();
+    head.extend((36 + bytes).to_le_bytes());
+    head.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0"); // PCM, stereo
+    head.extend(rate.to_le_bytes());
+    head.extend((rate * 8).to_le_bytes());
+    head.extend(b"\x08\0\x20\0data"); // 32 bits a sample
+    head.extend(bytes.to_le_bytes());
+    (name, head, 44 + u64::from(bytes))
+}
+
+/// MEDIA-RESPONSE-CAP: a large sound that the media protocol still sends whole (92 MB) plays to
+/// its end and seeks. One over the cap of 100 MiB (108 MB, 70 s) plays too: Chromium
+/// should ask for the rest (not measured yet), while WebKitGTK takes the first part for the whole
+/// file and ends there.
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_plays_and_seeks_large_sounds() {
+    const HTML: &str = r#"<script>
+      const play = (name, from) => new Promise((resolve) => {
+        const a = new Audio(name);
+        a.muted = true;
+        a.onloadedmetadata = () => {
+          if (from) a.currentTime = from;
+          a.playbackRate = 8;
+          a.play().catch((e) => resolve(String(e)));
+        };
+        a.onended = () => resolve(`ended at ${Math.round(a.currentTime)} of ${Math.round(a.duration)} s`);
+        a.onerror = () => resolve("error");
+        setTimeout(() => resolve(`stuck at ${a.currentTime} of ${a.duration} s`), 16000);
+      });
+      Promise.all([play("whole.wav", 0), play("whole.wav", 55), play("over.wav", 0)]).then(
+        ([whole, seek, over]) => parent.postMessage(
+          { cardProbe: { whole, seek, over, image: "-", stylesheet: "-", sound: "-" } }, "*",
+        ),
+      );
+    </script>"#;
+    let dir = TempDir::new("card-media-large");
+    let files = [large_wav("whole.wav", 60), large_wav("over.wav", 70)];
+    let state = profile_with_large_media(&dir, &files);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    println!("SUMMARY card with large sounds: {seen}");
+    assert_eq!(seen["whole"], "ended at 60 of 60 s");
+    assert_eq!(seen["seek"], "ended at 60 of 60 s");
+    let over = if cfg!(target_os = "linux") { 68 } else { 70 };
+    assert_eq!(seen["over"], format!("ended at {over} of {over} s"));
+}
+
+/// The most memory this process has held so far.
+#[cfg(target_os = "linux")]
+fn peak_kib() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let peak = status.lines().find(|l| l.starts_with("VmHWM")).unwrap();
+    peak.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+/// MEDIA-RESPONSE-CAP: small answers, large ones and jumps each have their own lane, which together
+/// must not bring the flood back: thirty sounds of 92 MB, each jumping about all the time,
+/// with pictures of 1 GiB and of 8 MiB.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_flooding_every_lane_does_not_exhaust_memory() {
+    const HTML: &str = r#"<script>
+      const kept = [];
+      let seeks = 0;
+      for (let i = 0; i < 30; i += 1) {
+        const a = new Audio(`whole.wav?${i}`);
+        a.muted = true;
+        const jump = () => { a.currentTime = 1 + Math.random() * 50; };
+        a.onloadedmetadata = jump;
+        a.onseeked = () => { seeks += 1; jump(); };
+        kept.push(a);
+      }
+      // The sounds first: behind the pictures they would not get far enough to jump.
+      const flood = (name, times) => {
+        for (let i = 0; i < times; i += 1) {
+          const image = new Image();
+          image.src = `${name}?${i}`;
+          kept.push(image);
+        }
+      };
+      setTimeout(() => { flood("huge.png", 30); flood("medium.png", 200); }, 4000);
+      setTimeout(() => parent.postMessage(
+        { cardProbe: { seeks, image: "-", stylesheet: "-", sound: "-" } }, "*",
+      ), 18000);
+    </script>"#;
+    let dir = TempDir::new("card-media-jumps");
+    let png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let files = [
+        large_wav("whole.wav", 60),
+        ("huge.png", png.clone(), 1 << 30),
+        ("medium.png", png, 8 << 20),
+    ];
+    let state = profile_with_large_media(&dir, &files);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    let kib = peak_kib();
+    println!("SUMMARY a flood in every lane: peak {kib} KiB, {seen}");
+    assert!(seen["seeks"].as_u64() > Some(5), "{seen}");
+    assert!(kib < 1280 * 1024, "{kib} KiB");
+}
+
+/// MEDIA-RESPONSE-CAP: a card asks 80 times for a 1 GiB file, as a picture and as a sound. The
+/// app answers in bounded parts, a few at a time, so its memory stays far from the 80 GiB. A small
+/// picture asked for behind them, as the next card would, still comes at once.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
+    const HTML: &str = r#"<script>
+      const kept = [];
+      let ended = 0;
+      let picture = "not answered";
+      const report = () => parent.postMessage(
+        { cardProbe: { ended, picture, image: "-", stylesheet: "-", sound: "-" } }, "*",
+      );
+      const end = () => { ended += 1; };
+      for (let i = 0; i < 40; i += 1) {
+        const image = new Image();
+        image.onload = image.onerror = end;
+        image.src = `huge.png?${i}`;
+        const sound = new Audio();
+        sound.preload = "auto";
+        sound.onerror = sound.oncanplaythrough = end;
+        sound.src = `huge.mp3?${i}`;
+        kept.push(image, sound);
+      }
+      setTimeout(() => {
+        const asked = performance.now();
+        const small = new Image();
+        small.onload = () => { picture = Math.round(performance.now() - asked); };
+        small.onerror = () => { picture = "refused"; };
+        small.src = "probe.gif";
+        kept.push(small);
+      }, 1000);
+      setTimeout(report, 15000);
+    </script>"#;
+    let dir = TempDir::new("card-media-huge");
+    let png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let files = [
+        ("huge.png", png, 1 << 30),
+        ("huge.mp3", b"ID3".to_vec(), 1 << 30),
+    ];
+    let state = profile_with_large_media(&dir, &files);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    let kib = peak_kib();
+    println!("SUMMARY 80 requests for a 1 GiB file: peak {kib} KiB, {seen}");
+    assert!(
+        seen["ended"].as_u64() > Some(0),
+        "nothing was answered: {seen}"
+    );
+    assert!(kib < 1024 * 1024, "{kib} KiB");
+    assert!(
+        seen["picture"].as_u64().is_some_and(|ms| ms < 5000),
+        "a small picture waits behind the huge files: {seen}"
+    );
+}
+
+/// MEDIA-RESPONSE-CAP: jumping about in one large sound (92 MB) asks for nearly all of it each
+/// time, and the player drops the answer at the next jump. That must not count as a flood.
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_seeks_ten_times_in_a_large_sound_without_waiting() {
+    const HTML: &str = r#"<script>
+      const a = new Audio("whole.wav");
+      a.muted = true;
+      const next = (event) => new Promise((resolve, reject) => {
+        a.addEventListener(event, resolve, { once: true });
+        a.addEventListener("error", () => reject(new Error("error")), { once: true });
+      });
+      (async () => {
+        await next("canplay");
+        const waits = [];
+        for (let i = 0; i < 10; i += 1) {
+          const asked = performance.now();
+          a.currentTime = 1 + (i % 2) * 40 + i;
+          await next("seeked");
+          waits.push(Math.round(performance.now() - asked));
+        }
+        return waits;
+      })().catch(String).then((seeks) => parent.postMessage(
+        { cardProbe: { seeks, image: "-", stylesheet: "-", sound: "-" } }, "*",
+      ));
+    </script>"#;
+    let dir = TempDir::new("card-media-seeks");
+    let state = profile_with_large_media(&dir, &[large_wav("whole.wav", 60)]);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    println!("SUMMARY ten seeks in a 92 MB sound, ms each: {seen}");
+    let waits: Vec<u64> = seen["seeks"]
+        .as_array()
+        .unwrap_or_else(|| panic!("the seeks did not finish: {seen}"))
+        .iter()
+        .filter_map(Value::as_u64)
+        .collect();
+    assert_eq!(waits.len(), 10);
+    assert!(waits.iter().all(|ms| *ms < 2000), "{waits:?}");
 }

@@ -160,7 +160,11 @@ function replay(store: MockStore, depth: number, which: Op): OpOutput<null> {
   const changed = entry?.changes ?? NO_CHANGES;
   return {
     output: null,
-    changes: { ...changed, studyQueues: changed.studyQueues || changed.cards, mtime: true },
+    changes: {
+      ...changed,
+      studyQueues: changed.studyQueues || (changed.cards && which !== "setFlag"),
+      mtime: true,
+    },
     op: which,
     undoStep: null,
   };
@@ -538,6 +542,13 @@ function checkDraft(original: Notetype, draft: Notetype): NotetypeDraftCheck {
     // through overrides.
     templateIssues: draft.templates.map(() => ({ front: [], back: [] })),
   };
+}
+
+/** Test fixture: core's `default_map` (notetype/schema.rs), same names first, then in order. */
+function defaultMap(from: readonly { name: string }[], to: readonly { name: string }[]) {
+  const map = to.map((t) => from.findIndex((f) => f.name === t.name));
+  const unused = from.map((_, i) => i).filter((i) => !map.includes(i));
+  return map.map((i) => (i >= 0 ? i : (unused.shift() ?? null)));
 }
 
 export function baseHandlers(store: MockStore): MockCommandHandlers {
@@ -942,6 +953,17 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "removeNotetype", null, "notetypes", "notes", "cards", "studyQueues");
     },
     notetypesChange: () => op(store, "changeNotetype", null, "notes", "cards", "notetypes"),
+    notetypesChangeDefaults: ({ oldNotetypeId, newNotetypeId }) => {
+      const type = (id: number) =>
+        store.notetypes.find((n) => n.id === id) ?? fail("NotFound", "note type not found");
+      const [from, to] = [type(oldNotetypeId), type(newNotetypeId)];
+      const cloze = from.config.kind === "cloze" || to.config.kind === "cloze";
+      return {
+        currentSchema: 1_700_000_000_000,
+        newFields: defaultMap(from.fields, to.fields),
+        newTemplates: cloze ? null : defaultMap(from.templates, to.templates),
+      };
+    },
     notetypesCheckDraft: ({ original, draft }) => checkDraft(original, draft),
 
     // Rendering
@@ -1470,7 +1492,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       ),
     importColpkg: () => 0,
     exportApkg: () => store.notes.length,
-    exportColpkg: () => null,
+    exportColpkg: () => [],
     exportNoteCsv: () => store.notes.length,
     exportBackupNow: () => "/backups/backup-2026-11-18.colpkg",
     exportListBackups: () => [

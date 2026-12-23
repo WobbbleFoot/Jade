@@ -395,14 +395,15 @@ fn same(ours: &Value, anki: &Value, at: &str) {
 }
 
 /// ANALYSIS §6 and §8.3: `get_scheduling_states` for 11 crafted card states x 5 presets (3 SM-2,
-/// 2 FSRS) equals Anki's, for every button and the current state. One departure (A-Q22,
+/// 2 FSRS) equals Anki's, for every button and the current state, and so do 15 for short-term
+/// scheduling without steps (weights w17 and w18 positive, w17 = 0, w18 = 0). One departure (A-Q22,
 /// ANALYSIS §18.1): for a learning card answered "in the future" Anki's `elapsedSecs` wraps a
 /// negative value to about 2^32; Jade clamps it to 0.
 #[test]
 fn next_states_match_anki() {
     let fixture: Value = serde_json::from_str(NEXT_STATES).unwrap();
     let scenarios = fixture["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 55);
+    assert_eq!(scenarios.len(), 70);
     for scenario in scenarios {
         let name = scenario["name"].as_str().unwrap();
         let input = &scenario["input"];
@@ -503,7 +504,7 @@ fn add_due_review(col: &mut Collection, note: Option<crate::ids::NoteId>, id: i6
 fn load_balancer_matches_anki() {
     let fixture: Value = serde_json::from_str(LOAD_BALANCER).unwrap();
     let scenarios = fixture["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 13);
+    assert_eq!(scenarios.len(), 35);
     for scenario in scenarios {
         let name = scenario["name"].as_str().unwrap();
         let input = &scenario["input"];
@@ -516,21 +517,27 @@ fn load_balancer_matches_anki() {
             .fuzz(FuzzMode::On)
             .build()
             .unwrap();
-        col.set_bool(BoolKey::Fsrs, false).unwrap();
+        let fsrs_params = f32s(&input["fsrsParams"]);
+        col.set_bool(BoolKey::Fsrs, !fsrs_params.is_empty())
+            .unwrap();
         col.set_config(crate::config::ConfigKey::Rollover, &int(input, "rollover"))
             .unwrap();
-        col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+        let balancer = input["loadBalancer"].as_bool().unwrap();
+        col.set_bool(BoolKey::LoadBalancerEnabled, balancer)
+            .unwrap();
         assert_eq!(
             i64::try_from(col.today_weekday().unwrap()).unwrap(),
             weekday,
             "{name}: todayWeekday"
         );
-        if let Some(easy) = input["easyDays"].as_array() {
-            let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
-            config.inner.easy_days_percentages =
-                easy.iter().map(|v| v.as_f64().unwrap() as f32).collect();
-            col.update_deck_config(config).unwrap();
+        let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+        config.inner.fsrs_params_6 = fsrs_params;
+        config.inner.relearn_steps = f32s(&input["relearnSteps"]);
+        config.inner.bury_reviews = input["buryReviews"].as_bool().unwrap();
+        if input["easyDays"].is_array() {
+            config.inner.easy_days_percentages = f32s(&input["easyDays"]);
         }
+        col.update_deck_config(config).unwrap();
         let card_id = int(input, "cardId");
         assert_eq!(int(&input["fuzzSeed"], "cardId"), card_id);
         let id = add_new_card(&mut col, card_id);

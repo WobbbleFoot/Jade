@@ -43,8 +43,53 @@ impl ProfileStore {
     /// A store under `root`; creates `root/profiles` if missing.
     pub fn new(root: impl Into<PathBuf>) -> Result<Self, AppError> {
         let store = Self { root: root.into() };
-        fs::create_dir_all(store.profiles_dir())?;
+        create_private_dir(&store.profiles_dir())?;
+        #[cfg(unix)]
+        store.tighten();
         Ok(store)
+    }
+
+    /// Takes the access of other users away from the root and the profile folders that already
+    /// existed (MEDIA-RESPONSE-CAP). A folder that belongs to someone else stays as it is, and a
+    /// failure (a disk without permissions) never stops the start.
+    #[cfg(unix)]
+    fn tighten(&self) {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let profiles = self.names().unwrap_or_default();
+        let open: Vec<_> = [self.root.clone(), self.profiles_dir()]
+            .into_iter()
+            .chain(profiles.iter().map(|n| self.profiles_dir().join(n)))
+            .filter_map(|dir| fs::metadata(&dir).ok().map(|meta| (dir, meta)))
+            .filter(|(_, meta)| meta.mode() & 0o077 != 0)
+            .collect();
+        if open.is_empty() {
+            return;
+        }
+        let me = self.own_uid();
+        for (dir, meta) in open {
+            let tightened = match &me {
+                Ok(uid) if *uid == meta.uid() => {
+                    fs::set_permissions(&dir, fs::Permissions::from_mode(meta.mode() & 0o7700))
+                }
+                Ok(_) => Err(std::io::Error::other("it belongs to another user")),
+                Err(err) => Err(std::io::Error::new(err.kind(), err.to_string())),
+            };
+            if let Err(err) = tightened {
+                eprintln!("could not make {} private: {err}", dir.display());
+            }
+        }
+    }
+
+    /// This process's user, read from a file it creates in the root (the standard library has no
+    /// call for it).
+    #[cfg(unix)]
+    fn own_uid(&self) -> std::io::Result<u32> {
+        use std::os::unix::fs::MetadataExt;
+        let probe = self.root.join(format!(".owner-{}", std::process::id()));
+        let _ = fs::remove_file(&probe);
+        let uid = fs::File::create_new(&probe)?.metadata().map(|m| m.uid());
+        let _ = fs::remove_file(&probe);
+        uid
     }
 
     fn profiles_dir(&self) -> PathBuf {
@@ -178,7 +223,7 @@ impl ProfileStore {
         if index.last_opened.remove(name).is_some() {
             self.write_index(&index)?;
         }
-        fs::create_dir_all(self.profiles_dir().join(name))?;
+        create_private_dir(&self.profiles_dir().join(name))?;
         Ok(())
     }
 
@@ -336,6 +381,15 @@ pub fn validate_name(name: &str) -> Result<&str, AppError> {
     Ok(name)
 }
 
+/// `fs::create_dir_all`, but only this user can enter the folders it creates (Unix).
+pub(super) fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
 /// Whether `path` lies inside `root` lexically.
 #[cfg(test)]
 pub fn is_inside(root: &std::path::Path, path: &std::path::Path) -> bool {
@@ -372,6 +426,62 @@ pub(crate) mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(unix)]
+    fn mode(path: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// MEDIA-RESPONSE-CAP: other users of the machine can't look into the data folder. (With the
+    /// usual umask, 022, the folders would be 0755.)
+    #[cfg(unix)]
+    #[test]
+    fn new_folders_are_private() {
+        let dir = TempDir::new("private-new");
+        let root = dir.path().join("data");
+        let store = ProfileStore::new(&root).unwrap();
+        store.create("Ann").unwrap();
+        for path in [&root, &root.join("profiles"), &root.join("profiles/Ann")] {
+            assert_eq!(mode(path), 0o700, "{}", path.display());
+        }
+    }
+
+    /// Folders from before are tightened at start; what other users could not do anyway, and
+    /// folders that are not a profile, stay as they are.
+    #[cfg(unix)]
+    #[test]
+    fn existing_folders_are_tightened_at_start() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("private-old");
+        let root = dir.path().join("data");
+        let elsewhere = dir.path().join("elsewhere");
+        let profiles = root.join("profiles");
+        for (path, bits) in [
+            (&root, 0o755),
+            (&profiles, 0o775),
+            (&profiles.join("Ann"), 0o755),
+            (&profiles.join("Bob"), 0o500),
+            (&elsewhere, 0o755),
+        ] {
+            fs::create_dir_all(path).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+            if path != &profiles && path != &root {
+                fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
+            }
+        }
+        std::os::unix::fs::symlink(&elsewhere, profiles.join("Link")).unwrap();
+        for (path, bits) in [(&profiles, 0o775), (&root, 0o755)] {
+            fs::set_permissions(path, fs::Permissions::from_mode(bits)).unwrap();
+        }
+
+        ProfileStore::new(&root).unwrap();
+        assert_eq!(mode(&root), 0o700);
+        assert_eq!(mode(&profiles), 0o700);
+        assert_eq!(mode(&profiles.join("Ann")), 0o700);
+        assert_eq!(mode(&profiles.join("Bob")), 0o500);
+        assert_eq!(mode(&elsewhere), 0o755, "a link is not followed");
     }
 
     fn names(store: &ProfileStore) -> Vec<String> {
