@@ -8,6 +8,7 @@ use crate::ids::{CardId, NotetypeId};
 use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::scheduler::answering::CardAnswer;
+use crate::scheduler::queue::StudyScope;
 use crate::scheduler::states::{CardState, Rating, SchedulingStates};
 use crate::time::FixedClock;
 
@@ -580,4 +581,57 @@ fn due_order_mixes_learning_and_review_like_anki() {
     // card is overdue by a minute (before now), the review is due today (= now), the new card
     // (position 7) sorts days ahead.
     assert_eq!(ids, vec![f.learn.id, f.review.id, f.new.id]);
+}
+
+/// OPTIONS-WINDOW-a: what the app reads around two of its paths, from a real collection. The UI
+/// test (`app/src/app-frame/options-window-core.test.tsx`) plays this file back as its backend, so
+/// it runs on core's answers, not on the mock's. If core's answers change, this fails and prints
+/// the new file.
+#[test]
+fn the_app_fixture_is_cores_own_answers() {
+    let mut col = col();
+    let home = col.add_deck("Home").unwrap().output;
+    let first = add_card(&mut col, home, CardType::New, CardQueue::New, 1, "a");
+    let second = add_card(&mut col, home, CardType::New, CardQueue::New, 2, "a");
+    col.set_current_deck(home).unwrap();
+    let queue = |col: &mut Collection| {
+        col.get_queued_cards_in(StudyScope::CurrentDeck, 3, false)
+            .unwrap()
+    };
+    // The default preset gives 20 new cards a day: leave room for one, then study it.
+    col.custom_study(home, CustomStudyRequest::NewLimitDelta(-19))
+        .unwrap();
+    assert_eq!(queue(&mut col).cards[0].card.id, first.id);
+    answer(&mut col, first.id, Rating::Easy);
+    let at_limit = queue(&mut col);
+    assert!(at_limit.cards.is_empty(), "today's limit is reached");
+    let defaults = col.custom_study_defaults(home).unwrap();
+    let normal_deck = col.get_deck(home).unwrap().unwrap();
+
+    col.custom_study(home, CustomStudyRequest::NewLimitDelta(10))
+        .unwrap();
+    let raised = queue(&mut col);
+    assert_eq!(raised.cards.len(), 1);
+    assert_eq!(raised.cards[0].card.id, second.id);
+
+    let cram = create(
+        &mut col,
+        "Cram",
+        config("deck:Home", 100, FilteredSearchOrder::Added, true),
+    );
+    let answers = serde_json::json!({
+        "normalDeck": normal_deck,
+        "customStudyDefaults": defaults,
+        "queueAtLimit": at_limit,
+        "queueAfterRaise": raised,
+        "filteredDeck": col.get_deck(cram).unwrap().unwrap(),
+        "filteredForUpdate": col.get_or_create_filtered_deck(cram).unwrap(),
+    });
+    let committed: serde_json::Value =
+        serde_json::from_str(include_str!("app_fixture.json")).unwrap();
+    assert!(
+        committed == answers,
+        "app_fixture.json is stale; core now answers:\n{}",
+        serde_json::to_string_pretty(&answers).unwrap()
+    );
 }
