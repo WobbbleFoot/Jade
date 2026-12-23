@@ -3,8 +3,9 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
+import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
-import { commands } from "../../ipc/bindings";
+import { type AppErrorKind, commands } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { leaving, wouldLose } from "../../platform/leave";
 import { type FakeWindow, fakeWindow } from "../../platform/test-window";
@@ -31,14 +32,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Saves wait for `finish(worked)`. */
-function world() {
+/** Saves wait for `finish(worked)`; one that didn't is refused with `kind`. */
+function world(kind: AppErrorKind = "Db") {
   const waiting: ((worked: boolean) => void)[] = [];
   const notesUpdate = vi.fn<BrowserApi["notesUpdate"]>(async (...args) => {
     const worked = await new Promise<boolean>((resolve) => waiting.push(resolve));
     return worked
       ? commands.notesUpdate(...args)
-      : { status: "error", error: { kind: "Db", message: "x" } };
+      : { status: "error", error: { kind, message: "x" } };
   });
   renderThemed(
     <InspectorEditor
@@ -118,6 +119,66 @@ describe("the Browse inspector", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(win.closed).toBe(true);
     });
+  });
+
+  it("the retry of a failed save counts as a save: no question before it answered, none if it worked", async () => {
+    const w = world();
+    await type("mine");
+    await held();
+    // The autosave, 600 ms later, fails.
+    await waitFor(() => {
+      expect(w.notesUpdate).toHaveBeenCalledOnce();
+    });
+    await w.finish(false);
+    await screen.findByText(/couldn’t be saved/);
+    await closeWindow();
+    expect(w.notesUpdate).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(win.closed).toBe(false);
+    await w.finish(true);
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("a half-typed tag is saved before the window closes", async () => {
+    const w = world();
+    await userEvent.type(
+      await screen.findByRole("combobox", { name: "Tags" }, { timeout: 10_000 }),
+      "verb",
+    );
+    await held();
+    await closeWindow();
+    expect(w.notesUpdate).toHaveBeenCalledOnce();
+    expect(w.notesUpdate.mock.calls[0]?.[0].tags).toContain("verb");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await w.finish(true);
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+  });
+
+  it("an edit core can't take keeps the window open, so its message is seen, and ends the quit", async () => {
+    const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
+    const show = vi.spyOn(toast, "show");
+    const w = world("Conflict");
+    await type("mine");
+    await held();
+    await closeWindow();
+    await w.finish(false);
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "browser-inspector-save-lost" }),
+    );
+    expect(cancelQuit).toHaveBeenCalledOnce();
+    expect(win.closed).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // Nothing is unsaved any more: the next close goes through.
+    await waitFor(() => {
+      expect(win.listeners).toBe(0);
+    });
+    await closeWindow();
+    expect(win.closed).toBe(true);
   });
 
   it("another screen waits for the save too", async () => {

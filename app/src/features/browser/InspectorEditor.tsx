@@ -22,7 +22,7 @@ import { getFieldHtml, parseFieldHtml } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
 import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
-import { useLeaveGuard } from "../../platform/leave";
+import { commitField, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
 import { selectionIds } from "./bulk";
@@ -239,6 +239,9 @@ function Form({
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
   const [status, setStatus] = useState<Status>("idle");
+  /** A save is on its way. `status` still says "failed" while a failed one is tried again. */
+  const [writing, setWriting] = useState(false);
+  const [tagDraft, setTagDraft] = useState(false);
   /** The latest values, for handlers that run in the same event as a change. */
   const latest = useRef<Content>({ fields, tags });
   /** What core has: the note as loaded, then each landed save. */
@@ -296,12 +299,14 @@ function Form({
       return "none";
     }
     setStatus((s) => (s === "failed" ? s : "saving"));
+    setWriting(true);
     const r = await api
       .notesUpdate(
         { ...initial.note, fields: value.fields, tags: value.tags },
         initial.notetype.fields.map((f) => f.name),
       )
       .catch(() => null);
+    setWriting(false);
     const kind = r?.status === "error" ? r.error.kind : null;
     if (kind === "NotFound" || kind === "InvalidInput" || kind === "Conflict") {
       // It can never land (the note is gone, or its note type or field layout changed
@@ -326,6 +331,8 @@ function Form({
     autosave.discard();
     warnLost();
     setStatus("idle");
+    // Whoever wanted to leave stays, to see what became of the edit.
+    stay.current();
     lock(true);
     void host.current.onReload(true);
   };
@@ -347,11 +354,19 @@ function Form({
     };
   }, [controlRef, autosave]);
   const dirty = status === "pending" || status === "saving" || status === "failed";
-  // Another screen, closing the window and Quit wait for the save; only a failed one asks.
-  const leave = useLeaveGuard(status === "failed", {
-    busy: status === "pending" || status === "saving",
-    saveNow: () => void autosave.saveNow(),
+  // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
+  // only one that failed asks. A half-typed tag is saved with the rest.
+  const leave = useLeaveGuard(status === "failed" || tagDraft, {
+    busy: status === "pending" || status === "saving" || writing,
+    saveNow: () => {
+      commitField();
+      void autosave.saveNow();
+    },
     onDiscard: autosave.discard,
+  });
+  const stay = useRef(leave.keep);
+  useEffect(() => {
+    stay.current = leave.keep;
   });
   useEffect(() => {
     host.current.onDirty(dirty);
@@ -437,6 +452,7 @@ function Form({
           onTagsChange={(t) => {
             edit({ tags: t });
           }}
+          onTagDraftChange={setTagDraft}
           allTags={initial.tags}
           mediaApi={api}
         />

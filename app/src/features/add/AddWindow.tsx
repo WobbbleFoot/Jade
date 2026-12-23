@@ -20,7 +20,7 @@ import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { currentWindowKind, openBrowseOn } from "../../platform";
-import { leaving, useLeaveGuard } from "../../platform/leave";
+import { commitField, leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
@@ -28,7 +28,6 @@ import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
 import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
 import { type AddApi, defaultApi, duplicatesSearch, typed, useAddNote } from "./api";
-import { type HeldKeys, holdKeys } from "./held-keys";
 import { STRINGS } from "./strings";
 
 const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
@@ -129,12 +128,6 @@ export interface AddWindowProps {
   onShowDuplicates?: (search: string) => void;
 }
 
-/** What is typed while a note is being added, and the field it goes to once the note is in. */
-interface Held {
-  keys: HeldKeys;
-  field?: number;
-}
-
 const showInBrowse = (search: string) => {
   openBrowseOn(search).catch(() => {
     toast.show({ title: STRINGS.browseFailed, kind: "error" });
@@ -195,19 +188,6 @@ export function AddWindow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.layoutRevision]);
 
-  const held = useRef<Held | null>(null);
-  /** Counts the adds that ended, whatever came of them. */
-  const [ended, setEnded] = useState(0);
-  // After the effects that show the next note's fields, or the changed ones.
-  useEffect(() => {
-    const now = held.current;
-    const root = fieldsRef.current;
-    held.current = null;
-    if (now?.field !== undefined && root) focusFieldBox(root, now.field);
-    now?.keys.release();
-  }, [ended]);
-  useEffect(() => () => held.current?.keys.drop(), []);
-
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
   // Closing the window (or quitting) with a note that isn't added yet asks first.
   const leave = useLeaveGuard(
@@ -242,17 +222,7 @@ export function AddWindow({
   };
 
   const add = async () => {
-    const root = fieldsRef.current;
-    if (occlusion || held.current || !root) return;
-    const hold: Held = { keys: holdKeys(root) };
-    held.current = hold;
-    try {
-      await addNote(hold);
-    } finally {
-      setEnded((n) => n + 1);
-    }
-  };
-  const addNote = async (hold: Held) => {
+    if (occlusion) return;
     const sticky = a.draft?.sticky ?? [];
     const r = await a.add();
     if (!r) return;
@@ -291,13 +261,11 @@ export function AddWindow({
         { kind: "success" },
       );
     }
+    // A half-typed tag would go with the old fields: it becomes one of the next note's.
+    commitField();
     // Focus returns to the first non-sticky field (DESIGN_SYSTEM §5.4).
-    const next = Math.max(
-      sticky.findIndex((s) => !s),
-      0,
-    );
-    hold.field = next;
-    setFocusField(next);
+    const next = sticky.findIndex((s) => !s);
+    setFocusField(next < 0 ? 0 : next);
     setGeneration((g) => g + 1);
   };
 

@@ -14,7 +14,7 @@ permissions = ["allow-app-take-deep-links", "allow-menu-set-undo-labels", "allow
 
 [[set]]
 identifier = "cmds-quit"
-description = "The windows that ask before unsaved work is lost (main, Add, Note Types, Deck Options): drop a quit when the user keeps editing."
+description = "The windows that ask before unsaved work is lost (main, Add, Note Types, Deck Options, Browse): drop a quit when the user keeps editing."
 permissions = ["allow-windows-cancel-quit"]
 
 [[set]]

@@ -11,7 +11,7 @@
  * again. Nothing holds that request, so the window closes by itself. A page with nothing to lose
  * doesn't listen at all, so its window closes even if the page hangs. A page with `commitsOnBlur`
  * always listens: if it hangs, its first close is held, and the shell closes the window at a later
- * one (shell/close.rs watches the closes of Deck Options, Add and Note Types).
+ * one (shell/close.rs watches the closes of Deck Options, Add, Note Types and Browse).
  *
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`). So is it when the page goes while a close

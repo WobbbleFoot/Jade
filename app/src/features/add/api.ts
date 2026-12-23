@@ -262,6 +262,26 @@ export interface Draft {
 export const typed = (draft: Draft): boolean =>
   draft.note.fields.some((text, i) => text !== (draft.started[i] ?? ""));
 
+/**
+ * What was typed in a field since its note was sent: the text after the sent one, or the whole
+ * field when that text itself was changed. Null when nothing was.
+ */
+const typedSince = (sent: string, now: string): string | null =>
+  now === sent ? null : now.startsWith(sent) ? now.slice(sent.length) : now;
+
+/** `next`, the draft after `sent`, with what was typed on screen (`now`) while `sent` was added. */
+function withTypedSince(next: Draft, sent: Draft, now: Draft): Draft {
+  const fields = next.notetype.fields.map((f, i) => {
+    const own = next.note.fields[i] ?? "";
+    const at = sent.notetype.fields.findIndex((x) => x.name === f.name);
+    const text = now.note.fields[at] ?? "";
+    // A pinned field starts with its text, so it goes on from there.
+    if (next.sticky[i] && own === sent.note.fields[at]) return text;
+    return typedSince(sent.note.fields[at] ?? "", text) ?? own;
+  });
+  return { ...next, note: { ...next.note, fields } };
+}
+
 /** A field of a note type: its stable id (null for old note types), name and pin. */
 export interface FieldSlot {
   id: string | null;
@@ -374,6 +394,13 @@ function toOtherType(draft: Draft, to: readonly FilledField[]) {
   };
 }
 
+/** The next note on the fields of `sent`, without asking core: pinned text stays. */
+function blankAfter(sent: Draft): Draft {
+  const fields = sent.note.fields.map((text, i) => (sent.sticky[i] ? text : ""));
+  // Core gives a note without a guid a new one as it adds it.
+  return { ...sent, note: { ...sent.note, id: 0, guid: "", fields }, started: fields };
+}
+
 /** A call that threw, as the error result the callers already handle. */
 const thrown = (e: unknown): { status: "error"; error: AppError } => ({
   status: "error",
@@ -461,8 +488,9 @@ export function useAddNote(api: AddApi) {
 
   /**
    * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
-   * its text too when it is of another note type. Nothing changes if `drop` says so once it has
-   * loaded, or when it can't be read: then the error is returned.
+   * its text too when it is of another note type. After an add `keep` is the note that was sent:
+   * what was typed since goes along. Nothing changes if `drop` says so once it has loaded, or when
+   * it can't be read: then the error is returned.
    */
   const start = async (
     notetypeId: NotetypeId,
@@ -522,8 +550,10 @@ export function useAddNote(api: AddApi) {
       started,
     };
     setDraftError(null);
-    setDraft(next);
-    runCheck(next.note, 0);
+    const shown =
+      keep && from && from.notetype.id === notetypeId ? withTypedSince(next, keep, from) : next;
+    setDraft(shown);
+    runCheck(shown.note, 0);
     return null;
   };
 
@@ -617,7 +647,8 @@ export function useAddNote(api: AddApi) {
     runCheck(note);
   };
   const setTags = (tags: string[]) => {
-    if (draft) setDraft({ ...draft, note: { ...draft.note, tags } });
+    // On the draft as it is by then: leaving the tag field can commit a tag as the next note starts.
+    setDraft((d) => d && { ...d, note: { ...d.note, tags } });
   };
   const setDeck = (deckId: DeckId) => {
     if (draft) setDraft({ ...draft, deckId });
@@ -671,7 +702,14 @@ export function useAddNote(api: AddApi) {
       remember(draft);
       // Stored: when the next note can't load, the window says so and this add still succeeded.
       const error = await start(draft.notetype.id, draft);
-      if (error) showDraftError(error);
+      if (error) {
+        // Only what was typed since is still to be added: that stays, on the fields it is in.
+        const now = latestDraft.current;
+        const blank = blankAfter(draft);
+        const next = now && withTypedSince(blank, draft, now);
+        if (next && typed(next)) setDraft({ ...next, note: { ...next.note, tags: now.note.tags } });
+        else showDraftError(error);
+      }
       return r;
     } finally {
       // Not before the next note: the added text is still on screen, and could be added twice.
