@@ -181,8 +181,9 @@ export class StudySession {
   /** Ends the wait for the next card's paint early: the user acted again (reveal, answer). */
   private hurryPaint: (() => void) | null = null;
   /**
-   * The not-at-top backstop restarts once per refusal streak: a second refusal before any answer
-   * succeeds shows the error. A successful answer or the user's `start()` re-arms it.
+   * The backstop for a refused answer (not at the top, or a `Conflict`) restarts once per refusal
+   * streak: a second refusal before any answer succeeds shows the error. A successful answer or
+   * the user's `start()` re-arms it.
    */
   private backstopArmed = true;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
@@ -443,10 +444,11 @@ export class StudySession {
             history: this.snapshot.history.slice(0, kept),
             lastRating: saved ? rating : null,
           });
-        if (notAtTop(error)) {
+        if (notAtTop(error) || appErrorOf(error)?.kind === "Conflict") {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
-          // after `reconcile` last read them (so its `answerable` flag was stale): nothing was
-          // written, so re-read from the head.
+          // after `reconcile` last read them (so its `answerable` flag was stale), or the card
+          // changed and `send` could not grade it as it is now: nothing was written, so re-read
+          // from the head.
           if (this.backstopArmed) {
             this.backstopArmed = false;
             return this.restart();
@@ -461,8 +463,8 @@ export class StudySession {
   /**
    * Writes the answer. Options saved after the card was read change its states, and the core then
    * refuses the old ones (`Conflict`) with nothing written: the same grade goes out once more with
-   * the states the card has now. Not when the card was answered elsewhere (its reps differ): that
-   * would grade it twice.
+   * the states the card has now. Not when the card was answered elsewhere (its reps differ), which
+   * would grade it twice, or can't be answered now: the caller restarts from the head.
    */
   private async send(answer: CardAnswer, queued: QueuedCard): Promise<AnswerResult | undefined> {
     try {

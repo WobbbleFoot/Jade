@@ -1,6 +1,7 @@
 // STUDY-OPTIONS-LIVE: another window saves deck options (or undoes a change) while a session runs.
 // The shown card gets its new states where it is, and no grade is lost or given twice.
-import type { QueuedCards } from "../../ipc/bindings";
+import type { QueuedCard, QueuedCards } from "../../ipc/bindings";
+import { CommandError } from "../../ipc/queries";
 import { StudySession } from "./session";
 import { fakeApi, fakeCard, withDeckOptions } from "./test-fixtures";
 
@@ -227,7 +228,7 @@ describe("StudySession: an answer with states from before the options were saved
     expect(t.snap().history).toHaveLength(1);
   });
 
-  it("is not sent again when the card was answered elsewhere", async () => {
+  it("is not sent again when the card was answered elsewhere: the session restarts from the head", async () => {
     const t = await setup();
     t.save(20);
     const [head] = t.queue;
@@ -236,7 +237,49 @@ describe("StudySession: an answer with states from before the options were saved
     await settle();
     expect(t.sent).toHaveLength(1);
     expect(t.answers).toHaveLength(0);
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().current?.queued.card.id).toBe(1);
+    expect(t.goodDays()).toBe(20);
+    expect(t.snap().history).toHaveLength(0);
+    expect(t.snap().lastRating).toBeNull();
+  });
+
+  it.each([
+    ["another card is ahead of it", (q: QueuedCard[]) => q.unshift(fakeCard(9, "new")), 9],
+    ["it left the queue", (q: QueuedCard[]) => q.shift(), 2],
+  ])("is not sent again when %s: the session restarts from the head", async (_, change, head) => {
+    const t = await setup();
+    t.save(20);
+    change(t.queue);
+    t.good();
+    await settle();
+    expect(t.sent).toHaveLength(1);
+    expect(t.answers).toHaveLength(0);
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().current?.queued.card.id).toBe(head);
+    expect(t.snap().history).toHaveLength(0);
+  });
+
+  it("a card that conflicts forever: one restart, then the error, no loop", async () => {
+    const t = await setup();
+    const answer = vi.fn(() =>
+      Promise.reject(new CommandError({ kind: "Conflict", message: "card 1 was modified" })),
+    );
+    t.api.answer = answer;
+    t.good();
+    await settle();
+    // Sent, sent once more with the states read again, then the restart.
+    expect(answer).toHaveBeenCalledTimes(2);
+    expect(t.snap().phase).toBe("question");
+    expect(t.snap().current?.queued.card.id).toBe(1);
+    t.good();
+    await settle();
+    expect(answer).toHaveBeenCalledTimes(4);
     expect(t.snap().phase).toBe("error");
+    const reads = t.calls.queuedCards;
+    await settle();
+    expect(answer).toHaveBeenCalledTimes(4);
+    expect(t.calls.queuedCards).toBe(reads);
     expect(t.snap().history).toHaveLength(0);
   });
 });
