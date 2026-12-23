@@ -216,11 +216,12 @@ const ATTACKS: [name: string, attack: () => void, focus: "box" | "card" | "app"]
     "box",
   ],
   [
-    "every key says it is Ctrl+B, which opens Browse even from the box",
+    "every key says it is Mod+B, which opens Browse even from the box",
     () => {
       Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "b" });
       Object.defineProperty(KeyboardEvent.prototype, "code", { get: () => "KeyB" });
-      Object.defineProperty(KeyboardEvent.prototype, "ctrlKey", { get: () => true });
+      const mod = navigator.userAgent.includes("Mac") ? "metaKey" : "ctrlKey";
+      Object.defineProperty(KeyboardEvent.prototype, mod, { get: () => true });
     },
     "box",
   ],
@@ -360,7 +361,7 @@ test.describe("a hostile card", () => {
 test("a hostile card can't turn a harmless key into a flag", async ({ page }) => {
   await openTyping(page);
   await expectReady(page);
-  // Outside the box, where the card's keys go to the reviewer and Ctrl+1 sets the red flag.
+  // Outside the box, where the card's keys go to the reviewer and Mod+1 sets the red flag.
   await frame(page).getByText("And what do we do now?").click();
   const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
   const card = await handle.contentFrame();
@@ -368,14 +369,16 @@ test("a hostile card can't turn a harmless key into a flag", async ({ page }) =>
   await card.evaluate(() => {
     Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "1" });
     Object.defineProperty(KeyboardEvent.prototype, "code", { get: () => "Digit1" });
-    Object.defineProperty(KeyboardEvent.prototype, "ctrlKey", { get: () => true });
+    const mod = navigator.userAgent.includes("Mac") ? "metaKey" : "ctrlKey";
+    Object.defineProperty(KeyboardEvent.prototype, mod, { get: () => true });
   });
   await page.keyboard.press("x");
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
-  await expect(page.getByText(/^Flagged/)).toHaveCount(0);
+  // Counted once: a retrying check would only wait for the toast to go.
+  expect(await page.getByText(/^Flagged/).count()).toBe(0);
   await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
   // The same place takes the user's own chord, so the line above is no empty check.
-  await page.keyboard.press("Control+1");
+  await page.keyboard.press(`${await modKey(page)}+1`);
   await expect(page.getByText("Flagged red").first()).toBeVisible();
 });
 
