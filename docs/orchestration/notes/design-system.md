@@ -268,6 +268,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Build (2026-12-23): findings 59, 62, 63, 64. A click-suppress flag after a drag must be cleared on the next press (and on Enter/Space for a real `<button>`): when a drag ends on another element neither one gets a click.
 - `useVirtualRows` listens to the element its `scrollRef` holds at mount: never unmount that element while the hook lives.
 - `SearchField`: text that differs from the field's own last text came from the owner; it resets the last query sent and cancels a pending one. So an owner that rewrites typed text in `onValueChange` must run its own search.
-- Browse's sidebar selection is derived (row + the search it made === the field's text), not kept by the Sidebar.
+- Browse's sidebar selection is derived (row + its own search === the field's text), not kept by the Sidebar. A combined search (Alt/Ctrl-click) selects no row, or the next plain click on that row is dropped.
 - Red/green under a shared queue: keep the unfixed and the fixed files in `.claude/tmp/{orig,fix}` and let one script swap them inside one slot (with a lock between the vitest and the Playwright script). WebKit for one spec: a scratch config in `.claude/tmp` that spreads the repo's config.
 - Mock: `is:suspended` matches nothing and `__50k__` gives 50 000 cards; wait for the count before the next click, or the 150 ms search delay races it.

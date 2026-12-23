@@ -366,7 +366,7 @@ export function Browser({
     t.apply({ ...t.query, text: next });
   };
 
-  /** The sidebar row clicked last and the search it made; the row is selected while that is the text. */
+  /** The sidebar row searched for on its own and that search; the row is selected while that is the text. */
   const [sidebarPick, setSidebarPick] = useState<{ id: string; text: string } | null>(null);
   const onSidebarSelect = async (id: string) => {
     const term = termOf(id);
@@ -375,7 +375,7 @@ export function Browser({
     const terms = combine === "replace" || text.trim() === "" ? [term] : [{ text }, term];
     const r = await buildSearch(api, terms, combine === "or" ? "or" : "and");
     if (r.status !== "ok") return;
-    setSidebarPick({ id, text: r.data });
+    setSidebarPick(terms.length === 1 ? { id, text: r.data } : null);
     runText(r.data);
   };
 

@@ -197,6 +197,42 @@ describe("Browser", { timeout: 20_000 }, () => {
     expect(flag).toHaveAttribute("aria-selected", "false");
   });
 
+  it.each([
+    ["Alt-click (AND)", { altKey: true }],
+    ["Ctrl-click (OR)", { ctrlKey: true }],
+  ])("a plain click after %s on the same row searches for the row alone", async (_, modifier) => {
+    const search = vi.fn(commands.browserSearchPage);
+    renderThemed(<Browser api={withApi({ browserSearchPage: search })} />);
+    const box = await screen.findByRole("combobox", { name: "Search cards" });
+    const flag = await screen.findByRole("treeitem", { name: "Red" });
+    await userEvent.click(flag);
+    await waitFor(() => {
+      expect(box).not.toHaveValue("");
+    });
+    const alone = (box as HTMLInputElement).value;
+    await userEvent.clear(box);
+    await userEvent.type(box, "dog");
+
+    fireEvent.pointerDown(flag, modifier);
+    fireEvent.click(flag, modifier);
+    await waitFor(() => {
+      expect((box as HTMLInputElement).value).toMatch(/dog.+flag/);
+    });
+    const combined = (box as HTMLInputElement).value;
+    await waitFor(() => {
+      expect(search).toHaveBeenLastCalledWith(combined, "cards", "sortField", false, 0, 100);
+    });
+    // The field holds more than the row's own search, so the row isn't shown as selected.
+    expect.soft(flag).toHaveAttribute("aria-selected", "false");
+
+    await userEvent.click(flag);
+    await waitFor(() => {
+      expect(box).toHaveValue(alone);
+    });
+    expect(search).toHaveBeenLastCalledWith(alone, "cards", "sortField", false, 0, 100);
+    expect(flag).toHaveAttribute("aria-selected", "true");
+  });
+
   it("sorts through core when a header is clicked", async () => {
     const search = vi.fn(commands.browserSearchPage);
     renderThemed(<Browser api={withApi({ browserSearchPage: search })} />);
