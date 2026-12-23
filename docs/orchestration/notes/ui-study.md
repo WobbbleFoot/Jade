@@ -205,3 +205,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `page.addInitScript` runs in the sandboxed card frame too: a deterministic way to hold the reveal fade at 60 ms (patch `Element.prototype.animate`: pause, set `currentTime`).
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
+
+## IO-PARITY
+
+- Stored occlusion shapes: ANKI_ANALYSIS §19. Drawing is unit-tested with a recording 2D context (`image-occlusion.drawing.test.ts`); pixels in `card-media.security.spec.ts` (Chromium and WebKit, shipped CSP).
+- Reference app for fixtures: `<main checkout>/.claude/tmp/anki-26.09.4/python tools/parity/gen_io_package.py <out> shapes`. After a wanted rendering change, run the io_tests with `JADE_EXPORT_DIR` and copy `io_shapes_cards.json`.
+- The brand gate also reads comments in `app/src` (tests exempt): write "the reference app".
+- `slot.sh rust` mounts the worktree at a fixed path: no absolute `cd` in a script run through it.
