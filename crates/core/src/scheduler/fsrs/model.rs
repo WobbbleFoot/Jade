@@ -79,15 +79,21 @@ impl Fsrs {
         Ok(Self { w, inner })
     }
 
-    /// Anki's `fsrs_params()`: the newest non-empty parameter set of the preset.
+    /// Anki's `fsrs_params()`: the newest non-empty parameter set of the preset; empty = defaults.
+    ///
+    /// A set the model refuses (a wrong count, as a damaged package can bring) is passed over.
+    /// Anki shows an error for each card of such a preset; here it would also stop the recompute
+    /// of every other card.
     pub(crate) fn preset_params(config: &DeckConfigInner) -> &[f32] {
-        if !config.fsrs_params_6.is_empty() {
-            &config.fsrs_params_6
-        } else if !config.fsrs_params_5.is_empty() {
-            &config.fsrs_params_5
-        } else {
-            &config.fsrs_params_4
-        }
+        [
+            &config.fsrs_params_6,
+            &config.fsrs_params_5,
+            &config.fsrs_params_4,
+        ]
+        .into_iter()
+        .map(Vec::as_slice)
+        .find(|p| !p.is_empty() && fsrs::check_and_fill_parameters(p).is_ok())
+        .unwrap_or_default()
     }
 
     /// Anki's `fsrs_allow_short_term` (scheduler/answering/mod.rs:523-534): the default
