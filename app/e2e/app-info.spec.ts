@@ -29,3 +29,26 @@ test("mock latency doesn't block the frame, and the palette has no About page", 
   await input.fill(`about ${APP_NAME.toLowerCase()}`);
   await expect(page.getByRole("option", { name: /About/ })).toHaveCount(0);
 });
+
+test("a file opened from outside opens the Import sheet at launch, the next one after it", async ({
+  page,
+}) => {
+  const link = (file: string) => `jade://import?file=${encodeURIComponent(file)}`;
+  await page.goto(`/?deepLink=${encodeURIComponent(link("/home/user/French.apkg"))}`);
+  const sheet = page.getByRole("dialog", { name: "Import" });
+  await expect(sheet.getByText("French.apkg")).toBeVisible();
+  // While running, the shell's `deep_link` event: a file behind the open sheet waits for it.
+  await page.evaluate(async (url) => {
+    const w = window as unknown as {
+      __TAURI_INTERNALS__: { invoke: (cmd: string, args: unknown) => Promise<unknown> };
+    };
+    await w.__TAURI_INTERNALS__.invoke("plugin:event|emit", {
+      event: "deep_link",
+      payload: { url },
+    });
+  }, link("/home/user/backup.colpkg"));
+  await expect(page.getByText("Close Import to open backup.colpkg.").first()).toBeVisible();
+  await sheet.getByRole("button", { name: "Cancel" }).click();
+  await expect(sheet.getByText("backup.colpkg")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: /^Replace/ })).toBeVisible();
+});

@@ -1,6 +1,7 @@
 /**
  * Installs the mock backend (`VITE_IPC=mock`): base handlers + feature scenarios over one store.
- * Dataset via `?dataset=empty|typical` (default typical); latency via `?latency=<ms>`.
+ * Dataset via `?dataset=empty|typical` (default typical); latency via `?latency=<ms>`;
+ * links queued before launch via `?deepLink=<url>` (repeatable; DEEPLINK-WIRE).
  */
 import { type MockCommandHandlers, mockCommands } from "../bindings";
 import { baseHandlers, createStore, type MockStore } from "./base";
@@ -40,6 +41,7 @@ export function installMockIpc(search = window.location.search): MockStore {
   const dataset: DatasetName = params.get("dataset") === "empty" ? "empty" : "typical";
   const latency = Number(params.get("latency") ?? "0");
   const { store, handlers } = buildMockHandlers(dataset);
+  store.deepLinks.push(...params.getAll("deepLink"));
   mockCommands(withLatency(handlers, Number.isFinite(latency) ? latency : 0));
   return store;
 }

@@ -13,7 +13,7 @@ import {
   type OpChanges,
 } from "../../ipc/bindings";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
-import type { MockStore } from "../../ipc/mock/base";
+import { changes, type MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
 import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
@@ -370,7 +370,7 @@ describe("Deck overview", () => {
   });
 
   it("unburies and offers Undo", async () => {
-    const unbury = vi.fn(() => ok({ output: 4, changes: {} as never, op: "unbury" as const }));
+    const unbury = vi.fn(() => ok({ output: 4, changes: changes("cards"), op: "unbury" as const }));
     const { user } = setup(1, {
       api: doneApi(info({ haveSchedBuried: true }), { schedulerUnburyDeck: unbury }),
     });
@@ -378,6 +378,13 @@ describe("Deck overview", () => {
     expect(unbury).toHaveBeenCalledWith(1, "all");
     expect((await screen.findAllByText("Unburied 4 cards")).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
+
+  it("offers no Undo when there was nothing to unbury (UNDO-RIGHT)", async () => {
+    const { user } = setup(1, { api: doneApi(info({ haveSchedBuried: true })) });
+    await user.click(await screen.findByRole("button", { name: "Unbury cards" }));
+    expect((await screen.findAllByText("Unburied 0 cards")).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("shows an error with retry", async () => {
@@ -517,7 +524,7 @@ describe("Deck overview", () => {
 });
 
 describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
-  const op = <T,>(output: T, name: Op) => ok({ output, changes: {} as never, op: name });
+  const op = <T,>(output: T, name: Op) => ok({ output, changes: changes("cards"), op: name });
 
   /** The real mock backend, with a spy on the deck tree so each (re)load can be counted. */
   function trackedApi(filteredId: number | null) {
@@ -596,6 +603,21 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
     await waitFor(() => {
       expect(studyDeckTree.mock.calls.length).toBeGreaterThan(afterEmpty);
     });
+  });
+
+  it("Empty on a deck with no cards offers no Undo: it would undo the change before (UNDO-RIGHT)", async () => {
+    const deck = dueDeck();
+    store.cards = store.cards.filter((c) => c.deckId !== deck.id);
+    await commands.configSetJson("earlier", 1);
+    const { api, studyDeckTree } = trackedApi(deck.id);
+    const { user } = setup(deck.id, { api });
+    await loaded(studyDeckTree);
+    await user.click(screen.getByRole("button", { name: "Empty" }));
+    expect(
+      (await screen.findAllByText("Filtered deck emptied; cards returned home")).length,
+    ).toBeGreaterThan(0);
+    expect(store.undo).toEqual(["updateConfig"]);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("Edit filtered deck… opens the filtered-deck sheet for this deck", async () => {
@@ -1002,7 +1024,8 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     let fail = false;
     let calls = 0;
     const base = doneApi(info({ haveSchedBuried: true }), {
-      schedulerUnburyDeck: () => ok({ output: 4, changes: {} as never, op: "unbury" as const }),
+      schedulerUnburyDeck: () =>
+        ok({ output: 4, changes: changes("cards"), op: "unbury" as const }),
       // Already current: core reports no changes (r1: the visit's set-current refreshes nothing).
       decksSetCurrent: () =>
         ok({ output: null, changes: NO_CHANGES, op: "setCurrentDeck" as const }),

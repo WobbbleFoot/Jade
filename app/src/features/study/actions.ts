@@ -6,6 +6,7 @@
  */
 import type { CardId, Flag, MenuAction, NoteId, Op } from "../../ipc/bindings";
 import { commands } from "../../ipc/bindings";
+import { canUndo } from "../../ipc/undo-offer";
 import { actionShortcut, MENU_ACTIONS } from "../../platform/catalogue";
 import { matchesShortcut } from "../../platform/shortcuts";
 import type { Platform } from "../../design/theme";
@@ -130,7 +131,7 @@ export interface ActionOutcome {
   message: string;
   /** The queue changed (the reviewer reloads). */
   reload: boolean;
-  /** Offer Undo in the toast. */
+  /** Offer Undo in the toast: the action has an undo entry of its own. */
   undoable: boolean;
 }
 
@@ -172,43 +173,47 @@ export async function runCardAction(
   const flag = FLAG_ACTIONS[action];
   if (flag) {
     const next = nextFlag(flagOf(target.flags), flag);
-    await write(api.schedulerSetFlag([target.cardId], next));
+    const done = await write(api.schedulerSetFlag([target.cardId], next));
     return {
       message: next === "none" ? s.flagCleared : s.flagged(STUDY_STRINGS.flags[next]),
       reload: true,
-      undoable: true,
+      undoable: canUndo(done),
     };
   }
   switch (action) {
-    case "buryCard":
-      await write(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
-      return { message: s.buriedCard, reload: true, undoable: true };
-    case "buryNote":
-      await write(api.schedulerBuryNotes([target.noteId]));
-      return { message: s.buriedNote, reload: true, undoable: true };
-    case "suspendCard":
-      await write(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
-      return { message: s.suspendedCard, reload: true, undoable: true };
+    case "buryCard": {
+      const done = await write(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
+      return { message: s.buriedCard, reload: true, undoable: canUndo(done) };
+    }
+    case "buryNote": {
+      const done = await write(api.schedulerBuryNotes([target.noteId]));
+      return { message: s.buriedNote, reload: true, undoable: canUndo(done) };
+    }
+    case "suspendCard": {
+      const done = await write(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
+      return { message: s.suspendedCard, reload: true, undoable: canUndo(done) };
+    }
     case "suspendNote": {
       const ids = await ok(api.notesCardIds(target.noteId));
-      await write(api.schedulerBuryOrSuspend(ids, "suspend"));
-      return { message: s.suspendedNote, reload: true, undoable: true };
+      const done = await write(api.schedulerBuryOrSuspend(ids, "suspend"));
+      return { message: s.suspendedNote, reload: true, undoable: canUndo(done) };
     }
     case "toggleMark": {
       // Like the reference reviewer (reviewer.py:1106-1121): read has_tag, then add or remove the
       // tag. Reading first means a failed read writes nothing, and the toast names what happened.
       const note = await ok(api.notesGet(target.noteId));
       const wasMarked = note?.tags.some((t) => t.toLowerCase() === MARKED_TAG) ?? false;
-      await write(
+      const done = await write(
         wasMarked
           ? api.browserRemoveTags([target.noteId], MARKED_TAG)
           : api.browserAddTags([target.noteId], MARKED_TAG),
       );
-      return { message: wasMarked ? s.unmarked : s.marked, reload: false, undoable: true };
+      return { message: wasMarked ? s.unmarked : s.marked, reload: false, undoable: canUndo(done) };
     }
-    case "deleteNote":
-      await write(api.notesRemove([target.noteId]));
-      return { message: s.deletedNote, reload: true, undoable: true };
+    case "deleteNote": {
+      const done = await write(api.notesRemove([target.noteId]));
+      return { message: s.deletedNote, reload: true, undoable: canUndo(done) };
+    }
     default:
       return null;
   }

@@ -17,6 +17,7 @@ import { Alert, Sheet } from "../../design/primitives/Dialog";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import { commands, type Note, type NoteId, type Notetype } from "../../ipc/bindings";
+import { toastOp } from "../../ipc/undo-offer";
 import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import { EDIT_STRINGS as S } from "./edit-strings";
@@ -176,17 +177,17 @@ function Form({
       return;
     }
     onSaved?.();
-    toast.show({
-      id: "edit-note",
-      title: S.saved,
-      kind: "success",
-      action: {
+    toastOp(
+      r.data,
+      S.saved,
+      {
         label: S.undo,
-        onAction: () => {
+        onUndo: () => {
           void undo();
         },
       },
-    });
+      { id: "edit-note", kind: "success" },
+    );
     onClose();
   };
 

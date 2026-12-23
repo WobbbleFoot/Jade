@@ -129,7 +129,11 @@ pub fn card_frame_csp_for(form: UrlForm) -> String {
         "frame-src 'none'".to_owned(),
         "object-src 'none'".to_owned(),
         "form-action 'none'".to_owned(),
-        "base-uri 'none'".to_owned(),
+        // The runtime resolves a note's bare file names (`<img src="x.png">`, `[sound:x.mp3]`) with
+        // `<base href=mediaBase>`, so that one origin must be allowed (CARD-MEDIA-BASE). A card can
+        // add a base of its own or change that one, but only to a media URL: relative names still
+        // reach nothing but media files, which it can name in full anyway.
+        format!("base-uri {media}"),
         // P15.03: sandboxed even if the document were navigated to outside the iframe.
         "sandbox allow-scripts".to_owned(),
     ]
@@ -569,6 +573,24 @@ mod tests {
             // P15.03: opaque origin even when loaded as a top-level document; no plugins.
             assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
             assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
+        }
+    }
+
+    /// CARD-MEDIA-BASE: the card runtime sets `<base href=mediaBase>`, so the media origin, and
+    /// nothing else, is an allowed base. The plugin frame and the app set none.
+    #[test]
+    fn only_the_card_frame_may_set_a_base_and_only_to_media() {
+        for (form, base) in [
+            (UrlForm::Scheme, "base-uri jade-media:"),
+            (
+                UrlForm::HttpLocalhost,
+                "base-uri http://jade-media.frame.localhost",
+            ),
+        ] {
+            assert_eq!(directive(&card_frame_csp_for(form), "base-uri"), base);
+            for csp in [plugin_frame_csp_for(form), app_csp_for(form, shipped())] {
+                assert_eq!(directive(&csp, "base-uri"), "base-uri 'none'");
+            }
         }
     }
 

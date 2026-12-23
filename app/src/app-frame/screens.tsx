@@ -379,6 +379,10 @@ export interface OverlayProps {
   cardId?: number | undefined;
   /** Opens Browse on a search and closes the overlay (Card Info's Browse: `cid:<id>`). */
   onBrowse?: ((search: string) => void) | undefined;
+  /** The file the Import sheet starts with, or takes while it has none (DEEPLINK-WIRE). */
+  initialPath?: string | null | undefined;
+  /** The Import sheet can't take a file now: its user is choosing one, or it has one. */
+  onTaken?: ((taken: boolean) => void) | undefined;
 }
 export type OverlayId = "import" | "export" | "cardInfo" | "newFilteredDeck" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;

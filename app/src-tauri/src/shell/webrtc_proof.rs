@@ -38,7 +38,7 @@ fn observe(
 
 /// Opens a hidden window as a plain Tauri app would; `shell` adds the arguments Jade's own
 /// windows carry on Windows.
-fn open_hidden(app: &AppHandle<Wry>, shell: bool) -> Result<(), String> {
+pub(super) fn open_hidden(app: &AppHandle<Wry>, shell: bool) -> Result<(), String> {
     let builder =
         WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).visible(false);
     #[cfg(windows)]
@@ -152,7 +152,7 @@ fn webrtc_is_off_in_a_window_opened_off_the_main_thread() {
 }
 
 /// Files the engine really decodes: a 1x1 GIF and a tenth of a second of silence.
-fn media_bytes() -> [Vec<u8>; 2] {
+pub(super) fn media_bytes() -> [Vec<u8>; 2] {
     let gif =
         b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
     let (rate, samples) = (8000u32, 800u32);
@@ -167,6 +167,20 @@ fn media_bytes() -> [Vec<u8>; 2] {
     [gif.to_vec(), wav]
 }
 
+/// An open profile in `dir` whose media folder holds `files`.
+pub(super) fn profile_with_media(dir: &TempDir, files: &[(&str, Vec<u8>)]) -> AppState {
+    let state = AppState::new(
+        ProfileStore::new(dir.path()).unwrap(),
+        Arc::new(SystemClock),
+    );
+    state.open_on_launch().unwrap();
+    for (name, bytes) in files {
+        let stored = state.with_col_blocking(|col| col.add_media_file(name, bytes));
+        assert_eq!(stored.unwrap(), *name);
+    }
+    state
+}
+
 /// SEC-CARD-PRECONNECT: the page, its IPC (the report itself), the card frame and the card's media
 /// all work with the shell, and no preconnect link opens a connection.
 #[test]
@@ -174,15 +188,8 @@ fn media_bytes() -> [Vec<u8>; 2] {
 fn a_card_loads_its_media_but_preconnects_to_nothing() {
     assert_the_control_shows_it();
     let dir = TempDir::new("webrtc-proof-profile");
-    let state = AppState::new(
-        ProfileStore::new(dir.path()).unwrap(),
-        Arc::new(SystemClock),
-    );
-    state.open_on_launch().unwrap();
-    for (name, bytes) in MEDIA.into_iter().zip(media_bytes()) {
-        let stored = state.with_col_blocking(|col| col.add_media_file(name, &bytes));
-        assert_eq!(stored.unwrap(), name);
-    }
+    let files: Vec<_> = MEDIA.into_iter().zip(media_bytes()).collect();
+    let state = profile_with_media(&dir, &files);
     let builder = crate::shell_builder(Builder::default()).manage(state);
     let seen = observe("shell, card with media", builder, |app| {
         open_hidden(app, true)
