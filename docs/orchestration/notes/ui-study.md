@@ -217,3 +217,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `card-frames.spec.ts` in WebKit loses a probe line under load on main too (4 of 6 runs, 2026-12-22).
 - Playwright's `evaluate` is a user gesture in WebKit, and `postMessage` passes it on: never prove focus or autoplay in WebKit by driving it from `evaluate`. Use the app's own flow.
 - After navigation the focus is on the screen's `h1[tabindex=-1]`, not on body.
+- T1: anything from the card that reveals or moves focus must come on the private key port (`postKey`, trusted events only). Window messages are forgeable: data only. Tests: `connectKeyPort(el).submit(text)`.
+- The undo chip uses `session.lastAnswerStep()` as `onlyStep`; the fixture's n-th answer has step 100 + n.

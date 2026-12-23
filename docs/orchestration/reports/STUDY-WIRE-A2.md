@@ -25,6 +25,11 @@
   - `study/type-answer`: first run 0 of 12, and it found two real bugs: focus was left on the screen's hidden h1, and the WebKit refusal above. After the fixes 12 of 12. The WebKit forced-colours case is now skipped: its pictures were identical to the light ones, since Playwright's WebKit ignores that emulation. NOT rerun after merging f3715a5e and c7b81ebb.
 - **Gallery height (P15.04g regression):** the status `<p>` is absolute and had no positioned parent inside the scroller. Fixed with `relative` on the card area. `study/status-region.spec.ts`: 1219 vs 873 px before, equal after. `study-reviewer-worst` failed in all 3 looks before; all 19 `study-reviewer*` pictures match after, none updated.
 
+## Security round (master, 2026-12-23), on master/BATCH-241
+- **T1, forged submit (medium), fixed.** My plan accepted a forged `typeAnswer` as "can only reveal its own answer". That missed the focus hand-off: a reveal moves focus to Good, so the user's next keys act in the app. `submit` now counts only on the private key port, and the frame sends it only for a trusted ↩. On the window only the text is read. Red first: "a forged submit on a card with a box…" was revealed. The e2e spec has the same attack plus a scripted ↩, in both engines.
+- **T3, the Undo chip, fixed.** `AnswerResult.undoStep` is kept (`session.lastAnswerStep()`), and the chip passes it as `onlyStep`. With something newer done, nothing is undone and the "Something newer was done since" toast shows. An answer with no step undoes nothing. Z and Edit > Undo are unchanged. Red first: the chip had passed `null`.
+- Existing tests changed: `CardFrame.test` "surfaces type-in and links…" expects `("dog", false)` for a window message with `submit: true` (it expected `true`; stricter). `runtime.test` "posts the type-in answer…" expects ↩ on the key channel, not the window (stricter). The A2 tests that press ↩ now do it on the port.
+
 ## Ordinary cards
 Same reveal in the same task, no call, no focus request, the same render payloads. Tests: "an ordinary card reveals at once…" (session), "never for a card without a box…" (Reviewer), "sends an ordinary card exactly what it always did" (CardFrame). The motion and jitter Playwright specs (`study/reveal`, `reviewer`, `card-frames`, `card-fill`) are unchanged and ran in the slot (above): no motion or height change, apart from the WebKit `card-frames` failure that the base has too.
 
@@ -39,7 +44,7 @@ The plan also listed runtime.test.ts:294-306 (links) and CardFrame.test.tsx:192-
 Owner answers applied: A-P11.04 (the 250 ms frame grade gate is untouched).
 Skills loaded: tdd, accessibility-compliance, verification-before-completion.
 1. Designer's message replaces answer 5: strike and underline marks, plus the reference's two `#typeans` rules.
-2. `typeAnswer` counts only from the active slot, on the question side, for a card with a box. A script on such a card can still post one: it can reveal its own answer, never grade.
+2. The box's text is accepted from the window channel, only from the active slot, on the question side, for a card with a box. A script can therefore change the text that is compared. It can't submit it (T1 below).
 3. **Known difference from Anki, after v1 (master):** text a card's own script puts in the box without an `input` event (an on-screen keyboard deck) is not compared; Anki reads the box at reveal.
 4. A comparison that hasn't answered within 2 s (`COMPARE_LIMIT_MS`) counts as failed: the answer shows without it and a late result is dropped (master).
 5. "Type the answer" is an English string in `frame-strings.ts`, like the frame's other labels.
