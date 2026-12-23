@@ -490,7 +490,8 @@ The deck list follows the same option (QUEUE-ORDER): with it on, each deck's rem
 ### 9.3 Sorting
 
 - New cards: gathered by priority (deck order → position, or random by note/card with a day-based salt), then sorted by `new_card_sort_order` (by template index, random, etc.).
-- Reviews: the SQL already orders them by `review_order`.
+- A **filtered deck** has no preset: its new cards are not sorted again, so they keep the order the deck was built in ("filtered decks do not space siblings", `scheduler/queue/builder/mod.rs:241-247`); the other options are the defaults (QUEUE-ORDER).
+- Reviews: the SQL already orders them by `review_order`. **Under FSRS the ease orders sort by difficulty**: "ascending ease" is the highest difficulty first, "descending ease" the lowest first, and a card without a difficulty sorts as SQL NULL (last, then first) (`storage/card/mod.rs:865-876`; QUEUE-ORDER). Interday learning cards use the same order.
 - Intraday learning: sorted by `(reps == 0, due)` — cards attempted before come first, then by due time.
 
 ### 9.4 Mixing
