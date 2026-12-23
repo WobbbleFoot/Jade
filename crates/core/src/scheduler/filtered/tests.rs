@@ -630,3 +630,60 @@ fn new_cards_in_a_filtered_deck_keep_the_chosen_order() {
     );
     assert_eq!(studied(&mut col, filtered), added);
 }
+
+/// QUEUE-ORDER (finding 25): with "apply all parent limits" on, raising a subdeck's limit also
+/// raises its parents' for today (Anki rslib/src/decks/stats.rs:46-69); only the chosen deck
+/// remembers the amount, and other subdecks stay as they were. One undo takes it all back.
+#[test]
+fn custom_study_extends_the_parents_when_their_limits_apply() {
+    let mut col = col();
+    let child = col.add_deck("P::Q::C").unwrap().output;
+    let sibling = col.add_deck("P::Other").unwrap().output;
+    let by_name = |col: &Collection, name: &str| col.get_deck_by_name(name).unwrap().unwrap().id;
+    let (p, q) = (by_name(&col, "P"), by_name(&col, "P::Q"));
+    for i in 0..5 {
+        add_card(&mut col, child, CardType::New, CardQueue::New, i + 1, "a");
+    }
+    // Today's 20 new cards (the default preset's limit) are used up in the whole branch.
+    let day = col.timing_today().unwrap().days_elapsed;
+    col.transact(Op::AnswerCard, |col| {
+        col.update_deck_studied_counts(
+            child,
+            day,
+            crate::decks::StudiedDelta {
+                new: 20,
+                ..Default::default()
+            },
+        )
+    })
+    .unwrap();
+    col.set_bool(crate::config::BoolKey::ApplyAllParentLimits, true)
+        .unwrap();
+    col.set_current_deck(child).unwrap();
+    assert_eq!(col.queue_counts().unwrap().new, 0);
+
+    let counters = |col: &Collection, id: DeckId| {
+        let common = col.get_deck(id).unwrap().unwrap().common;
+        (common.new_studied, common.review_studied)
+    };
+    col.custom_study(child, CustomStudyRequest::NewLimitDelta(3))
+        .unwrap();
+    assert_eq!(col.queue_counts().unwrap().new, 3);
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (17, 0));
+    }
+    assert_eq!(counters(&col, sibling), (0, 0));
+    assert_eq!(col.custom_study_defaults(child).unwrap().extend_new, 3);
+    assert_eq!(col.custom_study_defaults(p).unwrap().extend_new, 10);
+
+    col.custom_study(child, CustomStudyRequest::ReviewLimitDelta(7))
+        .unwrap();
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (17, -7));
+    }
+    col.undo().unwrap();
+    col.undo().unwrap();
+    for id in [child, q, p] {
+        assert_eq!(counters(&col, id), (20, 0));
+    }
+}
