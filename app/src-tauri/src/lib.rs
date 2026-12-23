@@ -165,6 +165,8 @@ pub fn run() {
             // Quit through the main window's close, and the frozen-page backstop
             // (SYNC-ON-CLOSE-P).
             app.manage(shell::close::Watch::default());
+            // The deck each window was opened for (OPTIONS-WINDOW b).
+            app.manage(shell::windows::Targets::default());
             commands::config::resume_pending_fsrs_on_open(app.handle());
             // Linux: let the main window's recorder use the microphone (P12.06).
             shell::media_permission::install(app.handle());

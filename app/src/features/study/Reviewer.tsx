@@ -225,29 +225,25 @@ function useCardProbe(
     const listening = new AbortController();
     const { signal } = listening;
     let frame = 0;
-    let started = false;
     let ended = false;
     const drawnNow = () => shown.current.active === active && shown.current.showing;
+    // The fade's length, for one that ran with no frame gap to time (`probeCard`).
+    const fadeMs = cap / FADE_CAP_FACTOR;
     const finish = (ran: boolean) => {
       if (running.current !== finish) return;
       running.current = null;
       listening.abort();
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-      stop(ran);
+      stop(ran, fadeMs);
     };
-    // The cap: a fade whose events never come must not keep the probe's frame loop going. A fade
-    // that started is timed (its frames were real, only slow); one that never started is not.
+    // The cap: a fade whose events never come must not keep the probe's frame loop going. It counts
+    // all the same: on a page that was never hidden, a fade this late is a stutter the user saw.
     const timer = setTimeout(() => {
-      finish(started && drawnNow());
+      finish(drawnNow());
     }, cap);
     const fadeEvent = (event: Event) =>
       event.target === slot && (event as TransitionEvent).propertyName === "opacity";
-    const onStart = (event: Event) => {
-      if (fadeEvent(event)) started = true;
-    };
-    slot.addEventListener("transitionrun", onStart, { signal });
-    slot.addEventListener("transitionstart", onStart, { signal });
     slot.addEventListener(
       "transitionend",
       (event) => {

@@ -14,7 +14,7 @@ use tauri_specta::Event;
 
 use super::Os;
 use super::actions::{Catalogue, action_from_id, action_id, catalogue};
-use super::windows::{label, open_or_focus, window_for_action};
+use super::windows::{label, open_for, window_for_action};
 use crate::commands::windows::WindowKind;
 use crate::events::{MenuAction, MenuActionEvent};
 use crate::features::Features;
@@ -509,7 +509,7 @@ pub fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, id: &str) {
     let has_main = windows.contains_key(label(WindowKind::Main));
     let result = match route(id, focused, has_main) {
         Route::Emit { window, action } => MenuActionEvent { action }.emit_to(app, window.as_str()),
-        Route::Open(kind) => open_or_focus(app, kind).map(|_| ()),
+        Route::Open(kind) => open_for(app, kind, None).map(|_| ()),
         Route::Shell(ShellItem::Quit) => super::close::request_quit(app).map(|_| ()),
         Route::Shell(ShellItem::CloseWindow) => match focused.and_then(|l| windows.get(l)) {
             Some(window) => window.close(),

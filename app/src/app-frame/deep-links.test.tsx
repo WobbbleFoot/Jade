@@ -35,6 +35,7 @@ beforeAll(async () => {
     import("../features/import/ExportSheet"),
     import("../features/filtered/CustomStudyDialog"),
     import("../features/onboarding/OnboardingHost"),
+    import("../features/filtered/CustomStudyDialog"),
   ]);
 });
 

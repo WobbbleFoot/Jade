@@ -5,11 +5,16 @@
 //! Chrome per platform: macOS overlay title bar with inset traffic lights and the sidebar
 //! material; Windows 11 Mica; Linux opaque native decorations.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use jade_core::ids::DeckId;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_specta::Event;
 
 use super::actions::catalogue;
 use crate::commands::windows::WindowKind;
-use crate::events::MenuAction;
+use crate::events::{MenuAction, WindowTargetChangedEvent};
 
 /// Fixed geometry of a window kind (logical pixels).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,6 +110,64 @@ pub(crate) fn on_loop<R: Runtime, T: Send + 'static>(
     })?;
     // A loop that ends before running the task drops it, and the sender with it: no endless wait.
     rx.recv().map_err(|_| tauri::Error::FailedToReceiveMessage)
+}
+
+/// What each window was last opened for (OPTIONS-WINDOW b): the deck named by whoever opened it, or
+/// nothing. Tauri-managed. Not `curDeck`: Study's queue follows that, and a plain "Add Note" has to
+/// differ from "Add cards to this deck".
+#[derive(Debug, Default)]
+pub struct Targets(Mutex<HashMap<WindowKind, DeckId>>);
+
+impl Targets {
+    /// Only Add and Deck Options are opened for a deck; for any other window it means nothing.
+    fn set(&self, kind: WindowKind, deck: Option<DeckId>) {
+        if let Ok(mut targets) = self.0.lock() {
+            match deck {
+                Some(deck) if matches!(kind, WindowKind::Add | WindowKind::DeckOptions) => {
+                    targets.insert(kind, deck)
+                }
+                _ => targets.remove(&kind),
+            };
+        }
+    }
+
+    fn get(&self, kind: WindowKind) -> Option<DeckId> {
+        self.0.lock().ok()?.get(&kind).copied()
+    }
+}
+
+/// Opens or focuses the window of `kind` for `deck` (`None`: no deck was named). The target is
+/// stored first, so a new page finds it; a page already open is told to read it again.
+pub fn open_for<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: WindowKind,
+    deck: Option<DeckId>,
+) -> tauri::Result<WebviewWindow<R>> {
+    if let Some(targets) = app.try_state::<Targets>() {
+        targets.set(kind, deck);
+    }
+    let already_open = app.get_webview_window(label(kind)).is_some();
+    let window = open_or_focus(app, kind)?;
+    if already_open {
+        WindowTargetChangedEvent.emit_to(app, label(kind))?;
+    }
+    Ok(window)
+}
+
+/// Forgets every target: another collection is open, where the same id is another deck or none.
+pub fn forget_targets<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(targets) = app.try_state::<Targets>()
+        && let Ok(mut targets) = targets.0.lock()
+    {
+        targets.clear();
+    }
+}
+
+/// The deck the window labelled `caller` was last opened for. It may be deleted since: the page
+/// treats an unknown deck as none.
+pub fn target<R: Runtime>(app: &AppHandle<R>, caller: &str) -> Option<DeckId> {
+    let kind = WindowKind::ALL.into_iter().find(|k| label(*k) == caller)?;
+    app.try_state::<Targets>()?.get(kind)
 }
 
 /// Opens the window of `kind`, or brings the existing one to the front.
@@ -506,6 +569,7 @@ mod tests {
             .build(effect_free(crate::app_context()))
             .unwrap();
         app.manage(super::super::close::Watch::default());
+        app.manage(Targets::default());
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(crate::events::all())
             .mount_events(&app);
@@ -618,6 +682,128 @@ mod tests {
             close::quit_pending(handle),
             "the app exits once main is destroyed"
         );
+    }
+
+    /// OPTIONS-WINDOW b: opening a window for a deck leaves the deck for its page to read. A page
+    /// already open is told, it alone; "no deck named" clears the last one.
+    #[test]
+    fn a_window_reads_the_deck_it_was_opened_for() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use tauri::Listener;
+        let app = mock_app();
+        let handle = app.handle();
+        assert_eq!(target(handle, "add"), None);
+        let count = |window: WebviewWindow<tauri::test::MockRuntime>| {
+            let seen = Arc::new(AtomicUsize::new(0));
+            let counter = seen.clone();
+            window.listen("window_target_changed", move |_| {
+                counter.fetch_add(1, SeqCst);
+            });
+            seen
+        };
+        let add = count(open_for(handle, WindowKind::Add, Some(DeckId(7))).unwrap());
+        let options = count(open_for(handle, WindowKind::DeckOptions, Some(DeckId(9))).unwrap());
+        assert_eq!(target(handle, "add"), Some(DeckId(7)));
+        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+        assert_eq!(target(handle, "browse"), None);
+        assert_eq!(target(handle, "nowhere"), None);
+        assert_eq!(add.load(SeqCst), 0, "a new page reads it when it loads");
+
+        open_for(handle, WindowKind::Add, Some(DeckId(8))).unwrap();
+        assert_eq!(target(handle, "add"), Some(DeckId(8)));
+        open_for(handle, WindowKind::Add, None).unwrap();
+        assert_eq!(target(handle, "add"), None);
+        assert_eq!(add.load(SeqCst), 2, "an open page is told each time");
+        assert_eq!(options.load(SeqCst), 0, "and no other window is");
+        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+
+        // A window that shows no deck stores none.
+        open_for(handle, WindowKind::Browse, Some(DeckId(7))).unwrap();
+        assert_eq!(target(handle, "browse"), None);
+        // Another profile, or a restored collection: the ids mean something else there.
+        forget_targets(handle);
+        assert_eq!(target(handle, "deck-options"), None);
+    }
+
+    /// OPTIONS-WINDOW b: Quit asks Deck Options, Add and Note Types, one at a time, then main. A
+    /// mock window never goes away by itself, so each step starts with the windows still open.
+    #[test]
+    fn quit_asks_the_windows_with_unsaved_work_one_at_a_time_then_main() {
+        use super::super::close::{self, Quit};
+        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes};
+        let steps: [(&[WindowKind], Option<WindowKind>, Quit); 4] = [
+            (
+                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                None,
+                Quit::Asks(DeckOptions),
+            ),
+            (
+                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                Some(DeckOptions),
+                Quit::Asks(Add),
+            ),
+            (
+                &[Main, Browse, NoteTypes, Add],
+                Some(Add),
+                Quit::Asks(NoteTypes),
+            ),
+            (
+                &[Main, Browse, NoteTypes],
+                Some(NoteTypes),
+                Quit::ClosesMain,
+            ),
+        ];
+        for (open, gone, expected) in steps {
+            let app = mock_app();
+            for kind in open {
+                mock_window(&app, *kind);
+            }
+            let handle = app.handle();
+            let first = close::request_quit(handle).unwrap();
+            let did = match gone {
+                None => first,
+                Some(kind) => close::window_destroyed(handle, kind)
+                    .expect("quitting")
+                    .unwrap(),
+            };
+            assert_eq!(did, expected, "after {gone:?} closed");
+            assert!(close::quit_pending(handle));
+        }
+    }
+
+    /// Main can go first (its hidden close sync ends): the app stays until the others are asked.
+    #[test]
+    fn main_gone_during_a_quit_does_not_skip_an_open_window() {
+        use super::super::close::{self, Quit};
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        mock_window(&app, WindowKind::Add);
+        let handle = app.handle();
+        close::request_quit(handle).unwrap();
+        let next = close::window_destroyed(handle, WindowKind::Main);
+        assert_eq!(
+            next.expect("quitting").unwrap(),
+            Quit::Asks(WindowKind::Add)
+        );
+        assert!(close::quit_pending(handle));
+    }
+
+    /// "Keep Editing" ends the quit; a window that has no question can't.
+    #[test]
+    fn keep_editing_drops_the_quit() {
+        use super::super::close;
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        mock_window(&app, WindowKind::Add);
+        let handle = app.handle();
+        close::request_quit(handle).unwrap();
+        close::cancel_quit(handle, "browse");
+        assert!(close::quit_pending(handle));
+        close::cancel_quit(handle, "add");
+        assert!(!close::quit_pending(handle));
+        assert!(close::window_destroyed(handle, WindowKind::Add).is_none());
+        assert!(close::window_destroyed(handle, WindowKind::Main).is_none());
     }
 
     /// Finding 7: the page gives main back after a refused destroy (`background` false): a quit
