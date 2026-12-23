@@ -7,7 +7,7 @@
  */
 import { errorSentence } from "../../i18n/errors";
 import type { AppError, SectionSigil, Value } from "../../ipc/bindings";
-import { isolate, lintMessage, SAVE_ERROR } from "./strings";
+import { isolate, lintMessage, SAVE_ERROR, STRINGS } from "./strings";
 
 type Obj = Readonly<Record<string, Value>>;
 
@@ -96,11 +96,18 @@ function cardTypeSentence(details: Obj, cardNames?: readonly string[]): string |
   }
 }
 
+/** The stored note type changed after the refused copy was loaded (core `update_notetype`). */
+export function isOutOfDate(error: AppError): boolean {
+  const details = error.details ?? null;
+  return error.kind === "Conflict" && isObj(details) && details["code"] === "notetypeChanged";
+}
+
 /**
  * What to tell the user about a refused save. `cardNames` are the card type names of the note
  * type that was sent (by position); without them card types are numbered from 1.
  */
 export function saveErrorMessage(error: AppError, cardNames?: readonly string[]): string {
+  if (isOutOfDate(error)) return STRINGS.detail.changed;
   if (error.kind !== "TemplateError") return errorSentence(error.kind);
   const details = error.details ?? null;
   return (isObj(details) ? cardTypeSentence(details, cardNames) : null) ?? SAVE_ERROR.generic();

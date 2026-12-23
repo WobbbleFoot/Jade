@@ -54,6 +54,7 @@ export const STRINGS = {
     tabs: t("notetypes.detail.tabs"),
     fields: t("notetypes.detail.fields"),
     cards: t("notetypes.detail.cards"),
+    changed: t("notetypes.detail.changed"),
     options: t("notetypes.detail.options"),
     save: t("notetypes.detail.save"),
     discard: t("notetypes.detail.discard"),

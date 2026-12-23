@@ -30,9 +30,10 @@ import { CardsTab } from "./CardsTab";
 import { FieldsTab } from "./FieldsTab";
 import { isDirty } from "./logic";
 import { OptionsTab } from "./OptionsTab";
-import { saveErrorMessage } from "./saveError";
+import { isOutOfDate, saveErrorMessage } from "./saveError";
 import { STOCK_NAMES, STRINGS } from "./strings";
 import { type CheckName, checkName, useDraftCheck } from "./useDraftCheck";
+import { useNotetypesChanged } from "./useNotetypesChanged";
 
 /** Panels fill their container whatever they hold (P12.07b review). */
 const PANEL = "@container flex min-h-0 w-full min-w-0 flex-1 flex-col";
@@ -51,7 +52,7 @@ export function NotetypesManager({
   api?: NotetypesApi;
   initialId?: NotetypeId;
 }) {
-  const [list, reload] = useAsync(() => api.notetypesNames(), true);
+  const [list, reload, , reread] = useAsync(() => api.notetypesNames(), true);
   const [chosen, setChosen] = useState<NotetypeId | null>(initialId ?? null);
   const [pending, setPendingState] = useState<Pending>(null);
   /** Bumped whenever a dialog opens or closes: a call that started under another dialog is stale. */
@@ -62,6 +63,7 @@ export function NotetypesManager({
   };
   const [version, setVersion] = useState(0);
   const lastOneId = useId();
+  useNotetypesChanged(() => void reread());
   const items = list.state === "ok" ? list.data : [];
   const selected = items.some((n) => n.id === chosen) ? chosen : (items[0]?.id ?? null);
 
@@ -465,29 +467,45 @@ export function NotetypeDetail({
   id: NotetypeId;
   onSaved: () => void;
 }) {
-  const [loaded, reload] = useAsync(() => api.notetypesGet(id), true);
+  const [loaded, reload, , reread] = useAsync(() => api.notetypesGet(id), true);
+  useNotetypesChanged(() => void reread());
   if (loaded.state === "loading" || loaded.state === "idle")
     return <Loading label={STRINGS.detail.loading} />;
   if (loaded.state === "error")
     return <ErrorView error={loaded.error} onRetry={() => void reload()} />;
   if (!loaded.data) return null;
-  return <Editor api={api} saved={loaded.data} onSaved={onSaved} />;
+  return (
+    <Editor api={api} stored={loaded.data} onSaved={onSaved} onOutOfDate={() => void reread()} />
+  );
 }
 
 function Editor({
   api,
-  saved,
+  stored,
   onSaved,
+  onOutOfDate,
 }: {
   api: NotetypesApi;
-  saved: Notetype;
+  /** The newest copy read from core. */
+  stored: Notetype;
   onSaved: () => void;
+  /** Core refused a save because its copy is newer: read it. */
+  onOutOfDate: () => void;
 }) {
+  /** The copy `draft` was made from: its `ord`s are only right for that one (NOTETYPE-SAFE). */
+  const [saved, setSaved] = useState(stored);
   const [draft, setDraft] = useState(saved);
   const [confirm, setConfirm] = useState<{ removals: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const dirty = isDirty(saved, draft);
+  const newer = isDirty(saved, stored);
+  // Changed by Undo or another window: take it over, unless that would drop unsaved edits.
+  if (newer && !dirty) {
+    setSaved(stored);
+    setDraft(stored);
+  }
+  const outOfDate = newer && !saving;
   // Core decides what forces a full sync (SCHEMA-CHECK-CORE); the badge shows its newest answer.
   const check = useDraftCheck(api, saved, draft);
   const schema = check.result?.schemaChange ?? false;
@@ -516,6 +534,7 @@ function Editor({
         toast.show({ title: STRINGS.detail.saved, kind: "success" });
         onSaved();
       } else {
+        if (isOutOfDate(r.error)) onOutOfDate();
         refuse(
           saveErrorMessage(
             r.error,
@@ -572,7 +591,7 @@ function Editor({
         </Button>
         <Button
           variant="primary"
-          disabled={!dirty}
+          disabled={!dirty || outOfDate}
           loading={saving}
           onClick={() => {
             void save();
@@ -588,7 +607,13 @@ function Editor({
           </TabList>
         </div>
       </header>
-      {saveError !== null && (
+      {outOfDate && (
+        <SaveErrorText
+          sentence={STRINGS.detail.changed}
+          className="shrink-0 border-b border-separator px-5 py-2"
+        />
+      )}
+      {saveError !== null && !outOfDate && (
         <SaveErrorText
           title={STRINGS.common.saveFailed}
           sentence={saveError}

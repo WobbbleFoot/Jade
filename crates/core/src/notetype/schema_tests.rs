@@ -810,6 +810,47 @@ fn abc(col: &mut Collection, clock: &FixedClock) -> (NotetypeId, NoteId) {
     (ntid, nid)
 }
 
+/// Saves `edit`, loads the note type again as the manager does, undoes the save, then saves a
+/// CSS tweak made on that loaded copy.
+fn save_css_after_undo(edit: impl FnOnce(&mut Notetype)) {
+    let (mut col, clock) = col_with_clock();
+    let (ntid, nid) = abc(&mut col, &clock);
+    let before = col.get_notetype(ntid).unwrap().unwrap();
+    let mut nt = before.clone();
+    edit(&mut nt);
+    col.update_notetype(nt).unwrap();
+    let mut loaded = col.get_notetype(ntid).unwrap().unwrap();
+    clock.advance_secs(10);
+    col.undo().unwrap();
+
+    loaded.config.css.push_str("/* tweak */");
+    let saved = col.update_notetype(loaded);
+    assert_eq!(
+        (fields(&col, nid).join(" "), ords(&col, nid)),
+        ("a b c".into(), vec![0, 1, 2])
+    );
+    let err = saved.unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Conflict);
+    assert_eq!(err.details.unwrap()["code"], "notetypeChanged");
+    assert_eq!(col.get_notetype(ntid).unwrap().unwrap(), before);
+}
+
+#[test]
+fn reveals_bug_a_draft_loaded_before_undo_shifts_the_fields() {
+    save_css_after_undo(|nt| drop(nt.fields.remove(0)));
+}
+
+/// The stored fields the draft still names line up here; only the last one would go.
+#[test]
+fn reveals_bug_a_draft_loaded_before_undo_drops_the_last_field() {
+    save_css_after_undo(|nt| drop(nt.fields.pop()));
+}
+
+#[test]
+fn reveals_bug_a_draft_loaded_before_undo_deletes_a_card_types_cards() {
+    save_css_after_undo(|nt| drop(nt.templates.pop()));
+}
+
 /// Gives the note a reviewed card at ord 3, one past the three card types, as an `.apkg` import
 /// can (ANALYSIS §20.1, orphan cards).
 fn orphan(col: &mut Collection, nid: NoteId) -> CardId {

@@ -609,10 +609,22 @@ impl Collection {
     /// renames update `{{Field}}` references; schema changes bump `col.scm`. The saved card
     /// templates must pass the template checks (ANALYSIS §11.7), even when nothing changed.
     /// `config.sort_field_idx` is a position in `notetype.fields`, not an original `ord`.
+    ///
+    /// `notetype` is an edited copy of what `get_notetype` returned, with its `mtime`. If the
+    /// stored note type was changed since (undo, another window, an import), the copy's `ord`s
+    /// may name other fields and templates, so the save is refused with `Conflict`
+    /// (`details.code = "notetypeChanged"`) before anything is written. Anki has no such check:
+    /// its editors are modal. `mtime` is in seconds; two saves within one second look the same.
     pub fn update_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNotetype, |col| {
             let mut notetype = notetype;
             let original = col.storage.get_notetype(notetype.id)?;
+            if original.as_ref().is_some_and(|o| o.mtime != notetype.mtime) {
+                return Err(crate::error::AppError::conflict(
+                    "the note type changed after it was loaded; load it again",
+                )
+                .with_details(serde_json::json!({ "code": "notetypeChanged" })));
+            }
             assign_config_ids(&mut notetype, original.as_ref());
             col.update_notetype_schema(&notetype, schema::SchemaSave::UserOp, &JobContext::none())
         })
