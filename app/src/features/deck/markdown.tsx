@@ -3,6 +3,10 @@
  * small block model and rendered as React elements (React escapes the text); legacy HTML
  * descriptions are reduced to plain text through an inert `DOMParser` document (no scripts run,
  * nothing is attached to the page). Links are shown as "text (address)", never as anchors.
+ *
+ * The text can come from an imported deck, so the page must open however long or odd it is: only
+ * the first `DESCRIPTION_LIMIT` characters are read, and every pattern here is linear in its input
+ * (`markdown.test.tsx` times them).
  */
 import type { ReactNode } from "react";
 
@@ -15,9 +19,38 @@ export type Block =
   | { kind: "h"; inline: Inline[] }
   | { kind: "ul"; items: Inline[][] };
 
-/** `**bold**`, `*em*`, `` `code` ``; links `[a](u)` become "a (u)". */
+/** What the deck page shows of a description, in characters; the editor keeps the whole text. */
+export const DESCRIPTION_LIMIT = 50_000;
+
+/**
+ * Links `[a](u)` become "a (u)": a label up to its first "]", then an address without spaces. As
+ * one pattern this is quadratic (every "[" or "](" reads on to an end that isn't there), so labels
+ * are read one after the other, and an end that was looked for is not looked for twice.
+ */
+export function linksAsText(src: string): string {
+  const label = /\[([^\]]*)(?:\]|$)/g;
+  const addressEnd = /[)\s]/g;
+  let out = "";
+  let last = 0;
+  /** An address that starts before here runs into a space or the end of the text, not a ")". */
+  let openUntil = 0;
+  for (let m = label.exec(src); m !== null; m = label.exec(src)) {
+    const start = label.lastIndex + 1;
+    if (m[1] === "" || src[start - 1] !== "(" || start < openUntil) continue;
+    addressEnd.lastIndex = start;
+    const end = addressEnd.exec(src)?.index ?? src.length;
+    if (src[end] !== ")") openUntil = end;
+    else if (end > start) {
+      out += `${src.slice(last, m.index)}${m[1] ?? ""} (${src.slice(start, end)})`;
+      last = label.lastIndex = end + 1;
+    }
+  }
+  return out + src.slice(last);
+}
+
+/** `**bold**`, `*em*`, `` `code` ``; links as `linksAsText` writes them. */
 export function parseInline(src: string): Inline[] {
-  const text = src.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1 ($2)");
+  const text = linksAsText(src);
   const out: Inline[] = [];
   const re = /\*\*([^*]+)\*\*|`([^`]+)`|\*([^*\s][^*]*)\*/g;
   let last = 0;
@@ -44,8 +77,8 @@ export function parseMarkdown(src: string): Block[] {
   };
   for (const raw of src.replace(/\r\n?/g, "\n").split("\n")) {
     const line = raw.trim();
-    const heading = /^#{1,6}\s+(.*)$/.exec(line);
-    const item = /^[-*+]\s+(.*)$/.exec(line);
+    const heading = /^#{1,6}\s+(\S.*)$/.exec(line);
+    const item = /^[-*+]\s+(\S.*)$/.exec(line);
     if (line === "") flush();
     else if (heading) {
       flush();
@@ -62,9 +95,17 @@ export function parseMarkdown(src: string): Block[] {
   return blocks;
 }
 
+/**
+ * The HTML formatting elements. The parser opens every unclosed one again in each later paragraph
+ * (up to millions of elements from one description), so they are parsed under a neutral name; only
+ * the text is read, and that stays the same.
+ */
+const FORMATTING = /<(\/?)(?=(?:a|b|big|code|em|font|i|nobr|s|small|strike|strong|tt|u)[\s/>])/gi;
+
 /** Legacy HTML description → paragraphs of plain text (tags dropped, entities decoded). */
 export function htmlToPlainBlocks(html: string): Block[] {
   const withBreaks = html
+    .replace(FORMATTING, "<$1x-")
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n\n");
   const doc = new DOMParser().parseFromString(withBreaks, "text/html");
@@ -73,13 +114,21 @@ export function htmlToPlainBlocks(html: string): Block[] {
   });
   return (doc.body.textContent || "")
     .split(/\n{2,}/)
-    .map((p) => p.replace(/\s*\n\s*/g, " ").trim())
+    .map((p) => p.replace(/\s+/g, (gap) => (gap.includes("\n") ? " " : gap)).trim())
     .filter((p) => p !== "")
     .map((p): Block => ({ kind: "p", inline: [{ kind: "text", text: p }] }));
 }
 
 export function descriptionBlocks(description: string, markdown: boolean): Block[] {
-  return markdown ? parseMarkdown(description) : htmlToPlainBlocks(description);
+  let text = description;
+  if (text.length > DESCRIPTION_LIMIT) {
+    text = text.slice(0, DESCRIPTION_LIMIT);
+    // A tag cut in half would take the "…" with it.
+    const tag = markdown ? -1 : text.lastIndexOf("<");
+    if (tag > text.lastIndexOf(">")) text = text.slice(0, tag);
+    text += "…";
+  }
+  return markdown ? parseMarkdown(text) : htmlToPlainBlocks(text);
 }
 
 function renderInline(parts: readonly Inline[]): ReactNode {
