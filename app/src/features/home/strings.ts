@@ -150,6 +150,7 @@ export const STRINGS = {
     createFailed: t("home.toast.createFailed"),
     undoFailed: t("home.toast.undoFailed"),
     studyFailed: t("home.toast.studyFailed"),
+    addFailed: t("home.toast.addFailed"),
     defaultDeck: t("home.toast.defaultDeck"),
   },
   empty: {
