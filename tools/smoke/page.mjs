@@ -157,10 +157,15 @@ export class App {
   async pickFile(file) {
     const focused = () => this.wd.exec("return document.hasFocus()");
     await soon("the file dialog", async () => !(await focused()));
-    // Its first key, "/", opens the dialog's own path field.
-    await this.s.type(file);
-    await this.s.press("Return");
-    await soon("the file dialog to close", focused);
+    // The dialog has the keyboard a moment before it reads it, and says nothing when it does: type
+    // the path again until the dialog takes it. Ctrl+L goes to its path field.
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await this.s.press("ctrl+l", "ctrl+a");
+      await this.s.type(file);
+      await this.s.press("Return");
+      if (await soon("the file dialog to close", focused, 2500).catch(() => false)) return;
+    }
+    assert.fail("the file dialog did not take the path");
   }
 
   /** The active card's frame, once it is drawn: runs `script` inside it. */

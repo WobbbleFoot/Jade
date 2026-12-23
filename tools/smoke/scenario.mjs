@@ -15,7 +15,8 @@ const results = [];
 /**
  * `body(check, app)` registers the checks. Each scenario has its own profile, and its checks run in
  * order in one app. `check(name, fn, { knownBug })`: with `knownBug` (an audit row) a red check is
- * reported as KNOWN, and a green one fails until the mark is taken off.
+ * reported as KNOWN, and a green one fails until the mark is taken off. With `step`, the later
+ * checks need this one: when it fails, they fail at once.
  */
 export function scenario(title, body) {
   describe(title, { timeout: 240_000 }, () => {
@@ -46,11 +47,13 @@ export function scenario(title, body) {
       console.log(`owner's folders: ${checked} files compared, ${changed.length} changed${ownerRan ? " (the owner's own app was running)" : ""}`);
     });
 
-    const check = (name, fn, { knownBug } = {}) =>
+    let broken = null;
+    const check = (name, fn, { knownBug, step } = {}) =>
       it(knownBug ? `${name} [known: ${knownBug}]` : name, { timeout: 90_000 }, async () => {
         const row = { scenario: title, check: name, result: "FAILED", note: "" };
         results.push(row);
         try {
+          if (broken) throw new Error(`not run: "${broken}" failed`);
           if (knownBug) {
             row.note = `${knownBug}: ${await expectKnown(knownBug, fn)}`;
             await app.save(title, name, row.note);
@@ -58,6 +61,8 @@ export function scenario(title, body) {
           row.result = knownBug ? "KNOWN" : "green";
         } catch (err) {
           row.note = err.message;
+          if (broken) throw err;
+          if (step) broken = name;
           row.note += `\nevidence: ${await app.save(title, name, err).catch((e) => String(e))}`;
           throw err;
         }

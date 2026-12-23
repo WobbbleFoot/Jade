@@ -81,6 +81,9 @@ export function walkEnv(root) {
     XDG_SESSION_TYPE: "wayland",
     GDK_BACKEND: "wayland",
     GSETTINGS_BACKEND: "memory",
+    // Without these, a file dialog starts gvfs, whose helpers look for other computers on the network.
+    GIO_USE_VFS: "local",
+    GIO_USE_VOLUME_MONITOR: "unix",
     // Card sound plays into a sink that throws it away, at the speed of a real one.
     GST_PLUGIN_FEATURE_RANK: "fakeaudiosink:MAX,pulsesink:NONE,alsasink:NONE,pipewiresink:NONE",
     TAURI_WEBVIEW_AUTOMATION: "true",
@@ -265,6 +268,13 @@ export class Session {
   }
 
   async #start() {
+    // Interrupted (Ctrl+C, a test runner's timeout): stop everything all the same.
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+      process.once(signal, () => {
+        this.#kill("SIGKILL");
+        rmSync(this.root, { recursive: true, force: true, maxRetries: 3 });
+        process.exit(1);
+      });
     this.env = walkEnv(this.root);
     for (const dir of [...Object.values(FOLDERS), "bin"]) mkdirSync(path.join(this.root, dir), { mode: 0o700 });
     for (const name of ["xdg-open", "gio", "gio-launch-desktop", "gnome-open", "kde-open"]) {
