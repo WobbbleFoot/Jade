@@ -27,7 +27,7 @@ import { useAsync } from "../maintenance/api";
 import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
 import { CardsTab } from "./CardsTab";
-import { leaving, useLeaveGuard, wouldLose } from "../../platform/leave";
+import { leaving, useCloseHold, useLeaveGuard, wouldLose } from "../../platform/leave";
 import { FieldsTab } from "./FieldsTab";
 import { isDirty } from "./logic";
 import { OptionsTab } from "./OptionsTab";
@@ -65,6 +65,8 @@ export function NotetypesManager({
   };
   const [version, setVersion] = useState(0);
   const lastOneId = useId();
+  // The editor is built anew after each save and for each note type.
+  useCloseHold();
   useNotetypesChanged(() => void reread());
   const items = list.state === "ok" ? list.data : [];
   const selected = items.some((n) => n.id === chosen) ? chosen : (items[0]?.id ?? null);

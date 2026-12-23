@@ -8,38 +8,50 @@
  *
  * Closing needs no permission to destroy the window (only main may, capability_lock.rs): the
  * request is prevented, and once the user has agreed the page stops listening and asks to close
- * again. Nothing holds that request, so the window closes by itself. A page with nothing to lose
- * doesn't listen at all, so its window closes even if the page hangs. A page with `commitsOnBlur`
- * always listens: if it hangs, its first close is held, and the shell closes the window at a later
- * one (shell/close.rs watches the closes of Deck Options, Add, Note Types and Browse).
+ * again. Nothing holds that request, so the window closes by itself.
  *
- * Dropping the listener has a gap: Tauri removes the page's handler at once, the shell's entry only
- * when its command has run, and a close in between is held and reaches nobody. A page that saves
- * every few words would open that gap after each save, so with `stay` it keeps listening once it had
- * something to lose, and closes at once when all is saved. Not for main: its close sync takes a
- * second request as "close now".
+ * The window has one listener for its close, which hands each request to the newest page that asks,
+ * and closes at once if there is none. It listens from the moment such a page opens
+ * (`useCloseHold`), not from the first change: starting to listen takes a lazy import and a round
+ * trip to the shell, and a close within that time would take what was just typed with it. Stopping
+ * has a gap too: Tauri removes the page's handler at once, the shell's entry only when its command
+ * has run, and a close in between is held and reaches nobody. So a window stops only to close, or
+ * when its last such page goes. If the page hangs, its first close is held, and the shell closes the
+ * window at a later one (shell/close.rs watches main, Deck Options, Add, Note Types and Browse).
+ *
+ * In a build with sync, main listens only while something is unsaved: its close sync has a listener
+ * of its own, which asks through `leaving` and takes a second request as "close now".
  *
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`). So is it when the page goes while a close
  * still waits here (a profile switch loads the screens anew).
  */
 import { isTauri } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { commands } from "../ipc/bindings";
+import { commands, type WindowKind } from "../ipc/bindings";
+import { featureEnabled } from "./features";
+import { currentWindowKind } from "./windows";
 
 type Go = () => void;
 
+interface Guard {
+  /** Asks before running `go`. */
+  ask: (go: Go) => void;
+  /** Asks before the window closes. */
+  close: () => void;
+}
+
 /**
- * One per page here with something to lose: asks before running `go`. The newest asks: a sheet lies
- * over the screen it was opened on.
+ * One per page here with something to lose. The newest asks: a sheet lies over the screen it was
+ * opened on.
  */
-const guards: ((go: Go) => void)[] = [];
+const guards: Guard[] = [];
 
 /** Runs `go` now if nothing here is unsaved; otherwise the page asks, and `go` runs if it may. */
 export function leaving(go: Go): void {
   const guard = guards.at(-1);
-  if (guard) guard(go);
+  if (guard) guard.ask(go);
   else go();
 }
 
@@ -75,18 +87,81 @@ function holdClose(onRequest: () => void): { release: () => Promise<void> } {
   listening.catch((error: unknown) => {
     console.error("could not hold the window's close", error);
   });
-  let released: Promise<void> | undefined;
   return {
-    release: () => {
+    release: async () => {
       holding = false;
+      const off = (await listening) as (() => void | Promise<void>) | undefined;
       // Tauri types the unlisten function as returning nothing, but it resolves once the shell
       // has dropped the listener. Closing before that would be held again, by nobody.
-      released ??= listening.then(async (off) => {
-        await (off as (() => void | Promise<void>) | undefined)?.();
-      });
-      return released;
+      await off?.();
     },
   };
+}
+
+/** The windows that hold their close from the start: the shell watches them (shell/close.rs). */
+const HELD: ReadonlySet<WindowKind> = new Set(["add", "browse", "deckOptions", "noteTypes"]);
+const heldFromStart = (): boolean => {
+  const kind = currentWindowKind();
+  return HELD.has(kind) || (kind === "main" && !featureEnabled("sync"));
+};
+
+/** This window's listener, while it has one. */
+let hold: ReturnType<typeof holdClose> | null = null;
+/** Resolves once the listener dropped last is gone from the shell. */
+let dropped: Promise<void> = Promise.resolve();
+/** How many pages here can have something to lose (`useCloseHold`). */
+let pages = 0;
+/** What to do when closing failed: the pages that agreed to it ask again. */
+const failed = new Set<() => void>();
+
+function dropHold(): void {
+  if (!hold) return;
+  dropped = hold.release();
+  hold = null;
+  dropped.catch(() => undefined);
+}
+
+/** Starts or stops listening, by what is on screen now. */
+function updateHold(): void {
+  if (guards.length > 0 || (pages > 0 && heldFromStart())) hold ??= holdClose(requestClose);
+  // Not at once: a page that is built anew is gone for a moment only.
+  else
+    queueMicrotask(() => {
+      if (guards.length === 0 && !(pages > 0 && heldFromStart())) dropHold();
+    });
+}
+
+/** The newest page that asks decides; with none left the window closes. */
+function requestClose(): void {
+  const guard = guards.at(-1);
+  if (guard) {
+    guard.close();
+    return;
+  }
+  dropHold();
+  dropped
+    .then(async () => (await currentWindow())?.close())
+    .catch((error: unknown) => {
+      console.error("could not close the window", error);
+      for (const again of failed) again();
+      updateHold();
+      cancelQuit();
+    });
+}
+
+/**
+ * Holds this window's close from now on, for a page that can have something to lose (see the file
+ * comment). `useLeaveGuard` does it too; a page whose guarded part comes and goes calls it itself.
+ */
+export function useCloseHold(): void {
+  useEffect(() => {
+    pages += 1;
+    updateHold();
+    return () => {
+      pages -= 1;
+      updateHold();
+    };
+  }, []);
 }
 
 /**
@@ -126,8 +201,6 @@ export interface LeaveGuardOptions {
    * that takes longer than `SAVE_LIMIT_MS` asks, so one that never ends can't hold the window.
    */
   saveNow?: () => void;
-  /** Keeps holding the window's close from the first edit until the page goes (not in main). */
-  stay?: boolean;
 }
 
 export interface LeaveQuestion {
@@ -147,7 +220,7 @@ export interface LeaveQuestion {
 /** Guards this page while `unsaved` (see the file comment). */
 export function useLeaveGuard(
   unsaved: boolean,
-  { busy = false, onDiscard, commitsOnBlur = false, saveNow, stay = false }: LeaveGuardOptions = {},
+  { busy = false, onDiscard, commitsOnBlur = false, saveNow }: LeaveGuardOptions = {},
 ): LeaveQuestion {
   const [asked, setAsked] = useState<Asked | null>(null);
   // `asked` as it is now: the page may be gone before it renders again.
@@ -166,65 +239,41 @@ export function useLeaveGuard(
   const disarm = useRef<() => void>(() => undefined);
   const pending = unsaved || busy;
   const armed = pending || commitsOnBlur;
-  // The same for the window's close, which is let go only to close: a close that failed.
-  const [closeRound, setCloseRound] = useState(0);
-  const [stays, setStays] = useState(false);
-  if (stay && armed && !stays) setStays(true);
-  const holding = armed || stays;
-  /** This page's entry in `guards` while it is armed. */
-  const entry = useRef<((go: Go) => void) | null>(null);
+  useCloseHold();
 
-  useEffect(() => {
+  // Before the browser takes the next event, which may be the close.
+  useLayoutEffect(() => {
     if (!armed) return;
-    const ask = (go: Go) => {
-      if (waiting.current) return;
+    const start = (next: Asked) => {
       if (commitsOnBlur) commitField();
-      wait({ go });
+      wait(next);
       autosave.current?.();
     };
-    entry.current = ask;
-    guards.push(ask);
+    const guard: Guard = {
+      ask: (go) => {
+        if (!waiting.current) start({ go });
+      },
+      close: () => {
+        if (!waiting.current?.closes) start({ go: requestClose, closes: true });
+      },
+    };
+    guards.push(guard);
+    updateHold();
     const off = () => {
-      const at = guards.indexOf(ask);
+      const at = guards.indexOf(guard);
       if (at >= 0) guards.splice(at, 1);
     };
     disarm.current = off;
+    const again = () => {
+      if (!guards.includes(guard)) setRound((n) => n + 1);
+    };
+    failed.add(again);
     return () => {
-      entry.current = null;
+      failed.delete(again);
       off();
+      updateHold();
     };
   }, [armed, commitsOnBlur, round, wait]);
-
-  useEffect(() => {
-    if (!holding) return;
-    const close = () => {
-      held
-        .release()
-        .then(async () => (await currentWindow())?.close())
-        .catch((error: unknown) => {
-          console.error("could not close the window", error);
-          setRound((n) => n + 1);
-          setCloseRound((n) => n + 1);
-          cancelQuit();
-        });
-    };
-    const held = holdClose(() => {
-      // A newer page asks first. Agreeing there closes again, and then this one asks.
-      if (guards.length > 0 && guards.at(-1) !== entry.current) return;
-      if (waiting.current?.closes) return;
-      if (!entry.current) {
-        // Kept by `stay`: everything is saved.
-        close();
-        return;
-      }
-      if (commitsOnBlur) commitField();
-      wait({ go: close, closes: true });
-      autosave.current?.();
-    });
-    return () => {
-      held.release().catch(() => undefined);
-    };
-  }, [holding, commitsOnBlur, closeRound, wait]);
 
   // Nobody is left to answer a close that waits here; once it was agreed to, or its save worked,
   // nothing waits any more. (StrictMode's extra unmount comes before anything can wait.)
@@ -242,6 +291,8 @@ export function useLeaveGuard(
     if (!asked || pending) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs what was asked for, once
     wait(null);
+    // A `commitsOnBlur` page still guards, and would only be asked again.
+    if (asked.closes) disarm.current();
     asked.go();
   }, [asked, pending, wait]);
 

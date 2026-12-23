@@ -23,7 +23,6 @@ import { NoteEditor } from "../editor/NoteEditor";
 import { withTypedTags } from "../editor/tags";
 import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
-import { currentWindowKind } from "../../platform";
 import { useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
@@ -349,8 +348,6 @@ function Form({
       typeTag("");
       autosave.discard();
     },
-    // Its own window: the autosave ends each burst of typing, often just as the user closes.
-    stay: currentWindowKind() === "browse",
   });
   /** Drops what is waiting, says so once, and starts the form again from core. */
   const giveUp = () => {

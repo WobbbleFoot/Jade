@@ -28,6 +28,7 @@ import type { ResultPages, Stale } from "./pages";
 import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable } from "./api";
 import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
+import { useCloseHold } from "../../platform/leave";
 import { Inspector } from "./Inspector";
 import { ResultsTable } from "./ResultsTable";
 import { EditedSinceOp, saveFirst } from "./save-first";
@@ -144,6 +145,8 @@ export function Browser({
   searches?: ((run: (search: string) => void) => () => void) | undefined;
 }) {
   const { resolved } = useAppearance();
+  // The inspector's editor comes and goes with the row.
+  useCloseHold();
   // The view as the user left it, on this device (view-prefs.ts).
   const [store] = useState(() => (storage === undefined ? defaultViewStorage() : storage));
   const [remembered] = useState(() => loadBrowserView(store));

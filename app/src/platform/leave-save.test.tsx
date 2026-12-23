@@ -1,4 +1,4 @@
-/** LAST-KEYSTROKE: a page that saves by itself (`saveNow`) and one that keeps the hold (`stay`). */
+/** LAST-KEYSTROKE: a page that saves by itself (`saveNow`), also in its own window. */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { leaving, SAVE_LIMIT_MS, useLeaveGuard } from "./leave";
 import { type FakeWindow, fakeWindow } from "./test-window";
@@ -26,8 +26,8 @@ afterEach(() => {
 });
 
 /** `busy`: its save is on its way. */
-function Page({ busy, stay = false }: { busy: boolean; stay?: boolean }) {
-  const question = useLeaveGuard(false, { busy, saveNow, stay });
+function Page({ busy }: { busy: boolean }) {
+  const question = useLeaveGuard(false, { busy, saveNow });
   return question.open ? (
     <div role="alertdialog">
       <button onClick={question.keep}>Keep</button>
@@ -114,13 +114,20 @@ describe("a page that saves by itself", () => {
   });
 });
 
-describe("a page that keeps holding its window's close (`stay`)", () => {
-  it("holds it from the first edit on; with everything saved a close goes through at once", async () => {
-    const { rerender } = render(<Page busy={false} stay />);
+describe("a page that saves by itself, in its own window", () => {
+  beforeEach(() => {
+    window.history.replaceState(null, "", "?window=browse");
+  });
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("holds the close once, from the start; with everything saved it goes through at once", async () => {
+    const { rerender } = render(<Page busy={false} />);
     await settle();
-    expect(win.registered).toBe(0);
+    expect(win.registered).toBe(1);
     for (const busy of [true, false, true, false]) {
-      rerender(<Page busy={busy} stay />);
+      rerender(<Page busy={busy} />);
       await settle();
       expect(win.listeners).toBe(1);
     }
@@ -132,14 +139,14 @@ describe("a page that keeps holding its window's close (`stay`)", () => {
   });
 
   it("another screen asked for: runs at once when all is saved, and the hold is not taken anew", async () => {
-    const { rerender } = render(<Page busy stay />);
+    const { rerender } = render(<Page busy />);
     await settle();
     const [first, second] = [vi.fn(), vi.fn()];
     act(() => {
       leaving(first);
     });
     expect(first).not.toHaveBeenCalled();
-    rerender(<Page busy={false} stay />);
+    rerender(<Page busy={false} />);
     await settle();
     expect(first).toHaveBeenCalledOnce();
     leaving(second);
@@ -150,9 +157,9 @@ describe("a page that keeps holding its window's close (`stay`)", () => {
 
   it("a close that fails with nothing unsaved drops the quit, and the next close works", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const { rerender } = render(<Page busy stay />);
+    const { rerender } = render(<Page busy />);
     await settle();
-    rerender(<Page busy={false} stay />);
+    rerender(<Page busy={false} />);
     win.refuseClose = true;
     await close();
     expect(win.closed).toBe(false);
@@ -165,7 +172,7 @@ describe("a page that keeps holding its window's close (`stay`)", () => {
   });
 
   it("the page goes: the window is free again", async () => {
-    const { unmount } = render(<Page busy stay />);
+    const { unmount } = render(<Page busy />);
     await settle();
     unmount();
     await settle();

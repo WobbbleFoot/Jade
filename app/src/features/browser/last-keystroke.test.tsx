@@ -63,7 +63,7 @@ async function setUp(core: Update = commands.notesUpdate) {
   // From here on time is driven by the test.
   vi.useFakeTimers();
   await settle();
-  expect(win.listeners).toBe(0);
+  expect(win.listeners).toBe(1);
   return { notesUpdate, cancelQuit };
 }
 const box = () => {
@@ -147,13 +147,12 @@ describe("closing the window on a Browse edit", { timeout: 30_000 }, () => {
     expect(notesUpdate).toHaveBeenCalledOnce();
   });
 
-  it("nothing typed, or everything saved: closes at once, held by nobody", async () => {
+  it("everything saved: closes at once", async () => {
     const { notesUpdate } = await setUp();
     await type("saved by itself");
     await tick(600);
     await settle();
     expect(notesUpdate).toHaveBeenCalledOnce();
-    expect(win.listeners).toBe(0);
     await close();
     expect(win.closed).toBe(true);
     expect(notesUpdate).toHaveBeenCalledOnce();
@@ -276,11 +275,13 @@ describe("Browse in its own window", { timeout: 30_000 }, () => {
     expect(win.closed).toBe(true);
   });
 
-  it("only looked at: nobody holds the close", async () => {
-    await setUp();
-    expect(win.registered).toBe(0);
+  it("only looked at: closes at once", async () => {
+    const { cancelQuit } = await setUp();
+    expect(win.registered).toBe(1);
     await close();
     expect(win.closed).toBe(true);
+    expect(question()).toBeNull();
+    expect(cancelQuit).not.toHaveBeenCalled();
   });
 });
 
