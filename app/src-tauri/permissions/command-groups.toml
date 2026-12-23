@@ -54,7 +54,7 @@ permissions = ["allow-media-add-file", "allow-notes-add", "allow-notes-add-image
 
 [[set]]
 identifier = "cmds-latex"
-description = "The windows that save notes (main, Add, Browse): run the LaTeX toolchain after an add or save (ANKI_ANALYSIS §14). Not Note Types, other windows or frames (SEC-CARD-NET, audit F5: least privilege, it starts external programs)."
+description = "Run the LaTeX toolchain after an add or save (ANKI_ANALYSIS §14). Main only until a screen asks for it; not other windows or frames (SEC-CARD-NET, audit F5: least privilege, it starts external programs)."
 permissions = ["allow-notes-generate-latex"]
 
 [[set]]
