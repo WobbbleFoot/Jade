@@ -2010,3 +2010,148 @@ fn a_study_all_card_answered_after_a_current_deck_counts_rebuild_is_refused_then
     answer_now(&mut f.col, head.card.id).unwrap();
     assert_eq!(revlog_rows(&f.col), 1);
 }
+
+// --- Sibling burying during a session (QUEUE-ORDER, finding 23) ---------------------------
+
+/// Adds a note of `f`'s notetype with one card per `(deck, queue, due)`, template 0, 1, ….
+fn add_siblings(f: &mut Fx, cards: &[(DeckId, CardQueue, i32)]) -> Vec<CardId> {
+    let notetype_id = f.col.get_notetype_names().unwrap().last().unwrap().id;
+    let mut note = Note {
+        notetype_id,
+        fields: vec!["s".into()],
+        ..Note::default()
+    };
+    let mut ids = Vec::new();
+    f.col
+        .transact(Op::AddNote, |col| {
+            col.add_note_only(&mut note)?;
+            for (ord, &(deck_id, queue, due)) in cards.iter().enumerate() {
+                let review = queue == CardQueue::Review;
+                let mut card = Card {
+                    note_id: note.id,
+                    deck_id,
+                    template_idx: u16::try_from(ord).unwrap(),
+                    ctype: if review {
+                        CardType::Review
+                    } else {
+                        CardType::New
+                    },
+                    queue,
+                    due,
+                    interval: if review { 5 } else { 0 },
+                    ease_factor: if review { 2500 } else { 0 },
+                    reps: u32::from(review) * 3,
+                    ..Card::default()
+                };
+                col.add_card(&mut card)?;
+                ids.push(card.id);
+            }
+            Ok(())
+        })
+        .unwrap();
+    ids
+}
+
+/// Every review has a sibling to bury, so nearly every answer buries one. The queue built at the
+/// start is still the one studied to the end: Anki never rebuilds for an answer
+/// (rslib/src/scheduler/queue/mod.rs:210-214), it only pops the entry (:216-229). A rebuild
+/// restarted "Mix with reviews" each time and pushed the new cards to the end.
+#[test]
+fn burying_siblings_keeps_new_cards_mixed_with_reviews() {
+    let mut f = Fx::new(0, 0);
+    let deck = f.deck;
+    let today = i32::try_from(f.col.timing_today().unwrap().days_elapsed).unwrap();
+    let mut config = f.col.config_for_deck(deck).unwrap();
+    config.inner.bury_new = true;
+    config.inner.bury_reviews = true;
+    f.col.update_deck_config(config).unwrap();
+    for i in 0..20 {
+        add_siblings(
+            &mut f,
+            &[
+                (deck, CardQueue::Review, today - i),
+                (deck, CardQueue::Review, today + 3),
+            ],
+        );
+    }
+    for i in 0..4 {
+        add_siblings(
+            &mut f,
+            &[(deck, CardQueue::New, i + 1), (deck, CardQueue::New, i + 1)],
+        );
+    }
+    let planned: Vec<(CardId, QueueEntryKind)> = f
+        .col
+        .get_queued_cards(100, false)
+        .unwrap()
+        .cards
+        .iter()
+        .map(|c| (c.card.id, c.kind))
+        .collect();
+    assert_eq!(planned.len(), 24);
+    let mut studied = Vec::new();
+    while let Some(c) = f.next() {
+        f.clock.advance_secs(1);
+        f.answer(&c, Rating::Easy);
+        studied.push((c.card.id, c.kind));
+    }
+    assert_eq!(studied, planned);
+    let new_at: Vec<usize> = (0..studied.len())
+        .filter(|&i| studied[i].1 == QueueEntryKind::New)
+        .collect();
+    assert_eq!(new_at, [4, 9, 14, 19]);
+}
+
+/// Two siblings can both be queued when their presets differ (the first gathered one doesn't
+/// bury, the other does) and the new-card sort swaps them. Answering the burying one takes the
+/// buried one out of the queues in place. Anki leaves it and its next fetch fails ("card
+/// modified without updating queue", queue/mod.rs:113-118).
+#[test]
+fn a_queued_sibling_buried_by_an_answer_leaves_the_queues_in_place() {
+    let mut f = Fx::new(3, 0);
+    let first = f.col.add_deck("S::A").unwrap().output;
+    let second = f.col.add_deck("S::B").unwrap().output;
+    let burying = f
+        .col
+        .add_deck_config(
+            "burying",
+            Some(DeckConfigInner {
+                bury_new: true,
+                ..DeckConfigInner::default()
+            }),
+        )
+        .unwrap()
+        .output;
+    let mut deck = f.col.get_deck(second).unwrap().unwrap();
+    if let crate::decks::DeckKind::Normal(normal) = &mut deck.kind {
+        normal.config_id = burying;
+    }
+    f.col.update_deck(deck).unwrap();
+    // Gathered deck by deck (S::A's second card first), sorted by card type (S::B's first).
+    let ids = add_siblings(
+        &mut f,
+        &[(second, CardQueue::New, 0), (first, CardQueue::New, 0)],
+    );
+    let queued = |f: &mut Fx| -> Vec<CardId> {
+        let queued = f.col.get_queued_cards(100, false).unwrap();
+        queued.cards.iter().map(|c| c.card.id).collect()
+    };
+    let before = queued(&mut f);
+    assert!(
+        before.contains(&ids[0]) && before.contains(&ids[1]),
+        "{before:?}"
+    );
+    while let Some(c) = f.next() {
+        f.answer(&c, Rating::Easy);
+        if c.card.id == ids[0] {
+            break;
+        }
+    }
+    let sibling = f.col.get_card(ids[1]).unwrap().unwrap();
+    assert_eq!(sibling.queue, CardQueue::SchedBuried);
+    assert_eq!(f.counts(), (0, 0, 0));
+    assert!(queued(&mut f).is_empty());
+    // Undo brings both back.
+    f.col.undo().unwrap();
+    assert_eq!(f.counts(), (2, 0, 0));
+}

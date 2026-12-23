@@ -12,7 +12,9 @@
 //!   entry and — if the card is now in intraday learning and was not a finished preview —
 //!   requeues it by `(reps == 0, due)`, seeing the cutoff as the previous answer left it, with
 //!   Anki's nudge: when the main queue is empty and it would be shown again right away, it goes
-//!   behind the next learning card. Then the cutoff moves to the answer time.
+//!   behind the next learning card. Then the cutoff moves to the answer time. A sibling the
+//!   answer buried is taken out of the main queue in place, so the mix of new cards and reviews
+//!   made at the build holds for the whole session (QUEUE-ORDER).
 //! - **Rebuild:** when cleared (undo, ops that set `study_queues`, sync), when the study day,
 //!   the selected deck or the preset/config stamp changes.
 //! - **Missing or changed card:** a fetched entry whose card is gone or whose mtime differs is
@@ -371,9 +373,18 @@ impl Collection {
 
     /// Records a committed answer for the next sync (call it after the answer's op returned
     /// `Ok`). An answer made inside an enclosing op is only committed with it, so the answer path
-    /// never runs nested. Nothing is recorded when there are no queues, or when the op cleared
-    /// them (sibling burying, suspension).
-    pub(crate) fn record_committed_answer(&mut self, id: CardId, finished_preview: bool) {
+    /// never runs nested. Nothing is recorded when there are no queues.
+    ///
+    /// `buried`: the siblings the answer buried. The gatherer already left out the siblings the
+    /// earlier card's preset buries, so one is still queued only when the siblings' presets
+    /// differ; it is taken out in place, never by a rebuild (QUEUE-ORDER). Anki leaves it queued
+    /// and its next fetch fails (queue/mod.rs:113-118).
+    pub(crate) fn record_committed_answer(
+        &mut self,
+        id: CardId,
+        finished_preview: bool,
+        buried: &[CardId],
+    ) {
         // The collection clock, as Anki's `TimestampSecs::now()` in
         // `update_learning_cutoff_and_count` (it moves the learning cutoff to it).
         let at = self.now_secs();
@@ -383,6 +394,10 @@ impl Collection {
                 at,
                 finished_preview,
             });
+            // Buried cards were new, review or interday learning: all in the main queue.
+            if !buried.is_empty() {
+                queues.main.retain(|entry| !buried.contains(&entry.id));
+            }
         }
     }
 

@@ -500,6 +500,8 @@ The deck list follows the same option (QUEUE-ORDER): with it on, each deck's rem
 
 `MixWithReviews` uses an **intersperser** that spreads the shorter list evenly through the longer one: with lengths a, b and `ratio = (a+1)/(b+1)`, take from b when `(idx_b+1)·ratio < idx_a+1`, else from a. `BeforeReviews`/`AfterReviews` simply chain.
 
+The mix is made **once, when the queues are built**: an answer only pops its entry and never rebuilds the queues, not even when it buried siblings or suspended a leech (`maybe_clear_study_queues_after_op`, `scheduler/queue/mod.rs:210-214`). Rebuilding after such an answer would start the spread again each time and push the new cards to the end of the session (QUEUE-ORDER).
+
 ### 9.5 Presentation order & learn-ahead
 
 ```
