@@ -176,6 +176,37 @@ describe("Today screen", () => {
     expect(enterStep(1), "the same hero node, not a remount").toBe(hero);
   });
 
+  it("holds the streak's and the map's place in the hero while loading (§3 Skeleton)", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setup({
+      api: {
+        ...commands,
+        studyDeckTree: async () => {
+          await gate;
+          return commands.studyDeckTree();
+        },
+      },
+    });
+    const hero = screen.getByRole("region", { name: "Today’s summary" });
+    // From the first frame, before the placeholders are painted.
+    const held = hero.querySelector("[data-long-view]");
+    expect(held).not.toBeNull();
+    expect(held).toHaveAttribute("aria-hidden", "true");
+    const heldMap = held?.querySelector(".h-28");
+    expect(heldMap).not.toBeNull();
+    act(() => {
+      release();
+    });
+    await tiles();
+    // h-28 is 28 × 4 px: the map's own height. If the map's squares change, this fails.
+    const plot = within(hero).getByRole("group", { name: "Last 12 weeks" });
+    expect(plot).toHaveStyle({ height: `${String(28 * 4)}px` });
+    expect(hero.querySelectorAll("[data-long-view]")).toHaveLength(1);
+  });
+
   it("greets in the hero tile with the ring, one sentence and Study All", async () => {
     setup();
     expect(screen.getByRole("heading", { level: 1, name: "Good morning" })).toBeInTheDocument();
