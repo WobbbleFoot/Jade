@@ -4,7 +4,7 @@
  * is sized from the total and only the pages near the window are fetched and cached, so a
  * 200k-row result never loads all rows.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import {
   type AppError,
   type BrowserColumn,
@@ -17,13 +17,14 @@ import {
 import { type Result, useAsync } from "../maintenance/api";
 import type { BulkApi } from "./bulk";
 import { defaultColumns, PAGE_SIZE, savedSearches, type SidebarData } from "./model";
-import { type PageQuery, ResultPages } from "./pages";
+import { type PageQuery, ResultPages, type RowRange } from "./pages";
 
 export type BrowserApi = Pick<
   typeof commands,
   | "browserColumns"
   | "browserSearch"
   | "browserSearchPage"
+  | "browserIndexOf"
   | "browserRows"
   | "searchBuild"
   | "decksTree"
@@ -140,6 +141,35 @@ export function useBrowserTable(
 
   const rerun = (): ResultPages => start(queryRef.current);
 
+  const shownPages = useRef<ResultPages | null>(null);
+  useEffect(() => {
+    shownPages.current = search.state === "ok" ? search.pages : null;
+  });
+  const quiet = useRef(0);
+  /**
+   * The current search run again behind the results on show (a change made elsewhere): the first
+   * page and the rows `onShow` are loaded, nothing changes yet. Null when it failed (the results
+   * on show stay) or when a newer search or refresh, which read the change too, overtook it.
+   */
+  const prepare = async (onShow: RowRange): Promise<ResultPages | null> => {
+    const turn = ++quiet.current;
+    const from = generationRef.current;
+    const next = new ResultPages(api, queryRef.current, from + 1, shownPages.current);
+    const first = await next.loadPage(0);
+    if (first.status === "ok") await next.loadRows(onShow);
+    return first.status === "ok" && turn === quiet.current && generationRef.current === from
+      ? next
+      : null;
+  };
+  /** Shows prepared results as the next generation; false when another search came first. */
+  const commit = (next: ResultPages): boolean => {
+    if (generationRef.current !== next.generation - 1) return false;
+    generationRef.current = next.generation;
+    setGeneration(next.generation);
+    setSearch({ state: "ok", total: next.total ?? 0, pages: next });
+    return true;
+  };
+
   return {
     query,
     info,
@@ -152,6 +182,8 @@ export function useBrowserTable(
     apply,
     /** Re-runs the current search (after a bulk op or undo); cached rows are refetched. */
     refresh: rerun,
+    prepare,
+    commit,
     retry: rerun,
     setColumns,
   };
@@ -173,8 +205,10 @@ export function useRowCache(
   pages: ResultPages | null,
   columns: readonly BrowserColumn[],
   mode: BrowserMode,
+  /** Kept at the rows on screen, for whoever replaces the results (`prepare`). */
+  rowsShownRef?: RefObject<RowRange>,
 ) {
-  const key = `${String(pages?.generation ?? -1)}|${mode}|${columns.join(",")}`;
+  const key = `${String(pages?.cells ?? -1)}|${mode}|${columns.join(",")}`;
   const [cache, setCache] = useState<{
     key: string;
     rows: ReadonlyMap<number, BrowserRow>;
@@ -249,6 +283,7 @@ export function useRowCache(
 
   const loadRange = (range: { start: number; end: number }) => {
     lastRange.current = range;
+    if (rowsShownRef) rowsShownRef.current = range;
     if (!pages || range.end <= range.start) return;
     // Prefetch one page either side so scrolling rarely waits for a fetch.
     const first = Math.max(0, Math.floor(range.start / PAGE_SIZE) - 1);
@@ -265,32 +300,22 @@ export function useRowCache(
     loadPageRows(pages, Math.floor(index / PAGE_SIZE));
   };
 
-  // A new result set or column set fills the window the table is showing.
-  const loadRef = useRef(loadRange);
-  useEffect(() => {
-    latest.current = { key, rows, failed, gone };
-    loadRef.current = loadRange;
-  });
-  useEffect(() => {
-    loadRef.current(lastRange.current);
-  }, [key, pages]);
-
   /**
    * After an edit (BROWSE-EDIT R7): the rows on screen (plus `extra`, e.g. an off-screen cursor)
    * are fetched again and replaced in place under the same key, so the edited note's row (and, in
    * cards mode, its sibling cards) shows the new text without a new search: selection, cursor and
    * scroll stay, and a row that no longer matches the search stays too. Every other cached row is
    * evicted and loads again when shown, and replies to requests sent before this one are dropped.
-   * A failed refetch keeps the cells it had.
+   * A failed refetch keeps the cells it had. `anew`: also ask again for rows found gone before.
    */
-  const refetch = (extra: readonly number[] = []) => {
+  const refetch = (extra: readonly number[] = [], anew = false) => {
     if (!pages) return;
     const at = ++epoch.current;
     const { start, end } = lastRange.current;
     const ids = new Set<number>(extra);
     for (let i = Math.max(0, start); i < Math.min(end, pages.total ?? 0); i++) {
       const id = pages.idAt(i);
-      if (id !== undefined && !latest.current.gone.has(id)) ids.add(id);
+      if (id !== undefined && (anew || !latest.current.gone.has(id))) ids.add(id);
     }
     inflight.current = { key, ids: new Set(ids) };
     setCache((c) => {
@@ -300,7 +325,7 @@ export function useRowCache(
         const row = c.rows.get(id);
         if (row) kept.set(id, row);
       }
-      return { ...c, rows: kept };
+      return { ...c, rows: kept, gone: anew ? NO_IDS : c.gone };
     });
     const want = [...ids];
     if (want.length === 0) return;
@@ -329,6 +354,26 @@ export function useRowCache(
       });
     });
   };
+
+  // A new result set or column set fills the window the table is showing. Results that quietly
+  // replaced others keep their cells until these are read again; a row that was gone may be back.
+  const loadRef = useRef({ loadRange, renew: () => undefined as void });
+  const filled = useRef({ key, pages });
+  useEffect(() => {
+    latest.current = { key, rows, failed, gone };
+    loadRef.current = {
+      loadRange,
+      renew: () => {
+        refetch([], true);
+      },
+    };
+  });
+  useEffect(() => {
+    const before = filled.current;
+    filled.current = { key, pages };
+    if (before.key === key && before.pages !== pages) loadRef.current.renew();
+    loadRef.current.loadRange(lastRange.current);
+  }, [key, pages]);
 
   return { rows, failed, gone, loadRange, loadIndex, refetch };
 }

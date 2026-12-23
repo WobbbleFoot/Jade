@@ -22,6 +22,7 @@ import { SplitView } from "../../design/primitives/SplitView";
 import { useAppearance } from "../../design/theme";
 import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow, NoteId, RowState } from "../../ipc/bindings";
+import { useOpApplied } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
 import { selectionIds } from "./bulk";
 import type { ResultPages, Stale } from "./pages";
@@ -30,6 +31,7 @@ import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
 import { Inspector } from "./Inspector";
 import { ResultsTable } from "./ResultsTable";
+import { claimOps, movesRows, OwnOps, touchesRows } from "./own-ops";
 import { EditedSinceOp, saveFirst } from "./save-first";
 import { saveOpenEditors } from "../editor/useAutosave";
 import { registerBeforeUndo } from "../../platform/before-undo";
@@ -151,7 +153,7 @@ export function Browser({
     },
     remembered.columns,
   );
-  const [sidebar] = useAsync(() => loadSidebar(api), true);
+  const [sidebar, , , refreshSidebar] = useAsync(() => loadSidebar(api), true);
   const [text, setText] = useState(initialSearch);
   const [density, setDensity] = useState<TableDensity>(remembered.density);
   const { mode, column, reverse } = t.query;
@@ -183,7 +185,9 @@ export function Browser({
   /** An inspector edit landed since the last op: the op's undo toast must not undo it. */
   const [editedSinceOp] = useState(() => new EditedSinceOp());
   /** The bulk actions' commands wait for the inspector's save (BROWSE-EDIT R2, R4). */
-  const bulkApi = useMemo(() => saveFirst(api, editedSinceOp), [api, editedSinceOp]);
+  const [ownOps] = useState(() => new OwnOps());
+  const claimed = useMemo(() => claimOps(api, ownOps), [api, ownOps]);
+  const bulkApi = useMemo(() => saveFirst(claimed, editedSinceOp), [claimed, editedSinceOp]);
   // A menu Undo or Redo (UNDO-MENU-GLOBAL) saves the inspector's edit first; one that could not
   // be saved stops the undo, so it never reverts an older change under an unsaved edit.
   useEffect(
@@ -335,6 +339,82 @@ export function Browser({
     carryOver(t.refresh());
   };
   useSearchConfigRefresh(refreshKeepingSelection);
+
+  /**
+   * Runs the search again behind the table after a change made elsewhere, and swaps the results in
+   * one commit: no "Loading", no empty table, and the selection, the cursor and the scroll stay on
+   * their cards (`browserIndexOf` finds the new rows). When that can't be told in one step (a carry
+   * still under way, a selection past the loaded pages, the user moved on meanwhile), `carryOver`
+   * finishes it as after an own op.
+   */
+  const rowsShown = useRef({ start: 0, end: 40 });
+  const refreshQuietly = async () => {
+    const next = await t.prepare(rowsShown.current);
+    if (!next) return;
+    const at = latest.current;
+    const now = next.generation - 1;
+    const old = at.pages?.generation === now ? at.pages : null;
+    const carried = carrying.current?.generation === now;
+    const indices = new Set([...at.picked.keys].filter((k): k is number => typeof k === "number"));
+    const kept =
+      at.picked.generation !== now
+        ? carried
+          ? null
+          : []
+        : at.picked.held
+          ? null
+          : (old?.knownIds(indices) ?? null);
+    const hasCursor = at.cursor.generation === now && at.cursor.index >= 0;
+    const cursorId = hasCursor ? (at.cursor.id ?? old?.idAt(at.cursor.index) ?? null) : null;
+    const known = kept !== null && (hasCursor ? cursorId !== null : !carried);
+    const wanted = known ? [...kept, ...(cursorId === null ? [] : [cursorId])] : [];
+    const q = next.query;
+    const found =
+      wanted.length === 0
+        ? null
+        : await api.browserIndexOf(q.text, q.mode, q.column, q.reverse, wanted).catch(() => null);
+    const moved = latest.current.picked !== at.picked || latest.current.cursor !== at.cursor;
+    if (!t.commit(next)) return;
+    const trusted =
+      known &&
+      !moved &&
+      (wanted.length === 0 || (found?.status === "ok" && found.data.total === next.total));
+    if (!trusted) {
+      carryOver(next);
+      return;
+    }
+    const positions = found?.status === "ok" ? found.data.positions : [];
+    carrying.current = null;
+    setPicked({
+      generation: next.generation,
+      keys: new Set(positions.slice(0, kept.length).filter((i) => i !== null)),
+      held: null,
+    });
+    const index = cursorId === null ? null : (positions[kept.length] ?? null);
+    if (index !== null) setCursor({ generation: next.generation, index, id: cursorId });
+    else {
+      setCursor(NO_CURSOR);
+      setActive(NO_ACTIVE);
+    }
+  };
+
+  // A change made elsewhere: another window, or this one outside the Browser (Edit > Undo, an
+  // import, maintenance). An answer or an edit in another window only re-reads the rows on screen,
+  // as an inspector save does; the rest runs the search again. Another window's edit of the open
+  // note reaches the editor by itself (`useNoteWatch`), which leaves out this window's own.
+  useOpApplied((changes, op, own) => {
+    if (changes.decks || changes.tags || changes.notetypes) void refreshSidebar();
+    if (!touchesRows(changes)) return;
+    if (!own) {
+      if (movesRows(changes, op)) void refreshQuietly();
+      else setSaves((n) => n + 1);
+      return;
+    }
+    ownOps.heard(changes, op, () => {
+      if (changes.notes || changes.notetypes) setNoteRevision((n) => n + 1);
+      void refreshQuietly();
+    });
+  });
   /** A different set of results (new search, mode, retry): nothing carries over. */
   const resetSelectionAndCursor = () => {
     carrying.current = null;
@@ -540,6 +620,7 @@ export function Browser({
         }}
         retry={rowRetry}
         refetch={saves}
+        rowsShownRef={rowsShown}
         sort={sort}
         onSortChange={(next) => {
           // The same results in another order: the selection and the cursor follow their cards.
@@ -726,7 +807,7 @@ export function Browser({
             start={center}
             end={
               <Inspector
-                api={api}
+                api={claimed}
                 mode={t.query.mode}
                 selectedCount={selectedCount}
                 activeId={selectedCount <= 1 ? active.id : null}

@@ -7,7 +7,7 @@
  * the Browser's (it follows its card through a sort and resets on a new search); this component
  * shows it, fetches its row when it lands off screen, and reports its cells.
  */
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef } from "react";
 import {
   type RowKey,
   Table,
@@ -17,7 +17,7 @@ import {
 } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow } from "../../ipc/bindings";
 import { type BrowserApi, useRowCache } from "./api";
-import type { ResultPages } from "./pages";
+import type { ResultPages, RowRange } from "./pages";
 
 export interface ResultsTableProps {
   api: Pick<BrowserApi, "browserRows">;
@@ -48,6 +48,8 @@ export interface ResultsTableProps {
   retry: number;
   /** Bumped after the inspector saved a note: the rows on screen are fetched again in place. */
   refetch?: number | undefined;
+  /** Kept at the rows on screen (a quiet refresh loads them before it shows). */
+  rowsShownRef: RefObject<RowRange>;
   sort: TableSort;
   onSortChange: (sort: TableSort) => void;
   headerContextMenu: ReactNode;
@@ -73,6 +75,7 @@ export function ResultsTable({
   onActiveGone,
   retry,
   refetch: refetchCount = 0,
+  rowsShownRef,
   ...table
 }: ResultsTableProps) {
   const {
@@ -82,7 +85,7 @@ export function ResultsTable({
     loadRange,
     loadIndex,
     refetch,
-  } = useRowCache(api, pages, columns, mode);
+  } = useRowCache(api, pages, columns, mode, rowsShownRef);
   const activeId = activeIndex < 0 ? null : (knownId ?? pages?.idAt(activeIndex) ?? null);
   const activeRow = activeId === null ? null : (rows.get(activeId) ?? null);
   const missing = activeIndex >= 0 && activeRow === null;

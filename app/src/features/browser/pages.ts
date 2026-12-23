@@ -19,6 +19,12 @@ export interface PageQuery {
   reverse: boolean;
 }
 
+/** Rows `start` up to, not including, `end`. */
+export interface RowRange {
+  start: number;
+  end: number;
+}
+
 /** The selection no longer matches the results it was made in. */
 export interface Stale {
   status: "stale";
@@ -34,7 +40,26 @@ export class ResultPages {
     private readonly api: PagesApi,
     readonly query: PageQuery,
     readonly generation: number,
-  ) {}
+    /**
+     * Results that quietly replace `shown` (the same search, run again behind it) keep its cells on
+     * screen until their own are in. Any other search starts empty.
+     */
+    shown: ResultPages | null = null,
+  ) {
+    this.cells = shown?.cells ?? generation;
+  }
+
+  /** Which cell cache these results use: their own, or the one of the results they replace. */
+  readonly cells: number;
+
+  /** The pages of rows `start..end`, so replacing the results leaves no gap in the ones on show. */
+  async loadRows({ start, end }: RowRange): Promise<void> {
+    const last = Math.min(this.pageCount() - 1, Math.floor((end - 1) / PAGE_SIZE));
+    const wanted: Promise<unknown>[] = [];
+    for (let p = Math.floor(start / PAGE_SIZE); p <= last; p++)
+      wanted.push(this.loadPage(p));
+    await Promise.all(wanted);
+  }
 
   /** The id at `index`, or undefined while its page has not loaded. */
   idAt(index: number): number | undefined {
