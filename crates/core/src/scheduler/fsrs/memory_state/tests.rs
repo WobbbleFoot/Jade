@@ -505,3 +505,45 @@ fn recompute_memory_states_cancels() {
     assert_eq!(err.kind, AppErrorKind::Interrupted);
     assert_eq!(stored(&col, card.id).data.memory_state(), None);
 }
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): a preset with a wrong number of parameters, as a damaged package can
+/// bring, uses the defaults. Its cards can be studied, and the recompute reaches every card.
+#[test]
+fn unusable_parameters_in_one_preset_dont_stop_the_others() {
+    let mut col = col();
+    let bad = col.add_deck_config("Damaged", None).unwrap().output;
+    let mut config = col.get_deck_config(bad).unwrap().unwrap();
+    config.inner.fsrs_params_6 = vec![1.0; 5];
+    col.update_deck_config(config).unwrap();
+    let deck_id = col.add_deck("Damaged").unwrap().output;
+    let mut deck = col.get_deck(deck_id).unwrap().unwrap();
+    if let crate::decks::DeckKind::Normal(n) = &mut deck.kind {
+        n.config_id = bad;
+    }
+    col.update_deck(deck).unwrap();
+    let mut damaged = add_card(&mut col, CardType::Review, CardQueue::Review);
+    damaged.deck_id = deck_id;
+    col.transact(Op::SkipUndo, |col| col.update_card(&damaged))
+        .unwrap();
+    let fine = add_card(&mut col, CardType::Review, CardQueue::Review);
+    add_history(&mut col, damaged.id);
+    add_history(&mut col, fine.id);
+
+    // Turning FSRS on asks for a recompute of the whole collection.
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    let out = col.run_pending_fsrs_recompute(&JobContext::none()).unwrap();
+    assert_eq!(out.output, 2);
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+    let defaults = Fsrs::new(&[]).unwrap();
+    for id in [damaged.id, fine.id] {
+        let card = stored(&col, id);
+        let state = card.data.memory_state().unwrap();
+        let expected = col
+            .compute_memory_state(&card, &DeckConfigInner::default(), &defaults)
+            .unwrap()
+            .unwrap();
+        assert!((state.stability - expected.stability).abs() < 1e-3);
+    }
+    col.get_scheduling_states(damaged.id).unwrap();
+}
