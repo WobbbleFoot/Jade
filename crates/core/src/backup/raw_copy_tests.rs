@@ -15,6 +15,7 @@ use crate::ids::DeckId;
 use crate::import_export::ImportAnkiPackageOptions;
 use crate::import_export::package::test_writer::TestDir;
 use crate::notes::Note;
+use crate::progress::CancellationToken;
 use crate::time::FixedClock;
 
 /// 2026-11-26 12:00:00 UTC.
@@ -216,8 +217,8 @@ fn data_safety_raw_copy_includes_the_wal() {
     reader.execute_batch("COMMIT").unwrap();
 }
 
-// The first copy (from before any repair) and the newest stay. Once a normal backup has been
-// made, the older ones go, but only when the next copy is written.
+// The first copy (from before any repair) and the newest stay. After a normal backup the oldest of
+// the last 30 days still stays: a backup of a rebuilt file lacks what the rebuild lost.
 #[test]
 fn data_safety_raw_copies_keep_the_first_and_the_newest() {
     let dir = TestDir::new();
@@ -257,8 +258,29 @@ fn data_safety_raw_copies_keep_the_first_and_the_newest() {
     assert_eq!(leftovers(&folder), 0);
 
     let (d, e) = (copy(&col), copy(&col));
-    assert_eq!(existing(&[&a, &c, &d, &e]), [false, false, true, true]);
+    assert_eq!(existing(&[&a, &c, &d, &e]), [true, false, true, true]);
+
+    clock.advance_secs(31 * 86_400);
+    let f = copy(&col);
+    assert_eq!(existing(&[&a, &d, &e, &f]), [false, true, false, true]);
     assert!(backup.exists());
+}
+
+// The clock was once ahead: a backup from then says nothing about the copies made now.
+#[test]
+fn data_safety_a_backup_from_the_future_costs_no_raw_copy() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let clock = clock();
+    let col = seeded(&dir, &clock);
+    let first = col.keep_raw_copy(&folder).unwrap();
+    std::fs::write(folder.join("backup-2028-01-01-00.00.00.colpkg"), "x").unwrap();
+    // Out of the 30 days, so only "the first since the last backup" can keep it.
+    for days in [40, 1] {
+        clock.advance_secs(days * 86_400);
+        col.keep_raw_copy(&folder).unwrap();
+    }
+    assert!(first.exists());
 }
 
 // A copy of a closed file has its `-wal` or `-journal` beside it (DAMAGED-WAY-OUT): one copy,
@@ -325,12 +347,10 @@ fn a_full_disk_is_named_as_the_cause() {
     assert_eq!(detail(&err, "cause"), Some("other"));
 }
 
-// An index that disagrees with its table: the copy keeps it, the check rebuilds it.
-#[test]
-fn data_safety_a_broken_index_is_copied_and_rebuilt() {
-    let dir = TestDir::new();
+/// A collection whose index disagrees with its table: SQLite's check fails, a rebuild repairs it.
+fn with_broken_index(dir: &TestDir) -> Collection {
     let clock = clock();
-    let col = seeded(&dir, &clock);
+    let col = seeded(dir, &clock);
     col.storage
         .db()
         .execute_batch(
@@ -341,14 +361,89 @@ fn data_safety_a_broken_index_is_copied_and_rebuilt() {
         )
         .unwrap();
     col.close().unwrap();
-    let mut col = open(&dir, &clock);
-    assert!(!col.sync_integrity_ok().unwrap());
+    let col = open(dir, &clock);
+    assert!(!col.file_is_intact().unwrap());
+    col
+}
+
+/// The one problem reported for a file that was rebuilt and needed nothing else.
+fn rebuilt() -> Vec<(String, u32)> {
+    vec![("dbcheck.fileRebuilt".into(), 1)]
+}
+
+// The copy keeps the broken index, the check rebuilds it and says so.
+#[test]
+fn data_safety_a_broken_index_is_copied_and_rebuilt() {
+    let dir = TestDir::new();
+    let mut col = with_broken_index(&dir);
     let before = rows(col.storage.db());
 
     let copy = col.keep_raw_copy(&dir.file("backups")).unwrap();
     assert_eq!(rows_in(&copy), before);
+    let out = col.check_database(&JobContext::none()).unwrap();
+    assert!(out.output.integrity_ok);
+    assert_eq!(out.output.problems, rebuilt());
+    assert!(out.changes.cards && out.changes.notes && out.changes.decks);
+    // Whole again: nothing to report the next time.
     let out = col.check_database(&JobContext::none()).unwrap().output;
+    assert!(out.integrity_ok && out.problems.is_empty());
+}
+
+// "Your collection was not changed" must be true: a cancel before the rebuild stops it, and one
+// after it comes too late to stop anything.
+#[test]
+fn data_safety_a_cancel_never_hides_a_rebuild() {
+    let dir = TestDir::new();
+    let mut col = with_broken_index(&dir);
+    let cancel = CancellationToken::new();
+    cancel.cancel();
+    let err = col
+        .repair_database(false, &JobContext::new(cancel, |_| {}))
+        .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Interrupted);
+    assert!(!col.file_is_intact().unwrap(), "not rebuilt");
+
+    let cancel = CancellationToken::new();
+    let late = cancel.clone();
+    let job = JobContext::new(cancel, move |p| {
+        if p.label == "dbcheck.progress.config" {
+            late.cancel();
+        }
+    });
+    let out = col.repair_database(false, &job).unwrap().output;
+    assert!(job.check_cancelled().is_err());
+    assert_eq!(out.problems, rebuilt());
+}
+
+// The repairs are committed before the file is made small again. If that fails, they are still
+// what happened.
+#[test]
+fn data_safety_a_failing_closing_vacuum_hides_no_repair() {
+    let dir = TestDir::new();
+    let mut col = seeded(&dir, &clock());
+    col.storage
+        .db()
+        .execute_batch("UPDATE deck_config SET config = x'FFFFFF'; PRAGMA busy_timeout = 50;")
+        .unwrap();
+    let path = dir.file("col.anki2");
+    let other = Arc::new(std::sync::Mutex::new(None));
+    let held = Arc::clone(&other);
+    let job = JobContext::new(CancellationToken::new(), move |p| {
+        if p.label == "dbcheck.progress.optimize" {
+            // Another writer, so SQLite refuses the VACUUM.
+            let db = Connection::open(&path).unwrap();
+            db.execute_batch("BEGIN IMMEDIATE").unwrap();
+            *held.lock().unwrap() = Some(db);
+        }
+    });
+    let out = col.check_database(&job).unwrap().output;
+    assert!(other.lock().unwrap().is_some(), "the VACUUM was blocked");
     assert!(out.integrity_ok);
+    assert!(
+        out.problems
+            .iter()
+            .any(|(k, _)| k == "dbcheck.presetsFixed")
+    );
 }
 
 // A table page SQLite can't read: the copy keeps the page as it is, and the check says the file

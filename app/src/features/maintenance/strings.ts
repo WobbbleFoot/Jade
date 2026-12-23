@@ -8,6 +8,7 @@ import { t } from "../../i18n/ns/maintenance";
 
 /** `dbcheck.*` problem keys from core (P12.07a) → "count" sentence. */
 const PROBLEMS: Readonly<Record<string, (n: number) => string>> = {
+  "dbcheck.fileRebuilt": () => t("maintenance.PROBLEMS.dbcheck.fileRebuilt"),
   "dbcheck.configFixed": (n) => t("maintenance.PROBLEMS.dbcheck.configFixed", { n }),
   "dbcheck.presetsFixed": (n) => t("maintenance.PROBLEMS.dbcheck.presetsFixed", { n }),
   "dbcheck.decksFixed": (n) => t("maintenance.PROBLEMS.dbcheck.decksFixed", { n }),
@@ -93,6 +94,11 @@ export const STRINGS = {
       diskFull: t("maintenance.checkDatabase.noCopy.diskFull"),
       notWritable: t("maintenance.checkDatabase.noCopy.notWritable"),
       other: t("maintenance.checkDatabase.noCopy.other"),
+    },
+    leftAlone: {
+      diskFull: t("maintenance.checkDatabase.leftAlone.diskFull"),
+      notWritable: t("maintenance.checkDatabase.leftAlone.notWritable"),
+      other: t("maintenance.checkDatabase.leftAlone.other"),
     },
     cancelledTitle: t("maintenance.checkDatabase.cancelledTitle"),
     cancelledBody: t("maintenance.checkDatabase.cancelledBody"),

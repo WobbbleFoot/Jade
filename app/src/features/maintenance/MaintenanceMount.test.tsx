@@ -199,7 +199,7 @@ describe("Check Database", () => {
   it("warns when the integrity check failed", async () => {
     const maintenanceCheckDatabase = () =>
       ok({
-        output: { problems: [], integrityOk: false, rawCopyPath: null },
+        output: { problems: [], integrityOk: false, rawCopyPath: null, noCopyCause: null },
         op: "checkDatabase" as const,
         undoStep: null,
         changes: {} as never,
@@ -216,6 +216,7 @@ describe("Check Database", () => {
           problems: [["dbcheck.fromTheFuture", 7] as [string, number]],
           integrityOk: true,
           rawCopyPath: null,
+          noCopyCause: null,
         },
         op: "checkDatabase" as const,
         undoStep: null,

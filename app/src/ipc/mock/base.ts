@@ -724,7 +724,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       op(
         store,
         "checkDatabase",
-        { problems: [], integrityOk: true, rawCopyPath: null },
+        { problems: [], integrityOk: true, rawCopyPath: null, noCopyCause: null },
         "cards",
         "notes",
       ),

@@ -37,7 +37,7 @@ pub async fn maintenance_check_database(
 ///
 /// A file that fails SQLite's own integrity check gets the raw copy only: a normal backup might
 /// succeed with rows missing, and pass for a good one. If it can't be copied either, nothing is
-/// repaired and the answer is still that the file is damaged.
+/// repaired and the answer is that the file is damaged, and why it was left alone.
 async fn check_after_backup(
     state: &AppState,
     jobs: &JobRegistry,
@@ -52,11 +52,14 @@ async fn check_after_backup(
         send,
         || Ok(()),
         move |col, folder, job| {
-            let intact = *intact.get_or_insert_with(|| {
-                job.report("dbcheck.progress.integrity", 0, None);
-                // A file too damaged to be checked is damaged.
-                col.sync_integrity_ok().unwrap_or(false)
-            });
+            let intact = match intact {
+                Some(known) => known,
+                None => {
+                    job.report("dbcheck.progress.integrity", 0, None);
+                    *intact.insert(col.file_is_intact()?)
+                }
+            };
+            job.check_cancelled()?;
             job.report(BACKUP_LABEL, 0, None);
             let backed_up = intact
                 && match forced_backup(col, folder, job) {
@@ -77,11 +80,13 @@ async fn check_after_backup(
                     Err(err) if intact => return Err(err),
                     Err(err) => {
                         eprintln!("a damaged collection couldn't be copied: {}", err.message);
-                        return Ok(Some(damaged()));
+                        return Ok(Some(left_alone(&err)));
                     }
                 }
             };
-            let mut out = col.check_database(job)?;
+            // The copy can take a while, and what follows may rewrite the file.
+            job.check_cancelled()?;
+            let mut out = col.repair_database(intact, job)?;
             out.output.raw_copy_path = raw_copy;
             Ok(Some(out))
         },
@@ -89,10 +94,14 @@ async fn check_after_backup(
     .await
 }
 
-/// The check's answer for a damaged file it did not touch.
-fn damaged() -> OpOutput<CheckDatabaseOutput> {
+/// The check's answer for a damaged file it did not touch, because no copy could be made first.
+fn left_alone(no_copy: &AppError) -> OpOutput<CheckDatabaseOutput> {
+    let cause = no_copy.details.as_ref().and_then(|d| d["cause"].as_str());
     OpOutput {
-        output: CheckDatabaseOutput::default(),
+        output: CheckDatabaseOutput {
+            no_copy_cause: Some(cause.unwrap_or("other").to_owned()),
+            ..CheckDatabaseOutput::default()
+        },
         changes: OpChanges::none(),
         op: Op::CheckDatabase,
         undo_step: None,
@@ -291,7 +300,9 @@ mod tests {
         break_file(&st);
         let before = backups(&st);
         let out = block(check_after_backup(&st, &JobRegistry::new(), 7, |_| {})).expect("check");
-        assert!(out.output.integrity_ok, "rebuilt");
+        assert!(out.output.integrity_ok);
+        // Said as what it is, never as "no problems found".
+        assert_eq!(out.output.problems, [("dbcheck.fileRebuilt".into(), 1)]);
         assert_eq!(raw_copies(&st), [out.output.raw_copy_path.expect("copy")]);
         assert_eq!(backups(&st), before);
     }
@@ -318,7 +329,11 @@ mod tests {
         break_file(&st);
         block_backups(&st);
         let out = block(check_after_backup(&st, &JobRegistry::new(), 7, |_| {})).expect("answer");
-        assert_eq!(out.output, CheckDatabaseOutput::default());
+        let left_alone = CheckDatabaseOutput {
+            no_copy_cause: Some("notWritable".into()),
+            ..CheckDatabaseOutput::default()
+        };
+        assert_eq!(out.output, left_alone);
         assert!(!out.output.integrity_ok);
         let still = st.with_col_blocking(|col| Ok(col.sync_integrity_ok().unwrap_or(false)));
         assert!(!still.expect("integrity"), "not rebuilt");

@@ -63,7 +63,7 @@ export const maintenanceScenario: Scenario = (store) => ({
       store,
       "checkDatabase",
       store.cards.length === 0
-        ? { problems: [], integrityOk: true, rawCopyPath: null }
+        ? { problems: [], integrityOk: true, rawCopyPath: null, noCopyCause: null }
         : {
             problems: [
               ["dbcheck.invalidDue", 3],
@@ -71,6 +71,7 @@ export const maintenanceScenario: Scenario = (store) => ({
             ] as [string, number][],
             integrityOk: true,
             rawCopyPath: null,
+            noCopyCause: null,
           },
       "cards",
       "notes",

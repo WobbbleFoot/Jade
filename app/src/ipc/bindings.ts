@@ -848,6 +848,11 @@ export type CheckDatabaseOutput = {
 	integrityOk: boolean,
 	/**  The copy of the collection from before the check, when no normal backup could be made. */
 	rawCopyPath: string | null,
+	/**
+	 *  Why a damaged file was left alone: it could not be copied first (`diskFull`, `notWritable`
+	 *  or `other`).
+	 */
+	noCopyCause: string | null,
 };
 
 /**

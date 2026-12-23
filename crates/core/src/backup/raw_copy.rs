@@ -52,16 +52,16 @@ impl Collection {
     /// Copies the collection as it is, unreadable rows included, to `unrepaired-<stamp>.db` in
     /// `folder`; returns the new file. Changes nothing in the collection.
     ///
-    /// Of the copies made since the last normal backup, the first (the only one from before any
-    /// repair) and the newest are kept. Older copies are deleted, but only after the new one is
-    /// safely written.
+    /// Kept are the newest copy, the first since the last normal backup (the only one from before
+    /// any repair) and the oldest of the last 30 days. The others are deleted, but only after the
+    /// new one is safely written.
     ///
     /// Errors have `details.reason = "noCopy"` and `details.cause`: `diskFull`, `notWritable` or
     /// `other`.
     pub fn keep_raw_copy(&self, folder: &Path) -> Result<PathBuf> {
         let copy = self.write_raw_copy(folder).map_err(no_copy)?;
         // Best effort: an old copy that can't be deleted must not fail the new one.
-        let _ = thin_raw_copies(folder, &copy);
+        let _ = thin_raw_copies(folder, &copy, self.now_secs());
         Ok(copy)
     }
 
@@ -89,24 +89,40 @@ impl Collection {
     }
 }
 
+/// How long the oldest raw copy stays whatever backups were made since: a normal backup of a
+/// rebuilt file succeeds, but lacks the rows the rebuild lost.
+const KEEP_OLDEST_SECS: i64 = 30 * 86_400;
+
 /// Deletes the raw copies that `new`, just written, makes unnecessary: all but the first since the
-/// last normal backup. A copy goes with its siblings; siblings without their `.db` are no copy
-/// (so a writer of siblings publishes the `.db` last) and always go.
-fn thin_raw_copies(folder: &Path, new: &Path) -> Result<()> {
+/// last normal backup and the oldest of the last 30 days. A copy goes with its siblings; siblings
+/// without their `.db` are no copy (so a writer of siblings publishes the `.db` last) and always
+/// go.
+fn thin_raw_copies(folder: &Path, new: &Path, now: TimestampSecs) -> Result<()> {
     let mut older = raw_copies(folder)?;
     older.retain(|_, files| !files.iter().any(|file| file == new));
-    // Copies from before a normal backup belong to damage that is long repaired.
-    let last_backup = list_backups(folder)?.first().map(|b| b.created);
-    let first = older
-        .iter()
-        .find(|(stamp, files)| {
-            last_backup.is_none_or(|b| **stamp >= b)
-                && files
+    // A backup made while the clock was ahead says nothing about now (as in `plan_backup`).
+    let last_backup = list_backups(folder)?
+        .into_iter()
+        .map(|b| b.created)
+        .find(|created| *created <= now);
+    let first_from = |from: TimestampSecs| {
+        older
+            .range(from..)
+            .find(|(_, files)| {
+                files
                     .iter()
                     .any(|f| f.extension().is_some_and(|e| e == "db"))
-        })
-        .map(|(stamp, _)| *stamp);
-    for (_, files) in older.iter().filter(|(stamp, _)| Some(**stamp) != first) {
+            })
+            .map(|(stamp, _)| *stamp)
+    };
+    let keep = [
+        first_from(last_backup.unwrap_or(TimestampSecs(i64::MIN))),
+        first_from(TimestampSecs(now.0 - KEEP_OLDEST_SECS)),
+    ];
+    for (_, files) in older
+        .iter()
+        .filter(|(stamp, _)| !keep.contains(&Some(**stamp)))
+    {
         // The `.db` first: alone, it would pass for a copy without the rows of its `-wal`.
         for file in files {
             let _ = std::fs::remove_file(file);

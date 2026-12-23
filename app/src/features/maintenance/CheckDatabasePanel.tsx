@@ -63,8 +63,12 @@ export function CheckDatabasePanel({
 function refusal({ details }: AppError): string | undefined {
   if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
   if (details["reason"] !== "noCopy") return undefined;
-  const cause = details["cause"];
-  return cause === "diskFull" || cause === "notWritable" ? S.noCopy[cause] : S.noCopy.other;
+  return S.noCopy[causeOf(details["cause"])];
+}
+
+/** The causes with their own sentence; anything else is `other`. */
+function causeOf(cause: unknown): keyof typeof S.noCopy {
+  return cause === "diskFull" || cause === "notWritable" ? cause : "other";
 }
 
 /** Where the raw copy is that took a normal backup's place. */
@@ -81,17 +85,21 @@ function RawCopy({ path, text, reveal }: { path: string; text: string; reveal: R
 
 function Report({ output, reveal }: { output: CheckDatabaseOutput; reveal: Reveal }) {
   const total = output.problems.reduce((sum, [, n]) => sum + n, 0);
+  const rebuilt = output.problems.some(([key]) => key === "dbcheck.fileRebuilt");
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" aria-live="polite">
       {!output.integrityOk && (
         <p role="alert" className="rounded-md bg-danger-fill/10 p-3 text-ui text-danger-text">
-          {S.integrityFailed}
+          {output.noCopyCause === null
+            ? S.integrityFailed
+            : S.leftAlone[causeOf(output.noCopyCause)]}
         </p>
       )}
       {output.rawCopyPath !== null && (
         <RawCopy
           path={output.rawCopyPath}
-          text={output.integrityOk ? S.rawCopy : S.rawCopyDamaged}
+          // A normal backup is only tried of a file that isn't damaged.
+          text={output.integrityOk && !rebuilt ? S.rawCopy : S.rawCopyDamaged}
           reveal={reveal}
         />
       )}

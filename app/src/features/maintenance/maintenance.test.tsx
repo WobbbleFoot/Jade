@@ -52,7 +52,7 @@ describe("Check Database", () => {
         Promise.resolve({
           status: "ok" as const,
           data: {
-            output: { problems: [], integrityOk: false, rawCopyPath: null },
+            output: { problems: [], integrityOk: false, rawCopyPath: null, noCopyCause: null },
             op: "checkDatabase" as const,
             undoStep: null,
             changes: {} as never,
@@ -80,6 +80,7 @@ describe("Check Database", () => {
         problems: [["dbcheck.presetsFixed", 1]],
         integrityOk: true,
         rawCopyPath: COPY,
+        noCopyCause: null,
       });
       renderThemed(<CheckDatabasePanel api={api} reveal={reveal} autoStart />);
       expect(
@@ -92,12 +93,47 @@ describe("Check Database", () => {
     });
 
     it("names the copy of a damaged file without speaking of repairs", async () => {
-      const api = answer({ problems: [], integrityOk: false, rawCopyPath: COPY });
+      const api = answer({
+        problems: [],
+        integrityOk: false,
+        rawCopyPath: COPY,
+        noCopyCause: null,
+      });
       renderThemed(<CheckDatabasePanel api={api} autoStart />);
       expect(await screen.findByRole("alert")).toHaveTextContent("The database file is damaged");
       expect(
         screen.getByText("A copy of your collection from before the check was saved."),
       ).toBeInTheDocument();
+    });
+
+    it("says that a damaged file was rebuilt, not that a backup failed or all was well", async () => {
+      const api = answer({
+        problems: [["dbcheck.fileRebuilt", 1]],
+        integrityOk: true,
+        rawCopyPath: COPY,
+        noCopyCause: null,
+      });
+      renderThemed(<CheckDatabasePanel api={api} autoStart />);
+      expect(
+        await screen.findByText("The database file was damaged and has been rebuilt."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("A copy of your collection from before the check was saved."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/normal backup/)).not.toBeInTheDocument();
+      expect(screen.queryByText("No problems found")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ["diskFull", /isn’t enough disk space.*Free some space, then check again/],
+      ["notWritable", /in the backups folder first.*permissions/],
+      ["other", /no copy could be saved first/],
+    ])("says why a damaged file was left alone: %s", async (noCopyCause, text) => {
+      const api = answer({ problems: [], integrityOk: false, rawCopyPath: null, noCopyCause });
+      renderThemed(<CheckDatabasePanel api={api} autoStart />);
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("The database file is damaged. It wasn’t repaired");
+      expect(alert).toHaveTextContent(text);
     });
 
     it("says nothing of a copy when there is none", async () => {
