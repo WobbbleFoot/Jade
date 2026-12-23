@@ -267,6 +267,7 @@ impl Collection {
         name: NativeDeckName,
         config: FilteredDeck,
     ) -> Result<DeckId> {
+        let name = name.limit_levels();
         if let Some(parent) = name.parent() {
             match self.storage.get_deck_id(&parent)? {
                 Some(pid) => {

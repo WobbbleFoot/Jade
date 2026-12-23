@@ -647,8 +647,10 @@ impl<'a> Merger<'a> {
         // Parents before children.
         decks.sort_by_key(|d| d.name.matches("::").count());
         for foreign in decks {
+            // Levels are limited before the lookup, so importing again finds the same deck.
             let mut name = NativeDeckName::from_human_name(&foreign.name)
-                .or_else(|_| NativeDeckName::from_human_name("Imported"))?;
+                .or_else(|_| NativeDeckName::from_human_name("Imported"))?
+                .limit_levels();
             // A-Q20: `A::::B` becomes `A::B` (empty parts dropped, parts trimmed).
             if name.human_name() != foreign.name {
                 self.fix(ImportFixKind::DeckNameNormalized);

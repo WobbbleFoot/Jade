@@ -9,7 +9,12 @@ import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import type { QueryClient } from "@tanstack/react-query";
-import { commands, type MenuAction, type OpChanges } from "../../ipc/bindings";
+import {
+  commands,
+  type DeckTreeNodeWithCounts,
+  type MenuAction,
+  type OpChanges,
+} from "../../ipc/bindings";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
@@ -38,6 +43,20 @@ function setup(props: Parameters<typeof DecksScreen>[0] = {}, client?: QueryClie
   );
   return { bus, dispatched, user, unmount };
 }
+
+const EMPTY_DECK: DeckTreeNodeWithCounts = {
+  deckId: 0,
+  name: "",
+  level: 0,
+  collapsed: false,
+  filtered: false,
+  newCount: 0,
+  learnCount: 0,
+  reviewCount: 0,
+  estimatedSecs: null,
+  totalCards: 0,
+  children: [],
+};
 
 const tree = () => screen.findByRole("tree", { name: "Decks" });
 const row = (name: string) => screen.getByRole("treeitem", { name: new RegExp(`^${name}`) });
@@ -755,6 +774,22 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(show.mock.calls.filter(([o]) => o.title === REFRESH_FAILED)).toHaveLength(1);
+  });
+
+  /** IMPORT-LIMITS: 100 levels is the deepest tree the core sends (`MAX_NESTING`). */
+  it("shows every level of the deepest tree the core sends", async () => {
+    let deck: DeckTreeNodeWithCounts[] = [];
+    for (let level = 99; level >= 0; level--) {
+      const name = `Level ${String(level + 1)}`;
+      deck = [{ ...EMPTY_DECK, deckId: 5000 + level, name, level, children: deck }];
+    }
+    const root = { ...EMPTY_DECK, children: deck };
+    setup({
+      api: { ...commands, studyDeckTree: () => Promise.resolve({ status: "ok", data: root }) },
+    });
+    await tree();
+    expect(screen.getAllByRole("treeitem")).toHaveLength(100);
+    expect(row("Level 100")).toHaveAttribute("aria-level", "100");
   });
 
   it("refreshes Today's kept page after a delete here, so its next visit never shows the deck", async () => {

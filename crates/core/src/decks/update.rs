@@ -48,20 +48,24 @@ impl Collection {
             .ok_or_else(|| AppError::not_found(format!("deck {id} not found")))
     }
 
-    /// Adds a normal deck called `name` (parents created, `+` appended on a clash).
+    /// Adds a normal deck called `name` (levels limited, parents created, `+` appended on a
+    /// clash).
     pub(crate) fn add_normal_deck_inner(&mut self, name: NativeDeckName) -> Result<DeckId> {
-        let name = self.match_or_create_parents(name)?;
+        let name = self.match_or_create_parents(name.limit_levels())?;
         let name = self.unique_deck_name(name, None)?;
         self.insert_new_deck(&name, new_normal_deck())
     }
 
-    /// Returns the id of the deck named `name` or adds it as a normal deck.
+    /// Returns the id of the deck named `name` or adds it as a normal deck (levels limited).
     pub(crate) fn get_or_create_normal_deck_inner(
         &mut self,
         name: NativeDeckName,
     ) -> Result<DeckId> {
-        match self.storage.get_deck_id(&name)? {
-            Some(id) => Ok(id),
+        if let Some(id) = self.storage.get_deck_id(&name)? {
+            return Ok(id);
+        }
+        match name.flattened() {
+            Some(flat) => self.get_or_create_normal_deck_inner(flat),
             None => self.add_normal_deck_inner(name),
         }
     }
@@ -91,7 +95,7 @@ impl Collection {
     }
 
     /// Anki's `ensure_deck_name_unique`: append `+` while another deck has the name (unicase).
-    fn unique_deck_name(
+    pub(crate) fn unique_deck_name(
         &self,
         mut name: NativeDeckName,
         own: Option<DeckId>,
@@ -161,7 +165,7 @@ impl Collection {
         let name = if new_name.0 == original_name.0 {
             new_name
         } else {
-            let name = self.match_or_create_parents(new_name)?;
+            let name = self.match_or_create_parents(new_name.limit_levels())?;
             self.unique_deck_name(name, Some(deck.id))?
         };
         if name.0 == original_name.0 {
@@ -176,7 +180,11 @@ impl Collection {
         self.write_deck(&name, deck)?;
         let skip = original_name.component_count();
         for (child_name, child) in children {
-            self.write_deck(&child_name.rerooted(&name, skip), child)?;
+            let mut child_name = child_name.rerooted(&name, skip);
+            if let Some(flat) = child_name.flattened() {
+                child_name = self.unique_deck_name(flat, Some(child.id))?;
+            }
+            self.write_deck(&child_name, child)?;
         }
         // Moving a deck under one of its own children (A → A::B) leaves its old name free:
         // re-create the now-missing ancestors, as Anki does.

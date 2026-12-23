@@ -190,6 +190,8 @@ export function lintMessage(
       return issue.expected === null
         ? t("notetypes.lint.unexpectedClose", { close: token(`/${issue.name}`) })
         : SAVE_ERROR.wrongClose(token(`/${issue.name}`), token(`/${issue.expected}`));
+    case "sectionsTooDeep":
+      return t("notetypes.lint.sectionsTooDeep", { limit: issue.limit });
     case "unclosedTag":
       return t("notetypes.lint.unclosedTag");
     case "noFrontField":

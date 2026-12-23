@@ -250,6 +250,7 @@ Per-deck overrides exist on top of the preset: `review_limit`, `new_limit` (this
 - `common` blob: `study_collapsed`, `browser_collapsed`, `last_day_studied`, `new_studied`, `review_studied`, `learning_studied`, `milliseconds_studied` (today's counters).
 - `kind` blob: oneof `normal { config_id, extend_new, extend_review, description, markdown_description, review_limit?, new_limit?, review_limit_today, new_limit_today, desired_retention? }` or `filtered { reschedule, search_terms[{search, limit, order}], preview_again_secs, preview_hard_secs, preview_good_secs, … }`.
 - Deck id 1 is "Default" and always exists.
+- **Nesting limits (IMPORT-LIMITS; Jade's constants are in `crates/core/src/limits.rs`).** Anki refuses to add a deck when more than 11 levels of its name are missing (`rslib/src/decks/addupdate.rs:150-167`, "deck nesting level too deep"); it has no limit on the total, so a hierarchy built step by step, or a package holding every parent (`import_export/package/apkg/import/decks.rs:52-61`), can be deeper. It has no limit for tags, template sections or search groups. **Deviation:** Jade allows 100 levels for all four. A longer deck name or tag is never refused: the levels past the 100th are joined to it with `-`, on every way in (add, rename, move, filtered deck, `.apkg`, `.colpkg`, CSV) and by Check Database for rows stored deeper before. The deck and tag trees are never deeper than 100 either, so a collection that already is still opens. Deeper sections are a template error (`sectionsTooDeep`), deeper parentheses a search error (`nestedTooDeep`).
 
 ---
 
@@ -626,7 +627,7 @@ Error: `TemplateError` with details `{ code: "cardType", reason: duplicate|noFro
 
 Built-in filters: `text` (strip HTML), `hint` (click-to-reveal link), `type` (type-in-answer box: `{{type:Field}}`, `{{type:cloze:Text}}`, modifiers `nc` = ignore combining characters, `ci` = case-insensitive), `cloze`, `cloze-only`, `furigana`, `kana`, `kanji` (Japanese ruby: `漢字[かんじ]`), `tts` (`{{tts en_US voices=… speed=…:Field}}`). Unknown filters render the text unchanged (Anki forwards them to add-ons).
 
-Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash.
+Errors (unclosed conditional, missing field) render an inline error message with a help link, not a crash. **Deviation (IMPORT-LIMITS):** so does a side that renders to more than 32 MiB (`outputTooLarge`), and sections nested more than 100 deep (§3.7); Anki limits neither.
 
 **Renderer details (P02.03).** A field counts as empty when it contains only whitespace and bare `<br>`/`<div>` tags (`&nbsp;` and `<b></b>` are *not* empty). The first unknown filter stops the filter chain and leaves the text unchanged. `{{FrontSide}}` ignores filters. Type-in placeholders are written `[[type:cloze:nc:ci:Field]]` (fixed modifier order). Open: whether `{{#cN}}` without a `cN` field is true on cloze notes (verify in P02.04).
 

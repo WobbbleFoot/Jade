@@ -2319,6 +2319,8 @@ export type TemplateIssue =
  *  (`expected` = its name). The side doesn't parse (`templateParse`).
  */
 { kind: "unexpectedClose"; name: string; expected: string | null } | 
+/**  Sections are nested more than `limit` deep. The side doesn't parse (`templateParse`). */
+{ kind: "sectionsTooDeep"; limit: number } | 
 /**  A `{{` that is never closed (renders as text). A Jade hint: save allows it. */
 { kind: "unclosedTag" } | 
 /**  The front names no field (special fields and `{{}}` count). Save: `noFrontField`. */

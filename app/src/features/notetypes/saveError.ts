@@ -17,6 +17,7 @@ const str = (v: Value | undefined): string | null => (typeof v === "string" ? v 
 /** A section opener's sigil; anything else is unreadable (no guessed `#`). */
 const sectionSigil = (v: Value | undefined): SectionSigil | null =>
   v === "#" || v === "^" ? v : null;
+/** A whole number from 0, such as a position. */
 const index = (v: Value | undefined): number | null =>
   typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
 
@@ -45,6 +46,10 @@ function parseProblem(parse: Value | undefined): string | null {
       return found === null
         ? null
         : lintMessage({ kind: "unexpectedClose", name: found, expected: null });
+    }
+    case "sectionsTooDeep": {
+      const limit = index(parse["limit"]);
+      return limit === null ? null : lintMessage({ kind: "sectionsTooDeep", limit });
     }
     case "emptyFieldName":
       return SAVE_ERROR.emptyName();

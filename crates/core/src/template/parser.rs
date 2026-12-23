@@ -19,6 +19,7 @@ use nom::bytes::complete::{tag, take_until};
 use nom::sequence::delimited;
 
 use crate::error::AppError;
+use crate::limits::{MAX_NESTING, MAX_RENDERED_BYTES};
 
 const COMMENT_START: &str = "<!--";
 const COMMENT_END: &str = "-->";
@@ -64,6 +65,10 @@ pub(crate) enum TemplateError {
     /// A replacement or conditional naming a field the note doesn't have (render time).
     /// `found` is the handle as written, e.g. `{{text:Extra}}` or `{{#Extra}}`.
     NoSuchField { found: String, field: String },
+    /// Sections nested more than [`MAX_NESTING`] deep.
+    SectionsTooDeep,
+    /// The side renders to more than [`MAX_RENDERED_BYTES`] (render time).
+    OutputTooLarge,
 }
 
 impl TemplateError {
@@ -86,6 +91,12 @@ impl TemplateError {
             Self::EmptyKey => serde_json::json!({ "code": "emptyFieldName" }),
             Self::NoSuchField { found, field } => {
                 serde_json::json!({ "code": "noSuchField", "found": found, "field": field })
+            }
+            Self::SectionsTooDeep => {
+                serde_json::json!({ "code": "sectionsTooDeep", "limit": MAX_NESTING })
+            }
+            Self::OutputTooLarge => {
+                serde_json::json!({ "code": "outputTooLarge", "limit": MAX_RENDERED_BYTES })
             }
         }
     }
@@ -115,6 +126,15 @@ impl fmt::Display for TemplateError {
             Self::NoSuchField { found, field } => {
                 write!(f, "Found '{found}', but there is no field called '{field}'")
             }
+            Self::SectionsTooDeep => write!(
+                f,
+                "Sections like '{{{{#Field}}}}' can be nested at most {MAX_NESTING} deep"
+            ),
+            Self::OutputTooLarge => write!(
+                f,
+                "The card is too large to show (more than {} MB)",
+                MAX_RENDERED_BYTES / (1024 * 1024)
+            ),
         }
     }
 }
@@ -156,7 +176,7 @@ impl ParsedTemplate {
     /// Parses `template`.
     pub(crate) fn from_text(template: &str) -> Result<Self, TemplateError> {
         let mut tokens = Tokenizer::new(template);
-        parse_inner(&mut tokens, None).map(Self)
+        parse_inner(&mut tokens, None, 0).map(Self)
     }
 
     /// Top-level nodes.
@@ -575,11 +595,16 @@ fn classify_handle(body: &str) -> Token<'_> {
 }
 
 /// Builds nodes until the matching close of `open_tag` (or the end, at top level). The close
-/// matches by name only (Anki); the sigil is kept for the not-closed error.
+/// matches by name only (Anki); the sigil is kept for the not-closed error. `depth` counts the
+/// open sections; everything that walks the parsed tree relies on its limit.
 fn parse_inner<'a>(
     tokens: &mut Tokenizer<'a>,
     open_tag: Option<(&'a str, SectionSigil)>,
+    depth: usize,
 ) -> Result<Vec<ParsedNode>, TemplateError> {
+    if depth > MAX_NESTING {
+        return Err(TemplateError::SectionsTooDeep);
+    }
     let open_name = open_tag.map(|(name, _)| name);
     let mut nodes = Vec::new();
     while let Some(token) = tokens.next() {
@@ -599,11 +624,11 @@ fn parse_inner<'a>(
             }
             Token::OpenConditional(t) => ParsedNode::Conditional {
                 key: t.to_owned(),
-                children: parse_inner(tokens, Some((t, SectionSigil::Conditional)))?,
+                children: parse_inner(tokens, Some((t, SectionSigil::Conditional)), depth + 1)?,
             },
             Token::OpenNegated(t) => ParsedNode::NegatedConditional {
                 key: t.to_owned(),
-                children: parse_inner(tokens, Some((t, SectionSigil::Negated)))?,
+                children: parse_inner(tokens, Some((t, SectionSigil::Negated)), depth + 1)?,
             },
             Token::CloseConditional(t) => {
                 if open_name == Some(t) {
