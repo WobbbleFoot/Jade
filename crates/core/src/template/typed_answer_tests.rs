@@ -396,6 +396,86 @@ fn missing_field_size_and_font_stay_visible() {
     assert_eq!(style("Arial", "1"), "font-family: 'Arial'; font-size: 1px");
 }
 
+/// `n` characters repeating a 100-letter alphabet (CJK letters, which no normalisation touches).
+fn cycle(n: u32) -> String {
+    (0..n)
+        .map(|i| char::from_u32(0x4e00 + i % 100).unwrap())
+        .collect()
+}
+
+/// TYPED-CAP: diffing this input takes minutes or longer. A deck writes the expected side and can
+/// forge the typed one.
+#[test]
+fn huge_texts_are_shown_without_a_diff_and_quickly() {
+    let expected = cycle(50_000);
+    let typed: String = expected.chars().rev().collect();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (e, t) = (expected.clone(), typed.clone());
+    std::thread::spawn(move || tx.send(compare(&e, &t, TypeAnswerOptions::default())));
+    let got = rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the comparison must be fast whatever the input");
+    assert_eq!(
+        got.html,
+        format!(
+            "<code id=typeans><span class=typeBad>{typed}</span>{ARROW}\
+             <span class=typeMissed>{expected}</span></code>"
+        )
+    );
+    assert_eq!(got.tokens, [Bad(typed), Missed(expected)]);
+}
+
+/// The limit is 2,000 characters on either side; up to it the result is Anki's.
+#[test]
+fn texts_are_compared_letter_by_letter_up_to_the_limit() {
+    let without_1000th =
+        |s: &str| -> String { s.chars().take(1000).chain(s.chars().skip(1001)).collect() };
+    let options = TypeAnswerOptions::default();
+    let full = cycle(2000);
+    let cut = without_1000th(&full);
+    let (head, tail) = (cycle(1000), full.chars().skip(1001).collect::<String>());
+    let missed = full.chars().nth(1000).unwrap().to_string();
+    let got = compare(&full, &cut, options);
+    assert_eq!(
+        got.tokens,
+        [
+            Good(head.clone()),
+            Missed(missed.clone()),
+            Good(tail.clone())
+        ]
+    );
+    assert!(got.html.contains("<span class=typeMissed>-</span>"));
+    assert_eq!(
+        compare(&cut, &full, options).tokens,
+        [Good(head), Bad(missed), Good(tail)]
+    );
+
+    // One character more on either side: no diff.
+    let long = cycle(2001);
+    for (expected, typed) in [(long.as_str(), "x"), ("x", long.as_str())] {
+        assert_eq!(
+            compare(expected, typed, options).tokens,
+            [Bad(typed.into()), Missed(expected.into())]
+        );
+    }
+    let short_cut = without_1000th(&long);
+    assert_eq!(
+        compare(&long, &short_cut, options).tokens,
+        [Bad(short_cut), Missed(long.clone())]
+    );
+    // Equal texts are right at any length, also with `ci` and `nc`.
+    assert_eq!(compare(&long, &long, options).tokens, [Good(long.clone())]);
+    let upper = "É".repeat(3000);
+    let any = TypeAnswerOptions {
+        ignore_combining: true,
+        case_insensitive: true,
+    };
+    assert_eq!(
+        compare(&upper, &"e".repeat(3000), any).tokens,
+        [Good(upper)]
+    );
+}
+
 /// Anki's own unit tests (`rslib/src/typeanswer.rs:264-440`), as (expected, typed, nc, HTML).
 #[test]
 fn ankis_own_cases() {
