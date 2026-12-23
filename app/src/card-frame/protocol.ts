@@ -66,7 +66,8 @@ export const hasTypeBox = (card: { questionHtml: string }): boolean =>
 
 export type HostToFrame =
   | { v: 1; type: "render"; payload: RenderPayload }
-  | { v: 1; type: "audio:replay" }
+  /** Play the side on screen again, or `avTags` when given (question and answer together). */
+  | { v: 1; type: "audio:replay"; avTags?: FrameAvTag[] }
   | { v: 1; type: "audio:stop" }
   /** The host finished a TTS utterance the frame asked for (P12.05); the queue advances. */
   | { v: 1; type: "audio:ttsDone" }
@@ -258,6 +259,10 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
       return { v: 1, type: "render", payload };
     }
     case "audio:replay":
+      if (data.avTags === undefined) return { v: 1, type: "audio:replay" };
+      return Array.isArray(data.avTags) && data.avTags.every(isAvTag)
+        ? { v: 1, type: "audio:replay", avTags: data.avTags }
+        : null;
     case "audio:stop":
     case "audio:ttsDone":
     case "focus":

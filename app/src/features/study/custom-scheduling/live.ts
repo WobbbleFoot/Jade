@@ -13,14 +13,24 @@ import { useContext, useEffect, useRef } from "react";
 /** Private to the study screen (the script editor's own key moves in CUSTOM-SCRIPT-UI-a). */
 const KEY = ["config", "cardStateCustomizer"] as const;
 
+/**
+ * STUDY-WIRE C1: the same signal for deck options. The prefix is made stale by a preset change
+ * (`deckConfig`) and by a deck change (`decks`: another preset chosen for it).
+ */
+export const DECK_OPTIONS_KEY = ["decks", "config", "studyOptions"] as const;
+
 /** Monotonic across mounts, so a refetch always yields new data. */
 let fetches = 0;
 
 /**
- * Calls `onChange` after each config invalidation while mounted. `null` (no script support) or
+ * Calls `onChange` after each invalidation of `key` (a constant; by default the collection config)
+ * while mounted. `null` (no script support) or
  * no query client (tests, the gallery) listens to nothing.
  */
-export function useConfigChanged(onChange: (() => void) | null): void {
+export function useConfigChanged(
+  onChange: (() => void) | null,
+  key: readonly string[] = KEY,
+): void {
   const client = useContext(QueryClientContext);
   const callback = useRef(onChange);
   useEffect(() => {
@@ -30,7 +40,7 @@ export function useConfigChanged(onChange: (() => void) | null): void {
   useEffect(() => {
     if (!client || !enabled) return;
     const observer = new QueryObserver(client, {
-      queryKey: KEY,
+      queryKey: key,
       queryFn: () => Promise.resolve((fetches += 1)),
       // An invalidation made while no study screen listened is not a change for this one.
       refetchOnMount: false,
@@ -44,5 +54,5 @@ export function useConfigChanged(onChange: (() => void) | null): void {
       if (!first) callback.current?.();
     });
     return unsubscribe;
-  }, [client, enabled]);
+  }, [client, enabled, key]);
 }

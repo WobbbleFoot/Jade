@@ -172,6 +172,11 @@ export interface CardFrameProps {
   platform: CardPlatform;
   fontScale?: number;
   autoplay?: boolean;
+  /**
+   * Replay on the answer side plays the question's audio first, then the answer's (the reference's
+   * default; deck option "Skip question when replaying answer"). Default: only the side shown.
+   */
+  replayQuestion?: boolean;
   mediaBase?: string;
   /** Accessible name of the frame. */
   title?: string;
@@ -204,6 +209,7 @@ export function CardFrame({
   platform,
   fontScale = 1,
   autoplay = true,
+  replayQuestion = false,
   mediaBase = defaultMediaBase(),
   title = FRAME_STRINGS.frameTitle,
   className,
@@ -283,7 +289,15 @@ export function CardFrame({
   useImperativeHandle(ref, () => ({
     replayAudio: () => {
       engine?.stop();
-      send({ v: 1, type: "audio:replay" });
+      send(
+        replayQuestion && side === "answer"
+          ? {
+              v: 1,
+              type: "audio:replay",
+              avTags: toFrameAvTags([...card.questionAvTags, ...card.answerAvTags]),
+            }
+          : { v: 1, type: "audio:replay" },
+      );
     },
     stopAudio: () => {
       engine?.stop();

@@ -2010,3 +2010,73 @@ fn a_study_all_card_answered_after_a_current_deck_counts_rebuild_is_refused_then
     answer_now(&mut f.col, head.card.id).unwrap();
     assert_eq!(revlog_rows(&f.col), 1);
 }
+
+/// STUDY-WIRE C1: what Study reads for its deck options and flags, as the app gets it over IPC.
+/// The fixture is also the input of the app's own test (`Reviewer.options.test.tsx`), so the two
+/// sides can't drift: a filtered deck's card names its home deck, that deck's preset has the four
+/// study options, and a flag changes the queued card's `flags` and nothing else in the queue.
+#[test]
+fn deck_options_and_flags_for_study() {
+    // Through text, as over IPC: an f32 prints short, but widens to other digits as a `Value`.
+    fn wire(value: &impl serde::Serialize) -> serde_json::Value {
+        serde_json::from_str(&serde_json::to_string(value).unwrap()).unwrap()
+    }
+    let mut f = Fx::new(0, 1);
+    let home = f.deck;
+    let preset = f.col.add_deck_config("Quiet", None).unwrap().output;
+    let mut config = f.col.get_deck_config(preset).unwrap().unwrap();
+    config.inner.disable_autoplay = true;
+    config.inner.skip_question_when_replaying_answer = true;
+    config.inner.show_timer = true;
+    config.inner.stop_timer_on_answer = true;
+    f.col.update_deck_config(config).unwrap();
+    let mut deck = f.col.get_deck(home).unwrap().unwrap();
+    match &mut deck.kind {
+        crate::decks::DeckKind::Normal(normal) => normal.config_id = preset,
+        crate::decks::DeckKind::Filtered(_) => panic!("filtered"),
+    }
+    f.col.update_deck(deck).unwrap();
+    let filtered = f
+        .col
+        .add_or_update_filtered_deck(crate::scheduler::filtered::FilteredDeckForUpdate {
+            id: DeckId(0),
+            name: "Cram".into(),
+            config: crate::decks::FilteredDeck {
+                reschedule: true,
+                search_terms: vec![crate::decks::FilteredSearchTerm {
+                    search: "deck:S".into(),
+                    limit: 100,
+                    order: crate::decks::FilteredSearchOrder::Added,
+                }],
+                preview_again_secs: 60,
+                preview_hard_secs: 600,
+                preview_good_secs: 0,
+            },
+        })
+        .unwrap()
+        .output;
+    f.col.set_current_deck(filtered).unwrap();
+
+    let queued = f.col.get_queued_cards(3, false).unwrap().cards[0].clone();
+    assert_eq!(
+        (queued.card.deck_id, queued.card.original_deck_id),
+        (filtered, home)
+    );
+    let flagged = f.col.set_card_flag(&[queued.card.id], Flag::Green).unwrap();
+    let after = f.col.get_queued_cards(3, false).unwrap().cards[0].clone();
+
+    let actual = serde_json::json!({
+        "queued": wire(&queued),
+        "homeConfig": wire(&f.col.config_for_deck(home).unwrap()),
+        "flagChanges": wire(&flagged.changes),
+        "queuedAfterFlag": wire(&after),
+    });
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../testkit/fixtures/study/deck-options.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        actual, fixture,
+        "crates/testkit/fixtures/study/deck-options.json should be:\n{actual:#}"
+    );
+}

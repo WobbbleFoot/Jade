@@ -14,7 +14,7 @@ import type { EditNoteApi } from "../editor/EditNoteSheet";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
-import { useConfigChanged } from "./custom-scheduling/live";
+import { DECK_OPTIONS_KEY, useConfigChanged } from "./custom-scheduling/live";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
 import { readCurrentDeck } from "../../app-frame/current-deck";
 import { loadEnd, markSession, type StudyEndApi } from "./end-data";
@@ -115,6 +115,8 @@ export function StudyScreen({
   });
   const [scope, showScope] = useState(firstScope);
   useConfigChanged(reread);
+  // STUDY-WIRE C1: options saved while studying (O) apply to the shown card and the next one.
+  useConfigChanged(() => void session.refreshOptions(), DECK_OPTIONS_KEY);
   // The sitting's start, asked once as Study opens (before the first queue read, never waited
   // for); Keep going keeps it, so the end screen counts the whole sitting.
   const mark = useRef<Promise<number | null>>(Promise.resolve(null));

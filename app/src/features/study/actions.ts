@@ -1,7 +1,8 @@
 /**
  * Reviewer actions (P11.05, DESIGN_SYSTEM §5.3): bury, suspend, flag, mark, delete, undo/redo.
  * Each one is a single backend command (the core does the work, records undo and reports what
- * changed); the reviewer then reloads its queue and shows a toast, with Undo where it applies.
+ * changed); the reviewer then shows a toast, with Undo where it applies, and reloads its queue if
+ * the card left it (a flag or a mark leaves the card and its side on screen).
  * No scheduling here.
  */
 import type { CardId, Flag, MenuAction, NoteId, Op } from "../../ipc/bindings";
@@ -128,8 +129,10 @@ export interface ActionTarget {
 export interface ActionOutcome {
   /** Toast text. */
   message: string;
-  /** The queue changed (the reviewer reloads). */
+  /** The card left the queue or the queue changed: the reviewer reloads from its head. */
   reload: boolean;
+  /** The card's new `cards.flags`, when a flag was set (the card stays on screen). */
+  flags?: number;
   /** The action's own undo entry, for the toast's Undo; null offers none. */
   undoStep: number | null;
 }
@@ -175,7 +178,8 @@ export async function runCardAction(
     const done = await write(api.schedulerSetFlag([target.cardId], next));
     return {
       message: next === "none" ? s.flagCleared : s.flagged(STUDY_STRINGS.flags[next]),
-      reload: true,
+      reload: false,
+      flags: (target.flags & ~0b111) | FLAGS.indexOf(next),
       undoStep: done.undoStep,
     };
   }

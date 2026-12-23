@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { errorSentence } from "../../i18n/errors";
@@ -320,6 +320,28 @@ describe("note type detail", () => {
     expect(frame.tagName).toBe("IFRAME");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
     expect(screen.getByRole("radiogroup", { name: "Preview theme" })).toBeInTheDocument();
+  });
+
+  // STUDY-WIRE C1: the preview is drawn again at every edit, so it must not play each time.
+  it("the preview never plays the card's audio by itself", async () => {
+    renderThemed(<NotetypesManager />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    const frame = await screen.findByTitle<HTMLIFrameElement>("Preview", {}, { timeout: 5000 });
+    const win = frame.contentWindow;
+    if (!win) throw new Error("no frame");
+    const post = vi.spyOn(win, "postMessage");
+    act(() => {
+      window.dispatchEvent(
+        new MessageEvent("message", { source: win, data: { v: 1, type: "ready" } }),
+      );
+    });
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "render",
+        payload: expect.objectContaining({ autoplay: false }) as unknown,
+      }),
+      "*",
+    );
   });
 
   it("keeps the cloze note type to one card type", async () => {

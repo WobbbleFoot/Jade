@@ -20,6 +20,8 @@ import type {
   AppError,
   CardAnswer,
   CardId,
+  DeckConfigInner,
+  DeckId,
   QueueCounts,
   QueuedCard,
   QueuedCards,
@@ -33,10 +35,26 @@ import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner"
 import { markAnswer } from "./perf";
 import type { StudyScope } from "./scope";
 
+/** The deck options the reviewer acts on (STUDY-WIRE C1). */
+export type StudyOptions = Pick<
+  DeckConfigInner,
+  "disableAutoplay" | "skipQuestionWhenReplayingAnswer" | "showTimer" | "stopTimerOnAnswer"
+>;
+
+/** The core's defaults, for a card whose options could not be read. */
+export const DEFAULT_STUDY_OPTIONS: StudyOptions = {
+  disableAutoplay: false,
+  skipQuestionWhenReplayingAnswer: false,
+  showTimer: false,
+  stopTimerOnAnswer: false,
+};
+
 /** What the session needs from the backend (`commands.*` in the app, fakes in tests). */
 export interface StudyApi {
   queuedCards(limit: number, scope?: StudyScope): Promise<QueuedCards>;
   render(cardId: CardId): Promise<RenderedCard>;
+  /** STUDY-WIRE C1: the options of the preset that governs `deckId`. */
+  deckOptions?(deckId: DeckId): Promise<StudyOptions>;
   /** `leeched` (CCR-12) says the answer turned the card into a leech. */
   answer(answer: CardAnswer): Promise<AnswerResult | undefined>;
   /**
@@ -61,6 +79,8 @@ const hasComparison = (card: RenderedCard): boolean =>
 export interface PreparedCard {
   queued: QueuedCard;
   rendered: RenderedCard;
+  /** Its home deck's options. */
+  options: StudyOptions;
 }
 
 export type StudyPhase = "loading" | "question" | "answer" | "done" | "error";
@@ -211,6 +231,8 @@ export class StudySession {
   private revealedAt: number | null = null;
   /** What is in the shown question's type-in box. Not in the snapshot: typing redraws nothing. */
   private typed = "";
+  /** Counts deck option changes: options read before the latest one are read again. */
+  private optionsVersion = 0;
   /** The `shownSeq` whose reveal waits for its comparison. */
   private comparing: number | null = null;
 
@@ -304,15 +326,16 @@ export class StudySession {
       const now = this.snapshot;
       if (!now.current) return;
       const slots: Slots = [...now.slots];
-      slots[now.active] = { queued: now.current.queued, rendered: cur.rendered };
+      const shown = { ...now.current, rendered: cur.rendered };
+      slots[now.active] = shown;
       const patch: Partial<StudySnapshot> = {
-        current: { queued: now.current.queued, rendered: cur.rendered },
+        current: shown,
         typedAnswer,
         slots,
       };
       const slot = rotate(now.active, 1);
       if (nxt && now.next?.queued.card.id === nxt.queued.card.id) {
-        const fresh = { queued: now.next.queued, rendered: nxt.rendered };
+        const fresh = { ...now.next, rendered: nxt.rendered };
         slots[slot] = fresh;
         patch.next = fresh;
       }
@@ -336,6 +359,40 @@ export class StudySession {
     const { current, next } = this.snapshot;
     if (current) this.runCustomizer(current.queued);
     if (next) this.runCustomizer(next.queued);
+  }
+
+  /**
+   * STUDY-WIRE C1: a deck option was saved. Reads the options of the shown and the prefetched card
+   * again (a card still being prepared does so itself); the cards are not drawn again. Options
+   * that can't be read stay as they were.
+   */
+  async refreshOptions(): Promise<void> {
+    this.optionsVersion += 1;
+    const version = this.optionsVersion;
+    const fresh = new Map<CardId, StudyOptions>();
+    await Promise.all(
+      [this.snapshot.current, this.snapshot.next].map(async (card) => {
+        const options = card && (await this.readOptions(card.queued));
+        if (options) fresh.set(card.queued.card.id, options);
+      }),
+    );
+    if (version !== this.optionsVersion) return;
+    this.updateCards((card) => {
+      const options = fresh.get(card.queued.card.id);
+      return options ? { ...card, options } : card;
+    });
+  }
+
+  /**
+   * The user flagged a card: its new `cards.flags`. A flag changes nothing else about the card or
+   * the queue, so the view, the side and the timer stay as they are.
+   */
+  setFlags(cardId: CardId, flags: number): void {
+    this.updateCards((card) => {
+      const { queued } = card;
+      if (queued.card.id !== cardId) return card;
+      return { ...card, queued: { ...queued, card: { ...queued.card, flags } } };
+    });
   }
 
   reveal(): void {
@@ -571,7 +628,38 @@ export class StudySession {
 
   private async prepare(queued: QueuedCard): Promise<PreparedCard> {
     this.runCustomizer(queued);
-    return { queued, rendered: await this.api.render(queued.card.id) };
+    let version = this.optionsVersion;
+    const [rendered, first] = await Promise.all([
+      this.api.render(queued.card.id),
+      this.readOptions(queued),
+    ]);
+    let options = first;
+    // Saved options overtook this read.
+    while (version !== this.optionsVersion) {
+      version = this.optionsVersion;
+      options = await this.readOptions(queued);
+    }
+    return { queued, rendered, options: options ?? DEFAULT_STUDY_OPTIONS };
+  }
+
+  /** The options for `queued`; null when they can't be read (the card is studied all the same). */
+  private async readOptions({ card }: QueuedCard): Promise<StudyOptions | null> {
+    try {
+      // A filtered deck has no preset of its own: its cards keep their home deck's.
+      return (await this.api.deckOptions?.(card.originalDeckId || card.deckId)) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Changes what is known about the cards held, in place: nothing new is shown. */
+  private updateCards(update: (card: PreparedCard) => PreparedCard): void {
+    const { current, next, slots } = this.snapshot;
+    this.set({
+      current: current && update(current),
+      next: next && update(next),
+      slots: slots.map((card) => card && update(card)) as Slots,
+    });
   }
 
   /**
@@ -683,7 +771,7 @@ export class StudySession {
     }
     // New states for the shown card get their own script run (a no-op when unchanged).
     this.runCustomizer(fresh);
-    this.set({ counts: queue.counts, current: { queued: fresh, rendered: shown.rendered } });
+    this.set({ counts: queue.counts, current: { ...shown, queued: fresh } });
     await this.prefetch(queue.cards[index + 1], gen);
   }
 }

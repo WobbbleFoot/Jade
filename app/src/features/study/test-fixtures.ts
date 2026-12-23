@@ -13,7 +13,7 @@ import type {
   RenderedCard,
   TypedAnswer,
 } from "../../ipc/bindings";
-import type { StudyApi } from "./session";
+import { DEFAULT_STUDY_OPTIONS, type StudyApi, type StudyOptions } from "./session";
 
 const reviewState = (days: number): CardState => ({
   normal: {
@@ -115,6 +115,9 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
   const typeCards = new Set<number>();
   /** What each comparison was asked for, in order. */
   const compared: { answerHtml: string; typed: string }[] = [];
+  /** STUDY-WIRE C1: options by deck id (the core's defaults when unset), and the decks asked for. */
+  const deckOptions = new Map<number, Partial<StudyOptions>>();
+  const optionReads: number[] = [];
   const counts = (): QueueCounts => ({
     new: queue.filter((c) => c.kind === "new").length,
     learning: queue.filter((c) => c.kind === "learning").length,
@@ -156,6 +159,10 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
       if (tag) r.answerHtml = `${r.answerHtml}<p>${tag}</p>`;
       return Promise.resolve(r);
     },
+    deckOptions(deckId) {
+      optionReads.push(deckId);
+      return Promise.resolve({ ...DEFAULT_STUDY_OPTIONS, ...deckOptions.get(deckId) });
+    },
     typedAnswer(answerHtml, typed) {
       compared.push({ answerHtml, typed });
       return Promise.resolve(fakeTypedAnswer(answerHtml, typed));
@@ -170,5 +177,17 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
       return Promise.resolve({ leeched: leeches.has(answer.cardId) });
     },
   };
-  return { api, queue, answers, calls, leeches, edited, dayLearning, typeCards, compared };
+  return {
+    api,
+    queue,
+    answers,
+    calls,
+    leeches,
+    edited,
+    dayLearning,
+    typeCards,
+    compared,
+    deckOptions,
+    optionReads,
+  };
 }
