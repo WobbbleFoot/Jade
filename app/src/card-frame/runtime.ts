@@ -154,6 +154,8 @@ export function createFrameRuntime({
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
   let awaiting: RenderPayload | null = null;
+  /** The box just took focus: a key still held from the previous card must not type into it. */
+  let heldKey = false;
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -307,7 +309,21 @@ export function createFrameRuntime({
     }
   }
 
+  /** The question's type-in box (core writes `<input id="typeans">`), or null. */
+  function typeBox(): HTMLInputElement | null {
+    return current?.side === "question"
+      ? qa.querySelector<HTMLInputElement>("input#typeans")
+      : null;
+  }
+
   function render(p: RenderPayload): void {
+    const oldBox = typeBox();
+    const typed = oldBox && {
+      value: oldBox.value,
+      start: oldBox.selectionStart,
+      end: oldBox.selectionEnd,
+      focused: doc.activeElement === oldBox,
+    };
     // STUDY-CARD-THEME: a look-only render keeps the playlist (sound and the TTS handshake).
     if (!p.lookOnly) queue.stop();
     endFade?.();
@@ -336,10 +352,20 @@ export function createFrameRuntime({
     const mj = mathJax?.();
     mj?.typesetClear?.([qa]);
     qa.innerHTML = withReplayButtons(p.html);
+    const box = typeBox();
+    if (box) {
+      if (!box.labels?.length && !box.hasAttribute("aria-label"))
+        box.setAttribute("aria-label", FRAME_STRINGS.typeBox);
+      if (typed && p.keepTyped) {
+        // Before the card's scripts, which may read it.
+        box.value = typed.value;
+        // A deck script may have given the box a type with no caret (`number`).
+        if (typed.start !== null) box.setSelectionRange(typed.start, typed.end);
+      } else if (typed?.value) post({ v: 1, type: "typeAnswer", value: "", submit: false });
+      if (typed?.focused) box.focus({ preventScroll: true });
+    }
     runScripts(qa, doc);
     if (reveal) startReveal();
-    const typeans = qa.querySelector<HTMLInputElement>("input#typeans");
-    if (typeans && p.side === "question") typeans.focus();
     const settle = () => {
       // A newer render replaced this one while it was settling: it acks for itself.
       if (current !== p) return;
@@ -409,6 +435,15 @@ export function createFrameRuntime({
       return;
     }
     if (!(t instanceof HTMLInputElement) || t.id !== "typeans") return;
+    // The Enter that accepts an input method's text is not an answer. WebKit sends it after the
+    // composition has ended, marked only by the legacy key code 229.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated -- no other mark exists there
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.repeat && (heldKey || event.key === "Enter")) {
+      event.preventDefault();
+      return;
+    }
+    heldKey = false;
     if (event.key === "Enter") {
       event.preventDefault();
       post({ v: 1, type: "typeAnswer", value: t.value, submit: true });
@@ -443,6 +478,13 @@ export function createFrameRuntime({
         case "audio:ttsDone":
           queue.ttsDone();
           break;
+        case "focus": {
+          const box = typeBox();
+          if (!box) break;
+          heldKey = true;
+          box.focus({ preventScroll: true });
+          break;
+        }
       }
     },
     reportSize,

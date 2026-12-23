@@ -1,12 +1,15 @@
 import { act, render } from "@testing-library/react";
+import { createRef } from "react";
 import type { RenderedCard } from "../ipc/bindings";
 import {
   CARD_SANDBOX,
   CardFrame,
+  type CardFrameHandle,
   buildRenderPayload,
   cardFrameUrl,
   toFrameAvTags,
 } from "./CardFrame";
+import type { RenderPayload } from "./protocol";
 import type { TtsEngine } from "./tts";
 import {
   createMemoryAppearanceStorage,
@@ -202,6 +205,65 @@ describe("CardFrame", () => {
     expect(onTypeAnswer).toHaveBeenCalledWith("dog", true);
     expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://example.org");
     expect(onHeight).not.toHaveBeenCalled();
+  });
+
+  // STUDY-WIRE A2: the filled-in answer comes beside the card, so the card's identity (and with it
+  // the frame's "is this still the same card") never changes at the reveal.
+  describe("type in the answer (STUDY-WIRE)", () => {
+    type Sent = { type: string; payload?: RenderPayload };
+    const renders = (sent: { mock: { calls: unknown[][] } }) =>
+      sent.mock.calls
+        .map((c) => c[0] as Sent)
+        .flatMap((m) => (m.type === "render" && m.payload ? [m.payload] : []));
+    const filled = '<div>Q</div><hr id="answer"><code id="typeans">dog</code>';
+
+    it("shows answerHtml on the answer side in one render, with the frame kept visible", () => {
+      const { iframe, sent, fromFrame, rerender } = mount();
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame({
+        v: 1,
+        type: "drawn",
+        seq: renders(sent).at(-1)?.seq,
+        height: 100,
+        answerTop: null,
+      });
+      const before = renders(sent).length;
+      rerender(
+        <CardFrame card={card} answerHtml={filled} side="answer" theme="light" platform="mac" />,
+      );
+      expect(renders(sent)).toHaveLength(before + 1);
+      expect(renders(sent).at(-1)).toMatchObject({ side: "answer", html: filled });
+      expect(iframe.style.opacity).toBe("");
+    });
+
+    it("never puts answerHtml on the question side", () => {
+      const { sent, fromFrame } = mount({ answerHtml: filled });
+      fromFrame({ v: 1, type: "ready" });
+      expect(renders(sent).at(-1)?.html).toBe(card.questionHtml);
+    });
+
+    it("tells the frame to keep the typed text only for the same card and side", () => {
+      const { sent, fromFrame, rerender } = mount({ autoplay: false });
+      fromFrame({ v: 1, type: "ready" });
+      expect(renders(sent).at(-1)?.keepTyped).toBeUndefined();
+      const same = { side: "question", platform: "mac", autoplay: false } as const;
+      rerender(<CardFrame card={card} theme="dark" {...same} />);
+      expect(renders(sent).at(-1)?.keepTyped).toBe(true);
+      rerender(<CardFrame card={{ ...card }} theme="dark" fontScale={1.5} {...same} />);
+      expect(renders(sent).at(-1)?.keepTyped).toBe(true);
+      const edited = { ...card, questionHtml: "<div>Q2</div>" };
+      rerender(<CardFrame card={edited} theme="dark" fontScale={1.5} {...same} />);
+      expect(renders(sent).at(-1)?.keepTyped).toBeUndefined();
+    });
+
+    it("focusTypeBox moves focus to the frame, then asks it to focus the box", () => {
+      const handle = createRef<CardFrameHandle>();
+      const { iframe, sent, fromFrame } = mount({ ref: handle });
+      fromFrame({ v: 1, type: "ready" });
+      act(() => handle.current?.focusTypeBox());
+      expect(document.activeElement).toBe(iframe);
+      expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "focus" }, "*");
+    });
   });
 
   it("speaks {{tts}} on the host and answers ttsDone to the frame (P12.05)", () => {

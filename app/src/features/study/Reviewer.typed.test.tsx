@@ -1,0 +1,225 @@
+// STUDY-WIRE A2: "type in the answer" in the reviewer (DESIGN_SYSTEM §5.3, ADR-0006). The frame is
+// played by posted messages, as the real one sends them.
+import { act, fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
+import type { RenderPayload } from "../../card-frame/protocol";
+import { renderThemed } from "../../design/testing";
+import { createCommandBus } from "../../platform";
+import { Reviewer } from "./Reviewer";
+import { StudySession } from "./session";
+import { fakeApi } from "./test-fixtures";
+
+type Bus = ReturnType<typeof createCommandBus>;
+
+async function flush() {
+  await act(async () => {
+    for (let i = 0; i < 12; i += 1) await Promise.resolve();
+  });
+}
+
+const frameOf = (role: string): { el: HTMLIFrameElement; win: Window } => {
+  const el = document.querySelector<HTMLIFrameElement>(`[data-slot-role="${role}"] iframe`);
+  if (!el?.contentWindow) throw new Error(`no ${role} frame`);
+  return { el, win: el.contentWindow };
+};
+
+function post(win: Window, data: unknown) {
+  act(() => {
+    window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+  });
+}
+
+const typeIn = (win: Window, value: string, submit = false) => {
+  post(win, { v: 1, type: "typeAnswer", value, submit });
+};
+
+/** What the host sent to a frame, and an acknowledgement of its latest render. */
+function wire(win: Window) {
+  const sent: { type: string; payload?: RenderPayload }[] = [];
+  vi.spyOn(win, "postMessage").mockImplementation((m: unknown) => {
+    sent.push(m as (typeof sent)[number]);
+  });
+  const renders = () => sent.flatMap((m) => (m.type === "render" && m.payload ? [m.payload] : []));
+  return {
+    renders,
+    focusAsked: () => sent.filter((m) => m.type === "focus").length,
+    draw: () => {
+      post(win, {
+        v: 1,
+        type: "drawn",
+        seq: renders().at(-1)?.seq,
+        height: 120,
+        answerTop: null,
+      });
+    },
+  };
+}
+
+async function mount({ typeCards = [1, 2, 3], before = () => undefined } = {}) {
+  const f = fakeApi(3);
+  for (const id of typeCards) f.typeCards.add(id);
+  const session = new StudySession(f.api);
+  const bus = createCommandBus();
+  const utils = renderThemed(
+    <CommandBusContext.Provider value={bus}>
+      <Reviewer session={session} deckName="Spanish" onExit={vi.fn()} />
+    </CommandBusContext.Provider>,
+  );
+  const frames = [...document.querySelectorAll("iframe")].map((el) => {
+    if (!el.contentWindow) throw new Error("no window");
+    return { win: el.contentWindow, ...wire(el.contentWindow) };
+  });
+  const wired = (win: Window) => {
+    const found = frames.find((x) => x.win === win);
+    if (!found) throw new Error("frame not wired");
+    return found;
+  };
+  await act(() => session.start());
+  await flush();
+  for (const { win } of frames) post(win, { v: 1, type: "ready" });
+  before();
+  for (const { draw } of frames) draw();
+  await flush();
+  return { ...f, session, bus, wired, active: () => wired(frameOf("active").win), ...utils };
+}
+
+const status = () => screen.getByRole("status");
+const showAnswer = () => screen.getByRole("button", { name: /Show Answer/ });
+const good = () => screen.getByRole("button", { name: /^Good/ });
+
+describe("type in the answer (STUDY-WIRE)", () => {
+  it("↩ in the box reveals the comparison in one render and moves focus to Good", async () => {
+    const t = await mount();
+    const { win } = frameOf("active");
+    const before = t.active().renders().length;
+    typeIn(win, "Answer 1");
+    typeIn(win, "Answer 1", true);
+    await flush();
+    expect(t.compared.map((c) => c.typed)).toEqual(["Answer 1"]);
+    const after = t.active().renders().slice(before);
+    expect(after).toHaveLength(1);
+    expect(after[0]?.html).toContain('<span class="typeGood">Answer 1</span>');
+    expect(good()).toHaveFocus();
+    expect(status()).toHaveTextContent(/^Answer shown\. Correct\.$/);
+  });
+
+  it.each([
+    ["Show Answer", () => fireEvent.click(showAnswer())],
+    ["Space on the page", () => fireEvent.keyDown(document.body, { key: " " })],
+    ["the Study menu", (bus: Bus) => act(() => void bus.dispatch("showAnswer", "menu"))],
+  ])("%s reads the box too", async (_name, reveal) => {
+    const t = await mount();
+    typeIn(frameOf("active").win, "perro");
+    reveal(t.bus);
+    await flush();
+    expect(t.compared.map((c) => c.typed)).toEqual(["perro"]);
+    expect(status()).toHaveTextContent(/^Answer shown\. You typed perro\. The answer is Answer 1\.$/);
+  });
+
+  it("an empty box says only the answer", async () => {
+    await mount();
+    fireEvent.click(showAnswer());
+    await flush();
+    expect(status()).toHaveTextContent(/^Answer shown\. The answer is Answer 1\.$/);
+  });
+
+  it("typed and expected text reach the page as text, never as HTML (ADR-0006)", async () => {
+    await mount();
+    typeIn(frameOf("active").win, "<img src=x onerror=alert(1)>{x}", true);
+    await flush();
+    expect(status().querySelector("img")).toBeNull();
+    expect(status()).toHaveTextContent("You typed <img src=x onerror=alert(1)>{x}.");
+    expect(document.querySelector(".typeGood, .typeBad, #typeans")).toBeNull();
+  });
+
+  it("a failed comparison still reveals, with the plain message", async () => {
+    const t = await mount();
+    t.api.typedAnswer = () => Promise.reject(new Error("no"));
+    typeIn(frameOf("active").win, "x", true);
+    await flush();
+    expect(good()).toHaveFocus();
+    expect(status()).toHaveTextContent(/^Answer shown$/);
+  });
+
+  it("ignores the prefetched card's frame, and any frame once the answer is shown", async () => {
+    const t = await mount();
+    typeIn(frameOf("next").win, "forged", true);
+    await flush();
+    expect(t.session.getSnapshot().phase).toBe("question");
+    typeIn(frameOf("active").win, "mine", true);
+    await flush();
+    typeIn(frameOf("active").win, "late", true);
+    await flush();
+    expect(t.compared.map((c) => c.typed)).toEqual(["mine"]);
+    expect(t.answers).toHaveLength(0);
+  });
+
+  it("a card without a box can't reveal itself with a forged message", async () => {
+    const t = await mount({ typeCards: [] });
+    typeIn(frameOf("active").win, "forged", true);
+    await flush();
+    expect(t.session.getSnapshot().phase).toBe("question");
+  });
+
+  it("↩ still held when focus reaches Good does not grade", async () => {
+    const t = await mount();
+    // The user's last input to the page itself was a click (they opened Study with the mouse).
+    fireEvent.pointerDown(document.body);
+    typeIn(frameOf("active").win, "x", true);
+    await flush();
+    const held = fireEvent.keyDown(good(), { key: "Enter", repeat: true });
+    expect(held).toBe(false); // prevented, so the browser presses nothing
+    await flush();
+    expect(t.answers).toHaveLength(0);
+  });
+
+  describe("focus goes to the box", () => {
+    it("on the first card once it is drawn, and on the next one after a grade", async () => {
+      const t = await mount();
+      expect(document.activeElement).toBe(frameOf("active").el);
+      expect(t.active().focusAsked()).toBe(1);
+      typeIn(frameOf("active").win, "x", true);
+      await flush();
+      fireEvent.click(good());
+      await flush();
+      expect(document.activeElement).toBe(frameOf("active").el);
+      expect(t.active().focusAsked()).toBe(1);
+    });
+
+    it("not away from a control the user is on", async () => {
+      const t = await mount({
+        before: () => {
+          act(() => {
+            screen.getByRole("button", { name: "End Session" }).focus();
+          });
+        },
+      });
+      expect(screen.getByRole("button", { name: "End Session" })).toHaveFocus();
+      expect(t.active().focusAsked()).toBe(0);
+    });
+
+    it("not from under an open dialog", async () => {
+      const dialog = document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      const t = await mount({
+        before: () => {
+          document.body.append(dialog);
+        },
+      });
+      dialog.remove();
+      expect(t.active().focusAsked()).toBe(0);
+    });
+
+    it("never for a card without a box: the page keeps the focus and the keys", async () => {
+      const t = await mount({ typeCards: [] });
+      expect(t.active().focusAsked()).toBe(0);
+      expect(document.activeElement).toBe(document.body);
+      await userEvent.setup().keyboard(" ");
+      expect(t.session.getSnapshot().phase).toBe("answer");
+      expect(document.activeElement).toBe(document.body);
+      expect(status()).toHaveTextContent(/^Answer shown$/);
+      expect(t.compared).toEqual([]);
+    });
+  });
+});
