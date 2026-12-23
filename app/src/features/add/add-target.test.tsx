@@ -301,7 +301,10 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
   ])("an open dialog counts as something typed: %s", async (button, title) => {
     renderAdd();
     // The format bar shows on the field the user is in.
-    await userEvent.click(await field("Front"));
+    const front = await field("Front");
+    act(() => {
+      front.focus();
+    });
     await userEvent.click(await screen.findByRole("button", { name: button }));
     const dialog = await screen.findByRole("dialog", { name: title });
     await openAgain(BIOLOGY);
