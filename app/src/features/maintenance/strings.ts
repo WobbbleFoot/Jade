@@ -123,6 +123,7 @@ export const STRINGS = {
     trashUnused: t("maintenance.checkMedia.trashUnused"),
     restoreTrash: t("maintenance.checkMedia.restoreTrash"),
     emptyTrash: t("maintenance.checkMedia.emptyTrash"),
+    emptyTrashConfirm: t("maintenance.checkMedia.emptyTrashConfirm"),
     emptyTrashTitle: t("maintenance.checkMedia.emptyTrashTitle"),
     emptyTrashBody: t("maintenance.checkMedia.emptyTrashBody"),
     tagged: (n: number) => t("maintenance.checkMedia.tagged", { n }),
