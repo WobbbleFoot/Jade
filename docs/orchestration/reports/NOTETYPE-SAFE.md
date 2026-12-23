@@ -41,6 +41,17 @@ All through `slot.sh`:
 ## Outside the dispatch's paths, needed for the new command
 `app/src-tauri/src/commands/mod.rs`, `permissions/`, `app/src/ipc/{bindings,mock/base}.ts`, `browser/bulk.ts` (one line), `docs/contracts/`, one string in `en/notetypes.json`.
 
+## Fix round (review of 56f17719)
+Built on `agent/templates/NOTETYPE-SAFE-fix1`, which starts at 56f17719: the step branch was still checked out in the builder's worktree and the guard refuses git there. Fast-forward the step branch to it. Both findings hold.
+
+- **Change Note Type had no stale-layout check** (Anki: `notetypechange.rs:87, 216-219`). Red, real core: `reveals_bug_change_notetype_applies_a_mapping_of_an_older_{source, target}_layout` and `..._made_before_undo` (a, b, c became b, a, c). `NotetypeChangeDefaults` and `ChangeNotetypeRequest` now carry `current_schema` (`col.scm`); another stamp is refused with the same `Conflict`, `notetypeChanged`. The import passes the current stamp, as Anki's (`import/notes.rs`).
+- **Dialog:** it reads the mapping and stamp first, then both types' names, so the names shown fit the mapping. After a refusal it says why and starts over. Red: two new tests in `changeNotetype.test.tsx`; its three older ones now also expect the stamp.
+- **Change Note Type deleted a card without a card type.** Red: `reveals_bug_change_notetype_deletes_a_card_without_a_card_type`. Only ords below the old template count can go now, in both modes (`TemplateMap::new`, `notetypechange.rs:46-70`); such a card isn't rewritten.
+- **Existing tests:** `ChangeNotetypeRequest` literals in `schema_tests.rs` and `merge_tests.rs` got the new field; no expectation about behaviour changed.
+- **After the merge with BROWSE-WIRE:** `crates/core/tests/it/browse_core_answers.rs:69` builds the request too and needs `current_schema: col.schema_modified().unwrap(),`, or the core tests don't compile. The file isn't on this branch.
+- **Speed:** one more integer read per change; choosing a type makes two short IPC steps instead of one. Study and the browse list are untouched.
+- **Checks:** core `--lib` for note types, notes, browser and import/export 625 of 625; `jade-app --lib` 365 of 365; bindings regenerated; clippy (both crates, all targets) and `cargo fmt` clean; Vitest for Browse, note types and i18n 348 of 348; tsc, eslint, prettier clean. Not run: parity suite, full suites, gates, Playwright, the merged result.
+
 ## Seen, not fixed
-- Change Note Type as a user op deletes a card whose ord has no template in the **old** type (`change_notetype_inner`, `None => None`); Anki keeps it (`TemplateMap`, `notetypechange.rs:46-70`). Same loss as finding 6, other op, not counted in the dialog either.
+- `mtime` in seconds (4 above): no realistic way to hit it found, left as is.
 - Moving a card type to an ord that already holds such a card leaves two cards with one ord on the note, as in Anki (`schemachange.rs:147-155`).
