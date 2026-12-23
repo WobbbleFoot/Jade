@@ -6,9 +6,9 @@
  *   - question: the active shape is masked; inactive shapes too when `data-occludeInactive=1`;
  *   - answer: the active shape is outlined (revealed), inactive ones stay masked if asked to;
  *   - `#toggle` shows or hides every mask.
- * Shapes are read and drawn as Anki does (IO-PARITY; ts/routes/image-occlusion/review.ts, shapes/):
+ * Shapes are read and drawn as the reference app does (ANALYSIS §19, IO-PARITY; its review.ts):
  * whole canvas pixels, an ellipse placed by its box's corner, angles in 1/10000 of a turn, a polygon
- * moved to its own left/top. Colours and borders are the deck's: Anki's custom properties on the
+ * moved to its own left/top. Colours and borders are the deck's: the custom properties on the
  * canvas (`--active-shape-color`, `--active-shape-border`, …), then Jade's `--io-mask`,
  * `--io-inactive`, `--io-highlight`, then plain colour names.
  */
@@ -49,7 +49,7 @@ function n(el: HTMLElement, key: string): number {
   return Number.isFinite(v) ? v : 0;
 }
 
-/** Anki's `storedToAngle`, in radians: 10000 is a full turn; anything but a number is no turn. */
+/** The stored angle in radians: 10000 is a full turn; anything but a number is no turn. */
 function angleOf(el: HTMLElement): number {
   const v = Number(el.dataset["angle"] ?? 0);
   return Number.isFinite(v) ? ((v % 10000) / 10000) * 2 * Math.PI : 0;
@@ -105,24 +105,24 @@ interface Look {
   border: { width: number; color: string; dashed: boolean } | null;
 }
 
-/** Anki's default mask colour: a mask stored with it has no colour of its own. */
-const ANKI_MASK = "#ffeba2";
-const LOOKS: Record<MaskKind, { anki: string; border: string; own: string; fallback: string }> = {
-  active: { anki: "active", border: "#212121", own: "--io-mask", fallback: "tomato" },
-  inactive: { anki: "inactive", border: "#212121", own: "--io-inactive", fallback: "dimgray" },
-  highlight: { anki: "highlight", border: "#ff8e8e", own: "--io-highlight", fallback: "gold" },
+/** The stock mask colour: a mask stored with it has no colour of its own. */
+const DEFAULT_MASK = "#ffeba2";
+const LOOKS: Record<MaskKind, { border: string; own: string; fallback: string }> = {
+  active: { border: "#212121", own: "--io-mask", fallback: "tomato" },
+  inactive: { border: "#212121", own: "--io-inactive", fallback: "dimgray" },
+  highlight: { border: "#ff8e8e", own: "--io-highlight", fallback: "gold" },
 };
 
 /**
- * The look of `kind` from the canvas's own style, where Anki's note type sets it. A deck that sets
+ * The look of `kind` from the canvas's own style, where a deck sets it. One that sets
  * neither variable of that kind gets Jade's look: no border, or a dashed outline for the answer.
  */
 function lookOf(canvas: HTMLCanvasElement, kind: MaskKind): Look {
   const style = canvas.ownerDocument.defaultView?.getComputedStyle(canvas);
   const read = (name: string) => style?.getPropertyValue(name).trim() ?? "";
-  const { anki, border, own, fallback } = LOOKS[kind];
-  const deckColour = read(`--${anki}-shape-color`);
-  const deckBorder = read(`--${anki}-shape-border`);
+  const { border, own, fallback } = LOOKS[kind];
+  const deckColour = read(`--${kind}-shape-color`);
+  const deckBorder = read(`--${kind}-shape-border`);
   const colour = deckColour || read(own) || fallback;
   if (!deckColour && !deckBorder) {
     if (kind !== "highlight") return { fill: colour, border: null };
@@ -132,7 +132,7 @@ function lookOf(canvas: HTMLCanvasElement, kind: MaskKind): Look {
   const [size = "", color = border] = deckBorder.split(" ").filter(Boolean);
   const width = Number.parseFloat(size);
   return {
-    // Without its own colour a revealed shape stays clear, as in Anki.
+    // Without its own colour a revealed shape stays clear.
     fill: kind === "highlight" ? deckColour || null : colour,
     border: { width: Number.isFinite(width) ? width : 1, color, dashed: false },
   };
@@ -149,7 +149,7 @@ function trace(ctx: CanvasRenderingContext2D, m: Mask, w: number, h: number): vo
     ctx.ellipse(px(m.left) + rx, py(m.top) + ry, rx, ry, 0, 0, Math.PI * 2);
   } else {
     const points = m.points.map(([x, y]) => [px(x), py(y)] as const);
-    // Anki leaves the points as they were when a group is moved: left/top say where they belong.
+    // The points can be stale (moving a group updates only left/top): left/top say where they belong.
     const dx = px(m.left) - Math.min(...points.map(([x]) => x));
     const dy = py(m.top) - Math.min(...points.map(([, y]) => y));
     points.forEach(([x, y], i) => {
@@ -194,10 +194,10 @@ function paint(ctx: CanvasRenderingContext2D, m: Mask, look: Look, w: number, h:
   ctx.save();
   if (m.shape === "text") paintText(ctx, m, w, h);
   else {
-    // Anki stores no angle for polygons and ignores one that is there.
+    // Polygons have no angle; one that is stored is ignored (ANALYSIS §19).
     if (m.shape !== "polygon") turn(ctx, m.angle, Math.round(m.left * w), Math.round(m.top * h));
     trace(ctx, m, w, h);
-    const own = m.kind === "inactive" && m.fill !== ANKI_MASK ? m.fill : null;
+    const own = m.kind === "inactive" && m.fill !== DEFAULT_MASK ? m.fill : null;
     const fill = own ?? look.fill;
     if (fill) {
       ctx.fillStyle = fill;

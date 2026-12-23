@@ -2,7 +2,7 @@
  * Pure image-occlusion editing model (P12.03b). Shapes use the core's normalised 0–1 coordinates
  * (`Occlusion`/`OcclusionShape` from the bindings). Everything not edited here (`angle`, `fill`,
  * `fs`) is carried through untouched so notes made elsewhere survive a round trip.
- * As in Anki, an ellipse's `left`/`top` are the corner of its box, not its centre (IO-PARITY).
+ * An ellipse's `left`/`top` are the corner of its box, not its centre (ANALYSIS §19).
  * Grouping = sharing a cloze ordinal.
  */
 import type { Occlusion, OcclusionShape } from "../../../ipc/bindings";
