@@ -247,6 +247,10 @@ const ANSWER_RULE: &str = "<hr id=answer>";
 /// The size Anki gives a new field, in px.
 const DEFAULT_FONT_SIZE: &str = "20";
 
+/// Most bytes the comparisons add to one answer (security note C4, unbounded rendered output): a
+/// template can repeat its type field, and each one gets the whole comparison. Anki has no limit.
+const MAX_FILLED_BYTES: usize = 1024 * 1024;
+
 /// Anki's `typeAnsAnswerFilter` (qt/aqt/reviewer.py:753-795).
 pub(super) fn fill_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer {
     let Some(caps) = TYPE_RESULT.captures(answer_html) else {
@@ -280,13 +284,26 @@ pub(super) fn fill_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer {
         "{rule}\n<div style=\"{family}font-size: {size}px\">{}</div>",
         result.html
     );
-    let html = answer_html.replace(ANSWER_RULE, "");
     TypedAnswer {
-        html: TYPE_RESULT
-            .replace_all(&html, NoExpand(&block))
-            .into_owned(),
+        html: fill_type_results(&answer_html.replace(ANSWER_RULE, ""), &block),
         tokens: result.tokens,
     }
+}
+
+/// Puts `block` into the type elements, in order, while the total stays within
+/// [`MAX_FILLED_BYTES`]; the rest stay as they are, which shows nothing. The first is always
+/// filled: its size follows from the field, not from the template.
+fn fill_type_results(html: &str, block: &str) -> String {
+    let fits = (MAX_FILLED_BYTES / block.len().max(1)).max(1);
+    let mut out = String::with_capacity(html.len() + block.len());
+    let mut copied = 0;
+    for element in TYPE_RESULT.find_iter(html).take(fits) {
+        out.push_str(&html[copied..element.start()]);
+        out.push_str(block);
+        copied = element.end();
+    }
+    out.push_str(&html[copied..]);
+    out
 }
 
 fn strip_modifier<'a>(spec: &'a str, prefix: &str) -> (bool, &'a str) {

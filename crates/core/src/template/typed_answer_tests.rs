@@ -476,6 +476,62 @@ fn texts_are_compared_letter_by_letter_up_to_the_limit() {
     );
 }
 
+/// TYPED-CAP: a template can repeat its type field any number of times, and each one gets the
+/// whole comparison. 2,000 fields with a forged 10,000-character text would make about 120 MB.
+#[test]
+fn many_type_fields_do_not_multiply_the_comparison() {
+    let placeholder =
+        "<code id=\"typeans\" data-expected=\"x\" data-font=\"\" data-size=\"20\"></code>";
+    let typed = "'".repeat(10_000);
+    let one = render_typed_answer(placeholder, &typed).html;
+    assert!(one.len() > 60_000);
+
+    // A few fields are all filled, whatever was typed.
+    let few = format!("a{placeholder}b{placeholder}c{placeholder}d");
+    assert_eq!(
+        render_typed_answer(&few, &typed).html,
+        format!("a{one}b{one}c{one}d")
+    );
+
+    let many = format!("<hr id=answer>{}end", placeholder.repeat(2000));
+    let start = std::time::Instant::now();
+    let out = render_typed_answer(&many, &typed);
+    assert!(start.elapsed() < std::time::Duration::from_secs(5));
+    assert!(
+        out.html.len() < many.len() + 1_100_000,
+        "{} bytes",
+        out.html.len()
+    );
+    // The first ones are filled, in order; the rest stay the empty element.
+    let block = format!("<hr id=answer>{one}");
+    let filled = out.html.matches(&block).count();
+    assert!(filled > 3, "{filled}");
+    assert!(
+        out.html
+            == format!(
+                "{}{}end",
+                block.repeat(filled),
+                placeholder.repeat(2000 - filled)
+            )
+    );
+    assert_eq!(out.tokens, [Bad(typed), Missed("x".into())]);
+}
+
+/// The first comparison always shows, even for a field larger than the limit by itself.
+#[test]
+fn one_huge_expected_answer_still_shows() {
+    let expected = "x".repeat(2_000_000);
+    let placeholder = format!(
+        "<code id=\"typeans\" data-expected=\"{expected}\" data-font=\"\" data-size=\"20\"></code>"
+    );
+    let html = render_typed_answer(&format!("{placeholder}{placeholder}"), "").html;
+    assert!(
+        html == format!(
+            "\n<div style=\"font-size: 20px\"><code id=typeans>{expected}</code></div>{placeholder}"
+        )
+    );
+}
+
 /// Anki's own unit tests (`rslib/src/typeanswer.rs:264-440`), as (expected, typed, nc, HTML).
 #[test]
 fn ankis_own_cases() {
