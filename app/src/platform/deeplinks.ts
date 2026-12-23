@@ -5,19 +5,21 @@
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { commands, events } from "../ipc/bindings";
 
-export type DeepLink = { kind: "import"; file: string } | { kind: "study"; deck: string };
+/** A study link's `deck` is null when its name can't be decoded (never from `parseDeepLink`). */
+export type DeepLink = { kind: "import"; file: string } | { kind: "study"; deck: string | null };
+
+const STUDY_PREFIX = "jade://study/";
 
 /** Parses a validated link; anything else (or malformed encoding) is `null`. */
 export function parseDeepLink(url: string): DeepLink | null {
   const importPrefix = "jade://import?file=";
-  const studyPrefix = "jade://study/";
   try {
     if (url.startsWith(importPrefix)) {
       const file = decodeURIComponent(url.slice(importPrefix.length));
       return file ? { kind: "import", file } : null;
     }
-    if (url.startsWith(studyPrefix)) {
-      const deck = decodeURIComponent(url.slice(studyPrefix.length));
+    if (url.startsWith(STUDY_PREFIX)) {
+      const deck = decodeURIComponent(url.slice(STUDY_PREFIX.length));
       return deck ? { kind: "study", deck } : null;
     }
   } catch {
@@ -26,33 +28,79 @@ export function parseDeepLink(url: string): DeepLink | null {
   return null;
 }
 
+/** Opens a link; `false` leaves it waiting (`openWaitingLinks` offers it again). */
+export type LinkOpener = (link: DeepLink) => false | Promise<void>;
+
+// The page listens and takes the shell's queue once, and keeps what isn't open yet: a component
+// that mounts twice (StrictMode, a remount) neither opens a link twice nor loses one.
+let connected = false;
+let opener: LinkOpener | null = null;
+let opening = false;
+let waiting: DeepLink[] = [];
+
+function receive(url: string): void {
+  const link = parseDeepLink(url);
+  if (link) waiting.push(link);
+  // The shell passes a study link on without decoding it, so its name can be unreadable.
+  else if (url.startsWith(STUDY_PREFIX)) waiting.push({ kind: "study", deck: null });
+  openWaitingLinks();
+}
+
+/** Opens the links that wait, in order, one at a time, until the opener leaves one waiting. */
+export function openWaitingLinks(): void {
+  const link = waiting[0];
+  if (opening || !link || !opener) return;
+  const opened = opener(link);
+  if (opened === false) return;
+  waiting.shift();
+  opening = true;
+  void opened.finally(() => {
+    opening = false;
+    openWaitingLinks();
+  });
+}
+
+/** This window's `deep_link` events; a plain browser (the mock) has no window to listen on. */
+function linkEvents() {
+  try {
+    return events.deepLink(getCurrentWebviewWindow());
+  } catch {
+    return events.deepLink;
+  }
+}
+
+async function connect(): Promise<void> {
+  // Subscribe first, then drain the queue, so nothing falls between the two.
+  await linkEvents().listen(({ payload }) => {
+    receive(payload.url);
+  });
+  for (const url of await commands.appTakeDeepLinks()) receive(url);
+}
+
 /**
- * Delivers links to `handler`: first the ones queued before the UI was ready (first-launch
- * file arguments), then live `deep_link` events for this window. Returns an unsubscribe.
- * Call once from the main window (the Import sheet / study routing owns `handler`).
+ * Delivers links to `open`: first the ones queued before the UI was ready (first-launch file
+ * arguments), then live `deep_link` events for this window. Main window only. After the returned
+ * cleanup, links wait for the next install.
  */
-export function installDeepLinks(handler: (link: DeepLink) => void): () => void {
-  const handle = (url: string) => {
-    const link = parseDeepLink(url);
-    if (link) handler(link);
-  };
-  let unlisten: (() => void) | undefined;
-  let cancelled = false;
-  void events
-    .deepLink(getCurrentWebviewWindow())
-    .listen((event) => {
-      handle(event.payload.url);
-    })
-    .then((fn) => {
-      if (cancelled) fn();
-      else unlisten = fn;
-    })
-    .then(async () => {
-      // Subscribe first, then drain the queue, so nothing falls between the two.
-      for (const url of await commands.appTakeDeepLinks()) handle(url);
+export function installDeepLinks(open: LinkOpener): () => void {
+  opener = open;
+  openWaitingLinks();
+  if (!connected) {
+    connected = true;
+    connect().catch((error: unknown) => {
+      connected = false;
+      console.error("could not listen for links", error);
     });
+  }
   return () => {
-    cancelled = true;
-    unlisten?.();
+    if (opener === open) opener = null;
   };
+}
+
+/** A new page, for tests: nothing connected, nothing waiting. */
+export function resetDeepLinks(): void {
+  connected = false;
+  opener = null;
+  opening = false;
+  waiting = [];
 }

@@ -69,7 +69,8 @@ export function JobProgress({
       ? STRINGS.common.progressOf(progress.current, progress.total)
       : null;
   return (
-    <div className="flex flex-col gap-4">
+    // `data-job-running`: closing the dialog now would lose the result (ImportSheet, DeepLinkMount).
+    <div data-job-running="" className="flex flex-col gap-4">
       <div className="flex flex-col gap-2 py-4" aria-live="polite">
         <ProgressBar label={label} value={value === null ? null : value * 100} />
         <div className="flex justify-between gap-3 text-ui text-label-2">

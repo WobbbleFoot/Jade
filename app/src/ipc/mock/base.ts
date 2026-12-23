@@ -50,6 +50,8 @@ export interface MockStore extends Dataset {
   nextId: number;
   undo: Op[];
   redo: Op[];
+  /** Links the shell queued before the UI asked (tests push here; later ones: emit `deep_link`). */
+  deepLinks: string[];
 }
 
 export function createStore(dataset: DatasetName): MockStore {
@@ -64,6 +66,7 @@ export function createStore(dataset: DatasetName): MockStore {
     nextId: 1_800_000_000_000,
     undo: [],
     redo: [],
+    deepLinks: [],
   };
 }
 
@@ -434,8 +437,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
   return {
     appInfo: () => ({ name: APP_NAME, version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
-    // Deep links (platform, P09.06): the browser mock never has queued file opens.
-    appTakeDeepLinks: () => [],
+    // Deep links (platform, P09.06): taking the queue empties it, as in the shell.
+    appTakeDeepLinks: () => store.deepLinks.splice(0),
     // The native Undo/Redo menu labels (platform): the browser has no menu bar.
     menuSetUndoLabels: () => null,
     // Plugins (platform, CCR-26): the browser mock has no plugin store or file dialog, so no

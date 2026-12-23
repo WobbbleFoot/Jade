@@ -11,9 +11,12 @@ import { OnboardingFlow } from "./OnboardingFlow";
 export function OnboardingHost({
   api = defaultApi,
   onSampleCreated,
+  onClosed,
 }: {
   api?: OnboardingApi;
   onSampleCreated?: (deckId: number) => void;
+  /** The welcome was finished or dismissed, or isn't needed after all. */
+  onClosed?: () => void;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -22,12 +25,18 @@ export function OnboardingHost({
     void api
       .configGetJson(ONBOARDING_DONE_KEY)
       .then((r) => {
-        if (live && r.status === "ok" && r.data !== true) setOpen(true);
+        if (!live) return;
+        if (r.status === "ok" && r.data !== true) setOpen(true);
+        else onClosed?.();
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (live) onClosed?.();
+      });
     return () => {
       live = false;
     };
+    // `onClosed` only reports: a new one doesn't ask again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api]);
 
   useActionHandlers({
@@ -43,6 +52,7 @@ export function OnboardingHost({
       onSampleCreated={onSampleCreated}
       onClose={() => {
         setOpen(false);
+        onClosed?.();
       }}
     />
   );
