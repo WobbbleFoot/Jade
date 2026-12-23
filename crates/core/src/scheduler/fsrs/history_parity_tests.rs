@@ -289,7 +289,9 @@ fn memory_states_match_anki() {
 /// ANALYSIS §8.3 (FSRS-MEMORY): a card with no stored state or no stored last review time is
 /// answered from the state and the elapsed days Anki derives: cram isn't a review
 /// (time_of_last_review.sql), and a card with no usable history and no interval is a first
-/// review (memory_state.rs:409-430).
+/// review (memory_state.rs:409-430). So is a new card, whatever its history
+/// (answering/mod.rs:490), and a historical retention outside 0.7-0.97 is read as 0.9
+/// (deckconfig/mod.rs:309-321).
 #[test]
 fn derived_states_match_anki() {
     let doc = fixture(DERIVED);
@@ -303,6 +305,9 @@ fn derived_states_match_anki() {
             let date = cutoff_date(&col, k);
             edit_preset(&mut col, |c| c.ignore_revlogs_before_date = date);
         }
+        if let Some(retention) = input["historicalRetention"].as_f64() {
+            edit_preset(&mut col, |c| c.historical_retention = retention as f32);
+        }
         let idx = usize::try_from(int(input, "idx")).unwrap();
         let id = add_cards(&mut col, idx + 1)[idx];
         craft(&mut col, id, &input["card"]);
@@ -314,7 +319,13 @@ fn derived_states_match_anki() {
             col.transact(Op::SkipUndo, |col| col.update_card(&card))
                 .unwrap();
         }
-        let states = col.get_scheduling_states(id).unwrap();
+        let states = match col.get_scheduling_states(id) {
+            Ok(states) => states,
+            Err(err) => {
+                failures.push(format!("{name}: {err}"));
+                continue;
+            }
+        };
         for (button, state) in [
             ("again", states.again),
             ("hard", states.hard),

@@ -532,44 +532,144 @@ fn recompute_takes_the_last_real_review_as_the_last_review_time() {
     );
 }
 
-/// ANALYSIS §8.3 (FSRS-MEMORY): a preset with a wrong number of parameters, as a damaged package can
-/// bring, uses the defaults. Its cards can be studied, and the recompute reaches every card.
-#[test]
-fn unusable_parameters_in_one_preset_dont_stop_the_others() {
-    let mut col = col();
-    let bad = col.add_deck_config("Damaged", None).unwrap().output;
-    let mut config = col.get_deck_config(bad).unwrap().unwrap();
-    config.inner.fsrs_params_6 = vec![1.0; 5];
+/// A deck on a preset of its own that `damage` was done to.
+fn deck_on_damaged_preset(
+    col: &mut Collection,
+    damage: impl FnOnce(&mut DeckConfigInner),
+) -> (DeckId, DeckConfigId) {
+    let preset = col.add_deck_config("Damaged", None).unwrap().output;
+    let mut config = col.get_deck_config(preset).unwrap().unwrap();
+    damage(&mut config.inner);
     col.update_deck_config(config).unwrap();
     let deck_id = col.add_deck("Damaged").unwrap().output;
     let mut deck = col.get_deck(deck_id).unwrap().unwrap();
     if let crate::decks::DeckKind::Normal(n) = &mut deck.kind {
-        n.config_id = bad;
+        n.config_id = preset;
     }
     col.update_deck(deck).unwrap();
-    let mut damaged = add_card(&mut col, CardType::Review, CardQueue::Review);
-    damaged.deck_id = deck_id;
-    col.transact(Op::SkipUndo, |col| col.update_card(&damaged))
-        .unwrap();
-    let fine = add_card(&mut col, CardType::Review, CardQueue::Review);
-    add_history(&mut col, damaged.id);
-    add_history(&mut col, fine.id);
+    (deck_id, preset)
+}
 
-    // Turning FSRS on asks for a recompute of the whole collection.
-    col.set_bool(BoolKey::Fsrs, false).unwrap();
-    col.set_bool(BoolKey::Fsrs, true).unwrap();
-    let out = col.run_pending_fsrs_recompute(&JobContext::none()).unwrap();
-    assert_eq!(out.output, 2);
-    assert!(!col.has_pending_fsrs_recompute().unwrap());
-    let defaults = Fsrs::new(&[]).unwrap();
-    for id in [damaged.id, fine.id] {
-        let card = stored(&col, id);
-        let state = card.data.memory_state().unwrap();
-        let expected = col
-            .compute_memory_state(&card, &DeckConfigInner::default(), &defaults)
-            .unwrap()
+/// Gives the card a history with no learning step: its state starts from SM-2, so from the
+/// preset's historical retention.
+fn add_history_without_learning(col: &mut Collection, card: CardId) {
+    let day_start = col.timing_today().unwrap().next_day_at.0 - DAY;
+    for (days_ago, ivl) in [(12, 8), (4, 20)] {
+        let mut entry = RevlogEntry {
+            id: RevlogId((day_start - days_ago * DAY + 3_600) * 1000),
+            card_id: card,
+            button_chosen: 3,
+            interval: ivl,
+            ease_factor: 2500,
+            review_kind: RevlogReviewKind::Review,
+            ..RevlogEntry::default()
+        };
+        col.transact(Op::SkipUndo, |col| col.add_revlog_entry(&mut entry))
             .unwrap();
-        assert!((state.stability - expected.stability).abs() < 1e-3);
     }
-    col.get_scheduling_states(damaged.id).unwrap();
+}
+
+/// The card has the state its history gives under the default preset.
+fn assert_state_of_the_defaults(col: &Collection, id: CardId, what: &str) {
+    let card = stored(col, id);
+    let expected = col
+        .compute_memory_state(&card, &DeckConfigInner::default(), &Fsrs::new(&[]).unwrap())
+        .unwrap()
+        .unwrap();
+    let state = card.data.memory_state().expect(what);
+    assert!(
+        (state.stability - expected.stability).abs() < 1e-3
+            && (state.difficulty - expected.difficulty).abs() < 1e-2,
+        "{what}: {state:?} vs {expected:?}"
+    );
+}
+
+type Damage = fn(&mut DeckConfigInner);
+
+/// What a damaged package can bring, and FSRS can't use: a wrong number of parameters, or a
+/// historical retention outside the 0.7-0.97 Anki keeps (deckconfig/mod.rs:309-321).
+const DAMAGED_PRESETS: [(&str, Damage); 4] = [
+    ("5 parameters", |c| c.fsrs_params_6 = vec![1.0; 5]),
+    ("historical retention 1", |c| c.historical_retention = 1.0),
+    ("historical retention 1.5", |c| c.historical_retention = 1.5),
+    ("historical retention 0", |c| c.historical_retention = 0.0),
+];
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): a preset with values FSRS can't use, as a damaged package can bring,
+/// uses the defaults. Its cards can be studied, and the recompute reaches every card.
+#[test]
+fn unusable_parameters_in_one_preset_dont_stop_the_others() {
+    for (what, damage) in DAMAGED_PRESETS {
+        let mut col = col();
+        let (deck_id, preset) = deck_on_damaged_preset(&mut col, damage);
+        let damaged: Vec<CardId> = (0..3)
+            .map(|_| {
+                let mut card = add_card(&mut col, CardType::Review, CardQueue::Review);
+                card.deck_id = deck_id;
+                col.transact(Op::SkipUndo, |col| col.update_card(&card))
+                    .unwrap();
+                card.id
+            })
+            .collect();
+        let fine = add_card(&mut col, CardType::Review, CardQueue::Review).id;
+        add_history(&mut col, damaged[0]);
+        add_history_without_learning(&mut col, damaged[1]);
+        add_history(&mut col, fine);
+
+        // Turning FSRS on asks for a recompute of the whole collection.
+        col.set_bool(BoolKey::Fsrs, false).unwrap();
+        col.set_bool(BoolKey::Fsrs, true).unwrap();
+        let out = col
+            .run_pending_fsrs_recompute(&JobContext::none())
+            .unwrap_or_else(|err| panic!("{what}: {err}"));
+        assert_eq!(out.output, 3, "{what}");
+        assert!(!col.has_pending_fsrs_recompute().unwrap());
+        for id in [damaged[0], damaged[1], fine] {
+            assert_state_of_the_defaults(&col, id, what);
+        }
+        // The last one has no history at all: its state is worked out when it is shown.
+        for id in damaged {
+            col.get_scheduling_states(id)
+                .unwrap_or_else(|err| panic!("{what}: {err}"));
+        }
+        col.reschedule_cards_on_change(preset, &JobContext::none())
+            .unwrap_or_else(|err| panic!("{what}: {err}"));
+    }
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): Change Deck into a deck on such a preset moves every card, with the
+/// state its history gives.
+#[test]
+fn change_deck_works_with_an_unusable_preset() {
+    for (what, damage) in DAMAGED_PRESETS {
+        let mut col = col();
+        let (deck_id, _) = deck_on_damaged_preset(&mut col, damage);
+        let ids = [(); 2].map(|()| add_card(&mut col, CardType::Review, CardQueue::Review).id);
+        add_history(&mut col, ids[0]);
+        add_history_without_learning(&mut col, ids[1]);
+        let out = col
+            .set_deck(&ids, deck_id)
+            .unwrap_or_else(|err| panic!("{what}: {err}"));
+        assert_eq!(out.output, 2, "{what}");
+        for id in ids {
+            assert_eq!(stored(&col, id).deck_id, deck_id, "{what}");
+            assert_state_of_the_defaults(&col, id, what);
+        }
+    }
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): a new card is a first review even with a history (Anki
+/// answering/mod.rs:490), as after a reset by an old version, which wrote no revlog row.
+#[test]
+fn a_new_card_with_a_history_is_a_first_review() {
+    let mut col = col();
+    let card = add_card(&mut col, CardType::New, CardQueue::New);
+    add_history(&mut col, card.id);
+    assert_eq!(col.memory_state_for_card(&card).unwrap(), None);
+    let states = col.get_scheduling_states(card.id).unwrap();
+    let CardState::Normal(NormalState::Learning(good)) = states.good else {
+        panic!("good should be a learning step: {:?}", states.good);
+    };
+    let first = Fsrs::new(&[]).unwrap().next_states(None, 0.9, 0).unwrap();
+    assert_eq!(good.memory_state, Some(first.good.memory));
 }

@@ -280,6 +280,22 @@ DERIVED = [
      [learn(20, 3600, 4, 8, 0, 550)], 10, None),
     ("fsrs_era_start", {"type": 2, "ivl": 25, "factor": 2500},
      [review(30, 3, 10, 5, 500), review(15, 3, 25, 10, 510)], None, None),
+    # A new card is a first review whatever its history says: old versions wrote no row for a
+    # reset (answering/mod.rs:490).
+    ("new_with_complete_history", {"type": 0, "ivl": 0, "factor": 0}, BASIC, None, None),
+    ("new_with_incomplete_history", {"type": 0, "ivl": 0, "factor": 0},
+     [review(30, 3, 10, 5, 2500), review(15, 3, 25, 10, 2300)], None, None),
+    # The last item is the preset's historical retention: outside 0.7-0.97 it reads as 0.9
+    # (deckconfig/mod.rs:309-321).
+    ("retention_1_no_revlog", {"type": 2, "ivl": 21, "factor": 2300}, [], None, None, 1.0),
+    ("retention_1_incomplete_history", {"type": 2, "ivl": 25, "factor": 2300},
+     [review(30, 3, 10, 5, 2500), review(15, 3, 25, 10, 2300)], None, None, 1.0),
+    ("retention_1_5", {"type": 2, "ivl": 21, "factor": 2300}, [], None, None, 1.5),
+    ("retention_0", {"type": 2, "ivl": 21, "factor": 2300}, [], None, None, 0.0),
+    ("retention_0_98", {"type": 2, "ivl": 21, "factor": 2300}, [], None, None, 0.98),
+    ("retention_0_97", {"type": 2, "ivl": 21, "factor": 2300}, [], None, None, 0.97),
+    ("retention_0_7", {"type": 2, "ivl": 21, "factor": 2300}, [], None, None, 0.7),
+    ("retention_0_69", {"type": 2, "ivl": 21, "factor": 2300}, [], None, None, 0.69),
 ]
 
 
@@ -289,7 +305,7 @@ def scenario_derived(tmp):
     nda = col.sched.day_cutoff
     now = int(time.time())
     out = []
-    for idx, (name, st, entries, cutoff, stored) in enumerate(DERIVED):
+    for idx, (name, st, entries, cutoff, stored, *retention) in enumerate(DERIVED):
         cid = ctx.cid(f"guid{idx + 1:04d}")
         craft_card(col, cid, st, now)
         if stored:
@@ -299,6 +315,7 @@ def scenario_derived(tmp):
         insert_revlog(col, cid, idx, entries, nda)
         cfg_now = col.decks.get_config(col.decks.get(1)["conf"])
         cfg_now["ignoreRevlogsBeforeDate"] = cutoff_date(nda, cutoff) if cutoff is not None else ""
+        cfg_now["sm2Retention"] = retention[0] if retention else 0.9
         col.decks.update_config(cfg_now)
         states = col._backend.get_scheduling_states(cid)
         memory = {}
@@ -309,7 +326,8 @@ def scenario_derived(tmp):
             memory[button] = {"stability": m.stability, "difficulty": m.difficulty}
         out.append({"name": name,
                     "input": {"card": st, "entries": entries, "cutoffDaysAgo": cutoff, "stored": stored,
-                              "idx": idx, "fsrsParams": g.FSRS_PARAMS},
+                              "idx": idx, "fsrsParams": g.FSRS_PARAMS,
+                              **({"historicalRetention": retention[0]} if retention else {})},
                     "output": {"memory": memory}})
     ctx.close()
     return out

@@ -313,18 +313,22 @@ impl Collection {
     }
 
     /// The state used for scheduling a card that has none stored: its history, else its ease and
-    /// interval (ANALYSIS §8.3). `None`, so a first review, for a new card and for one that never
-    /// had an interval (Anki `Card::set_memory_state`, memory_state.rs:409-430).
+    /// interval (ANALYSIS §8.3). `None`, so a first review, for one that never had an interval (Anki
+    /// `Card::set_memory_state`, memory_state.rs:409-430) and for a new card, even with a history:
+    /// old versions wrote no row for a reset (Anki answering/mod.rs:490).
     pub(crate) fn memory_state_with_sm2_fallback(
         &self,
         card: &Card,
         config: &DeckConfigInner,
         fsrs: &Fsrs,
     ) -> Result<Option<FsrsMemoryState>> {
+        if card.ctype == CardType::New {
+            return Ok(None);
+        }
         if let Some(state) = self.compute_memory_state(card, config, fsrs)? {
             return Ok(Some(state));
         }
-        if card.ctype == CardType::New || card.interval == 0 {
+        if card.interval == 0 {
             return Ok(None);
         }
         let ease = if card.ease_factor == 0 {
@@ -362,13 +366,21 @@ impl Fsrs {
         })
     }
 
-    /// The crate's `memory_state_from_sm2` (ANALYSIS §8.3 SM-2 → FSRS migration).
+    /// The crate's `memory_state_from_sm2` (ANALYSIS §8.3 SM-2 → FSRS migration). `sm2_retention` is
+    /// the preset's historical retention; outside 0.7-0.97 it counts as 0.9, as when Anki reads a
+    /// preset (deckconfig/mod.rs:309-321). The crate has no answer for 1.0 and above.
     pub(crate) fn memory_state_from_sm2(
         &self,
         ease: f32,
         interval: f32,
         sm2_retention: f32,
     ) -> Result<FsrsMemoryState> {
+        // NaN is in no range.
+        let sm2_retention = if (0.7..=0.97).contains(&sm2_retention) {
+            sm2_retention
+        } else {
+            0.9
+        };
         let state = self
             .inner()
             .memory_state_from_sm2(ease, interval, sm2_retention)
