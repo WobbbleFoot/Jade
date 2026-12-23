@@ -231,7 +231,8 @@ function ParamsText({
         className="w-72 font-mono text-ui"
         onValueChange={setDraft}
         onBlur={() => {
-          if (parsed.ok) {
+          // Untouched text is rounded, so committing it would count as an edit.
+          if (parsed.ok && draft !== formatParams(params)) {
             onCommit(parsed.params);
             setDraft(formatParams(parsed.params));
           }

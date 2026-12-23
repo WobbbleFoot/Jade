@@ -150,7 +150,8 @@ export function StepsOption({
   const parsed = parseSteps(draft);
   const error = parsed.ok ? undefined : STRINGS.steps.invalid(parsed.bad);
   const commit = () => {
-    if (parsed.ok) {
+    // Untouched text is rounded, so committing it would count as an edit.
+    if (parsed.ok && draft !== formatSteps(steps)) {
       onChange(parsed.minutes);
       setDraft(formatSteps(parsed.minutes));
     }

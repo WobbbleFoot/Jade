@@ -62,6 +62,31 @@ export function withNormal(deck: Deck, patch: Partial<NormalDeck>): Deck {
   return { ...deck, kind: { normal: { ...normal, ...patch } } };
 }
 
+const DAY_LIMITS = ["newLimitToday", "reviewLimitToday"] as const;
+
+/** `deck` has a today-only limit that holds on `day`. */
+export function limitedOn(deck: Deck, day: number | null): boolean {
+  const normal = normalOf(deck);
+  return day !== null && DAY_LIMITS.some((k) => normal?.[k]?.today === day);
+}
+
+/**
+ * `deck` with the today-only limits that hold on `from` moved to the day `to`; limits of other
+ * days stay as they are. With `saved`, a limit that `saved` has too stays on its day.
+ */
+export function moveDayLimits(deck: Deck, from: number, to: number, saved?: Deck): Deck {
+  const normal = normalOf(deck);
+  const old = saved && normalOf(saved);
+  const patch: Partial<NormalDeck> = {};
+  for (const k of DAY_LIMITS) {
+    const limit = normal?.[k];
+    if (limit?.today !== from) continue;
+    if (old?.[k]?.today === from && old[k].limit === limit.limit) continue;
+    patch[k] = { ...limit, today: to };
+  }
+  return withNormal(deck, patch);
+}
+
 /** Normal decks strictly below `deck` (by `A::B` name). */
 export function subdecksOf(deck: Deck, all: readonly Deck[]): Deck[] {
   const prefix = `${deck.name}::`;
