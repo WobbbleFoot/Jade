@@ -4,7 +4,7 @@
   python3 packaging/smoke/repo_checks.py
 
 Checks: the icon set is complete and is ours (not Tauri's template icon); file associations
-and the deep-link scheme are configured; the legal files that get bundled exist and are
+and the deep-link scheme are configured; the Linux packages ask for the audio plugins; the legal files that get bundled exist and are
 non-trivial; no "Anki" in any OS-visible identity string.
 """
 
@@ -52,6 +52,14 @@ def main() -> int:
         check(bool(a.get("mimeType")), f"{a['ext']} has a MIME type (Linux .desktop MimeType)")
     schemes = conf.get("plugins", {}).get("deep-link", {}).get("desktop", {}).get("schemes", [])
     check(schemes == ["jade"], f"deep-link scheme is jade (got {schemes})")
+
+    # WebKitGTK plays card sounds through GStreamer: the base set holds ogg, vorbis and opus, the good
+    # set wav, mp3 and the automatic audio output (LINUX-AUDIO-DEPS).
+    print("linux audio")
+    for fmt, prefix in (("deb", "gstreamer1.0"), ("rpm", "gstreamer1")):
+        depends = bundle["linux"][fmt].get("depends", [])
+        for part in ("base", "good"):
+            check(f"{prefix}-plugins-{part}" in depends, f"the .{fmt} depends on {prefix}-plugins-{part}")
 
     print("legal files")
     resources = bundle.get("resources", {})

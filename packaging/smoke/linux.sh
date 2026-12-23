@@ -61,12 +61,22 @@ check_tree() {
   checked=$((checked + 1))
 }
 
+# LINUX-AUDIO-DEPS: the built package really carries the audio plugins.
+check_depends() { # label, the package's dependency list, names...
+  local label="$1" list="$2" name; shift 2
+  for name in "$@"; do
+    if [[ "$list" == *"$name"* ]]; then pass "$label depends on $name"; else fail "$label: no dependency on $name ($list)"; fi
+  done
+}
+
 for deb in "$bundle"/deb/*.deb; do
   [ -e "$deb" ] || continue
   t="$work/deb"; mkdir -p "$t"
   if command -v dpkg-deb >/dev/null; then dpkg-deb -x "$deb" "$t" || fail "could not extract $deb"
   else (cd "$t" && ar x "$deb" && tar xf data.tar.*) || fail "could not extract $deb"; fi
   check_tree "deb ($(basename "$deb"))" "$t"
+  control="$(ar p "$deb" control.tar.gz | tar xzO --wildcards '*control')"
+  check_depends "deb" "$(sed -n 's/^Depends: //p' <<<"$control")" gstreamer1.0-plugins-base gstreamer1.0-plugins-good
 done
 
 for rpm in "$bundle"/rpm/*.rpm; do
@@ -80,6 +90,9 @@ for rpm in "$bundle"/rpm/*.rpm; do
     [ -n "$(ls -A "$t")" ] || fail "could not extract $rpm"
   else bsdtar -xf "$rpm" -C "$t" || fail "could not extract $rpm"; fi
   check_tree "rpm ($(basename "$rpm"))" "$t"
+  if command -v rpm >/dev/null; then
+    check_depends "rpm" "$(rpm -qpR "$rpm" 2>/dev/null | tr '\n' ' ')" gstreamer1-plugins-base gstreamer1-plugins-good
+  else echo "  note  no rpm command: the .rpm's dependencies are not checked"; fi
 done
 
 for app in "$bundle"/appimage/*.AppImage; do
