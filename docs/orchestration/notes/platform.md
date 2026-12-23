@@ -138,4 +138,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## Real-app walk (REAL-APP-WALK a)
 - `tools/smoke/walk.sh`; `WALK_BIN=<jade-app>` skips the build. Everything that starts the real app on Linux goes through `session.mjs` (private bus, mutter, bubblewrap, `/proc` check). A fixed bug turns its check red until its `knownBug` mark is removed.
 - Traps: a window misses the first key ever pressed on the display (`launch` presses Shift); the driver's window and the one with the real keyboard can differ (check `document.hasFocus()`); type a file dialog's path again until it closes; gvfs in the session starts a network scanner (`GIO_USE_VFS=local`); presets are stored as JSON, not protobuf; close a window with Alt+F4, not the driver (which leaves its shell).
-- muda (GTK) knows windows by address and never forgets one: a reopened window can lose its menu bar. window-state makes windows grow on every open under mutter.
+- muda (GTK) knows windows by address and never forgets one, so `windows::attach_menu` sets the menu again on every new window. Never detach it on CloseRequested: a close can be refused.
+- On Linux tao's `inner_size()` includes shadow and title bar but `set_size()` does not: use `gtk_window().size()` (`shell/window_size.rs`), never save `inner_size()`.
+- Real-window Rust tests off the owner's screen: build the test binary, then run it with `sandboxArgs` and a `Session` from `tools/smoke/session.mjs`. Test helpers with `unwrap` need a bare `#[cfg(test)] mod x;` (clippy).

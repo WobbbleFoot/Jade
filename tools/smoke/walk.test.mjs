@@ -161,8 +161,8 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     app.tables = Object.fromEntries(["notes", "cards", "revlog"].map((t) => [t, app.rows(`select * from ${t} order by id`)]));
     await s.press("ctrl+q");
     await soon("the app to end", () => s.appPid() === null);
-    // GTK's and WebKit's own lines start with "(" or "**"; the rest is the app's.
-    const said = s.log("driver").split("\n").filter((l) => !/^(\(|\*\*|---|$)/.test(l) && !/a11y/.test(l));
+    // GTK's and WebKit's own lines start with "(", "**" or "[WebKitGTK"; the rest is the app's.
+    const said = s.log("driver").split("\n").filter((l) => !/^(\(|\*\*|---|\[WebKitGTK|$)/.test(l) && !/a11y/.test(l));
     assert.deepEqual(said, []);
     assert.ok(!existsSync(`${app.db}-wal`), "the collection was not closed");
     assert.equal(app.integrity(), "ok");
