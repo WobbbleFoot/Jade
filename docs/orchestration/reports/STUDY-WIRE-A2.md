@@ -15,6 +15,7 @@
 - `tsc` and eslint clean on the changed files.
 - Quick gate: G0 PASS, G8 PASS, **G1 NOT COMPLETED**. I stopped its Vitest twice (245 s and 110 s in, no test had failed) because available memory fell to 3.4 GB and 2.7 GB. The log says "G1 FAIL" for that reason. The first run was started at 5.7 GB available, under the 6 GB floor: my mistake.
 - Guards proved by removing them: the held ↩ on Good, the active-slot check and the "card has a box" check each turn a test red.
+- After the 2 s limit (red, then green): `study/session*` and `Reviewer.typed` 93 passed; `tsc`, eslint and prettier clean on the two files. G1 was not tried again: 5.2 GB available, under the 6 GB the master asked for. **G1 is still open.**
 - Playwright: NOT RUN.
 
 ## Ordinary cards

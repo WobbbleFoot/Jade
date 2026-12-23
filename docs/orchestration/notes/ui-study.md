@@ -210,5 +210,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `session.type(text)` keeps the box's text outside the snapshot (typing redraws nothing); `reveal()` is synchronous unless the question has a box and the answer has a `data-expected` place. `snapshot.typedAnswer` = `{html, tokens, typed}`; the card object never changes, `CardFrame` takes `answerHtml` beside it.
 - The frame never focuses the box by itself: host `focusTypeBox()` focuses the iframe, then sends `focus`. A frame redraw of the same question carries `keepTyped`; otherwise the box empties and the frame posts `typeAnswer ""`.
 - Focus waits for an open layer (`OPEN_LAYER`, `:not([data-closed])`): the palette that ran Study Now still holds the focus when the first card is drawn.
-- Known gap: text a card's script writes into the box without an `input` event is not seen (Anki reads the value at reveal).
+- The comparison has 2 s (`COMPARE_LIMIT_MS`), then the reveal goes on without it.
+- Known gap (after v1): text a card's script writes into the box without an `input` event is not seen (Anki reads the value at reveal).
 - Mock: `?typeAnswer=1` (deck "Typing"), `mockTypedAnswer` in `ipc/mock/scenarios/study.ts`. `Reviewer.typed.test.tsx` has a `wire()` helper that plays the frame (records messages, acks renders).
