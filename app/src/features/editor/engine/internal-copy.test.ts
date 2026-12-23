@@ -171,6 +171,45 @@ it("a line moved to before another line and text adds no line break", async () =
   expect(getFieldHtml(to)).toBe("a<hr>z<hr>b");
 });
 
+describe("a copy or cut the browser sends to the page, not to the field (a field with only a table)", () => {
+  function send(type: "copy" | "cut", focused: boolean) {
+    const editor = make(TABLE, memoryLedger());
+    document.body.append(editor.view.dom);
+    if (focused) editor.view.dom.focus();
+    editor.view.dispatch(editor.state.tr.setSelection(new AllSelection(editor.state.doc)));
+    document.getSelection()?.removeAllRanges();
+    const data = new Map<string, string>();
+    const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      clipboardData: {
+        clearData: () => {
+          data.clear();
+        },
+        setData: (kind: string, value: string) => data.set(kind, value),
+      },
+    });
+    document.body.dispatchEvent(event);
+    const html = getFieldHtml(editor);
+    editor.view.dom.remove();
+    return { html, prevented: event.defaultPrevented, copied: data.get("text/html") ?? "" };
+  }
+
+  it("copies the field", () => {
+    const { html, prevented, copied } = send("copy", true);
+    expect([html, prevented]).toEqual([TABLE, true]);
+    expect(copied).toContain("data-jade-copy");
+  });
+
+  it("cuts the field", () => {
+    const { html, copied } = send("cut", true);
+    expect(html).toBe("");
+    expect(copied).toContain("data-jade-copy");
+  });
+
+  it("leaves a field without the focus alone", () => {
+    expect(send("cut", false)).toEqual({ html: TABLE, prevented: false, copied: "" });
+  });
+});
+
 describe("what a moved copy may not bring", () => {
   it("handlers, script URLs and scripts stay out", async () => {
     expect(

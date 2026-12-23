@@ -241,7 +241,38 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
     return paste?.slice === slice ? paste : null;
   };
 
+  /**
+   * In a field that holds nothing but a table the browser has no text to select, so Chromium sends
+   * the copy or cut to the page's body, not the field: without this it would do nothing.
+   */
+  function watchCopies(view: EditorView) {
+    const page = view.dom.ownerDocument;
+    const onCopy = (event: ClipboardEvent) => {
+      const { selection } = view.state;
+      const inField = event.target instanceof Node && view.dom.contains(event.target);
+      if (inField || !event.clipboardData || selection.empty || !view.hasFocus()) return;
+      if (page.getSelection()?.isCollapsed === false) return; // Text elsewhere is copied.
+      const { dom, text } = view.serializeForClipboard(selection.content());
+      event.preventDefault();
+      event.clipboardData.clearData();
+      event.clipboardData.setData("text/html", dom.innerHTML);
+      event.clipboardData.setData("text/plain", text);
+      if (event.type === "cut" && view.editable) {
+        view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
+      }
+    };
+    page.addEventListener("copy", onCopy);
+    page.addEventListener("cut", onCopy);
+    return {
+      destroy() {
+        page.removeEventListener("copy", onCopy);
+        page.removeEventListener("cut", onCopy);
+      },
+    };
+  }
+
   return new Plugin({
+    view: watchCopies,
     // After a paste ProseMirror selects a table or a line if that is what it finds next: the pasted
     // one, or an older one right after it. Typing would replace it, so the caret goes to the end of
     // the pasted text instead, or after a pasted table to an empty line, which stores nothing
