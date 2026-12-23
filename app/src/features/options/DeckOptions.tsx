@@ -13,6 +13,7 @@ import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
 import { Select } from "../../design/primitives/Select";
 import { TextField } from "../../design/primitives/TextField";
 import type { DeckId } from "../../ipc/bindings";
+import { commitField } from "../../platform/commit-field";
 import { Loading } from "../maintenance/shared";
 import {
   defaultApi,
@@ -332,6 +333,10 @@ export function DeckOptions({
   const c = useDeckOptions(api, deckId, today);
   const w = STRINGS.window;
   const title = useRef<HTMLHeadingElement>(null);
+  const latest = useRef(c);
+  useLayoutEffect(() => {
+    latest.current = c;
+  });
 
   if (c.state.state === "error") {
     return (
@@ -369,8 +374,13 @@ export function DeckOptions({
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
+      // The steps still being typed are saved too: they commit on blur.
+      commitField();
+      // The FSRS parameters' field is built anew when they change: focus must stay in the page.
+      if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
       // A script over the cap is not blocked here: Save says why it wrote nothing.
-      if (c.dirty && c.busy === null) void c.save();
+      const now = latest.current;
+      if (now.dirty && now.busy === null) void now.save();
     }
   };
 
