@@ -439,6 +439,8 @@ export function Table<Row>({
     );
   };
   const onHeaderKeyDown = (column: TableColumn<Row>, event: KeyboardEvent<HTMLButtonElement>) => {
+    // The click these keys make is not a drag's click either.
+    if (event.key === "Enter" || event.key === " ") suppressSortClick.current = false;
     const index = visible.indexOf(column);
     const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
     const forward = rtl ? "ArrowLeft" : "ArrowRight";
@@ -531,7 +533,17 @@ export function Table<Row>({
   };
 
   const header = (
-    <div ref={measureHeader} role="row" aria-rowindex={1} data-header="" className={TABLE_HEADER}>
+    <div
+      ref={measureHeader}
+      role="row"
+      aria-rowindex={1}
+      data-header=""
+      className={TABLE_HEADER}
+      onPointerDownCapture={() => {
+        // A drop on another header sends no click to swallow: a new press is never that click.
+        suppressSortClick.current = false;
+      }}
+    >
       {visible.map((column, index) => {
         const sorted = currentSort?.columnId === column.id ? currentSort.direction : undefined;
         return (

@@ -389,13 +389,17 @@ export function Browser({
     [searches],
   );
 
+  /** The sidebar row searched for on its own and that search; the row is selected while that is the text. */
+  const [sidebarPick, setSidebarPick] = useState<{ id: string; text: string } | null>(null);
   const onSidebarSelect = async (id: string) => {
     const term = termOf(id);
     if (!term) return;
     const combine = combineFor(modifiers.current);
     const terms = combine === "replace" || text.trim() === "" ? [term] : [{ text }, term];
     const r = await buildSearch(api, terms, combine === "or" ? "or" : "and");
-    if (r.status === "ok") runText(r.data);
+    if (r.status !== "ok") return;
+    setSidebarPick(terms.length === 1 ? { id, text: r.data } : null);
+    runText(r.data);
   };
 
   const setMode = (mode: BrowserMode) => {
@@ -699,6 +703,7 @@ export function Browser({
         label={STRINGS.sidebar.label}
         nodes={sidebarData ? sidebarNodes(sidebarData) : []}
         selectionFollowsFocus={false}
+        selectedId={sidebarPick?.text === text ? sidebarPick.id : null}
         defaultExpanded={[
           "section:saved",
           "section:today",

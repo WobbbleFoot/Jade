@@ -135,7 +135,7 @@ export function SearchField({
   className,
   ...aria
 }: SearchFieldProps) {
-  const [text, setText] = useControllableState(value, defaultValue ?? "", onValueChange);
+  const [text, setTextState] = useControllableState(value, defaultValue ?? "", onValueChange);
   const [wantOpen, setWantOpen] = useState(false);
   const tokensId = useId();
   const localInput = useRef<HTMLInputElement | null>(null);
@@ -144,6 +144,21 @@ export function SearchField({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The last query handed to onSearch: live searches only fire when it changes. */
   const lastSearch = useRef<string | null>(null);
+  /** The text this field last put in itself; any other text came from the owner. */
+  const ownText = useRef(text);
+  const setText = (next: string) => {
+    ownText.current = next;
+    setTextState(next);
+  };
+  useEffect(() => {
+    if (text === ownText.current) return;
+    // The owner changed the text, and with it the search in force: ours no longer counts, neither
+    // the last one nor one still waiting for its delay (it would undo the owner's).
+    ownText.current = text;
+    lastSearch.current = null;
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, [text]);
 
   useEffect(
     () => () => {
