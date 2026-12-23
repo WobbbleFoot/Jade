@@ -78,11 +78,11 @@ describe("Import sheet look (AW-WORK-e1)", () => {
     expectNoOldTokens(container);
   });
 
-  it(".colpkg warning is a sheet tile, no old type", () => {
+  it(".colpkg warning is a sheet tile, no old type", async () => {
     const { container } = renderThemed(
       <ImportFlow initialPath="/x/all.colpkg" files={files()} onClose={vi.fn()} />,
     );
-    expect(screen.getByRole("alert")).toHaveAttribute("data-tile");
+    expect(await screen.findByRole("alert")).toHaveAttribute("data-tile");
     expectSheetTiles(container, 1);
     expect(primaries(container)).toBeLessThanOrEqual(1);
     expectNoOldTokens(container);

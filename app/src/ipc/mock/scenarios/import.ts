@@ -69,7 +69,7 @@ export const importScenario: Scenario = (store) => ({
   importColpkg: async ({ path, jobId }) => {
     check(path);
     await report(jobId, "progress.importingCards", 100);
-    return store.cards.length;
+    return { mediaFiles: 0, rawCopyPath: null };
   },
   exportApkg: async ({ outPath, jobId }) => {
     check(outPath);

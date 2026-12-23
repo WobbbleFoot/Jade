@@ -54,19 +54,29 @@ export function ImportResults({
   return (
     <div className="flex max-h-[70vh] min-h-0 flex-col gap-4" aria-live="polite">
       <h3 className="flex items-center gap-2 text-reading font-semibold text-label">
-        <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
+        {outcome.kind === "log" || outcome.opened ? (
+          <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
+        ) : (
+          <TriangleAlert aria-hidden="true" className="size-5 text-warning-text" />
+        )}
         {outcome.kind === "log" ? S.resultTitle : S.replacedTitle}
       </h3>
       {outcome.kind === "log" ? (
         <LogView log={outcome.log} />
       ) : (
-        <p className="text-reading text-label-2">{S.replacedBody(outcome.cards)}</p>
+        <p className="text-reading text-label-2">
+          {outcome.opened ? S.replacedBody(outcome.profile) : S.replacedNotOpened(outcome.profile)}
+        </p>
       )}
-      <ImportBackup
-        path={outcome.kind === "log" ? outcome.log.backupPath : undefined}
-        api={api}
-        files={files}
-      />
+      {outcome.kind === "replaced" && outcome.rawCopyPath !== null ? (
+        <KeptFile text={S.rawCopyKept} path={outcome.rawCopyPath} files={files} />
+      ) : (
+        <ImportBackup
+          path={outcome.kind === "log" ? outcome.log.backupPath : undefined}
+          api={api}
+          files={files}
+        />
+      )}
       <Footer>
         {onBrowse && ids.length > 0 && (
           <Button
@@ -169,17 +179,21 @@ function ImportBackup({
     dateStyle: "medium",
     timeStyle: "short",
   });
+  return <KeptFile text={S.lastBackup(when)} path={backup.path} files={files} />;
+}
+
+function KeptFile({ text, path, files }: { text: string; path: string; files: FileBridge }) {
   return (
     <div
       data-tile=""
       className={cx(TILE_ON_SHEET, "flex items-center justify-between gap-3 px-4 py-2")}
     >
-      <p className="text-ui text-label-2">{S.lastBackup(when)}</p>
+      <p className="text-ui text-label-2">{text}</p>
       <Button
         size="sm"
         variant="plain"
         onClick={() => {
-          void files.reveal(backup.path);
+          void files.reveal(path);
         }}
       >
         {S.reveal}
