@@ -85,7 +85,6 @@ describe("Deck options", { timeout: 20_000 }, () => {
       "Burying",
       "Audio",
       "Timers",
-      "Auto Advance",
       "Easy Days",
       "Advanced",
     ]) {
@@ -93,6 +92,44 @@ describe("Deck options", { timeout: 20_000 }, () => {
     }
     expect(screen.getByRole("button", { name: "About Steps for new cards" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  // STUDY-WIRE C2: the reviewer has no auto advance yet, so v1 offers no options for it. What a
+  // preset already says (an imported one, say) is kept through a save.
+  it("offers no Auto Advance; saving keeps the preset's values for it", async () => {
+    const auto = {
+      secondsToShowQuestion: 7.5,
+      secondsToShowAnswer: 3,
+      questionAction: "showReminder",
+      answerAction: "answerHard",
+      waitForAudio: false,
+    } as const;
+    const update = vi.fn(commands.decksConfigUpdate);
+    const api = withApi({
+      decksConfigUpdate: update,
+      decksConfigAll: async () => {
+        const all = await commands.decksConfigAll();
+        if (all.status !== "ok") return all;
+        return {
+          ...all,
+          data: all.data.map((p) => ({
+            ...p,
+            config: { ...p.config, inner: { ...p.config.inner, ...auto } },
+          })),
+        };
+      },
+    });
+    const deck = await firstDeck();
+    renderThemed(<DeckOptions deckId={deck.id} api={api} />);
+    await userEvent.click(await screen.findByRole("switch", { name: /^Show answer timer/i }));
+    expect(screen.queryByRole("group", { name: "Auto Advance" })).toBeNull();
+    expect(screen.queryByText(/auto.advance/i)).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Wait for audio" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledOnce();
+    });
+    expect(update.mock.calls[0]?.[0].inner).toMatchObject({ ...auto, showTimer: true });
   });
 
   it("shows loading, then an error with retry", async () => {

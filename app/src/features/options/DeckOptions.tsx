@@ -29,7 +29,6 @@ import { uniquePresetName } from "./logic";
 import {
   Advanced,
   Audio,
-  AutoAdvance,
   Burying,
   DailyLimits,
   DisplayOrder,
@@ -420,7 +419,6 @@ export function DeckOptions({
             <Burying inner={inner} edit={edit} />
             <Audio inner={inner} edit={edit} />
             <Timers inner={inner} edit={edit} />
-            <AutoAdvance inner={inner} edit={edit} />
             <EasyDays inner={inner} edit={edit} />
             <Advanced inner={inner} edit={edit} />
           </div>
