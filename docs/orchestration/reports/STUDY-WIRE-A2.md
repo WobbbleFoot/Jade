@@ -30,6 +30,8 @@
 - **T3, the Undo chip, fixed.** `AnswerResult.undoStep` is kept (`session.lastAnswerStep()`), and the chip passes it as `onlyStep`. With something newer done, nothing is undone and the "Something newer was done since" toast shows. An answer with no step undoes nothing. Z and Edit > Undo are unchanged. Red first: the chip had passed `null`.
 - Existing tests changed: `CardFrame.test` "surfaces type-in and links…" expects `("dog", false)` for a window message with `submit: true` (it expected `true`; stricter). `runtime.test` "posts the type-in answer…" expects ↩ on the key channel, not the window (stricter). The A2 tests that press ↩ now do it on the port.
 
+- Checks of this round: `study` + `card-frame` 756 passed after both fixes. Then one lint-only change (`useReviewerActions` returns an object); after it tsc, eslint and the touched test files pass. `study/type-answer` 13 of 13 in Chromium and WebKit, run just before that change. The pictures were retaken in that run and are identical. Full run: GitHub.
+
 ## Ordinary cards
 Same reveal in the same task, no call, no focus request, the same render payloads. Tests: "an ordinary card reveals at once…" (session), "never for a card without a box…" (Reviewer), "sends an ordinary card exactly what it always did" (CardFrame). The motion and jitter Playwright specs (`study/reveal`, `reviewer`, `card-frames`, `card-fill`) are unchanged and ran in the slot (above): no motion or height change, apart from the WebKit `card-frames` failure that the base has too.
 

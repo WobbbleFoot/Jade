@@ -51,7 +51,10 @@ const CARD_ACTIONS: readonly MenuAction[] = [
   ...(Object.keys(FLAG_ACTIONS) as MenuAction[]),
 ];
 
-/** Registers the reviewer's bus handlers; returns a key → action dispatcher for frame keys. */
+/**
+ * Registers the reviewer's bus handlers; returns a key → action dispatcher for frame keys (`run`),
+ * the undo chip's action and the record dialog.
+ */
 export function useReviewerActions(o: ReviewerActionOptions) {
   const bus = useCommandBus();
   const busy = useRef(false);
@@ -186,9 +189,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       : reviewerActionForKey(key, platform, aliasesOnly);
     return action ? bus.dispatch(action, "keyboard") : false;
   };
-  run.voiceDialog = voice.dialog;
-  run.undoAnswer = undoAnswer;
-  return run;
+  return { run, voiceDialog: voice.dialog, undoAnswer };
 }
 
 // ───────────────────────────────── ••• menu ─────────────────────────────────

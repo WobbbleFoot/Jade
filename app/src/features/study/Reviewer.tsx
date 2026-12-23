@@ -986,7 +986,11 @@ export function Reviewer({
   const limit = useTimeLimit(snap, timeLimitMins, now);
   const fullScreen = useFullScreen();
   const tts = useReviewerTts();
-  const runActionKey = useReviewerActions({
+  const {
+    run: runActionKey,
+    voiceDialog,
+    undoAnswer,
+  } = useReviewerActions({
     session,
     api: actionsApi,
     frame: frameRef,
@@ -1189,7 +1193,7 @@ export function Reviewer({
       // No fill of its own: the window paints the page colour and the tint behind it (§2.1).
       className="flex h-full min-h-0 w-full flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus-ring"
     >
-      {runActionKey.voiceDialog}
+      {voiceDialog}
       {/* One row that never wraps: the path truncates first (it gives way a hundred times faster),
           then the session bar shrinks to its minimum; the rest keeps its size. */}
       <header
@@ -1237,7 +1241,7 @@ export function Reviewer({
             live={undoLive}
             last={snap.lastRating}
             onUndo={() => {
-              void runActionKey.undoAnswer();
+              void undoAnswer();
             }}
             focusAway={focusAway}
           />
