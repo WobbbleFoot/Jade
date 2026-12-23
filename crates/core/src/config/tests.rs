@@ -430,6 +430,27 @@ fn saving_a_windows_edits_keeps_settings_changed_meanwhile() {
     assert!(out.changes.is_empty());
 }
 
+/// The four backup limits are four settings: editing one leaves another window's (or an undo's)
+/// change to the others.
+#[test]
+fn saving_one_backup_limit_keeps_the_others_as_they_are_now() {
+    let mut col = col();
+    let mut base = col.get_preferences().unwrap();
+    base.backups.daily = 20;
+    col.set_preferences(base.clone()).unwrap();
+    // Undone elsewhere: the window still shows 20.
+    col.undo().unwrap();
+    let now = col.get_preferences().unwrap().backups;
+    assert_eq!(now.daily, 12);
+    let mut edited = base.clone();
+    edited.backups.weekly = 3;
+    col.save_preferences_edits(edited, &base).unwrap();
+    assert_eq!(
+        col.get_preferences().unwrap().backups,
+        BackupLimits { weekly: 3, ..now }
+    );
+}
+
 #[test]
 fn invalid_preferences_are_rejected_without_writing() {
     let mut col = col();

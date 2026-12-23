@@ -30,6 +30,7 @@ export const STRINGS = {
       failed: t("options.window.saveScriptFailed"),
       changed: t("options.window.saveScriptChanged"),
       unreadable: t("options.window.saveUnreadable"),
+      gone: t("options.window.savePresetGone"),
     },
     /** The options were saved; only the reschedule after it failed. */
     rescheduleFailed: t("options.window.rescheduleFailed"),

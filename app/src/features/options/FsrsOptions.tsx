@@ -18,7 +18,6 @@ import type {
   FsrsScope,
   WorkloadPoint,
 } from "../../ipc/bindings";
-import { useAsync } from "../maintenance/api";
 import type { DeckOptionsController, OptionsApi } from "./api";
 import { FSRS_STRINGS as S } from "./fsrsStrings";
 import { type JobState, useJob } from "../maintenance/useJob";
@@ -318,7 +317,7 @@ export function FsrsOptions({
   inner: DeckConfigInner;
   edit: (patch: Partial<DeckConfigInner>) => void;
 }) {
-  const [enabled, setEnabledState] = useGlobalFsrs(api);
+  const enabled = c.loaded?.fsrs ?? null;
   const recompute = useJob(api);
   const optimise = useJob(api);
   const [optimised, setOptimised] = useState<Optimised | null>(null);
@@ -340,7 +339,7 @@ export function FsrsOptions({
       setToggleError(true);
       return;
     }
-    setEnabledState(on);
+    c.setFsrs(on);
     if (on) await recompute.run((id) => api.schedulerFsrsRecompute({ preset: presetId }, id));
   };
 
@@ -568,13 +567,4 @@ export function FsrsOptions({
       )}
     </FormSection>
   );
-}
-
-/** The collection-wide FSRS switch: `null` while loading. Failure to read counts as on. */
-function useGlobalFsrs(api: OptionsApi) {
-  const [state] = useAsync(() => api.configGetBool("fsrs"), true);
-  const [override, setOverride] = useState<boolean | null>(null);
-  const value =
-    override ?? (state.state === "ok" ? state.data : state.state === "error" ? true : null);
-  return [value, setOverride] as const;
 }

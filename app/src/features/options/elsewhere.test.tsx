@@ -4,7 +4,7 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import {
@@ -188,6 +188,23 @@ describe("nothing unsaved", { timeout: 30_000 }, () => {
     expect(preset()).toMatchObject({ newPerDay: 50, showTimer: true });
   });
 
+  it("the FSRS switch follows a change elsewhere", async () => {
+    await open();
+    const fsrs = () => screen.getByRole("switch", { name: "Use smart scheduling" });
+    expect(fsrs()).toBeChecked();
+    store.bools.set("fsrs", false);
+    await tell({ config: true });
+    await waitFor(() => {
+      expect(fsrs()).not.toBeChecked();
+    });
+    // It writes the other value, not the one that is stored already.
+    await userEvent.click(fsrs());
+    await waitFor(() => {
+      expect(store.bools.get("fsrs")).toBe(true);
+    });
+    expect(fsrs()).toBeChecked();
+  });
+
   it("a sync that ended is read too", async () => {
     await open();
     elsewhere({ newPerDay: 50 });
@@ -280,6 +297,95 @@ describe("something unsaved", { timeout: 30_000 }, () => {
       await result.current.retryRefresh();
     });
     expect(inner()).toMatchObject({ newPerDay: 50, leechThreshold: 8, showTimer: true });
+  });
+
+  /** As core: a write to a preset that is gone, or a deck that names one, is NotFound. */
+  const likeCore = () => {
+    const has = (id: number) => store.deckConfigs.some((p) => p.id === id);
+    const notFound = Promise.resolve({
+      status: "error" as const,
+      error: { kind: "NotFound" as const, message: "options preset not found" },
+    });
+    const { decksConfigUpdate, decksUpdate } = commands;
+    vi.spyOn(commands, "decksConfigUpdate").mockImplementation((config, base) =>
+      has(config.id) ? decksConfigUpdate(config, base) : notFound,
+    );
+    vi.spyOn(commands, "decksUpdate").mockImplementation((d, base) => {
+      const id = "normal" in d.kind ? d.kind.normal.configId : 1;
+      const was = "normal" in base.kind ? base.kind.normal.configId : 1;
+      return id === was || has(id) ? decksUpdate(d, base) : notFound;
+    });
+  };
+  const presetBox = () => screen.getByRole("combobox", { name: "Preset" });
+  const addPreset = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add Preset" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(presetBox()).not.toHaveTextContent("Default");
+    });
+    return store.deckConfigs.at(-1)?.id ?? 0;
+  };
+  const limitDeck = async () => {
+    await userEvent.click(screen.getByRole("radio", { name: "This deck" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Override: This deck" }));
+  };
+
+  it.each([true, false])(
+    "a preset removed elsewhere doesn't block the rest (it had edits: %s)",
+    async (edited) => {
+      likeCore();
+      await open();
+      // An edit in Default, then a new preset for this deck.
+      await userEvent.click(timer());
+      const added = await addPreset();
+      if (edited) await userEvent.click(timer());
+      await limitDeck();
+      await commands.decksConfigRemove(added);
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText(/A preset was deleted somewhere else/)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(presetBox()).toHaveTextContent("Default");
+      });
+      expect(screen.queryByText("Unsaved changes")).toBeNull();
+      expect(preset()).toMatchObject({ showTimer: true });
+      expect(timer()).toBeChecked();
+      expect(deck(JAPANESE)).toMatchObject({ kind: { normal: { configId: 1, newLimit: 20 } } });
+      // The next Save is an ordinary one.
+      await userEvent.click(timer());
+      await save();
+      expect(preset()).toMatchObject({ showTimer: false });
+      expect(screen.queryByText(/A preset was deleted somewhere else/)).toBeNull();
+    },
+  );
+
+  it("Save to All Subdecks links the subdecks as they are now", async () => {
+    const added = await commands.decksConfigAdd("Exam");
+    const exam = added.status === "ok" ? added.data.output : 0;
+    const link = (ids: number[], configId: number) => {
+      store.decks = store.decks.map((d) =>
+        ids.includes(d.id) && "normal" in d.kind
+          ? { ...d, kind: { normal: { ...d.kind.normal, configId } } }
+          : d,
+      );
+    };
+    link([JAPANESE, VOCAB], exam);
+    await open();
+    await userEvent.click(timer());
+    // Elsewhere: one subdeck's link is undone, another one is new.
+    link([VOCAB], 1);
+    const kid = await commands.decksAdd("Japanese::New");
+    const kidId = kid.status === "ok" ? kid.data.output : 0;
+    link([kidId], 1);
+    await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /All Subdecks/ }));
+    await waitFor(() => {
+      expect(screen.queryByText("Unsaved changes")).toBeNull();
+    });
+    for (const id of [VOCAB, kidId]) {
+      expect(deck(id)).toMatchObject({ kind: { normal: { configId: exam } } });
+    }
   });
 
   /** Both decks are studied and renamed in the main window, which this screen isn't told. */
