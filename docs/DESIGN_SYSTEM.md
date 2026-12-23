@@ -493,7 +493,7 @@ Look: each slide has a `display` headline, one `lead` sentence and one primary p
 
 Shortcuts are defined once with a `Mod` key abstraction and rendered with the right glyphs (⌘⌥⇧⌃ vs Ctrl+Alt+Shift).
 
-**Unsaved work is never lost silently (ASK-BEFORE-LOSING).** Add, Note Types, the Edit Note sheet (Study, Card Info) and the deck description sheet ask before their window closes, Quit included, and before another screen or item takes their place: "Discard your changes?" with **Discard Changes** and **Keep Editing**. A close asked for during a save waits for its outcome. One question at a time, and none when nothing was changed. `platform/leave.ts` is the one guard, and any new window or screen that can hold unsaved work uses it. Not on it yet: Deck Options ("Save changes?", as saving is one step there; OPTIONS-WINDOW c).
+**Unsaved work is never lost silently (ASK-BEFORE-LOSING).** Add, Note Types, the Edit Note sheet (Study, Card Info) and the deck description sheet ask before their window closes, Quit included, and before another screen or item takes their place: "Discard your changes?" with **Discard Changes** and **Keep Editing**. A close asked for during a save waits for its outcome, and nothing typed during a save is dropped unseen: Edit Note keeps it and stays open; Note Types, image occlusion and Add take no input until the save ends. Browse saves by itself, so leaving it or quitting waits for that save, and only one that failed asks. One question at a time, and none when nothing was changed. `platform/leave.ts` is the one guard, and any new window or screen that can hold unsaved work uses it. Deck Options asks "Save changes?" instead, as saving is one step there.
 
 ---
 

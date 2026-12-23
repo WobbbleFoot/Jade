@@ -242,6 +242,17 @@ describe("asked for while a save is running", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("nothing can be typed until it ends, as that text would be in no save", async () => {
+    const g = await slowSave(false);
+    for (const tab of ["Fields", "Cards", "Options"]) {
+      await user.click(screen.getByRole("tab", { name: tab }));
+      expect((await screen.findByRole("tabpanel")).closest("[inert]"), tab).not.toBeNull();
+    }
+    await g.open();
+    await screen.findByText("Couldn’t save the note type");
+    expect(screen.getByRole("tabpanel").closest("[inert]")).toBeNull();
+  });
+
   it("a pick asks once the save failed", async () => {
     const g = await slowSave(false);
     await pick("Cloze");

@@ -11,6 +11,7 @@ import { QueryClientContext, QueryObserver } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
 import type { BrowserMode, Note, NoteId, Notetype } from "../../ipc/bindings";
@@ -21,6 +22,7 @@ import { getFieldHtml, parseFieldHtml } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
 import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
+import { useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
 import { selectionIds } from "./bulk";
@@ -345,6 +347,12 @@ function Form({
     };
   }, [controlRef, autosave]);
   const dirty = status === "pending" || status === "saving" || status === "failed";
+  // Another screen, closing the window and Quit wait for the save; only a failed one asks.
+  const leave = useLeaveGuard(status === "failed", {
+    busy: status === "pending" || status === "saving",
+    saveNow: () => void autosave.saveNow(),
+    onDiscard: autosave.discard,
+  });
   useEffect(() => {
     host.current.onDirty(dirty);
   }, [dirty]);
@@ -401,60 +409,74 @@ function Form({
   }, [revision, firstRevision]);
 
   return (
-    // Leaving a field (or the tags) saves at once; focusout bubbles from the fields.
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-    <div
-      ref={formRef}
-      className="flex flex-col gap-3 p-3"
-      inert={locked}
-      onBlur={() => {
-        void autosave.saveNow();
-      }}
-    >
-      <NoteEditor
-        fields={initial.notetype.fields.map((f) => ({
-          name: f.name,
-          description: f.config.description === "" ? undefined : f.config.description,
-          plainText: f.config.plainText,
-          rtl: f.config.rtl,
-          font: f.config.fontName === "" ? undefined : f.config.fontName,
-          collapsed: f.config.collapsed,
-        }))}
-        values={fields}
-        onValuesChange={(v) => {
-          edit({ fields: v });
+    <>
+      {/* Leaving a field (or the tags) saves at once; focusout bubbles from the fields. */}
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
+      <div
+        ref={formRef}
+        className="flex flex-col gap-3 p-3"
+        inert={locked}
+        onBlur={() => {
+          void autosave.saveNow();
         }}
-        tags={tags}
-        onTagsChange={(t) => {
-          edit({ tags: t });
-        }}
-        allTags={initial.tags}
-        mediaApi={api}
-      />
-      {status === "failed" && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 text-ui text-danger-text"
-        >
-          <span>{EDIT_STRINGS.saveFailed}</span>
-          <Button
-            size="sm"
-            onClick={() => {
-              autosave.schedule(latest.current);
-              void autosave.saveNow();
-            }}
+      >
+        <NoteEditor
+          fields={initial.notetype.fields.map((f) => ({
+            name: f.name,
+            description: f.config.description === "" ? undefined : f.config.description,
+            plainText: f.config.plainText,
+            rtl: f.config.rtl,
+            font: f.config.fontName === "" ? undefined : f.config.fontName,
+            collapsed: f.config.collapsed,
+          }))}
+          values={fields}
+          onValuesChange={(v) => {
+            edit({ fields: v });
+          }}
+          tags={tags}
+          onTagsChange={(t) => {
+            edit({ tags: t });
+          }}
+          allTags={initial.tags}
+          mediaApi={api}
+        />
+        {status === "failed" && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2 text-ui text-danger-text"
           >
-            {EDIT_STRINGS.retry}
-          </Button>
-        </div>
-      )}
-      <p role="status" className="min-h-4 text-fine text-label-2">
-        {status === "saving"
-          ? EDIT_STRINGS.savingIndicator
-          : status === "saved"
-            ? STRINGS.inspector.saved
-            : ""}
-      </p>
-    </div>
+            <span>{EDIT_STRINGS.saveFailed}</span>
+            <Button
+              size="sm"
+              onClick={() => {
+                autosave.schedule(latest.current);
+                void autosave.saveNow();
+              }}
+            >
+              {EDIT_STRINGS.retry}
+            </Button>
+          </div>
+        )}
+        <p role="status" className="min-h-4 text-fine text-label-2">
+          {status === "saving"
+            ? EDIT_STRINGS.savingIndicator
+            : status === "saved"
+              ? STRINGS.inspector.saved
+              : ""}
+        </p>
+      </div>
+      <Alert
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
+        destructive
+        title={EDIT_STRINGS.discardTitle}
+        message={EDIT_STRINGS.discardBody}
+        confirmLabel={EDIT_STRINGS.discard}
+        cancelLabel={EDIT_STRINGS.keepEditing}
+        onConfirm={leave.discard}
+      />
+    </>
   );
 }
