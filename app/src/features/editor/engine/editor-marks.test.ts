@@ -261,3 +261,16 @@ describe("cloze around a whole field", () => {
   });
 });
 
+describe("a field with an odd tag name", () => {
+  it.each([
+    "<constructor>kept</constructor>",
+    'a <constructor class="k">b <i>c</i></constructor> d',
+    "<div>x<constructor></constructor></div>",
+  ])("%s opens with its content and is written back unchanged", (html) => {
+    const editor = make(html);
+    expect(getFieldHtml(editor)).toBe(html);
+    editor.commands.focus("end");
+    type(editor, "!");
+    expect(getFieldHtml(editor)).toContain("constructor");
+  });
+});

@@ -72,8 +72,9 @@ function textTokens(text: string, marks: JsonMark[]): JSONContent[] {
 
 /** `depth` = source nesting depth, used by the serializer to break nesting ties. */
 function markFor(el: Element, depth: number): JsonMark | null {
-  const type = MARK_FOR_TAG[el.localName];
-  if (type === undefined) return null;
+  // Own keys only: a field may use any tag name, including one every object inherits.
+  if (!Object.hasOwn(MARK_FOR_TAG, el.localName)) return null;
+  const type = MARK_FOR_TAG[el.localName] ?? "";
   return { type, attrs: { tag: el.localName, htmlAttrs: attrsOf(el), depth } };
 }
 
