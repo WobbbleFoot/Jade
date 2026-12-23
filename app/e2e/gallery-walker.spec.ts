@@ -110,6 +110,7 @@ const SCREEN_SECTIONS = [
   "note-editor-empty",
   "occlusion-empty",
   "occlusion-filled",
+  "occlusion-dark-picture",
   "occlusion-image-error",
   "occlusion-worst",
   "occlusion-load-error",

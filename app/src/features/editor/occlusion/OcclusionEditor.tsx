@@ -41,6 +41,10 @@ import {
 import { OCC_STRINGS as S } from "./strings";
 
 type Tool = "select" | ShapeKind;
+type PresentationAttributes = Pick<
+  React.SVGAttributes<SVGElement>,
+  "fill" | "stroke" | "strokeWidth" | "strokeDasharray" | "vectorEffect" | "pointerEvents"
+>;
 const TOOLS: ShapeKind[] = ["rect", "ellipse", "polygon", "text"];
 const STEP = 0.01;
 const BIG_STEP = 0.05;
@@ -64,15 +68,36 @@ export interface OcclusionEditorProps {
 const FILL = "color-mix(in srgb, var(--accent-text) 28%, transparent)";
 const FILL_SEL = "color-mix(in srgb, var(--accent-text) 50%, transparent)";
 
+/**
+ * The line under an accent outline of `width`: 1 px wider on each side, in the tone opposite to the
+ * accent text, so one of the two shows on any picture. Never a pointer target.
+ */
+const underLine = (width: number) => ({
+  fill: "none",
+  stroke: "var(--bg-content)",
+  strokeWidth: width + 2,
+  vectorEffect: "non-scaling-stroke" as const,
+  pointerEvents: "none" as const,
+});
+
 function ShapeEl({ item, selected }: { item: Item; selected: boolean }) {
-  const common = {
-    fill: selected ? FILL_SEL : FILL,
-    stroke: "var(--accent-text)",
-    strokeWidth: selected ? 3 : 1.5,
-    strokeDasharray: kindOf(item.shape) === "text" ? "6 4" : undefined,
-    vectorEffect: "non-scaling-stroke" as const,
-  };
-  const s = item.shape;
+  const width = selected ? 3 : 1.5;
+  return (
+    <>
+      <Outline shape={item.shape} {...underLine(width)} />
+      <Outline
+        shape={item.shape}
+        fill={selected ? FILL_SEL : FILL}
+        stroke="var(--accent-text)"
+        strokeWidth={width}
+        strokeDasharray={kindOf(item.shape) === "text" ? "6 4" : undefined}
+        vectorEffect="non-scaling-stroke"
+      />
+    </>
+  );
+}
+
+function Outline({ shape: s, ...common }: { shape: Item["shape"] } & PresentationAttributes) {
   if ("ellipse" in s) {
     return (
       <ellipse
@@ -95,6 +120,45 @@ function ShapeEl({ item, selected }: { item: Item; selected: boolean }) {
   const b = boundsOf(s);
   return (
     <rect x={b.left} y={b.top} width={b.right - b.left} height={b.bottom - b.top} {...common} />
+  );
+}
+
+/** The rectangle being dragged. */
+function DraftRect({ x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: number }) {
+  const box = {
+    x: Math.min(x0, x1),
+    y: Math.min(y0, y1),
+    width: Math.abs(x1 - x0),
+    height: Math.abs(y1 - y0),
+  };
+  return (
+    <>
+      <rect {...box} {...underLine(1)} />
+      <rect
+        {...box}
+        fill="none"
+        stroke="var(--accent-text)"
+        strokeDasharray="4 3"
+        vectorEffect="non-scaling-stroke"
+      />
+    </>
+  );
+}
+
+/** The polygon being clicked. */
+function DraftPolygon({ points: list }: { points: readonly [number, number][] }) {
+  const points = list.map(([x, y]) => `${String(x)},${String(y)}`).join(" ");
+  return (
+    <>
+      <polyline points={points} {...underLine(2)} />
+      <polyline
+        points={points}
+        fill="none"
+        stroke="var(--accent-text)"
+        strokeWidth={2}
+        vectorEffect="non-scaling-stroke"
+      />
+    </>
   );
 }
 
@@ -575,27 +639,8 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
                       </g>
                     );
                   })}
-                  {draft && (
-                    <rect
-                      x={Math.min(draft.x0, draft.x1)}
-                      y={Math.min(draft.y0, draft.y1)}
-                      width={Math.abs(draft.x1 - draft.x0)}
-                      height={Math.abs(draft.y1 - draft.y0)}
-                      fill="none"
-                      stroke="var(--accent-text)"
-                      strokeDasharray="4 3"
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  )}
-                  {poly.length > 0 && (
-                    <polyline
-                      points={poly.map(([x, y]) => `${String(x)},${String(y)}`).join(" ")}
-                      fill="none"
-                      stroke="var(--accent-text)"
-                      strokeWidth={2}
-                      vectorEffect="non-scaling-stroke"
-                    />
-                  )}
+                  {draft && <DraftRect {...draft} />}
+                  {poly.length > 0 && <DraftPolygon points={poly} />}
                 </svg>
               </div>
             </div>

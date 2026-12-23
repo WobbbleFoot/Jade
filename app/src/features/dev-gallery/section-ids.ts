@@ -64,6 +64,7 @@ export const SECTION_IDS = [
   "maintenance-error",
   "occlusion-empty",
   "occlusion-filled",
+  "occlusion-dark-picture",
   "occlusion-image-error",
   "occlusion-worst",
   "occlusion-load-error",
