@@ -84,6 +84,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         media::media_tag_missing,
         crate::shell::carriers::editor_carriers_remember,
         crate::shell::carriers::editor_carriers_known,
+        crate::shell::dropped::editor_add_dropped_media,
         maintenance::maintenance_check_database,
         maintenance::maintenance_empty_cards_report,
         maintenance::maintenance_remove_empty_cards,

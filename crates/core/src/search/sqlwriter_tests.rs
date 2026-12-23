@@ -584,6 +584,47 @@ fn id_lists_and_duplicates() {
     assert_eq!(f.notes(&format!("dupe:{basic},comer")), vec![f.n_comer]);
 }
 
+/// HOST-WIRE: the exact searches Add's Show Duplicates writes (`features/add/api.ts`
+/// `duplicatesSearch`; `duplicates-search.test.ts` checks it against the same file) find the note
+/// they were written for, and only it.
+#[test]
+fn add_window_duplicate_searches_find_their_note() {
+    let cases: serde_json::Value = serde_json::from_str(include_str!(
+        "../../tests/fixtures/add_duplicates_search.json"
+    ))
+    .unwrap();
+    let cases: Vec<(&str, &str)> = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            (
+                c["firstField"].as_str().unwrap(),
+                c["search"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert!(cases.len() >= 6);
+    let mut f = fixture();
+    let ntid = f.col.get_notetype_by_name("Basic").unwrap().unwrap().id;
+    let ids: Vec<i64> = cases
+        .iter()
+        .map(|(first, _)| {
+            let mut note = Note {
+                notetype_id: ntid,
+                fields: vec![(*first).to_string(), String::new()],
+                ..Note::default()
+            };
+            f.col.add_note(&mut note, f.spanish).unwrap();
+            note.id.0
+        })
+        .collect();
+    for ((first, search), id) in cases.iter().zip(ids) {
+        let search = search.replace("$NTID", &ntid.0.to_string());
+        assert_eq!(f.notes(&search), vec![id], "{first}: {search}");
+    }
+}
+
 #[test]
 fn notes_mode_returns_each_note_once() {
     let mut f = fixture();

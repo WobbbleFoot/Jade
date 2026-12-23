@@ -14,7 +14,6 @@ import type {
   ExportAnkiPackageOptions,
   ExportNoteCsvOptions,
   ExportScope,
-  NoteId,
 } from "../../ipc/bindings";
 import {
   defaultApi,
@@ -30,15 +29,10 @@ import { Loading } from "../maintenance/shared";
 import { useJob } from "../maintenance/useJob";
 import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
 import { STRINGS } from "./strings";
+import type { ExportTarget } from "./target";
 
 const E = STRINGS.export;
 const C = STRINGS.common;
-
-/** What to offer as the narrow scope next to "All decks". */
-export type ExportTarget =
-  | { kind: "collection" }
-  | { kind: "deck"; deckId: DeckId; name: string }
-  | { kind: "notes"; noteIds: NoteId[] };
 
 export interface ExportProps {
   target?: ExportTarget | undefined;

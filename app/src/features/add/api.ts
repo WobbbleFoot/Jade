@@ -28,6 +28,8 @@ export type AddApi = Pick<
   | "notetypesGet"
   | "decksGetAll"
   | "notesNew"
+  | "notesGet"
+  | "notesUpdate"
   | "notesAdd"
   | "notesFieldsCheck"
   | "renderNotePreview"
@@ -206,6 +208,10 @@ export function pickDeck(
   if (base.curDeck !== null && base.decks.some((d) => d.id === base.curDeck)) return base.curDeck;
   return base.decks.some((d) => d.id === DEFAULT_DECK) ? DEFAULT_DECK : null;
 }
+
+/** The search for notes of a type whose first field is `firstField` (core's writer: `dupe:`). */
+export const duplicatesSearch = (notetypeId: NotetypeId, firstField: string): string =>
+  `"dupe:${String(notetypeId)},${firstField.replace(/[\\"]/g, "\\$&")}"`;
 
 /** First field with HTML stripped, for the History menu. */
 export function plainLabel(html: string, max = 60): string {

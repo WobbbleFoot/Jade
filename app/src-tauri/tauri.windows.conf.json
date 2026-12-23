@@ -14,7 +14,7 @@
         "minWidth": 900,
         "minHeight": 600,
         "transparent": true,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --force-webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=http://127.0.0.1:9",
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=http://127.0.0.1:9",
         "windowEffects": { "effects": ["mica"], "state": "followsWindowActiveState" }
       }
     ]

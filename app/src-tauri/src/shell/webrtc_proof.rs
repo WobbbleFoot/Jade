@@ -14,13 +14,14 @@
 //! the bare engine there.
 #![cfg(any(windows, target_os = "linux"))]
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use jade_core::time::SystemClock;
 use serde_json::json;
 use tauri::{AppHandle, Builder, WebviewUrl, WebviewWindowBuilder, Wry};
 
-use super::webrtc_harness::{CARD_LINKS, DOCS, MEDIA, Observed, run};
+use super::webrtc_harness::{CARD_LINKS, CHANNELS, DOCS, MEDIA, Observed, run};
 use crate::commands::windows::WindowKind;
 use crate::profile::store::tests::TempDir;
 use crate::profile::{AppState, ProfileStore};
@@ -61,35 +62,166 @@ fn bare() -> Observed {
     )
 }
 
-/// Whether this engine shows WebRTC and preconnect traffic at all when nothing stops it, from a process of its
-/// own. Without that, "nothing arrived" says nothing, so the tests below fail.
-fn assert_the_control_shows_it() {
+/// What one listener received: TCP connections and bytes.
+type Received = (usize, usize);
+
+/// What the control saw, from a process of its own.
+struct Control {
+    /// Its test passed: every document and the preconnect link sent what they must.
+    passed: bool,
+    received: BTreeMap<String, Received>,
+    output: String,
+}
+
+/// The line the control prints for [`control`].
+const CONTROL_LINE: &str = "CONTROL ";
+
+fn channel_names() -> impl Iterator<Item = String> {
+    CHANNELS
+        .into_iter()
+        .flat_map(|channel| DOCS.map(|doc| format!("{channel}-{doc}")))
+}
+
+fn received(seen: &Observed) -> BTreeMap<String, Received> {
+    channel_names()
+        .map(|name| {
+            let got = (seen.connections(&name), seen.bytes(&name));
+            (name, got)
+        })
+        .collect()
+}
+
+/// What this engine sends when nothing stops it.
+fn control() -> Control {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "--ignored", "--nocapture"])
         .arg("shell::webrtc_proof::webrtc_control_without_the_shell")
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && text.contains("1 passed"),
-        "NOT MEASURED: the control shows no WebRTC or preconnect on this engine\n{text}{}",
-        String::from_utf8_lossy(&out.stderr)
+    let received = text
+        .lines()
+        .find_map(|line| line.split_once(CONTROL_LINE))
+        .and_then(|(_, map)| serde_json::from_str(map).ok())
+        .unwrap_or_default();
+    Control {
+        passed: out.status.success() && text.contains("1 passed"),
+        received,
+        output: format!("{text}{}", String::from_utf8_lossy(&out.stderr)),
+    }
+}
+
+impl Control {
+    /// Without a control that sends, "nothing arrived" says nothing.
+    fn assert_passed(&self) {
+        assert!(
+            self.passed,
+            "NOT MEASURED: the control doesn't send on every channel it must on this engine\n{}",
+            self.output
+        );
+    }
+}
+
+/// What a channel's two numbers together say.
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    Blocked,
+    Sent,
+    /// The control sent nothing, or the page never got to try, so a zero proves nothing.
+    NotMeasured,
+}
+
+fn verdict(control: Received, shell: Received, untried: Option<&str>) -> Verdict {
+    if shell != (0, 0) {
+        Verdict::Sent
+    } else if control.1 == 0 || untried.is_some() {
+        Verdict::NotMeasured
+    } else {
+        Verdict::Blocked
+    }
+}
+
+/// One line per channel and document; CI puts the `SUMMARY` lines on the run's page.
+fn verdict_line(name: &str, control: Received, shell: Received, untried: Option<&str>) -> String {
+    let words = match verdict(control, shell, untried) {
+        Verdict::Blocked => "ok",
+        Verdict::Sent => "LEAK",
+        Verdict::NotMeasured => "NOT MEASURED",
+    };
+    let connections = match shell.0 {
+        0 => String::new(),
+        n => format!(" in {n} connections"),
+    };
+    let why = untried.map_or(String::new(), |why| format!(", not tried: {why}"));
+    format!(
+        "SUMMARY RESULT {name}: {words}, {} bytes{connections} (control {} bytes{why})",
+        shell.1, control.1
+    )
+}
+
+#[test]
+fn a_zero_counts_only_when_the_control_sent_bytes() {
+    assert_eq!(verdict((0, 120), (0, 0), None), Verdict::Blocked);
+    assert_eq!(verdict((0, 0), (0, 0), None), Verdict::NotMeasured);
+    // A control connection without a byte is not enough, but any contact with the shell is a leak.
+    assert_eq!(verdict((1, 0), (0, 0), None), Verdict::NotMeasured);
+    assert_eq!(verdict((1, 28), (1, 0), None), Verdict::Sent);
+    assert_eq!(verdict((0, 0), (0, 120), None), Verdict::Sent);
+    // The page's own script failed there: nothing was tried.
+    assert_eq!(
+        verdict((0, 120), (0, 0), Some("TypeError")),
+        Verdict::NotMeasured
+    );
+    assert_eq!(
+        verdict_line("stun-card", (0, 0), (0, 0), None),
+        "SUMMARY RESULT stun-card: NOT MEASURED, 0 bytes (control 0 bytes)"
+    );
+    assert_eq!(
+        verdict_line("icetcp-card", (1, 28), (2, 56), None),
+        "SUMMARY RESULT icetcp-card: LEAK, 56 bytes in 2 connections (control 28 bytes)"
     );
 }
 
+/// The channels the control must send on in every document: all of them in WebView2. WebKitGTK is
+/// asked for STUN only (`webrtc_harness.rs`), because the proof there is that no document has a
+/// constructor; the other lines say NOT MEASURED.
+fn must_send() -> &'static [&'static str] {
+    if cfg!(windows) { &CHANNELS } else { &["stun"] }
+}
+
 /// Linux: no document has a constructor. Windows: they all do, and none reaches the network.
-fn assert_webrtc_is_off(seen: &Observed, scenario: &str) {
+fn assert_webrtc_is_off(control: &Control, seen: &Observed, scenario: &str) {
+    let shell = received(seen);
+    let sent = |name: &str| control.received.get(name).copied().unwrap_or_default();
+    // All of them before the first assertion, so one leak doesn't hide the other numbers.
+    println!("SUMMARY RESULT window: {scenario}");
+    for channel in CHANNELS {
+        for doc in DOCS {
+            let name = format!("{channel}-{doc}");
+            let untried = seen.untried(doc, channel);
+            println!(
+                "{}",
+                verdict_line(&name, sent(&name), shell[&name], untried)
+            );
+        }
+    }
+    control.assert_passed();
     let table = seen.table(scenario);
+    let want = if cfg!(windows) {
+        "function"
+    } else {
+        "undefined"
+    };
     for doc in DOCS {
-        let want = if cfg!(windows) {
-            "function"
-        } else {
-            "undefined"
-        };
         assert_eq!(seen.ctor(doc), Some(want), "{doc}\n{table}");
-        for method in ["stun", "turn"] {
-            let got = seen.received(&format!("{method}-{doc}"));
-            assert_eq!(got, 0, "{method} from {doc}\n{table}");
+        for channel in CHANNELS {
+            let name = format!("{channel}-{doc}");
+            let got = verdict(sent(&name), shell[&name], seen.untried(doc, channel));
+            let unmeasured_is_fine = !must_send().contains(&channel);
+            assert!(
+                got == Verdict::Blocked || (got == Verdict::NotMeasured && unmeasured_is_fine),
+                "{name}: {got:?}\n{table}"
+            );
         }
     }
 }
@@ -97,26 +229,30 @@ fn assert_webrtc_is_off(seen: &Observed, scenario: &str) {
 /// No link connects, the top page's included: the engine setting covers the whole webview.
 fn assert_no_preconnect(seen: &Observed, table: &str) {
     for link in ["link-top"].into_iter().chain(CARD_LINKS) {
-        assert_eq!(seen.received(link), 0, "{link}\n{table}");
+        assert_eq!(seen.connections(link), 0, "{link}\n{table}");
     }
 }
 
-/// The control: without the shell every document has WebRTC and reaches the STUN listener, and
-/// preconnect links connect.
+/// The control: without the shell every document has WebRTC and sends bytes on every channel
+/// ([`must_send`]), and preconnect links connect.
 #[test]
 #[ignore = "opens a real webview"]
 fn webrtc_control_without_the_shell() {
     let seen = bare();
     let table = seen.table("control");
+    println!("{CONTROL_LINE}{}", json!(received(&seen)));
     for doc in DOCS {
         assert_eq!(seen.ctor(doc), Some("function"), "{doc}\n{table}");
-        assert!(seen.received(&format!("stun-{doc}")) > 0, "{doc}\n{table}");
+        for channel in must_send() {
+            let name = format!("{channel}-{doc}");
+            assert!(seen.bytes(&name) > 0, "NOT MEASURED: {name}\n{table}");
+        }
     }
     // The preconnect control. Whether the card's own links connect too is known for WebKitGTK only.
-    assert!(seen.received("link-top") > 0, "{table}");
+    assert!(seen.connections("link-top") > 0, "{table}");
     if cfg!(target_os = "linux") {
         for link in CARD_LINKS {
-            assert_eq!(seen.received(link), 1, "{link}\n{table}");
+            assert_eq!(seen.connections(link), 1, "{link}\n{table}");
         }
     }
 }
@@ -124,12 +260,12 @@ fn webrtc_control_without_the_shell() {
 #[test]
 #[ignore = "opens a real webview"]
 fn webrtc_is_off_in_every_document() {
-    assert_the_control_shows_it();
+    let control = control();
     let scenario = "shell";
     let seen = observe(scenario, crate::shell_builder(Builder::default()), |app| {
         open_hidden(app, true)
     });
-    assert_webrtc_is_off(&seen, scenario);
+    assert_webrtc_is_off(&control, &seen, scenario);
 }
 
 /// Secondary windows are built on a pool thread (the async `windows_open`), so the plugin's hook
@@ -138,7 +274,7 @@ fn webrtc_is_off_in_every_document() {
 #[test]
 #[ignore = "opens a real webview"]
 fn webrtc_is_off_in_a_window_opened_off_the_main_thread() {
-    assert_the_control_shows_it();
+    let control = control();
     let scenario = "shell, window opened off the main thread";
     let seen = observe(scenario, crate::shell_builder(Builder::default()), |app| {
         let app = app.clone();
@@ -147,7 +283,7 @@ fn webrtc_is_off_in_a_window_opened_off_the_main_thread() {
         });
         Ok(())
     });
-    assert_webrtc_is_off(&seen, scenario);
+    assert_webrtc_is_off(&control, &seen, scenario);
     assert_no_preconnect(&seen, &seen.table(scenario));
 }
 
@@ -186,7 +322,7 @@ pub(super) fn profile_with_media(dir: &TempDir, files: &[(&str, Vec<u8>)]) -> Ap
 #[test]
 #[ignore = "opens a real webview"]
 fn a_card_loads_its_media_but_preconnects_to_nothing() {
-    assert_the_control_shows_it();
+    control().assert_passed();
     let dir = TempDir::new("webrtc-proof-profile");
     let files: Vec<_> = MEDIA.into_iter().zip(media_bytes()).collect();
     let state = profile_with_media(&dir, &files);

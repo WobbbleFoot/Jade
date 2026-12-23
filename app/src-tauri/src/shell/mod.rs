@@ -5,6 +5,7 @@ pub mod actions;
 pub mod capability_lock;
 pub mod carriers;
 pub mod close;
+pub mod dropped;
 #[cfg(test)]
 pub(crate) mod frame_ipc;
 pub(crate) mod ipc_bootstrap;

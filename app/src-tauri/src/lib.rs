@@ -69,12 +69,14 @@ fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
 /// (SEC-S01b, `shell/ipc_bootstrap.rs`). Generic over the runtime so a test can build the same
 /// composition on the mock runtime. Only the protocols of shipped features are registered
 /// (V1-HIDE-a: no `jade-plugin://` while plugins are off). WebRTC is turned off in every webview
-/// (SEC-CARD-NET, `shell/webrtc.rs`).
+/// (SEC-CARD-NET, `shell/webrtc.rs`); the recorder's windows may use the microphone (P12.06,
+/// `shell/media_permission.rs`).
 pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     protocols::register_only(
         builder
             .plugin(shell::navigation::guard())
-            .plugin(shell::webrtc::plugin()),
+            .plugin(shell::webrtc::plugin())
+            .plugin(shell::media_permission::plugin()),
         &features::shipped().schemes(),
     )
     .invoke_system(shell::ipc_bootstrap::script())
@@ -129,6 +131,8 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         // Carriers copied out of a field editor in this process (SEC-UNSAFE-ATTR-b1).
         .manage(shell::carriers::CarrierLedger::new())
+        // The files last dropped on each window (DROP-MEDIA).
+        .manage(shell::dropped::DroppedFiles::default())
         // A switched-off feature's commands are refused before their handler (V1-HIDE-a).
         .invoke_handler(features::guard(features::shipped(), builder.invoke_handler()))
         .setup(move |app| {
@@ -168,8 +172,6 @@ pub fn run() {
             // The deck each window was opened for (OPTIONS-WINDOW b).
             app.manage(shell::windows::Targets::default());
             commands::config::resume_pending_fsrs_on_open(app.handle());
-            // Linux: let the main window's recorder use the microphone (P12.06).
-            shell::media_permission::install(app.handle());
             // Day rollover + automatic backups (P09.07).
             profile::periodic::spawn(app.handle().clone());
             Ok(())
@@ -177,8 +179,13 @@ pub fn run() {
         .on_window_event(|window, event| {
             // Main window closes and quits (SYNC-ON-CLOSE-P).
             shell::close::on_window_event(window, event);
-            // Drag & drop of packages onto any window → Import (P09.06).
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+            // Drag & drop onto any window: packages → Import (P09.06), other files → the field
+            // they landed on (DROP-MEDIA). The page gets no drop of its own: Tauri's handler
+            // takes every one.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) =
+                event
+            {
+                shell::dropped::announce(window, paths, *position);
                 shell::open::deliver(
                     window.app_handle(),
                     shell::open::links_from_drop(paths.iter().map(|p| p.as_path())),

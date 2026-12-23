@@ -22,6 +22,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `sync_state` | `SyncStateEvent { status }` | sync (P13.06/P13.07) |
 | `deep_link` | `DeepLinkEvent { url }` | platform (P09.06) |
 | `media_changed` | `MediaChangedEvent { changed }` | sync media tracking (P07.03) |
+| `files_dropped` | `FilesDroppedEvent { dropId, names, x, y }`: names only, never paths | platform `shell/dropped.rs`, to the window a drop landed on, for its files other than packages; `x`, `y` from the webview's top left, physical pixels on Windows and logical ones elsewhere (DROP-MEDIA) |
 | `close_sync_reopened` | `CloseSyncReopenedEvent` (no payload: `null`) — to main only | platform `shell/close.rs`, when main is shown again (second launch, Dock, menu, a new main) while it is hidden for a background close sync; the page cancels the close and keeps the window (SYNC-CLOSE-BG-b-r1 D1, CCR-SYNC-CLOSE-BG-1) |
 | `window_target_changed` | no payload (`null`) — to that window only | platform `windows_open` on an open window (OPTIONS-WINDOW b) |
 | `menu_action` | `MenuActionEvent { action: MenuAction }` (57 actions, `app/src/platform/actions.json`) — to the focused window only | platform native menu (P09.05, CCR-1) |
@@ -74,7 +75,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `decks_config_all` | — | `Vec<DeckConfigWithUse>` | P01.05 | All presets with use counts. |
 | `decks_config_for_deck` | deck_id: DeckId | `DeckConfig` | P01.05 | The preset governing a deck. |
 | `decks_config_add` | name: String | `OpOutput<DeckConfigId>` | P01.05 | Adds a preset with defaults. |
-| `decks_config_update` | config: DeckConfig | `OpOutput<()>` | P01.05 | Saves a preset. |
+| `decks_config_update` | config: DeckConfig, base: DeckConfig | `OpOutput<()>` | P01.05 | Saves the preset options that differ from `base` (the preset as the screen read it), then runs a pending FSRS recompute. |
 | `decks_config_remove` | id: DeckConfigId | `OpOutput<()>` | P01.05 | Removes a preset (decks fall back to Default), then runs a pending FSRS recompute. |
 
 ### `config_*` — `commands/config.rs` — owner: core-storage
@@ -105,6 +106,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `media_add_file` | desired_name: String, data: Vec<u8> | `String` | P07.01 | Adds a file (paste/drop); returns the final name. |
+| `editor_add_dropped_media` (`shell/dropped.rs`) | drop_id: u32, indexes: Vec<u32> | `Vec<Option<String>>` | DROP-MEDIA | Main, Add and Browse only. Stores files of the calling window's last drop (`files_dropped`), by index, once; the final name each, or `null`. |
 | `media_check` | job_id: u32 | `OpOutput<MediaCheckOutput>` | P07.02, MEDIA-CHECK-OPCHANGES | Check Media; a rewrite or an undo clear broadcasts `op_changes`. |
 | `media_trash_unused` | names: Vec<String> | `OpOutput<u32>` | P07.02 | Moves unused files to the trash. |
 | `media_restore_trash` | — | `u32` | P07.02 | Restores trashed files. |
@@ -281,8 +283,8 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `windows_open` | window: WindowKind, deck: Option<DeckId> | `()` | P09.05; OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). `deck` is the deck Add and Deck Options open for; other windows ignore it, and it is forgotten when another collection opens. |
-| `windows_target` | — | `Option<DeckId>` | OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | The deck this window was last opened for, or null. Listen for `window_target_changed` before the first call. |
+| `windows_open` | window: WindowKind, deck: Option<DeckId>, suggested: bool | `()` | P09.05; OPTIONS-WINDOW b (CCR-WINDOW-TARGET, CCR-WINDOW-TARGET-2) | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). `deck` is the deck Add and Deck Options open for; other windows ignore it, and it is forgotten when another collection opens. `suggested` says the deck is only the one on show (a plain Add), not one the user named: it stands in for the current deck, and nothing typed moves to it. |
+| `windows_target` | — | `Option<WindowTarget>` | OPTIONS-WINDOW b (CCR-WINDOW-TARGET-2) | The deck this window was last opened for and whether it was only suggested (`{ deck, suggested }`), or null. Listen for `window_target_changed` before the first call. |
 | `windows_cancel_quit` | — | `()` | ASK-BEFORE-LOSING (CCR-CANCEL-QUIT) | "Keep Editing": a quit that waits for this window's close is dropped. |
 | `windows_close_sync_background` | background: bool | `bool` | SYNC-CLOSE-BG-b (CCR-SYNC-CLOSE-BG-1) | Main window only (`cmds-main-shell`). `true`: hide main (window-level hide only) so its incremental close sync finishes in the background; returns `true` only when main is now hidden (false off main, on an OS that keeps the overlay, or if hiding failed). Main is destroyed 45 s later if still hidden (no job cancel). `false`: show main again (a full sync started, or destroy failed); returns `false`. |
 

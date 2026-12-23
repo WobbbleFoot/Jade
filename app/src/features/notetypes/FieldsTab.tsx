@@ -3,7 +3,6 @@ import { useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
 import { FormField, FormRow, FormSection } from "../../design/primitives/Field";
-import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
 import { Toggle } from "../../design/primitives/Toggle";
 import type { NoteFieldConfig, Notetype } from "../../ipc/bindings";
@@ -100,28 +99,15 @@ export function FieldsTab({
               }}
             />
           </FormField>
-          <div className="flex flex-wrap gap-4">
-            <FormField label={S.font} className="min-w-48 flex-1">
-              <TextField
-                value={field.config.fontName}
-                onValueChange={(fontName) => {
-                  setConfig({ fontName });
-                }}
-              />
-            </FormField>
-            <FormField label={S.fontSize}>
-              <Stepper
-                value={field.config.fontSize}
-                min={6}
-                max={72}
-                decrementLabel={S.sizeDown}
-                incrementLabel={S.sizeUp}
-                onValueChange={(v) => {
-                  if (v !== null) setConfig({ fontSize: v });
-                }}
-              />
-            </FormField>
-          </div>
+          {/* The field's stored size (`fontSize`) has no control in v1: nothing reads it (HOST-WIRE). */}
+          <FormField label={S.font}>
+            <TextField
+              value={field.config.fontName}
+              onValueChange={(fontName) => {
+                setConfig({ fontName });
+              }}
+            />
+          </FormField>
           {/* A grouped form (§3): one row per switch, hairlines between them. */}
           <FormSection>
             <FormRow label={S.sortField} disabled={draft.config.sortFieldIdx === sel}>

@@ -7,6 +7,7 @@ import { t } from "../../i18n/ns/editor";
 export const STRINGS = {
   fields: t("editor.fields"),
   field: {
+    addMedia: (name: string) => t("editor.field.addMedia", { name }),
     pin: (name: string) => t("editor.field.pin", { name }),
     collapse: (name: string) => t("editor.field.collapse", { name }),
     expand: (name: string) => t("editor.field.expand", { name }),
@@ -14,8 +15,11 @@ export const STRINGS = {
     htmlEditor: (name: string) => t("editor.field.htmlEditor", { name }),
     htmlLoading: t("editor.field.htmlLoading"),
     collapsed: t("editor.field.collapsed"),
+    toolbar: (name: string) => t("editor.field.toolbar", { name }),
     dropHint: t("editor.field.dropHint"),
     mediaFailed: t("editor.field.mediaFailed"),
+    mediaLate: t("editor.field.mediaLate"),
+    mediaTooLarge: t("editor.field.mediaTooLarge"),
   },
   format: {
     toolbar: (name: string) => t("editor.format.toolbar", { name }),

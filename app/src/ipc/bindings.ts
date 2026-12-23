@@ -142,6 +142,11 @@ export const commands = {
 	editorCarriersRemember: (carriers: string[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("editor_carriers_remember", { carriers }, options)),
 	/**  For each pasted carrier, whether a field editor of this process put it on the clipboard. */
 	editorCarriersKnown: (carriers: string[], options?: InvokeOptions) => typedError<boolean[], AppError>(__TAURI_INVOKE("editor_carriers_known", { carriers }, options)),
+	/**
+	 *  Adds files of the calling window's last drop to the media folder: the ones at `indexes` of
+	 *  `files_dropped`'s names. One stored name per index, `null` for a file that could not be added.
+	 */
+	editorAddDroppedMedia: (dropId: number, indexes: number[], options?: InvokeOptions) => typedError<(string | null)[], AppError>(__TAURI_INVOKE("editor_add_dropped_media", { dropId, indexes }, options)),
 	/**  Check Database. (core step P12.07a) */
 	maintenanceCheckDatabase: (jobId: number, options?: InvokeOptions) => typedError<OpOutput<CheckDatabaseOutput>, AppError>(__TAURI_INVOKE("maintenance_check_database", { jobId }, options)),
 	/**  Cards whose question is now empty. (core step P12.07a) */
@@ -413,6 +418,7 @@ export const events = {
 	closeSyncReopened: makeEvent<CloseSyncReopenedEvent, CloseSyncReopenedEvent>("close_sync_reopened"),
 	dayRolledOver: makeEvent<DayRolledOverEvent, DayRolledOverEvent>("day_rolled_over"),
 	deepLink: makeEvent<DeepLinkEvent, DeepLinkEvent>("deep_link"),
+	filesDropped: makeEvent<FilesDroppedEvent, FilesDroppedEvent>("files_dropped"),
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
 	menuAction: makeEvent<MenuActionEvent, MenuActionEvent>("menu_action"),
 	opChanges: makeEvent<OpChangesEvent, OpChangesEvent>("op_changes"),
@@ -1266,6 +1272,18 @@ export type ExportNoteCsvOptions = {
 export type ExportScope = "wholeCollection" | 
 /**  A deck and its children. */
 ({ deck: DeckId }) & { notes?: never } | ({ notes: NoteId[] }) & { deck?: never };
+
+/**
+ *  Files other than packages were dropped on this window (DROP-MEDIA). The page adds them to the
+ *  field at the point with `editor_add_dropped_media`; it is told names, never paths.
+ */
+export type FilesDroppedEvent = {
+	dropId: number,
+	names: string[],
+	/**  Where, from the webview's top left: physical pixels on Windows, logical ones elsewhere. */
+	x: number,
+	y: number,
+};
 
 /**  Settings of a filtered deck (ANALYSIS §18). */
 export type FilteredDeck = {
@@ -2512,6 +2530,7 @@ export type MockCommandHandlers = {
     mediaTagMissing: (args: { output: MediaCheckOutput }) => OpOutput<number> | Promise<OpOutput<number>>,
     editorCarriersRemember: (args: { carriers: string[] }) => null | Promise<null>,
     editorCarriersKnown: (args: { carriers: string[] }) => boolean[] | Promise<boolean[]>,
+    editorAddDroppedMedia: (args: { dropId: number; indexes: number[] }) => (string | null)[] | Promise<(string | null)[]>,
     maintenanceCheckDatabase: (args: { jobId: number }) => OpOutput<CheckDatabaseOutput> | Promise<OpOutput<CheckDatabaseOutput>>,
     maintenanceEmptyCardsReport: () => EmptyCardsNote[] | Promise<EmptyCardsNote[]>,
     maintenanceRemoveEmptyCards: (args: { cardIds: CardId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2705,6 +2724,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "media_tag_missing": return mockCommandHandler(mockHandlers.mediaTagMissing, "media_tag_missing", args);
             case "editor_carriers_remember": return mockCommandHandler(mockHandlers.editorCarriersRemember, "editor_carriers_remember", args);
             case "editor_carriers_known": return mockCommandHandler(mockHandlers.editorCarriersKnown, "editor_carriers_known", args);
+            case "editor_add_dropped_media": return mockCommandHandler(mockHandlers.editorAddDroppedMedia, "editor_add_dropped_media", args);
             case "maintenance_check_database": return mockCommandHandler(mockHandlers.maintenanceCheckDatabase, "maintenance_check_database", args);
             case "maintenance_empty_cards_report": return mockCommandHandler(mockHandlers.maintenanceEmptyCardsReport, "maintenance_empty_cards_report", args);
             case "maintenance_remove_empty_cards": return mockCommandHandler(mockHandlers.maintenanceRemoveEmptyCards, "maintenance_remove_empty_cards", args);

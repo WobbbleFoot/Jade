@@ -35,7 +35,7 @@ import { Toolbar, type ToolbarAction } from "../design/primitives/Toolbar";
 import { cx } from "../design/primitives/cx";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
-import { commands, type MenuAction } from "../ipc/bindings";
+import { commands, type MenuAction, type NoteId } from "../ipc/bindings";
 import { useCollectionEpoch } from "../ipc/collection-epoch";
 import { NARROW_QUERY } from "../design/breakpoints";
 import { leaving, wouldLose } from "../platform/leave";
@@ -283,6 +283,8 @@ export function AppFrame({
   };
   /** The card the Card Info sheet was opened on (from Insights), if any. */
   const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
+  /** The notes the Export sheet was opened on (Browse's Export Selection), if any. */
+  const [exportNotes, setExportNotes] = useState<NoteId[] | undefined>(undefined);
   const bus = useCommandBus();
   const appearance = useOptionalAppearance();
   const os = platform ?? appearance?.resolved.platform ?? detectPlatform();
@@ -690,7 +692,10 @@ export function AppFrame({
     }),
     ...(overlayRegistry.export && {
       export: () => {
-        replaceOverlay("export");
+        if (overlayNow.current === "export") return; // on show already, maybe on notes or running
+        replaceOverlay("export", () => {
+          setExportNotes(undefined);
+        });
       },
     }),
     ...(overlayRegistry.newFilteredDeck && {
@@ -981,6 +986,13 @@ export function AppFrame({
             setCardInfoId(cardId);
             setOverlay("cardInfo");
           }}
+          onExportNotes={
+            overlayRegistry.export &&
+            ((noteIds) => {
+              setExportNotes(noteIds);
+              setOverlay("export");
+            })
+          }
         />
       </main>
     </div>
@@ -1027,6 +1039,8 @@ export function AppFrame({
             open
             deckId={overlay === "customStudy" ? customStudyDeck : routeDeck}
             cardId={cardInfoId}
+            {...(overlay === "export" &&
+              exportNotes && { target: { kind: "notes", noteIds: exportNotes } })}
             {...(overlay === "import" && {
               initialPath: importFile,
               onTaken: (taken: boolean) => {
