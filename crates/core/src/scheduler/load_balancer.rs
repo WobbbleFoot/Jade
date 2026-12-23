@@ -17,12 +17,12 @@ use rand::distr::weighted::WeightedIndex;
 use rand::rngs::StdRng;
 
 use super::fuzz::constrained_fuzz_bounds;
-use crate::cards::Card;
+use crate::cards::{Card, CardQueue};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
-use crate::ids::DeckConfigId;
+use crate::ids::{DeckConfigId, NoteId};
 use crate::time::{Clock, TimestampSecs};
 
 /// Intervals beyond this are not balanced (the need is low that far out).
@@ -149,8 +149,8 @@ pub(crate) fn day_weight(review_count: usize, target: u32, sibling: f32, easy_da
 pub(crate) struct LoadBalancer {
     /// `day_counts[d]` = review cards of the preset due `d` days from today.
     day_counts: Vec<usize>,
-    /// Days from today on which the card's siblings (any preset) are due; empty unless the
-    /// preset buries review siblings.
+    /// Days from today on which cards of the note (any preset, the card itself included) are
+    /// due; empty unless the preset buries review siblings.
     sibling_days: Vec<u32>,
     easy_days: [EasyDay; 7],
     /// Weekday of today, Monday = 0.
@@ -182,7 +182,8 @@ impl LoadBalancer {
         fuzz_seed: Option<u64>,
     ) -> Option<u32> {
         let seed = fuzz_seed?;
-        if interval > MAX_LOAD_BALANCE_INTERVAL as f32 || minimum > MAX_LOAD_BALANCE_INTERVAL {
+        // `as` cuts to whole days, as Anki's `as usize`: 90.5 days are still balanced.
+        if interval as u32 > MAX_LOAD_BALANCE_INTERVAL || minimum > MAX_LOAD_BALANCE_INTERVAL {
             return None;
         }
         let (lower, upper) = constrained_fuzz_bounds(interval, minimum, maximum);
@@ -243,73 +244,67 @@ pub(crate) fn study_day_weekday(
 /// the queues' scheduler slot and updated after each answer.
 #[derive(Debug, Default)]
 pub(crate) struct SessionLoadBalancer {
-    /// Per preset: `days[d]` = (card id, note id) due `d` days from today.
-    days_by_preset: HashMap<DeckConfigId, Vec<Vec<(i64, i64)>>>,
+    /// Per preset: `days[d]` = the note of each card due `d` days from today. A preset has an
+    /// entry only if one of its cards was due in the tracked days when this was built.
+    days_by_preset: HashMap<DeckConfigId, Vec<Vec<NoteId>>>,
 }
 
 impl SessionLoadBalancer {
-    pub(crate) fn add_card(
-        &mut self,
-        card_id: i64,
-        note_id: i64,
-        preset: DeckConfigId,
-        day: usize,
-    ) {
-        if day >= LOAD_BALANCE_DAYS {
-            return;
-        }
-        self.days_by_preset
+    /// Counts a card found due while building.
+    fn insert_due(&mut self, preset: DeckConfigId, note: NoteId, day: usize) {
+        if let Some(cards) = self
+            .days_by_preset
             .entry(preset)
-            .or_insert_with(|| vec![Vec::new(); LOAD_BALANCE_DAYS])[day]
-            .push((card_id, note_id));
-    }
-
-    pub(crate) fn remove_card(&mut self, card_id: i64) {
-        for days in self.days_by_preset.values_mut() {
-            for day in days.iter_mut() {
-                day.retain(|&(cid, _)| cid != card_id);
-            }
+            .or_insert_with(|| vec![Vec::new(); LOAD_BALANCE_DAYS])
+            .get_mut(day)
+        {
+            cards.push(note);
         }
     }
 
-    /// A card's balancer: its preset's day counts and, when `siblings_of` names the card, its
-    /// siblings' days in any preset (a day once).
-    pub(crate) fn view(
+    /// Anki's `add_card`: counts an answered card on day `interval`. It never creates a preset's
+    /// entry (`get_mut`), so a preset without one stays on plain fuzz until the queues are rebuilt.
+    fn add_card(&mut self, preset: DeckConfigId, note: NoteId, interval: u32) {
+        if let Some(cards) = self
+            .days_by_preset
+            .get_mut(&preset)
+            .and_then(|days| days.get_mut(interval as usize))
+        {
+            cards.push(note);
+        }
+    }
+
+    /// A card's balancer: its preset's day counts and, when `note` is given, the days on which
+    /// any card of that note is due in any preset (a day once). The card's own entry counts too:
+    /// Anki's `has_sibling` compares only the note. `None` without an entry for the preset
+    /// (Anki `self.days_by_preset.get(&deckconfig_id)?`).
+    fn view(
         &self,
         preset: DeckConfigId,
-        siblings_of: Option<&Card>,
+        note: Option<NoteId>,
         easy_days: [EasyDay; 7],
         today_weekday: usize,
-    ) -> LoadBalancer {
-        let day_counts = self.days_by_preset.get(&preset).map_or_else(
-            || vec![0; LOAD_BALANCE_DAYS],
-            |days| days.iter().map(Vec::len).collect(),
-        );
+    ) -> Option<LoadBalancer> {
+        let days = self.days_by_preset.get(&preset)?;
+        let day_counts = days.iter().map(Vec::len).collect();
         let mut sibling_days = BTreeSet::new();
-        if let Some(card) = siblings_of {
+        if let Some(note) = note {
             for days in self.days_by_preset.values() {
-                for (d, cards) in days.iter().enumerate() {
-                    if cards
-                        .iter()
-                        .any(|&(cid, nid)| nid == card.note_id.0 && cid != card.id.0)
-                    {
-                        sibling_days.insert(u32::try_from(d).unwrap_or(u32::MAX));
-                    }
-                }
+                let with_note = (0..).zip(days).filter(|(_, cards)| cards.contains(&note));
+                sibling_days.extend(with_note.map(|(day, _)| day));
             }
         }
-        LoadBalancer::new(
+        Some(LoadBalancer::new(
             day_counts,
             sibling_days.into_iter().collect(),
             easy_days,
             today_weekday,
-        )
+        ))
     }
 }
 
 /// One row of Anki's `get_all_cards_due_in_range`.
 struct DueRow {
-    card_id: i64,
     note_id: i64,
     deck_id: i64,
     /// Days from today, `0..LOAD_BALANCE_DAYS`.
@@ -329,7 +324,7 @@ impl Collection {
         let upper = today + LOAD_BALANCE_DAYS as i64;
         let db = self.storage.db();
         let mut stmt = db
-            .prepare("SELECT id, nid, did, due FROM cards WHERE due >= ?1 AND due < ?2")
+            .prepare("SELECT nid, did, due FROM cards WHERE due >= ?1 AND due < ?2")
             .map_err(|e| AppError::db(format!("load balancer due cards: {e}")))?;
         let rows = stmt
             .query_map(rusqlite::params![today, upper], |row| {
@@ -337,18 +332,16 @@ impl Collection {
                     row.get::<_, i64>(0)?,
                     row.get::<_, i64>(1)?,
                     row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?,
                 ))
             })
             .map_err(|e| AppError::db(format!("load balancer due cards: {e}")))?;
         let mut out = Vec::new();
         for row in rows {
-            let (card_id, note_id, deck_id, due) =
+            let (note_id, deck_id, due) =
                 row.map_err(|e| AppError::db(format!("load balancer due cards: {e}")))?;
             // `due - today` is in 0..99 by the WHERE clause.
             if let Ok(day) = usize::try_from(due - today) {
                 out.push(DueRow {
-                    card_id,
                     note_id,
                     deck_id,
                     day,
@@ -372,7 +365,7 @@ impl Collection {
         let mut lb = SessionLoadBalancer::default();
         for row in self.cards_due_in_balance_range()? {
             if let Some(&preset) = did_to_preset.get(&row.deck_id) {
-                lb.add_card(row.card_id, row.note_id, preset, row.day);
+                lb.insert_due(preset, NoteId(row.note_id), row.day);
             }
         }
         Ok(lb)
@@ -395,8 +388,9 @@ impl Collection {
         Ok(queues.scheduler_slot.get::<Mutex<SessionLoadBalancer>>())
     }
 
-    /// The load balancer for `card`, or `None` when disabled, the study queues are not built,
-    /// or the preset's Easy Days are malformed.
+    /// The load balancer for `card`, or `None` (plain fuzz) when disabled, the study queues are
+    /// not built, no card of the preset is due in the tracked days, or the preset's Easy Days are
+    /// malformed.
     ///
     /// As Anki (scheduler/answering/mod.rs:243-262): the preset is the home deck's, so a card
     /// in a filtered deck is balanced too, and siblings are only spread when that preset buries
@@ -419,36 +413,29 @@ impl Collection {
         let session = session
             .lock()
             .map_err(|_| AppError::internal("load balancer lock poisoned"))?;
-        let siblings_of = config.inner.bury_reviews.then_some(card);
-        Ok(Some(session.view(
-            config.id,
-            siblings_of,
-            easy_days,
-            weekday,
-        )))
+        let note = config.inner.bury_reviews.then_some(card.note_id);
+        Ok(session.view(config.id, note, easy_days, weekday))
     }
 
-    /// Anki's update after an answer: the card leaves its old day and, when its new interval
-    /// is under 99 days, joins its preset's day `interval`. No-op without a session balancer.
+    /// Anki's update after an answer (scheduler/answering/mod.rs:365-376): a card now in the
+    /// review queue is counted on day `interval` of its home deck's preset; a (re)learning or
+    /// suspended one is not. Entries are only ever added: the card stays on the day it was due.
+    /// No-op without a session balancer.
     pub(crate) fn update_load_balancer_after_answer(&mut self, card: &Card) -> Result<()> {
+        if card.queue != CardQueue::Review {
+            return Ok(());
+        }
         let Some(lb) = self
             .session_queues_mut()
             .and_then(|q| q.scheduler_slot.get::<Mutex<SessionLoadBalancer>>())
         else {
             return Ok(());
         };
-        let preset = match self.get_deck(card.deck_id)?.map(|d| d.kind) {
-            Some(DeckKind::Normal(n)) => Some(n.config_id),
-            _ => None,
-        };
-        let mut lb = lb
-            .lock()
-            .map_err(|_| AppError::internal("load balancer lock poisoned"))?;
-        lb.remove_card(card.id.0);
-        if let Some(preset) = preset
-            && (card.interval as usize) < LOAD_BALANCE_DAYS
-        {
-            lb.add_card(card.id.0, card.note_id.0, preset, card.interval as usize);
+        let home_deck = self.get_deck(card.home_deck_id())?;
+        if let Some(DeckKind::Normal(deck)) = home_deck.map(|d| d.kind) {
+            lb.lock()
+                .map_err(|_| AppError::internal("load balancer lock poisoned"))?
+                .add_card(deck.config_id, card.note_id, card.interval);
         }
         Ok(())
     }
