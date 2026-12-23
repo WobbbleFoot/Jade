@@ -10,6 +10,7 @@ import {
   toFrameAvTags,
 } from "./CardFrame";
 import type { RenderPayload } from "./protocol";
+import { connectKeyPort } from "./test-key-port";
 import type { TtsEngine } from "./tts";
 import {
   createMemoryAppearanceStorage,
@@ -202,9 +203,25 @@ describe("CardFrame", () => {
     fromFrame({ v: 1, type: "link:open", url: "javascript:alert(1)" });
     fromFrame({ v: 1, type: "resize", height: 10, answerTop: null }, window);
     fromFrame({ v: 1, type: "resize", height: "10" });
-    expect(onTypeAnswer).toHaveBeenCalledWith("dog", true);
+    // T1: `submit` on the window is forgeable by card JS: only the text counts.
+    expect(onTypeAnswer).toHaveBeenCalledExactlyOnceWith("dog", false);
     expect(onLinkOpen).toHaveBeenCalledExactlyOnceWith("https://example.org");
     expect(onHeight).not.toHaveBeenCalled();
+  });
+
+  it("takes ↩ in the type-in box from the private key port, and no plain text there (T1)", () => {
+    const onTypeAnswer = vi.fn();
+    const { container } = render(
+      <CardFrame
+        card={card}
+        side="question"
+        theme="light"
+        platform="mac"
+        onTypeAnswer={onTypeAnswer}
+      />,
+    );
+    connectKeyPort(container.querySelector("iframe")).submit("dog");
+    expect(onTypeAnswer).toHaveBeenCalledExactlyOnceWith("dog", true);
   });
 
   // STUDY-WIRE A2: the filled-in answer comes beside the card, so the card's identity (and with it

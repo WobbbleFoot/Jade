@@ -4,6 +4,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import type { RenderPayload } from "../../card-frame/protocol";
+import { connectKeyPort } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import type { TypedAnswer } from "../../ipc/bindings";
 import { createCommandBus } from "../../platform";
@@ -31,8 +32,18 @@ function post(win: Window, data: unknown) {
   });
 }
 
+/** The frames' private key ports: only a real key press reaches the host there (F4, T1). */
+const ports = new Map<Window, ReturnType<typeof connectKeyPort>>();
+
+/** Text typed in the box; with `submit`, then a real ↩. */
 const typeIn = (win: Window, value: string, submit = false) => {
-  post(win, { v: 1, type: "typeAnswer", value, submit });
+  post(win, { v: 1, type: "typeAnswer", value, submit: false });
+  if (submit) ports.get(win)?.submit(value);
+};
+
+/** What a script in the card can do: post the message on the window itself. */
+const forgeSubmit = (win: Window, value: string) => {
+  post(win, { v: 1, type: "typeAnswer", value, submit: true });
 };
 
 /** What the host sent to a frame, and an acknowledgement of its latest render. */
@@ -78,7 +89,8 @@ async function mount({ typeCards = [1, 2, 3], before = () => undefined } = {}) {
   };
   await act(() => session.start());
   await flush();
-  for (const { win } of frames) post(win, { v: 1, type: "ready" });
+  for (const el of document.querySelectorAll("iframe"))
+    if (el.contentWindow) ports.set(el.contentWindow, connectKeyPort(el));
   before();
   for (const { draw } of frames) draw();
   await flush();
@@ -154,7 +166,7 @@ describe("type in the answer (STUDY-WIRE)", () => {
 
   it("ignores the prefetched card's frame, and any frame once the answer is shown", async () => {
     const t = await mount();
-    typeIn(frameOf("next").win, "forged", true);
+    typeIn(frameOf("next").win, "early", true);
     await flush();
     expect(t.session.getSnapshot().phase).toBe("question");
     typeIn(frameOf("active").win, "mine", true);
@@ -207,9 +219,24 @@ describe("type in the answer (STUDY-WIRE)", () => {
     expect(status().textContent).toBe(text);
   });
 
-  it("a card without a box can't reveal itself with a forged message", async () => {
+  // T1: revealing moves focus from the card to Good, so what the user goes on typing would grade,
+  // bury or delete. No script may cause that.
+  it.each([
+    ["with a box", [1, 2, 3]],
+    ["without a box", []],
+  ])("a forged submit on a card %s neither reveals nor moves focus", async (_name, typeCards) => {
+    const t = await mount({ typeCards });
+    const focused = document.activeElement;
+    forgeSubmit(frameOf("active").win, "forged");
+    await flush();
+    expect(t.session.getSnapshot().phase).toBe("question");
+    expect(document.activeElement).toBe(focused);
+    expect(showAnswer()).toBeEnabled();
+  });
+
+  it("a card without a box takes no ↩ from its port either", async () => {
     const t = await mount({ typeCards: [] });
-    typeIn(frameOf("active").win, "forged", true);
+    typeIn(frameOf("active").win, "x", true);
     await flush();
     expect(t.session.getSnapshot().phase).toBe("question");
   });

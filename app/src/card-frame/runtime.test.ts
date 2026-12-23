@@ -348,8 +348,9 @@ describe("frame runtime", () => {
     });
   });
 
-  it("posts the type-in answer on input and on Enter", () => {
-    const { render, posted } = setup();
+  it("posts the text on input, and ↩ on the private key channel only (T1)", () => {
+    const { render, posted, keys, setTrusted } = setup();
+    setTrusted(true);
     render({ html: '<input id="typeans">' });
     const input = document.getElementById("typeans") as HTMLInputElement;
     input.value = "perro";
@@ -357,8 +358,18 @@ describe("frame runtime", () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     expect(posted.filter((m) => m.type === "typeAnswer")).toEqual([
       { v: 1, type: "typeAnswer", value: "perro", submit: false },
-      { v: 1, type: "typeAnswer", value: "perro", submit: true },
     ]);
+    expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "perro", submit: true }]);
+  });
+
+  it("a scripted ↩ in the box submits nothing (T1)", () => {
+    const { render, posted, keys } = setup();
+    render({ html: '<input id="typeans">' });
+    document
+      .getElementById("typeans")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(posted.filter((m) => m.type === "typeAnswer")).toEqual([]);
+    expect(keys).toEqual([]);
   });
 
   // STUDY-WIRE A2 (plan §3, §6).
@@ -409,18 +420,14 @@ describe("frame runtime", () => {
       ["that ends a composition in WebKit (keyCode 229)", { keyCode: 229 }],
       ["held down from the previous card", { repeat: true }],
     ])("an Enter %s does not submit", (_name, init) => {
-      const { render, posted } = setup();
+      const { render, keys, setTrusted } = setup();
+      setTrusted(true);
       render({ html: BOX });
       type("いぬ");
       press({ key: "Enter", ...init });
-      expect(answers(posted).filter((m) => "submit" in m && m.submit)).toEqual([]);
+      expect(keys).toEqual([]);
       press({ key: "Enter" });
-      expect(answers(posted).at(-1)).toEqual({
-        v: 1,
-        type: "typeAnswer",
-        value: "いぬ",
-        submit: true,
-      });
+      expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "いぬ", submit: true }]);
     });
 
     it("a grade key still held when the box takes focus is not typed into it", () => {
@@ -565,11 +572,12 @@ describe("frame runtime", () => {
     });
 
     it("trims a huge text to what the host accepts, so it can still be submitted", () => {
-      const { render, posted } = setup();
+      const { render, posted, keys, setTrusted } = setup();
+      setTrusted(true);
       render({ html: BOX });
       type("x".repeat(MAX_TYPED + 5));
       press({ key: "Enter" });
-      const sent = answers(posted);
+      const sent = [...answers(posted), ...keys];
       expect(sent).toHaveLength(2);
       for (const m of sent) {
         expect(m).toMatchObject({ value: "x".repeat(MAX_TYPED) });

@@ -132,6 +132,43 @@ test("Show Answer reads the box, and a theme change keeps what was typed", async
   );
 });
 
+// T1: a reveal moves focus from the card into the app, where the next key would grade, bury or
+// delete. Only a real ↩ may cause it: a card's script can post the message or fake the key, and gets
+// no further than changing the text.
+test("a script in the card can't submit: no reveal, and the focus stays in the card", async ({
+  page,
+}) => {
+  await openTyping(page);
+  await expectReady(page);
+  const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+  const card = await handle.contentFrame();
+  if (!card) throw new Error("no card frame");
+  await card.evaluate(() => {
+    document
+      .getElementById("typeans")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    for (const submit of [true, false])
+      parent.postMessage({ v: 1, type: "typeAnswer", value: "forged", submit }, "*");
+  });
+  // A round trip through the page: the messages above have been handled by then.
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        addEventListener("message", resolve, { once: true });
+        postMessage("probe", "*");
+      }),
+  );
+  await waitForCardFrames(page);
+  await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
+  await expect(good(page)).toHaveCount(0);
+  await expect(page.locator('[data-slot-role="active"] iframe')).toBeFocused();
+  // The messages did arrive: their text was taken.
+  await page.getByRole("button", { name: "Show Answer" }).click();
+  await expect(status(page)).toHaveText(
+    `Answer shown. You typed forged. The answer is ${EXPECTED}.`,
+  );
+});
+
 for (const look of ["light", "dark", "forced"] as const)
   test(`wrong, right and empty answers: marks beyond colour, axe is clean (${look})`, async ({
     page,

@@ -30,7 +30,7 @@ export interface MathJaxLike {
 export interface FrameRuntimeDeps {
   doc: Document;
   post: (msg: FrameToHost) => void;
-  /** Private channel to the host used only for real key presses (F4); `post` is forgeable. */
+  /** Private channel to the host used only for real key presses (F4, T1); `post` is forgeable. */
   postKey: (msg: FrameToHost) => void;
   /** Test seam; defaults to `event.isTrusted` (true only for real user input). */
   isTrusted?: (event: Event) => boolean;
@@ -490,7 +490,10 @@ export function createFrameRuntime({
     heldKey = false;
     if (event.key === "Enter") {
       event.preventDefault();
-      post({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: true });
+      // T1: it reveals and moves focus into the app, so only a real key press, on the private
+      // channel, may send it.
+      if (!isTrusted(event)) return;
+      postKey({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: true });
     }
   }
 
