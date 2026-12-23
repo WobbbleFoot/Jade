@@ -23,6 +23,7 @@ import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import { EDIT_STRINGS as S } from "./edit-strings";
 import { NoteEditor } from "./NoteEditor";
+import { withTypedTags } from "./tags";
 
 export type EditNoteApi = Pick<
   typeof commands,
@@ -145,11 +146,14 @@ function Form({
 }) {
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
+  const [tagText, setTagText] = useState("");
   const [status, setStatus] = useState<"idle" | "saving" | "failed" | "conflict">("idle");
 
+  // With the tag still being typed: it is saved too, and closing asks about it.
+  const finalTags = withTypedTags(tags, tagText);
   const dirty =
     fields.some((f, i) => f !== initial.note.fields[i]) ||
-    tags.join(" ") !== initial.note.tags.join(" ");
+    finalTags.join(" ") !== initial.note.tags.join(" ");
   // One question for the sheet (Cancel, Esc) and for its window (close, Quit).
   const leave = useLeaveGuard(dirty, { busy: status === "saving", onDiscard: onClose });
 
@@ -173,7 +177,7 @@ function Form({
     // A call that throws failed too: a close would wait for it for ever.
     const r = await api
       .notesUpdate(
-        { ...initial.note, fields, tags },
+        { ...initial.note, fields, tags: finalTags },
         initial.notetype.fields.map((f) => f.name),
       )
       .catch(() => null);
@@ -237,6 +241,8 @@ function Form({
         onValuesChange={setFields}
         tags={tags}
         onTagsChange={setTags}
+        tagText={tagText}
+        onTagTextChange={setTagText}
         allTags={initial.tags}
         mediaApi={api}
       />

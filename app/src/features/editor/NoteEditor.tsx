@@ -5,10 +5,12 @@
  */
 import { useState } from "react";
 import { SearchField } from "../../design/primitives/SearchField";
+import { useControllableState } from "../../design/primitives/useControllableState";
 import type { MediaApi } from "./engine";
 import type { RecorderEnv } from "./recording/recorder";
 import { FieldEditor } from "./FieldEditor";
 import { STRINGS } from "./strings";
+import { withTypedTags } from "./tags";
 
 export interface FieldSpec {
   name: string;
@@ -26,6 +28,12 @@ export interface NoteEditorProps {
   onValuesChange: (values: string[]) => void;
   tags: readonly string[];
   onTagsChange: (tags: string[]) => void;
+  /**
+   * The tag being typed. It joins `tags` on Space, Enter or blur; a host that saves on a shortcut
+   * holds it here and saves `withTypedTags`, so the last tag is never left out.
+   */
+  tagText?: string | undefined;
+  onTagTextChange?: ((text: string) => void) | undefined;
   /** Every tag in the collection (`a::b` names), for suggestions. */
   allTags?: readonly string[] | undefined;
   /** Sticky flags per field; omit to hide the pins (edit mode). */
@@ -76,6 +84,8 @@ export function NoteEditor({
   onValuesChange,
   tags,
   onTagsChange,
+  tagText: tagTextProp,
+  onTagTextChange,
   allTags = [],
   sticky,
   onStickyChange,
@@ -87,7 +97,7 @@ export function NoteEditor({
 }: NoteEditorProps) {
   const [collapsed, setCollapsed] = useState(() => fields.map((f) => f.collapsed === true));
   const [active, setActive] = useState<number | null>(null);
-  const [tagText, setTagText] = useState("");
+  const [tagText, setTagText] = useControllableState(tagTextProp, "", onTagTextChange);
   const [shownKey, setShownKey] = useState(fieldsKey);
   if (shownKey !== fieldsKey) {
     setShownKey(fieldsKey);
@@ -101,8 +111,8 @@ export function NoteEditor({
   };
 
   const addTags = (text: string) => {
-    const next = text.split(/\s+/).filter((t) => t !== "" && !tags.includes(t));
-    if (next.length > 0) onTagsChange([...tags, ...next]);
+    const next = withTypedTags(tags, text);
+    if (next.length !== tags.length) onTagsChange(next);
     setTagText("");
   };
 

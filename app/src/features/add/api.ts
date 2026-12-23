@@ -17,6 +17,7 @@ import {
   type OpOutput,
   type Value,
 } from "../../ipc/bindings";
+import { withTypedTags } from "../editor/tags";
 import { type Result, useAsync } from "../maintenance/api";
 
 export type AddApi = Pick<
@@ -410,12 +411,14 @@ export function useAddNote(api: AddApi) {
 
   /**
    * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
-   * its text too when it is of another note type. `fail` gets the error when it can't be read.
+   * its text too when it is of another note type; `typedTag` joins the tags. `fail` gets the
+   * error when it can't be read.
    */
   const start = async (
     notetypeId: NotetypeId,
     keep?: Draft,
     fail: (error: AppError) => void = setDraftError,
+    typedTag = "",
   ) => {
     if (base.state !== "ok") return;
     const run = ++startRun.current;
@@ -459,7 +462,7 @@ export function useAddNote(api: AddApi) {
       from && from.notetype.id !== notetypeId
         ? toOtherType(from, own)
         : { fields: values, sticky: own.map((f) => f.sticky), started: values };
-    const tags = from ? from.note.tags : note.data.tags;
+    const tags = from ? withTypedTags(from.note.tags, typedTag) : note.data.tags;
     const next: Draft = {
       notetype: nt.data,
       note: { ...note.data, fields, tags },
@@ -552,18 +555,20 @@ export function useAddNote(api: AddApi) {
   };
 
   /**
-   * Adds the note; on success starts the next one (sticky fields kept) and returns its output. When
-   * core refuses it because the note type's fields changed (Conflict), nothing was added and the
-   * draft is now on the new fields: `"layoutChanged"`, for the user to check and add again.
+   * Adds the note, `typedTag` (the tag still being typed) included; on success starts the next one
+   * (sticky fields and tags kept) and returns its output. When core refuses it because the note type's fields changed (Conflict), nothing was
+   * added and the draft is now on the new fields: `"layoutChanged"`, for the user to check and add
+   * again.
    */
-  const add = async (): Promise<Result<OpOutput<NoteId>> | "layoutChanged" | null> => {
+  const add = async (typedTag = ""): Promise<Result<OpOutput<NoteId>> | "layoutChanged" | null> => {
     if (draft?.deckId == null || adding) return null;
     setAdding(true);
     sending.current = true;
     startRun.current++;
     try {
       const names = draft.notetype.fields.map((f) => f.name);
-      const r = await api.notesAdd(draft.note, draft.deckId, names).catch(thrown);
+      const tags = withTypedTags(draft.note.tags, typedTag);
+      const r = await api.notesAdd({ ...draft.note, tags }, draft.deckId, names).catch(thrown);
       if (r.status === "error") {
         sending.current = false;
         const moved = r.error.kind === "Conflict" && (await reloadLayout(draft.notetype.id));
@@ -576,7 +581,7 @@ export function useAddNote(api: AddApi) {
       // Core's notes_add records the type's last deck and the deck's last note type.
       remember(draft);
       // Stored: when the next note can't load, `start` says so and this add still succeeded.
-      await start(draft.notetype.id, draft);
+      await start(draft.notetype.id, draft, setDraftError, typedTag);
       return r;
     } finally {
       // Not before the next note: the added text is still on screen, and could be added twice.

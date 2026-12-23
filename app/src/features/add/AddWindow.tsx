@@ -131,6 +131,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   const [preview, setPreview] = useState(false);
   const [focusField, setFocusField] = useState<number | undefined>(0);
   const [generation, setGeneration] = useState(0);
+  const [tagText, setTagText] = useState("");
 
   // Start the first note once note types and decks are known.
   const base = a.base.state === "ok" ? a.base.data : null;
@@ -201,7 +202,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   const add = async () => {
     if (occlusion) return;
     const sticky = a.draft?.sticky ?? [];
-    const r = await a.add();
+    const r = await a.add(tagText);
     if (!r) return;
     if (r === "layoutChanged") {
       toast.show({ title: STRINGS.layoutChanged, kind: "error" });
@@ -211,6 +212,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
       toast.show({ title: STRINGS.addFailed, kind: "error" });
       return;
     }
+    // It is one of the next note's tags now, unless the user typed on.
+    setTagText((now) => (now === tagText ? "" : now));
     if (onEdit) {
       const id = r.data.output;
       toast.show({
@@ -409,6 +412,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 onValuesChange={a.setFields}
                 tags={d.note.tags}
                 onTagsChange={a.setTags}
+                tagText={tagText}
+                onTagTextChange={setTagText}
                 allTags={base.tags}
                 sticky={d.sticky}
                 onStickyChange={a.setSticky}
