@@ -1,6 +1,6 @@
 {
   "frame.about.credits": "Credits",
-  "frame.about.error": "The information about this app couldn't be loaded.",
+  "frame.about.error": "The information about this app couldn’t be loaded.",
   "frame.about.license": "Licence",
   "frame.about.loading": "Loading information about the app…",
   "frame.about.notices": "Third-party notices",
@@ -52,7 +52,7 @@
   "frame.toast.closeFirst": "Close {sheet} to open {title}.",
   "frame.toast.openDeckFirst": "Open a deck to use Custom Study.",
   "frame.toast.region": "Notifications",
-  "frame.toast.unavailable": "{title} isn't available yet.",
+  "frame.toast.unavailable": "{title} isn’t available yet.",
   "frame.toolbar.add": "Add",
   "frame.toolbar.back": "Back",
   "frame.toolbar.forward": "Forward",
