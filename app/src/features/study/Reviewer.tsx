@@ -298,6 +298,54 @@ function roleOf(slot: SlotIndex, active: SlotIndex): SlotRole {
   return slot === (active + 1) % 3 ? "next" : "outgoing";
 }
 
+/** A slot's frame page: `n` is its iframe's key, `card` the card it was given, if any yet. */
+interface SlotPage {
+  n: number;
+  card: CardId | null;
+}
+
+/**
+ * How long the slots stay as they are before the page of the card that left is closed and a new one
+ * loaded: after the next card's fade (100 ms), yet well before the slot's next card.
+ */
+const LEAVE_MS = 150;
+
+/** The card whose page `slot` needs; none once its card has been answered. */
+const cardIn = (slots: StudySnapshot["slots"], active: SlotIndex, slot: SlotIndex) =>
+  roleOf(slot, active) === "outgoing" ? null : (slots[slot]?.queued.card.id ?? null);
+
+/**
+ * Every card has a frame page of its own (FRAME-PER-CARD): what a card's scripts leave behind ends
+ * with their page, so no page is ever given a second card. The page of a card that left is replaced
+ * by an empty one after `LEAVE_MS`, or with the slot's next card when that comes sooner; never in
+ * the commit of an answer, which it would hold up.
+ */
+function useSlotPages({ slots, active }: StudySnapshot): readonly SlotPage[] {
+  const [pages, setPages] = useState<readonly SlotPage[]>(() =>
+    slots.map(() => ({ n: 0, card: null })),
+  );
+  const now = pages.map((page, i) => {
+    const card = cardIn(slots, active, i as SlotIndex);
+    if (card === null || page.card === card) return page;
+    return { n: page.card === null ? page.n : page.n + 1, card };
+  });
+  if (now.some((page, i) => page !== pages[i])) setPages(now);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPages((all) => {
+        const left = (page: SlotPage, i: number) =>
+          page.card !== null && cardIn(slots, active, i as SlotIndex) === null;
+        if (!all.some(left)) return all;
+        return all.map((page, i) => (left(page, i) ? { n: page.n + 1, card: null } : page));
+      });
+    }, LEAVE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [slots, active]);
+  return now;
+}
+
 // ───────────────────────────────── Counts ─────────────────────────────────
 
 export function StudyCounts({
@@ -649,10 +697,12 @@ function CardStage({
   /** A sheet over the reviewer has the focus (its dialog may not be in the page yet). */
   sheetOpen: boolean;
 }) {
+  const pages = useSlotPages(snap);
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
-  // The card each slot's frame last reported drawn (fonts, images and size included).
+  // The card each slot's frame last reported drawn (fonts, images and size included), and the page
+  // it is on: another card that looks the same is not on screen before its own page has drawn it.
   const [drawn, setDrawn] = useState<
-    [RenderedCard | null, RenderedCard | null, RenderedCard | null]
+    readonly ({ page: number | undefined; card: RenderedCard } | null)[]
   >([null, null, null]);
   const height = heights[snap.active];
   const showAnswer = snap.phase === "answer";
@@ -661,7 +711,10 @@ function CardStage({
   const activeCard = snap.slots[snap.active]?.rendered;
   const activeDrawn = drawn[snap.active];
   const showing =
-    activeCard !== undefined && activeDrawn !== null && sameRenderedCard(activeDrawn, activeCard);
+    activeCard !== undefined &&
+    activeDrawn != null &&
+    activeDrawn.page === pages[snap.active]?.n &&
+    sameRenderedCard(activeDrawn.card, activeCard);
   // STUDY-REVEAL-JITTER: what the host's direct height write may trust. A frame's handlers are
   // refreshed in a passive effect, so a leaving frame's late `resize` can still carry the closure
   // of a render where it was active: the gate reads these refs, set at commit instead.
@@ -681,6 +734,15 @@ function CardStage({
     if (host)
       host.style.height = showing ? `${String(reported.current[snap.active] ?? height)}px` : "";
   });
+  // After a click in a card its frame has the keyboard. It must not keep it when the card leaves:
+  // keys pressed there would go nowhere (FRAME-PER-CARD). `blur` alone leaves them there in WebKit.
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (!(at instanceof HTMLIFrameElement) || !hostRef.current?.contains(at)) return;
+    // Never from the background: it could raise the window.
+    if (document.hasFocus()) window.focus();
+    at.blur();
+  }, [snap.active, hostRef]);
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
   // card, unless the user is on another control. While a sheet or the palette is open (the palette
   // that ran Study Now may still hold the focus) it waits: closing moves the focus, then it looks
@@ -735,7 +797,9 @@ function CardStage({
         )}
         {([0, 1, 2] as const).map((slot) => {
           const role = roleOf(slot, snap.active);
-          const card = snap.slots[slot];
+          const page = pages[slot]?.n;
+          // The new page of a slot whose card has left stays empty.
+          const card = pages[slot]?.card == null ? null : snap.slots[slot];
           const side =
             role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
           const motion = slotMotion(role, fade);
@@ -756,6 +820,7 @@ function CardStage({
               )}
             >
               <CardFrame
+                key={page}
                 card={card?.rendered ?? BLANK_CARD}
                 side={side}
                 theme={scheme}
@@ -763,7 +828,8 @@ function CardStage({
                 fontScale={fontScale}
                 autoplay={role === "active"}
                 title={STUDY_STRINGS.card}
-                tts={tts}
+                // One voice for the three frames: only the card on stage may use or stop it.
+                tts={role === "active" ? tts : null}
                 {...(role === "active"
                   ? { onKey, ref: frameRef, answerHtml: snap.typedAnswer?.html }
                   : {})}
@@ -774,10 +840,8 @@ function CardStage({
                 }}
                 onDrawn={(c) => {
                   setDrawn((prev) => {
-                    if (prev[slot] === c) return prev;
-                    const copy: typeof prev = [...prev];
-                    copy[slot] = c;
-                    return copy;
+                    if (prev[slot]?.card === c && prev[slot].page === page) return prev;
+                    return prev.with(slot, { page, card: c });
                   });
                 }}
                 onHeight={(h, answerTop) => {
