@@ -13,6 +13,7 @@ import {
   isBlockElement,
   isWhitespace,
   parseFragment,
+  reopensTooMuch,
   tagOf,
 } from "./html";
 import { MARK_FOR_TAG } from "./schema";
@@ -227,13 +228,15 @@ function parseBlock(el: Element): JSONContent {
 
 /** Parses field HTML into a `doc` JSON tree for the field schema. */
 export function parseFieldHtml(html: string): JSONContent {
-  return { type: "doc", content: parseBlocks(Array.from(parseFragment(html).childNodes)) };
+  return { type: "doc", content: parseFieldBlocks(html) };
 }
 
 /**
  * Parses field HTML into block content, for inserting into an existing document (paste).
- * Same mapping as {@link parseFieldHtml}.
+ * Same mapping as {@link parseFieldHtml}. A field no parser could open in time is one raw block:
+ * it keeps its text exactly, and the HTML source view edits it.
  */
 export function parseFieldBlocks(html: string): JSONContent[] {
+  if (reopensTooMuch(html)) return [{ type: "rawBlock", attrs: { html } }];
   return parseBlocks(Array.from(parseFragment(html).childNodes));
 }
