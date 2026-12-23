@@ -382,7 +382,7 @@ describe("Deck overview", () => {
 
   it("offers no Undo when there was nothing to unbury (UNDO-RIGHT)", async () => {
     const { user } = setup(1, { api: doneApi(info({ haveSchedBuried: true })) });
-    await user.click(await screen.findByRole("button", { name: "Unbury cards" }));
+    await user.click(await screen.findByRole("button", { name: "Unbury Cards" }));
     expect((await screen.findAllByText("Unburied 0 cards")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
