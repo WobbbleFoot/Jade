@@ -902,6 +902,14 @@ function useCardKeepsKeys(
       },
       opts,
     );
+    // A click into the frame gives the page no `focusin`, only this, with the frame active.
+    window.addEventListener(
+      "blur",
+      () => {
+        if (inCard(document.activeElement)) typing = true;
+      },
+      opts,
+    );
     // Capture on the window: before the reviewer's own keys and the app's shortcuts.
     window.addEventListener(
       "keydown",

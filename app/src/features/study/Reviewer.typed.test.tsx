@@ -251,6 +251,13 @@ describe("type in the answer (STUDY-WIRE)", () => {
   });
 
   describe("keys that reach the app though the focus was last in the card", () => {
+    /** jsdom fires no focus event here for a frame; browsers at least blur the window. */
+    const cardHasFocus = () => {
+      act(() => {
+        frameOf("active").el.focus();
+        window.dispatchEvent(new Event("blur"));
+      });
+    };
     const pressPage = (key: string) => {
       const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
       act(() => {
@@ -260,6 +267,7 @@ describe("type in the answer (STUDY-WIRE)", () => {
     };
     it("act on nothing, and the card gets the focus back", async () => {
       const t = await mount();
+      cardHasFocus();
       const asked = t.active().focusAsked();
       const later = vi.fn();
       window.addEventListener("keydown", later);
@@ -274,6 +282,7 @@ describe("type in the answer (STUDY-WIRE)", () => {
 
     it("work once the user has clicked the page or moved to a control", async () => {
       const t = await mount();
+      cardHasFocus();
       fireEvent.pointerDown(document.body);
       pressPage(" ");
       await flush();
@@ -282,14 +291,13 @@ describe("type in the answer (STUDY-WIRE)", () => {
 
     it("Tab still leaves the card", async () => {
       await mount();
+      cardHasFocus();
       expect(pressPage("Tab").defaultPrevented).toBe(false);
     });
 
     it("an ordinary card's keys are untouched", async () => {
       const t = await mount({ typeCards: [] });
-      act(() => {
-        frameOf("active").el.focus();
-      });
+      cardHasFocus();
       pressPage(" ");
       await flush();
       expect(t.session.getSnapshot().phase).toBe("answer");

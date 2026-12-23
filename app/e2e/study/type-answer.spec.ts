@@ -17,6 +17,10 @@ import { axeViolations } from "../a11y/helpers";
 import { waitForCardFrames } from "../gallery-helpers";
 import { modKey } from "../keys";
 
+// The trace recorder works inside the card's frame, and hangs on the built-ins that one of the hostile
+// scripts below breaks. Playwright takes this for a whole file only.
+test.use({ trace: "off" });
+
 const frame = (page: Page) => page.frameLocator('[data-slot-role="active"] iframe');
 const box = (page: Page) => frame(page).locator("input#typeans");
 const comparison = (page: Page) => frame(page).locator("code#typeans");
@@ -285,13 +289,26 @@ const ATTACKS: [name: string, attack: () => void, focus: "box" | "card" | "app"]
 ];
 
 test.describe("a hostile card", () => {
-  // The trace recorder works inside the frame, with the built-ins these scripts have broken.
-  test.use({ trace: "off" });
-
-  for (const [name, attack, focus] of ATTACKS)
-    test(`what the user goes on typing never acts on the app: ${name}`, async ({ page }) => {
+  // The two that push the focus out are also tried after the user has clicked into the box: the page
+  // learns of that focus in another way.
+  const cases = ATTACKS.flatMap(([name, attack, focus]) =>
+    (focus === "app" ? [false, true] : [false]).map((clicked) => ({
+      name,
+      attack,
+      focus,
+      clicked,
+    })),
+  );
+  for (const { name, attack, focus, clicked } of cases)
+    test(`what the user goes on typing never acts on the app: ${name}${clicked ? ", after a click" : ""}`, async ({
+      page,
+    }) => {
       await openTyping(page);
       await expectReady(page);
+      if (clicked) {
+        await page.getByRole("region", { name: "Card area" }).click({ position: { x: 5, y: 5 } });
+        await box(page).click();
+      }
       await page.keyboard.type("x");
       const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
       const card = await handle.contentFrame();
