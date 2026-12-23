@@ -10,7 +10,7 @@
   "filtered.ORDER_LABELS.retrievabilityAscending": "Least likely remembered first",
   "filtered.ORDER_LABELS.retrievabilityDescending": "Most likely remembered first",
   "filtered.ORDER_LABELS.reverseAdded": "Latest added first",
-  "filtered.actions.edit": "Edit filtered deck…",
+  "filtered.actions.edit": "Edit Filtered Deck…",
   "filtered.actions.emptied": "Filtered deck emptied; cards returned home",
   "filtered.actions.empty": "Empty",
   "filtered.actions.failed": "That didn’t work. Try again.",

@@ -76,7 +76,7 @@ describe("mock backend", () => {
     expect(added.status === "ok" && added.data.op).toBe("addDeck");
     const status = await commands.collectionUndoStatus();
     expect(status.status === "ok" && status.data.undo).toBe("addDeck");
-    const undone = await commands.collectionUndo(null);
+    const undone = await commands.collectionUndo(null, null);
     expect(undone.status === "ok" && undone.data.op).toBe("addDeck");
   });
 
@@ -85,15 +85,15 @@ describe("mock backend", () => {
     const { notes, cards } = structuredClone({ notes: store.notes, cards: store.cards });
     const first = notes[0];
     if (!first) throw new Error("no notes in the mock");
-    await commands.configSetJson("k", 1);
+    await commands.configSetJson("k", 1, true);
     await commands.notesAdd({ ...first, id: 0, fields: ["a", "b"] }, 1, ["Front", "Back"]);
     expect(store.notes).toHaveLength(notes.length + 1);
-    const undone = await commands.collectionUndo(null);
+    const undone = await commands.collectionUndo(null, null);
     expect(undone.status === "ok" && undone.data.op).toBe("addNote");
     expect(store.notes).toEqual(notes);
     expect(store.cards).toEqual(cards);
     expect(store.config.get("k")).toBe(1);
-    await commands.collectionUndo(null);
+    await commands.collectionUndo(null, null);
     expect(store.config.has("k")).toBe(false);
     await commands.collectionRedo(null);
     await commands.collectionRedo(null);
@@ -103,13 +103,13 @@ describe("mock backend", () => {
 
   it("an op that changes nothing adds no undo entry, as core does (UNDO-RIGHT)", async () => {
     const store = installMockIpc();
-    await commands.configSetJson("k", 1);
+    await commands.configSetJson("k", 1, true);
     const [note] = store.notes;
     if (!note) throw new Error("no notes in the mock");
     const names = store.notetypes.find((n) => n.id === note.notetypeId)?.fields ?? [];
     const find = { search: "no such text", replacement: "", regex: false, matchCase: false };
     const results = [
-      await commands.configSetJson("k", 1),
+      await commands.configSetJson("k", 1, true),
       await commands.notesUpdate(
         note,
         names.map((f) => f.name),
@@ -121,6 +121,52 @@ describe("mock backend", () => {
     for (const r of results)
       expect(r.status === "ok" && Object.values(r.data.changes).some(Boolean)).toBe(false);
     expect(store.undo).toEqual(["updateConfig"]);
+  });
+
+  it("undoes only the entry asked for, and a redone entry has a new number (UNDO-STEP)", async () => {
+    const store = installMockIpc();
+    const step = async (r: ReturnType<typeof commands.decksAdd>) => {
+      const out = await r;
+      return out.status === "ok" ? out.data.undoStep : null;
+    };
+    const a = await step(commands.decksAdd("A"));
+    const b = await step(commands.decksAdd("B"));
+    if (a === null || b === null) throw new Error("no undo entry");
+    expect(b).toBeGreaterThan(a);
+    const refused = {
+      status: "error",
+      error: {
+        kind: "Conflict",
+        message: expect.any(String) as string,
+        details: { reason: "notLatest" },
+      },
+    };
+    expect(await commands.collectionUndo(null, a)).toEqual(refused);
+    expect(store.undo).toHaveLength(2);
+    expect((await commands.collectionUndo(null, b)).status).toBe("ok");
+    const redone = await commands.collectionRedo(null);
+    expect(redone.status === "ok" && redone.data.undoStep).toBeGreaterThan(b);
+    expect(await commands.collectionUndo(null, b)).toEqual(refused);
+    expect(await commands.collectionUndo("addDeck", b)).toMatchObject({
+      error: { details: { reason: "refusedOp" } },
+    });
+    expect((await commands.collectionUndo(null, null)).status).toBe("ok");
+    expect((await commands.collectionUndo(null, null)).status).toBe("ok");
+    expect(await commands.collectionUndo(null, a)).toEqual(refused);
+  });
+
+  it("a write that is not undoable keeps both stacks and survives an undo (UNDO-STEP)", async () => {
+    const store = installMockIpc();
+    await commands.decksAdd("A");
+    await commands.decksAdd("B");
+    await commands.collectionUndo(null, null);
+    const quiet = await commands.configSetJson("pins", 1, false);
+    expect(quiet).toMatchObject({ data: { undoStep: null, changes: { config: true } } });
+    expect([store.undo, store.redo]).toEqual([["addDeck"], ["addDeck"]]);
+    await commands.collectionUndo(null, null);
+    await commands.collectionRedo(null);
+    await commands.collectionRedo(null);
+    expect(store.config.get("pins")).toBe(1);
   });
 
   it("study queue cards carry states and button intervals", async () => {

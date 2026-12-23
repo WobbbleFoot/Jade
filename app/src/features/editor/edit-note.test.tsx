@@ -98,7 +98,12 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     const notesUpdate = vi.fn(() =>
       Promise.resolve({
         status: "ok" as const,
-        data: { output: null, op: "updateNote" as const, changes: { ...NO_CHANGES } },
+        data: {
+          output: null,
+          op: "updateNote" as const,
+          changes: { ...NO_CHANGES },
+          undoStep: null,
+        },
       }),
     );
     renderSheet({ api: withApi({ notesUpdate }) });

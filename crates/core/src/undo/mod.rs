@@ -7,9 +7,16 @@
 //! images become one undo entry. Undo replays the before images newest-first, redo the after
 //! images oldest-first, each in its own transaction, so rows come back byte-for-byte.
 //!
+//! Every entry put on the undo stack gets a new number that only grows and is never used again
+//! (Anki: `UndoManager.counter`, rslib/src/undo/mod.rs). The op's `OpOutput::undo_step` names it,
+//! so an Undo button can ask for its own entry only. Undo retires the number; redo puts the entry
+//! back under a new one. A button offered before the undo is therefore refused after a redo,
+//! while the plain Undo (no number) still reverts the redone entry.
+//!
 //! Owner: core-storage (P01.10). Contract: master.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
@@ -25,6 +32,17 @@ pub const REFUSED_REASON: &str = "refusedOp";
 fn refused() -> AppError {
     AppError::conflict(REFUSED).with_details(serde_json::json!({ "reason": REFUSED_REASON }))
 }
+
+/// The message of the `Conflict` returned when the entry asked for is not the latest.
+pub const NOT_LATEST: &str = "a newer change was made";
+
+/// The `details.reason` of an undo refused because `only_step` is not the latest entry.
+pub const NOT_LATEST_REASON: &str = "notLatest";
+
+/// The last number given to an undo entry. One counter for the whole process, not per collection:
+/// a toast may outlive its collection (profile switch, restore), and its number must not match an
+/// entry of the next one.
+static LAST_STEP: AtomicU32 = AtomicU32::new(0);
 
 /// Maximum undo steps kept.
 pub const UNDO_LIMIT: usize = 30;
@@ -46,14 +64,20 @@ struct UndoEntry {
     op: Op,
     changes: OpChanges,
     rows: Vec<RowChange>,
+    /// Its number, given by `push_undo`.
+    step: u32,
 }
 
 impl UndoManager {
-    fn push_undo(&mut self, entry: UndoEntry) {
+    /// Puts `entry` on the undo stack under a new number, which is returned.
+    fn push_undo(&mut self, mut entry: UndoEntry) -> u32 {
+        let step = LAST_STEP.fetch_add(1, Ordering::Relaxed) + 1;
+        entry.step = step;
         self.undo.push_back(entry);
         while self.undo.len() > UNDO_LIMIT {
             self.undo.pop_front();
         }
+        step
     }
 
     fn clear(&mut self) {
@@ -75,15 +99,17 @@ impl Collection {
             return self.transact_nested(op, f);
         }
         let (output, changes, rows) = self.run_recorded(&op, f)?;
+        let mut undo_step = None;
         if !op.is_undoable() {
             self.clear_undo();
         } else if !changes.is_empty() {
             self.state.undo.redo.clear();
-            self.state.undo.push_undo(UndoEntry {
+            undo_step = Some(self.state.undo.push_undo(UndoEntry {
                 op: op.clone(),
                 changes: changes.clone(),
                 rows,
-            });
+                step: 0,
+            }));
         }
         if changes.study_queues {
             self.clear_study_queues();
@@ -98,6 +124,7 @@ impl Collection {
             output,
             changes,
             op,
+            undo_step,
         })
     }
 
@@ -115,19 +142,53 @@ impl Collection {
             .map(|(output, _, _)| output)
     }
 
-    /// Reverts the last op. Returns the changes (for invalidation) and the reverted op.
-    pub fn undo(&mut self) -> Result<OpOutput<()>> {
-        self.undo_refusing(None)
+    /// `transact` for a write the user doesn't think of as a change (UI memory such as the Add
+    /// window's pins): no undo entry, and both stacks stay as they are, but the changes are
+    /// reported so other windows refresh. Only for rows no undoable op writes: undoing such an op
+    /// would put its own image of the row back.
+    pub(crate) fn transact_keeping_undo<T>(
+        &mut self,
+        op: Op,
+        f: impl FnOnce(&mut Collection) -> Result<T>,
+    ) -> Result<OpOutput<T>> {
+        if self.state.undo.marks.is_some() {
+            return self.transact_nested(op, f);
+        }
+        let (output, changes, _) = self.run_recorded(&op, f)?;
+        if changes.study_queues {
+            self.clear_study_queues();
+        }
+        Ok(OpOutput {
+            output,
+            changes,
+            op,
+            undo_step: None,
+        })
     }
 
-    /// [`Collection::undo`], except that when the entry to revert is `refuse` nothing is changed
-    /// and `Conflict` ([`REFUSED`]) is returned. The check and the undo share one `&mut self`
-    /// call (so one collection lock): no write can land between them (UNDO-MENU r2).
-    pub fn undo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>> {
+    /// Reverts the last op. Returns the changes (for invalidation) and the reverted op.
+    pub fn undo(&mut self) -> Result<OpOutput<()>> {
+        self.undo_refusing(None, None)
+    }
+
+    /// [`Collection::undo`], except that nothing is changed and `Conflict` is returned when the
+    /// entry to revert is `refuse` ([`REFUSED`]), or when `only_step` is given and is not the
+    /// number of that entry ([`NOT_LATEST`]; also when there is nothing to undo). Both apply;
+    /// `refuse` is checked first. The checks and the undo share one `&mut self` call (so one
+    /// collection lock): no write can land between them (UNDO-MENU r2, UNDO-STEP).
+    pub fn undo_refusing(
+        &mut self,
+        refuse: Option<&Op>,
+        only_step: Option<u32>,
+    ) -> Result<OpOutput<()>> {
         if let (Some(refuse), Some(top)) = (refuse, self.state.undo.undo.back())
             && &top.op == refuse
         {
             return Err(refused());
+        }
+        if only_step.is_some() && only_step != self.state.undo.undo.back().map(|e| e.step) {
+            return Err(AppError::conflict(NOT_LATEST)
+                .with_details(serde_json::json!({ "reason": NOT_LATEST_REASON })));
         }
         let entry = self
             .state
@@ -142,15 +203,16 @@ impl Collection {
             output: (),
             changes,
             op,
+            undo_step: None,
         })
     }
 
-    /// Re-applies the last undone op.
+    /// Re-applies the last undone op; its entry gets a new number.
     pub fn redo(&mut self) -> Result<OpOutput<()>> {
         self.redo_refusing(None)
     }
 
-    /// [`Collection::redo`] with the same refuse check as [`Collection::undo_refusing`].
+    /// [`Collection::redo`] with the same `refuse` check as [`Collection::undo_refusing`].
     pub fn redo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>> {
         if let (Some(refuse), Some(top)) = (refuse, self.state.undo.redo.last())
             && &top.op == refuse
@@ -165,11 +227,12 @@ impl Collection {
             .ok_or_else(|| AppError::invalid_input("nothing to redo"))?;
         let changes = self.replay(&entry, false)?;
         let op = entry.op.clone();
-        self.state.undo.push_undo(entry);
+        let undo_step = Some(self.state.undo.push_undo(entry));
         Ok(OpOutput {
             output: (),
             changes,
             op,
+            undo_step,
         })
     }
 
@@ -240,6 +303,7 @@ impl Collection {
             output,
             changes,
             op,
+            undo_step: None,
         })
     }
 

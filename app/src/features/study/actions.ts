@@ -6,7 +6,6 @@
  */
 import type { CardId, Flag, MenuAction, NoteId, Op } from "../../ipc/bindings";
 import { commands } from "../../ipc/bindings";
-import { canUndo } from "../../ipc/undo-offer";
 import { actionShortcut, MENU_ACTIONS } from "../../platform/catalogue";
 import { matchesShortcut } from "../../platform/shortcuts";
 import type { Platform } from "../../design/theme";
@@ -131,15 +130,15 @@ export interface ActionOutcome {
   message: string;
   /** The queue changed (the reviewer reloads). */
   reload: boolean;
-  /** Offer Undo in the toast: the action has an undo entry of its own. */
-  undoable: boolean;
+  /** The action's own undo entry, for the toast's Undo; null offers none. */
+  undoStep: number | null;
 }
 
 type Res<T> = { status: "ok"; data: T } | { status: "error"; error: { message: string } };
 
 async function ok<T>(r: Promise<Res<T>>): Promise<T> {
   const res = await r;
-  if (res.status === "error") throw new Error(res.error.message);
+  if (res.status === "error") throw new Error(res.error.message, { cause: res.error });
   return res.data;
 }
 
@@ -177,26 +176,26 @@ export async function runCardAction(
     return {
       message: next === "none" ? s.flagCleared : s.flagged(STUDY_STRINGS.flags[next]),
       reload: true,
-      undoable: canUndo(done),
+      undoStep: done.undoStep,
     };
   }
   switch (action) {
     case "buryCard": {
       const done = await write(api.schedulerBuryOrSuspend([target.cardId], "buryUser"));
-      return { message: s.buriedCard, reload: true, undoable: canUndo(done) };
+      return { message: s.buriedCard, reload: true, undoStep: done.undoStep };
     }
     case "buryNote": {
       const done = await write(api.schedulerBuryNotes([target.noteId]));
-      return { message: s.buriedNote, reload: true, undoable: canUndo(done) };
+      return { message: s.buriedNote, reload: true, undoStep: done.undoStep };
     }
     case "suspendCard": {
       const done = await write(api.schedulerBuryOrSuspend([target.cardId], "suspend"));
-      return { message: s.suspendedCard, reload: true, undoable: canUndo(done) };
+      return { message: s.suspendedCard, reload: true, undoStep: done.undoStep };
     }
     case "suspendNote": {
       const ids = await ok(api.notesCardIds(target.noteId));
       const done = await write(api.schedulerBuryOrSuspend(ids, "suspend"));
-      return { message: s.suspendedNote, reload: true, undoable: canUndo(done) };
+      return { message: s.suspendedNote, reload: true, undoStep: done.undoStep };
     }
     case "toggleMark": {
       // Like the reference reviewer (reviewer.py:1106-1121): read has_tag, then add or remove the
@@ -208,29 +207,32 @@ export async function runCardAction(
           ? api.browserRemoveTags([target.noteId], MARKED_TAG)
           : api.browserAddTags([target.noteId], MARKED_TAG),
       );
-      return { message: wasMarked ? s.unmarked : s.marked, reload: false, undoable: canUndo(done) };
+      return { message: wasMarked ? s.unmarked : s.marked, reload: false, undoStep: done.undoStep };
     }
     case "deleteNote": {
       const done = await write(api.notesRemove([target.noteId]));
-      return { message: s.deletedNote, reload: true, undoable: canUndo(done) };
+      return { message: s.deletedNote, reload: true, undoStep: done.undoStep };
     }
     default:
       return null;
   }
 }
 
-/** Undo or redo the last collection change. */
+/** Undo or redo the last collection change; `onlyStep` undoes that entry or nothing. */
 export async function runUndo(
   api: ReviewerActionsApi,
   which: "undo" | "redo",
+  onlyStep: number | null = null,
 ): Promise<ActionOutcome & { answer: boolean }> {
-  const out = await ok(which === "undo" ? api.collectionUndo(null) : api.collectionRedo(null));
+  const out = await ok(
+    which === "undo" ? api.collectionUndo(null, onlyStep) : api.collectionRedo(null),
+  );
   const label = opLabel(out.op);
   return {
     message:
       which === "undo" ? STUDY_STRINGS.actions.undid(label) : STUDY_STRINGS.actions.redid(label),
     reload: true,
-    undoable: false,
+    undoStep: null,
     /** The change undone or redone was an answer (the session bar counts it again or not). */
     answer: out.op === "answerCard",
   };

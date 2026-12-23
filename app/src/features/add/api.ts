@@ -513,7 +513,9 @@ export function useAddNote(api: AddApi) {
     if (base.state !== "ok") return;
     const all = { ...base.data.stickyMemory, ...stickyMemory.current, [String(id)]: pins };
     stickyMemory.current = all;
-    void api.configSetJson(STICKY_KEY, all as unknown as Value);
+    // Not undoable: Undo after an add is for the note. A failed save is dropped: the pins stay in
+    // this window, and the next save writes them all.
+    void api.configSetJson(STICKY_KEY, all as unknown as Value, false).catch(() => undefined);
   };
   /** Pins and values survive restarts (A-Q25): written to config whenever they can change. */
   const remember = (d: Draft) => {

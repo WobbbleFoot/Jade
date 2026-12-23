@@ -10,7 +10,7 @@
   "onboarding.choose.sampleHint": "Two small decks: world capitals, and a short guide to the shortcuts.",
   "onboarding.choose.title": "How would you like to start?",
   "onboarding.creating": "Creating the sample decks…",
-  "onboarding.error.retry": "Try again",
+  "onboarding.error.retry": "Try Again",
   "onboarding.error.title": "The sample deck could not be created",
   "onboarding.next": "Next",
   "onboarding.progress": "Step {n} of {total}",

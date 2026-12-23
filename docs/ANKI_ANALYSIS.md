@@ -889,7 +889,7 @@ Header lines like `#separator:Tab`, `#html:true`, `#notetype column:1`, `#deck c
 
 ## 21. Undo, integrity checks and backups
 
-- **Undo** is operation-based: every user-level op (answer card, edit note, delete, bulk change) records reversible row changes; Undo/Redo apply them and emit "what changed" so the UI refreshes only affected views. Answering a card is undoable even mid-session; the queue state is restored too.
+- **Undo** is operation-based: every user-level op (answer card, edit note, delete, bulk change) records reversible row changes; Undo/Redo apply them and emit "what changed" so the UI refreshes only affected views. Answering a card is undoable even mid-session; the queue state is restored too. Each step has a number from a counter (`rslib/src/undo/mod.rs:43,199`; a redone step gets a new one); Jade's toasts use it to undo only their own op. Config writes are not undoable unless the caller asks (`rslib/src/config/mod.rs:85-95`). **Deviation (UNDO-STEP):** Anki's non-undoable config write clears both stacks (`begin_step(None)`); Jade's leaves them.
 - **Check Database**: fixes invalid properties (e.g. bad due values, missing decks/note types, duplicate ordinals, cards with no note), rebuilds the tag list, reports what changed.
 - **Check Database details** (Anki 26.09.4, `tools/parity/anki-ref/rslib/src/`; owner answer A-DBCHECK):
   - **`nextPos`**: set silently on every run, `0` without new cards, never reported (§3.5 `nextPos`).

@@ -1,5 +1,4 @@
 /** Every label of the image-occlusion editor (P12.03b). English only until i18n lands (P15.05). */
-import { currentLocale } from "../../../i18n";
 import { t } from "../../../i18n/ns/occlusion";
 export const OCC_STRINGS = {
   title: t("occlusion.title"),
@@ -19,7 +18,7 @@ export const OCC_STRINGS = {
     text: t("occlusion.kind.text"),
   },
   defaultText: t("occlusion.defaultText"),
-  add: (kind: string) => t("occlusion.add", { kind: kind.toLocaleLowerCase(currentLocale()) }),
+  add: (kind: string) => t("occlusion.add", { kind }),
   undo: t("occlusion.undo"),
   redo: t("occlusion.redo"),
   group: t("occlusion.group"),
