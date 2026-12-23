@@ -1,6 +1,7 @@
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import type { CheckDatabaseOutput } from "../../ipc/bindings";
+import type { AppError, CheckDatabaseOutput } from "../../ipc/bindings";
+import { defaultReveal, type Reveal } from "../profiles/api";
 import { defaultApi, type MaintenanceApi } from "./api";
 import { JobBody, useAutoStart } from "./job";
 import { ListBox, Panel } from "./shared";
@@ -16,9 +17,11 @@ const S = STRINGS.checkDatabase;
  */
 export function CheckDatabasePanel({
   api = defaultApi,
+  reveal = defaultReveal,
   autoStart = false,
 }: {
   api?: MaintenanceApi;
+  reveal?: Reveal;
   /** Run when the tool opens (the menu action does; the tab opened by hand waits for Start). */
   autoStart?: boolean;
 }) {
@@ -48,14 +51,35 @@ export function CheckDatabasePanel({
         phase={(label) => phaseMessage(label ?? "dbcheck.progress.integrity")}
         onCancel={() => void cancel()}
         onRetry={run}
+        errorBody={refusal}
         cancelled={{ title: S.cancelledTitle, body: S.cancelledBody }}
       />
-      {job.state === "ok" && <Report output={job.data} />}
+      {job.state === "ok" && <Report output={job.data} reveal={reveal} />}
     </Panel>
   );
 }
 
-function Report({ output }: { output: CheckDatabaseOutput }) {
+/** The check was refused because nothing to go back to could be written: says why. */
+function refusal({ details }: AppError): string | undefined {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
+  if (details["reason"] !== "noCopy") return undefined;
+  const cause = details["cause"];
+  return cause === "diskFull" || cause === "notWritable" ? S.noCopy[cause] : S.noCopy.other;
+}
+
+/** Where the raw copy is that took a normal backup's place. */
+function RawCopy({ path, text, reveal }: { path: string; text: string; reveal: Reveal }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <p className="min-w-0 flex-1 basis-60 text-ui text-label-2">{text}</p>
+      <Button size="sm" variant="plain" onClick={() => void reveal(path).catch(() => undefined)}>
+        {S.showCopy}
+      </Button>
+    </div>
+  );
+}
+
+function Report({ output, reveal }: { output: CheckDatabaseOutput; reveal: Reveal }) {
   const total = output.problems.reduce((sum, [, n]) => sum + n, 0);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" aria-live="polite">
@@ -63,6 +87,13 @@ function Report({ output }: { output: CheckDatabaseOutput }) {
         <p role="alert" className="rounded-md bg-danger-fill/10 p-3 text-ui text-danger-text">
           {S.integrityFailed}
         </p>
+      )}
+      {output.rawCopyPath !== null && (
+        <RawCopy
+          path={output.rawCopyPath}
+          text={output.integrityOk ? S.rawCopy : S.rawCopyDamaged}
+          reveal={reveal}
+        />
       )}
       {output.problems.length === 0 ? (
         output.integrityOk && <EmptyState size="inline" title={S.okTitle} description={S.okBody} />
