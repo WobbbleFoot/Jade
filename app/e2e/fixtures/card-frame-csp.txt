@@ -1,0 +1,1 @@
+default-src 'none'; img-src jade-media: data: blob:; media-src jade-media: blob:; font-src jade-media: data:; style-src 'unsafe-inline' jade-media:; script-src 'unsafe-inline' 'unsafe-eval' jade-card: jade-media:; connect-src 'none'; webrtc 'block'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts

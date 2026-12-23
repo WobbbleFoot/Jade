@@ -133,6 +133,8 @@ pub(crate) enum ImportFixKind {
     NegativeValueClamped,
     /// An Easy Days list without 7 entries reset to all 100%.
     EasyDaysReset,
+    /// A preset option holding NaN or an infinity reset to its default (a list counts as one).
+    PresetValueReset,
     /// A deck name with empty `::` parts or extra spaces cleaned up (A-Q20).
     DeckNameNormalized,
     /// A note's field count adjusted to its note type.

@@ -1,5 +1,6 @@
 // ADR-0006: the postMessage protocol is versioned and schema-validated on both sides.
 import {
+  MAX_FRAME_HEIGHT,
   parseFrameMessage,
   parseHostMessage,
   sanitizeCardColors,
@@ -206,6 +207,25 @@ describe("parseFrameMessage", () => {
     });
     for (const url of ["javascript:alert(1)", "file:///etc/passwd", "jade://x", "nonsense"])
       expect(parseFrameMessage({ v: 1, type: "link:open", url })).toBeNull();
+  });
+
+  // SEC-CARD-NET (audit F8): card JS can forge sizes; a huge one must not reach layout.
+  it("clamps forged frame heights and answer offsets to MAX_FRAME_HEIGHT", () => {
+    expect(MAX_FRAME_HEIGHT).toBe(1_000_000);
+    for (const type of ["resize", "drawn"] as const) {
+      const extra = type === "drawn" ? { seq: 1 } : {};
+      expect(
+        parseFrameMessage({ v: 1, type, ...extra, height: 1e300, answerTop: 1e300 }),
+      ).toMatchObject({ type, height: 1_000_000, answerTop: 1_000_000 });
+      expect(parseFrameMessage({ v: 1, type, ...extra, height: 10, answerTop: -5 })).toMatchObject({
+        height: 10,
+        answerTop: 0,
+      });
+      expect(
+        parseFrameMessage({ v: 1, type, ...extra, height: 640, answerTop: 320 }),
+      ).toMatchObject({ height: 640, answerTop: 320 });
+      expect(parseFrameMessage({ v: 1, type, ...extra, height: -1, answerTop: null })).toBeNull();
+    }
   });
 
   it("rejects forged or malformed messages", () => {

@@ -124,6 +124,8 @@ pub fn card_frame_csp_for(form: UrlForm) -> String {
         format!("style-src 'unsafe-inline' {media}"),
         format!("script-src 'unsafe-inline' 'unsafe-eval' {card} {media}"),
         "connect-src 'none'".to_owned(),
+        // SEC-CARD-NET (audit F1): connect-src doesn't cover WebRTC's ICE traffic.
+        "webrtc 'block'".to_owned(),
         "frame-src 'none'".to_owned(),
         "object-src 'none'".to_owned(),
         "form-action 'none'".to_owned(),
@@ -152,6 +154,8 @@ pub fn plugin_frame_csp_for(form: UrlForm) -> String {
         format!("img-src {plugin} data: blob:"),
         format!("font-src {plugin} data:"),
         "connect-src 'none'".to_owned(),
+        // SEC-CARD-NET (audit F1): connect-src doesn't cover WebRTC's ICE traffic.
+        "webrtc 'block'".to_owned(),
         "frame-src 'none'".to_owned(),
         "object-src 'none'".to_owned(),
         "form-action 'none'".to_owned(),
@@ -566,6 +570,31 @@ mod tests {
             assert_eq!(directive(&csp, "sandbox"), "sandbox allow-scripts");
             assert_eq!(directive(&csp, "object-src"), "object-src 'none'");
         }
+    }
+
+    /// SEC-CARD-NET (audit F1): `connect-src 'none'` does not cover WebRTC, so card and plugin
+    /// script could send data out through ICE (STUN/TURN). Both frame policies carry the CSP
+    /// `webrtc 'block'` directive exactly once, in both URL forms.
+    #[test]
+    fn frame_csps_block_webrtc() {
+        for form in BOTH {
+            for csp in [card_frame_csp_for(form), plugin_frame_csp_for(form)] {
+                assert_eq!(directive(&csp, "webrtc"), "webrtc 'block'", "{csp}");
+                let count = csp
+                    .split(';')
+                    .filter(|d| d.split_whitespace().next() == Some("webrtc"))
+                    .count();
+                assert_eq!(count, 1, "{csp}");
+            }
+        }
+    }
+
+    /// SEC-CARD-NET: the Playwright WebRTC probe (`app/e2e/card-frame.security.spec.ts`) serves its
+    /// frame with this fixture as the CSP, so the browser test measures the policy we ship.
+    #[test]
+    fn e2e_fixture_pins_the_card_frame_csp() {
+        let fixture = include_str!("../../../e2e/fixtures/card-frame-csp.txt");
+        assert_eq!(fixture.trim_end(), card_frame_csp_for(UrlForm::Scheme));
     }
 
     #[test]

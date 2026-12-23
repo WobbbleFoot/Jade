@@ -148,6 +148,10 @@ const isStr = (x: unknown, max = MAX_STRING): x is string =>
   typeof x === "string" && x.length <= max;
 const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const isIndex = (x: unknown): x is number => isNum(x) && Number.isInteger(x) && x >= 0;
+/** The tallest frame (CSS px) the host lays out; forged sizes are clamped to it (SEC-CARD-NET). */
+export const MAX_FRAME_HEIGHT = 1_000_000;
+const clampExtent = (n: number): number => Math.min(Math.max(n, 0), MAX_FRAME_HEIGHT);
+const clampTop = (n: number | null): number | null => (n === null ? null : clampExtent(n));
 const oneOf = <T extends string>(x: unknown, values: readonly T[]): x is T =>
   typeof x === "string" && (values as readonly string[]).includes(x);
 
@@ -259,14 +263,25 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
       return isNum(data.height) &&
         data.height >= 0 &&
         (data.answerTop === null || isNum(data.answerTop))
-        ? { v: 1, type: "resize", height: data.height, answerTop: data.answerTop }
+        ? {
+            v: 1,
+            type: "resize",
+            height: clampExtent(data.height),
+            answerTop: clampTop(data.answerTop),
+          }
         : null;
     case "drawn":
       return isIndex(data.seq) &&
         isNum(data.height) &&
         data.height >= 0 &&
         (data.answerTop === null || isNum(data.answerTop))
-        ? { v: 1, type: "drawn", seq: data.seq, height: data.height, answerTop: data.answerTop }
+        ? {
+            v: 1,
+            type: "drawn",
+            seq: data.seq,
+            height: clampExtent(data.height),
+            answerTop: clampTop(data.answerTop),
+          }
         : null;
     case "typeAnswer":
       return isStr(data.value, 10_000) && typeof data.submit === "boolean"

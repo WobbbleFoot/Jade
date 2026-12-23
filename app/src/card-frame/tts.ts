@@ -8,9 +8,14 @@
  *   voices  comma-separated preference list; the first installed voice whose name matches wins,
  *           otherwise any voice for the language (exact region first, then the base language).
  *   speed   rate multiplier (default 1.0), clamped to the Web Speech range 0.1–10.
+ * On Windows only local voices are used: the WebView2 arguments that block WebRTC send the webview's
+ * traffic to a dead proxy (`shell/webrtc.rs`), so an online voice (`localService: false`) can't
+ * speak. Whether WebView2 lists online voices at all is unverified (SEC-CARD-NET r3).
  * No synthesiser or no voice for the language: the item is skipped (the playlist continues) and
  * `onUnavailable` reports it once, so the UI can say so instead of failing silently.
  */
+
+import { detectPlatform, type Platform } from "../design/theme/system";
 
 export interface TtsRequest {
   text: string;
@@ -110,6 +115,8 @@ export interface WebSpeechOptions {
   synth?: SynthLike | null;
   /** Builds an utterance (tests inject a fake). */
   utterance?: (text: string) => SpeechSynthesisUtterance;
+  /** The host platform (tests pass one). */
+  platform?: Platform;
   /** Called when an item can't be spoken (no synthesiser or no voice for `lang`). */
   onUnavailable?: (req: TtsRequest) => void;
 }
@@ -117,6 +124,7 @@ export interface WebSpeechOptions {
 export function createWebSpeechTts(options: WebSpeechOptions = {}): TtsEngine {
   const synth = options.synth === undefined ? systemSynth() : options.synth;
   const makeUtterance = options.utterance ?? ((text: string) => new SpeechSynthesisUtterance(text));
+  const localOnly = (options.platform ?? detectPlatform()) === "win";
   let generation = 0;
 
   return {
@@ -161,7 +169,8 @@ export function createWebSpeechTts(options: WebSpeechOptions = {}): TtsEngine {
   ) {
     if (gen !== generation) return;
     const text = req.text.trim();
-    const voice = s ? pickVoice(s.getVoices(), req.lang, req.voices) : null;
+    const voices = (s?.getVoices() ?? []).filter((v) => !localOnly || v.localService !== false);
+    const voice = pickVoice(voices, req.lang, req.voices);
     if (!s || !voice) {
       options.onUnavailable?.(req);
       finish("unavailable");

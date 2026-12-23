@@ -112,6 +112,8 @@ pub fn mime_for(name: &str, head: &[u8]) -> &'static str {
         "woff2" => "font/woff2",
         "ttf" => "font/ttf",
         "otf" => "font/otf",
+        "ttc" => "font/collection",
+        "eot" => "application/vnd.ms-fontobject",
         "css" => "text/css; charset=utf-8",
         "js" | "mjs" => "text/javascript; charset=utf-8",
         "json" => "application/json",
@@ -137,6 +139,11 @@ fn sniff(head: &[u8]) -> &'static str {
         (b"fLaC", "audio/flac"),
         (b"wOFF", "font/woff"),
         (b"wOF2", "font/woff2"),
+        // TrueType (version 1.0 and Apple's `true`), OpenType CFF and font collections.
+        (b"\x00\x01\x00\x00", "font/ttf"),
+        (b"true", "font/ttf"),
+        (b"OTTO", "font/otf"),
+        (b"ttcf", "font/collection"),
         (b"\x1a\x45\xdf\xa3", "video/webm"),
     ];
     for (sig, mime) in SIGS {
@@ -178,7 +185,9 @@ pub fn refuse_other_hosts(form: UrlForm, req: &Request<Vec<u8>>) -> Option<Respo
     }
 }
 
-/// An empty response with `status` (and the headers every protocol response carries).
+/// An empty response with `status` (and the headers every protocol response carries). No CORS
+/// grant (SEC-CARD-NET, audit F1 amplifier 2): a response that should be readable cross-origin
+/// says so with [`allow_any_origin`].
 pub fn status(status: StatusCode) -> Response<Vec<u8>> {
     let mut res = Response::new(Vec::new());
     *res.status_mut() = status;
@@ -186,11 +195,17 @@ pub fn status(status: StatusCode) -> Response<Vec<u8>> {
         header::X_CONTENT_TYPE_OPTIONS,
         header::HeaderValue::from_static("nosniff"),
     );
+    res
+}
+
+/// Lets any origin read `res` with CORS. For what the opaque-origin frames must fetch in CORS
+/// mode: their module scripts, and the media `media.rs` `cors_readable` allows. Never audio
+/// or video, whose samples and frames a card could otherwise read back.
+pub fn allow_any_origin(res: &mut Response<Vec<u8>>) {
     res.headers_mut().insert(
         header::ACCESS_CONTROL_ALLOW_ORIGIN,
         header::HeaderValue::from_static("*"),
     );
-    res
 }
 
 #[cfg(test)]
@@ -278,5 +293,12 @@ mod tests {
         assert_eq!(mime_for("noext", b"\x89PNG\r\n\x1a\nxxxx"), "image/png");
         assert_eq!(mime_for("x.bin", b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
         assert_eq!(mime_for("x", b"MZ"), "application/octet-stream");
+        // SEC-CARD-NET r1: fonts by extension or by magic bytes.
+        assert_eq!(mime_for("a.ttc", b""), "font/collection");
+        assert_eq!(mime_for("a.eot", b""), "application/vnd.ms-fontobject");
+        assert_eq!(mime_for("f", b"\x00\x01\x00\x00\x00\x0e"), "font/ttf");
+        assert_eq!(mime_for("f", b"trueabcd"), "font/ttf");
+        assert_eq!(mime_for("f", b"OTTOabcd"), "font/otf");
+        assert_eq!(mime_for("f", b"ttcfabcd"), "font/collection");
     }
 }

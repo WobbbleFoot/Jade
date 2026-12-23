@@ -56,10 +56,13 @@ fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
 /// from any of them wins), the custom protocols and the top-frame-only command bootstrap
 /// (SEC-S01b, `shell/ipc_bootstrap.rs`). Generic over the runtime so a test can build the same
 /// composition on the mock runtime. Only the protocols of shipped features are registered
-/// (V1-HIDE-a: no `jade-plugin://` while plugins are off).
+/// (V1-HIDE-a: no `jade-plugin://` while plugins are off). WebRTC is turned off in every webview
+/// (SEC-CARD-NET, `shell/webrtc.rs`).
 pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     protocols::register_only(
-        builder.plugin(shell::navigation::guard()),
+        builder
+            .plugin(shell::navigation::guard())
+            .plugin(shell::webrtc::plugin()),
         &features::shipped().schemes(),
     )
     .invoke_system(shell::ipc_bootstrap::script())

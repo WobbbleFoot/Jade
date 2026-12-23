@@ -170,8 +170,11 @@ fn chrome<'a, R: Runtime, M: Manager<R>>(
             TRAFFIC_LIGHT_X,
             TRAFFIC_LIGHT_Y,
         ));
+    // SEC-CARD-NET: the same WebView2 arguments as the main window (`shell/webrtc.rs`).
     #[cfg(target_os = "windows")]
-    let builder = builder.transparent(true);
+    let builder = builder
+        .transparent(true)
+        .additional_browser_args(super::webrtc::WEBVIEW2_BROWSER_ARGS);
     // Before the page paints, the window shows this instead of white (WINDOW-BACKGROUND).
     #[cfg(not(target_os = "windows"))]
     let builder = builder.background_color(WINDOW_BACKGROUND);

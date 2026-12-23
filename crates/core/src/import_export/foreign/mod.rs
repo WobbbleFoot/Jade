@@ -144,6 +144,13 @@ impl ImportSet {
                 ));
             }
         };
+        // Both schemas can hold NaN or infinity, which our JSON preset rows can't (they would
+        // become unreadable, and with them every deck's counts).
+        let mut reset = 0u32;
+        for preset in &mut set.presets {
+            reset = reset.saturating_add(preset.inner.reset_non_finite()?);
+        }
+        set.add_fix(crate::import_export::ImportFixKind::PresetValueReset, reset);
         set.schema = ver as u8;
         set.crt = TimestampSecs(crt);
         set.notes = read_notes(db)?;

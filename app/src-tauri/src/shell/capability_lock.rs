@@ -232,6 +232,20 @@ pub(crate) mod tests {
         }
     }
 
+    /// SEC-CARD-NET (audit F5, least privilege): LaTeX generation runs external programs, so only
+    /// the windows that save notes may ask (generation follows an add or save, ANKI_ANALYSIS §14).
+    #[test]
+    fn latex_generation_only_in_the_windows_that_save_notes() {
+        for features in [crate::features::shipped(), Features::ALL_ON] {
+            for (w, cmds) in per_window_with(features) {
+                let saves_notes = ["main", "add", "browse"].contains(&w.as_str());
+                assert_eq!(cmds.contains("notes_generate_latex"), saves_notes, "{w}");
+            }
+        }
+        assert!(groups()["cmds-latex"].contains("notes_generate_latex"));
+        assert!(!groups()["cmds-notes"].contains("notes_generate_latex"));
+    }
+
     /// SYNC-ON-CLOSE-P: the main window destroys itself after its close sync (the JS side holds
     /// every close), so main holds `core:window:allow-destroy`. No other capability may: a
     /// secondary window has no close sync and needs no way around its own close request.

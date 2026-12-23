@@ -12,6 +12,7 @@
     "cmds-config-write",
     "cmds-render",
     "cmds-notes",
+    "cmds-latex",
     "cmds-editor-carriers"
   ]
 }
