@@ -205,3 +205,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `page.addInitScript` runs in the sandboxed card frame too: a deterministic way to hold the reveal fade at 60 ms (patch `Element.prototype.animate`: pause, set `currentTime`).
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
+- MATHJAX: in `card-frame/`, name an asset with `new URL("pkg/file.js", import.meta.url)`, not `?url`: a `?url` module lives in node_modules, so the `startup` chunk group would take it and tie the frame to the app's chunk.
+- A Playwright page that loads the card frame under a CSP needs the `local-network-access` permission in Chromium, or the frame never says `ready`.
