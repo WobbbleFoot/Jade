@@ -506,6 +506,32 @@ fn recompute_memory_states_cancels() {
     assert_eq!(stored(&col, card.id).data.memory_state(), None);
 }
 
+/// ANALYSIS §8.3 (FSRS-MEMORY): a missing `lrt` is filled in with the last answer that isn't cram
+/// (Anki time_of_last_review.sql), never with a preview made in a filtered deck since.
+#[test]
+fn recompute_takes_the_last_real_review_as_the_last_review_time() {
+    let mut col = col();
+    let card = add_card(&mut col, CardType::Review, CardQueue::Review);
+    add_history(&mut col, card.id);
+    let real = col.get_revlog_for_card(card.id).unwrap().last().unwrap().id;
+    let mut cram = RevlogEntry {
+        id: RevlogId((NOW - 60) * 1000),
+        card_id: card.id,
+        button_chosen: 3,
+        ease_factor: 0,
+        review_kind: RevlogReviewKind::Filtered,
+        ..RevlogEntry::default()
+    };
+    col.transact(Op::SkipUndo, |col| col.add_revlog_entry(&mut cram))
+        .unwrap();
+    col.recompute_memory_states(FsrsScope::Preset(DeckConfigId(1)), &JobContext::none())
+        .unwrap();
+    assert_eq!(
+        stored(&col, card.id).data.last_review_time,
+        Some(TimestampSecs(real.0 / 1000))
+    );
+}
+
 /// ANALYSIS §8.3 (FSRS-MEMORY): a preset with a wrong number of parameters, as a damaged package can
 /// bring, uses the defaults. Its cards can be studied, and the recompute reaches every card.
 #[test]

@@ -4,11 +4,12 @@ optimizer training-set size and simulator defaults, all computed by Anki 26.09.4
 Reuses the helpers in generate.py (same directory). Run with a UTC timezone so the local-midnight
 cutoff date is reproducible:
 
-    TZ=UTC ANKI_TEST_MODE=1 python3 -I tools/parity/generate_fsrs_history.py <out_dir> [memory|reschedule|reschedule_fuzz|workload|training]
+    TZ=UTC ANKI_TEST_MODE=1 python3 -I tools/parity/generate_fsrs_history.py <out_dir> [memory|derived|set_deck|reschedule|reschedule_fuzz|workload|training]
 
 Revlog rows are written relative to the collection's next rollover (`day_cutoff`):
 `id = (next_day_at - daysAgo * 86400 - offSecs) * 1000 + cardIndex`, so the Rust replay can
-rebuild the same rows with its own clock. Output: `fsrs_memory.json`, `fsrs_reschedule.json`,
+rebuild the same rows with its own clock. Output: `fsrs_memory.json`, `fsrs_derived.json`,
+`fsrs_set_deck.json`, `fsrs_reschedule.json`,
 `fsrs_reschedule_fuzz.json`, `fsrs_workload.json`, `fsrs_training.json`.
 
 Every kind is unfuzzed (ANKI_TEST_MODE) except `reschedule_fuzz`: main() runs it in a child
@@ -155,6 +156,29 @@ MEMORY = [
      {"type": 2, "ivl": 4, "factor": 2500},
      [learn(14, 3600, 4, 4, 0, 3000), review(10, 1, -600, 4, 2800), relearn(10, 5000, 3, 1, -600, 2800),
       review(8, 3, 3, 1, 2800)], None),
+    # FSRS-MEMORY (append-only). A shortened history whose first review was written under FSRS:
+    # its factor is the difficulty (100-1100), not an ease (memory_state.rs:552-555).
+    ("fsrs_start_difficulty_4_6", {"type": 2, "ivl": 25, "factor": 2500},
+     [review(30, 3, 10, 5, 500), review(15, 3, 25, 10, 510)], None),
+    ("fsrs_start_one_review", {"type": 2, "ivl": 10, "factor": 2500}, [review(30, 3, 10, 5, 322)], None),
+    ("fsrs_start_easiest", {"type": 2, "ivl": 25, "factor": 2500},
+     [review(30, 4, 10, 5, 100), review(15, 3, 25, 10, 120)], None),
+    ("fsrs_start_hardest", {"type": 2, "ivl": 25, "factor": 2500},
+     [review(30, 2, 10, 5, 1100), review(15, 3, 25, 10, 1090)], None),
+    ("sm2_start_just_above_fsrs_range", {"type": 2, "ivl": 25, "factor": 2500},
+     [review(30, 3, 10, 5, 1101), review(15, 3, 25, 10, 1300)], None),
+    ("fsrs_start_after_cutoff", {"type": 2, "ivl": 25, "factor": 2500},
+     [learn(40, 3600, 3, 2, 0, 480), review(30, 3, 10, 5, 455), review(15, 3, 25, 10, 460)], 35),
+    # One learning answer before the cutoff and nothing after it keeps its state; with any later
+    # row the learning start is dropped (params.rs:457-465).
+    ("cutoff_after_only_learning_answer", {"type": 2, "ivl": 8, "factor": 2500},
+     [learn(20, 3600, 4, 8, 0, 550)], 10),
+    ("cutoff_after_two_learning_answers", {"type": 1, "ivl": 0, "factor": 0},
+     [learn(20, 50000, 3, -600), learn(20, 49000, 3, -600, -600)], 10),
+    ("cutoff_after_learning_answer_then_cram", {"type": 2, "ivl": 8, "factor": 2500},
+     [learn(20, 3600, 4, 8, 0, 550), cram(5)], 10),
+    ("cutoff_after_learning_answer_then_manual", {"type": 2, "ivl": 8, "factor": 2500},
+     [learn(20, 3600, 4, 8, 0, 550), manual(5)], 10),
 ]
 
 
@@ -229,6 +253,145 @@ def scenario_memory(tmp):
         })
     ctx.close()
     return out
+
+
+# ---------------------------------------------------------------------------------------------
+# answering a card with no stored state or no stored last review time (FSRS-MEMORY)
+
+# (name, card state, revlog entries, cutoffDaysAgo or None, stored memory or None)
+STORED = {"stability": 20.0, "difficulty": 5.0}
+DERIVED = [
+    # The last review is the last graded answer that isn't cram (time_of_last_review.sql).
+    ("no_lrt", {"type": 2, "ivl": 21, "factor": 2500}, BASIC, None, STORED),
+    ("no_lrt_cram_after", {"type": 2, "ivl": 21, "factor": 2500}, BASIC + [cram(0, 80000)], None, STORED),
+    ("no_lrt_cram_after_no_state", {"type": 2, "ivl": 21, "factor": 2500}, BASIC + [cram(1)], None, None),
+    ("no_lrt_filtered_rescheduling_after", {"type": 2, "ivl": 21, "factor": 2500},
+     BASIC + [E(1, 3600, 3, 9, 4, 2500, 3)], None, STORED),
+    ("no_lrt_manual_after", {"type": 2, "ivl": 21, "factor": 2500}, BASIC + [manual(1)], None, STORED),
+    ("no_lrt_only_cram", {"type": 2, "ivl": 21, "factor": 2500}, [cram(1)], None, STORED),
+    # No usable history: a card with no interval is a first review, else its ease and interval
+    # give the state (memory_state.rs:409-430).
+    ("learning_all_before_cutoff", {"type": 1, "ivl": 0, "factor": 0, "left": 1},
+     [learn(20, 50000, 3, -600), learn(20, 49000, 3, -600, -600)], 10, None),
+    ("learning_no_revlog", {"type": 1, "ivl": 0, "factor": 0, "left": 1}, [], None, None),
+    ("relearning_all_before_cutoff", {"type": 3, "ivl": 6, "factor": 2100, "left": 1}, BASIC, 1, None),
+    ("review_all_before_cutoff", {"type": 2, "ivl": 21, "factor": 2300}, BASIC, 1, None),
+    ("one_learning_answer_before_cutoff", {"type": 2, "ivl": 8, "factor": 2500},
+     [learn(20, 3600, 4, 8, 0, 550)], 10, None),
+    ("fsrs_era_start", {"type": 2, "ivl": 25, "factor": 2500},
+     [review(30, 3, 10, 5, 500), review(15, 3, 25, 10, 510)], None, None),
+]
+
+
+def scenario_derived(tmp):
+    ctx, cfg = new_ctx(tmp, "derived", len(DERIVED))
+    col = ctx.col
+    nda = col.sched.day_cutoff
+    now = int(time.time())
+    out = []
+    for idx, (name, st, entries, cutoff, stored) in enumerate(DERIVED):
+        cid = ctx.cid(f"guid{idx + 1:04d}")
+        craft_card(col, cid, st, now)
+        if stored:
+            c = col.get_card(cid)
+            c.memory_state = FSRSMemoryState(**stored)
+            col.update_card(c, skip_undo_entry=True)
+        insert_revlog(col, cid, idx, entries, nda)
+        cfg_now = col.decks.get_config(col.decks.get(1)["conf"])
+        cfg_now["ignoreRevlogsBeforeDate"] = cutoff_date(nda, cutoff) if cutoff is not None else ""
+        col.decks.update_config(cfg_now)
+        states = col._backend.get_scheduling_states(cid)
+        memory = {}
+        for button in ("again", "hard", "good", "easy"):
+            normal = getattr(states, button).normal
+            state = getattr(normal, normal.WhichOneof("kind"))
+            m = (state.learning if normal.WhichOneof("kind") == "relearning" else state).memory_state
+            memory[button] = {"stability": m.stability, "difficulty": m.difficulty}
+        out.append({"name": name,
+                    "input": {"card": st, "entries": entries, "cutoffDaysAgo": cutoff, "stored": stored,
+                              "idx": idx, "fsrsParams": g.FSRS_PARAMS},
+                    "output": {"memory": memory}})
+    ctx.close()
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# moving cards to another deck (card/mod.rs:370-424, FSRS-MEMORY)
+
+OTHER_PARAMS = [round(w * k, 4) for w, k in zip(g.FSRS_PARAMS, [1.4, 1.2, 1.3, 0.9, 0.95, 1.1, 1.05] + [1.0] * 14)]
+OTHER_PARAMS[20] = 0.2
+STALE = {"s": 99.0, "d": 9.0, "dr": 0.8, "decay": 0.3}
+# (name, card state, revlog entries). Every card starts with the STALE values stored.
+MOVED = [
+    ("learning_last_step", {"type": 1, "ivl": 0, "left": 1}, [learn(0, 50000, 3, -600)]),
+    ("learning_first_step", {"type": 1, "ivl": 0, "left": 2}, [learn(0, 50000, 1, -60)]),
+    ("learning_left_with_today", {"type": 1, "ivl": 0, "left": 2002}, [learn(0, 50000, 1, -60)]),
+    ("learning_last_step_with_today", {"type": 1, "ivl": 0, "left": 1001}, [learn(0, 50000, 3, -600)]),
+    ("learning_more_left_than_steps", {"type": 1, "ivl": 0, "left": 5}, [learn(0, 50000, 1, -60)]),
+    ("relearning", {"type": 3, "ivl": 6, "factor": 2300, "left": 1}, BASIC + [review(0, 1, -600, 21, 700)]),
+    ("review", {"type": 2, "ivl": 21, "factor": 2500, "left": 1}, BASIC),
+    ("review_no_revlog", {"type": 2, "ivl": 21, "factor": 2500}, []),
+    ("review_only_manual", {"type": 2, "ivl": 15, "factor": 2200}, [manual(9)]),
+    ("new_with_history", {"type": 0, "ivl": 0}, BASIC + [reset(2)]),
+    ("review_in_filtered_deck", {"type": 2, "ivl": 21, "factor": 2500, "filtered": True}, BASIC),
+]
+# (name, target preset changes or None for the same preset). Source: steps 1m 10m, relearning 10m.
+TARGETS = [
+    ("same_preset", None),
+    ("longer_steps_other_params", {"new__delays": [1.0, 10.0, 1440.0], "lapse__delays": [10.0, 30.0],
+                                   "fsrsParams6": OTHER_PARAMS, "desiredRetention": 0.85}),
+    ("shorter_steps", {"new__delays": [15.0], "lapse__delays": []}),
+    ("other_steps", {"new__delays": [5.0, 6.0, 20.0, 30.0], "lapse__delays": [1.0, 2.0]}),
+]
+
+
+def scenario_set_deck(tmp, name, changes, fsrs=True):
+    ctx, cfg = new_ctx(tmp, f"move_{name}_{fsrs}", len(MOVED), new__delays=[1.0, 10.0], lapse__delays=[10.0])
+    col = ctx.col
+    target = ctx.deck("Target")
+    if changes is None:
+        d = col.decks.get(target)
+        d["conf"] = col.decks.get(1)["conf"]
+        col.decks.save(d)
+    else:
+        g.preset(ctx, "Target", "target", **{"fsrsParams6": g.FSRS_PARAMS, "desiredRetention": 0.9, **changes})
+    nda = col.sched.day_cutoff
+    now = int(time.time())
+    cids = []
+    for idx, (_, st, entries) in enumerate(MOVED):
+        cid = ctx.cid(f"guid{idx + 1:04d}")
+        craft_card(col, cid, st, now)
+        insert_revlog(col, cid, idx, entries, nda)
+        cids.append(cid)
+    for cid, (_, st, _entries) in zip(cids, MOVED):
+        if st.get("filtered"):
+            did = col.decks.new_filtered("Filtered")
+            deck = col.decks.get(did)
+            deck["terms"] = [[f"cid:{cid}", 100, 0]]
+            deck["resched"] = True
+            col.decks.save(deck)
+            col.sched.rebuild_filtered_deck(did)
+    if not fsrs:
+        col.set_config("fsrs", False)
+    for cid in cids:
+        col.db.execute("update cards set data=? where id=?", json.dumps(STALE), cid)
+    moved = col.set_deck(cids, target).count
+    after = []
+    for cid in cids:
+        did, odid, left, queue, data = col.db.first("select did, odid, left, queue, data from cards where id=?", cid)
+        data = json.loads(data or "{}")
+        after.append({"inTarget": did == target, "odid": odid, "left": left, "queue": queue,
+                      **{k: data.get(k) for k in ("s", "d", "dr", "decay")}})
+    ctx.close()
+    preset = {"learnSteps": [1.0, 10.0], "relearnSteps": [10.0], "fsrsParams": g.FSRS_PARAMS, "retention": 0.9}
+    if changes:
+        preset = {"learnSteps": changes["new__delays"], "relearnSteps": changes["lapse__delays"],
+                  "fsrsParams": changes.get("fsrsParams6", g.FSRS_PARAMS),
+                  "retention": changes.get("desiredRetention", 0.9)}
+    return {"name": name if fsrs else f"{name}_fsrs_off",
+            "input": {"fsrs": fsrs, "samePreset": changes is None, "target": preset, "stale": STALE,
+                      "cards": [{"name": n, "card": st, "entries": e} for n, st, e in MOVED]},
+            "output": {"moved": moved, "after": after}}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -502,6 +665,12 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         if not only or "memory" in only:
             write(out_dir, "fsrs_memory", {"scenarios": scenario_memory(tmp)})
+        if not only or "derived" in only:
+            write(out_dir, "fsrs_derived", {"scenarios": scenario_derived(tmp)})
+        if not only or "set_deck" in only:
+            write(out_dir, "fsrs_set_deck", {"scenarios": [
+                *(scenario_set_deck(tmp, name, changes) for name, changes in TARGETS),
+                scenario_set_deck(tmp, *TARGETS[1], fsrs=False)]})
         if not only or "reschedule" in only:
             write(out_dir, "fsrs_reschedule", {"scenarios": [
                 scenario_reschedule(tmp, "retention_0_8", {"desired_retention": 0.8}, 0.8),

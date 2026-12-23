@@ -22,7 +22,7 @@ use std::collections::hash_map::Entry;
 
 use model::Fsrs;
 
-use crate::cards::{Card, CardType, FsrsMemoryState};
+use crate::cards::{Card, FsrsMemoryState};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
@@ -31,10 +31,7 @@ use crate::error::Result;
 use crate::ids::{CardId, DeckConfigId};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
-use crate::revlog::RevlogReviewKind;
-use crate::scheduler::answering::round_to_places;
 use crate::search::SearchOrder;
-use crate::time::TimestampSecs;
 
 /// Progress labels of the FSRS jobs: i18n keys the options UI resolves
 /// (`app/src/features/options/fsrsStrings.ts` PROGRESS_KEYS, after the `progress.` prefix).
@@ -84,9 +81,9 @@ impl Collection {
         }
     }
 
-    /// Anki `update_memory_state`: with FSRS on, every card in scope gets its state from its
-    /// history (SM-2 fallback; new cards none), plus `decay` and a missing `lrt`; with FSRS
-    /// off, states are cleared. Returns the number of cards written.
+    /// Anki `update_memory_state`: with FSRS on, every card in scope gets what
+    /// [`Self::refresh_fsrs_data`] says; with FSRS off, its FSRS data is cleared (Anki
+    /// rslib/src/card/mod.rs:194-198). Returns the number of cards written.
     fn recompute_memory_states_inner(
         &mut self,
         scope: &FsrsScope,
@@ -117,47 +114,10 @@ impl Collection {
                         e.insert((config, fsrs))
                     }
                 };
-                // Anki's update path leaves new cards stateless, even with revlog history
-                // (e.g. a forgotten card; parity-checked against 26.09.4).
-                let state = if card.ctype == CardType::New {
-                    None
-                } else {
-                    self.compute_memory_state(&card, &config.inner, fsrs)?
-                };
-                // Anki `update_memory_state_for_itemless_cards` (rslib scheduler/fsrs/
-                // memory_state.rs:284-300, closure :166-176): a non-new card whose revlog
-                // yields no FSRS item (e.g. Manual-only) keeps no state but gets `dr` and
-                // `decay`; a card with no revlog rows is never touched.
-                let itemless = state.is_none()
-                    && card.ctype != CardType::New
-                    && !self.get_revlog_for_card(card.id)?.is_empty();
-                if state.is_none() && card.ctype != CardType::New && !itemless {
-                    continue;
-                }
-                card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
-                card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
-                // Anki stores `dr` and `decay` together (rslib/src/scheduler/fsrs/
-                // memory_state.rs:139-154, :396-402), rounded as written
-                // (rslib/src/storage/card/data.rs:93-112) so an unchanged card isn't rewritten.
-                let stores_dr = state.is_some() || itemless;
-                card.data.fsrs_desired_retention = if stores_dr {
-                    Some(round_to_places(
-                        self.card_desired_retention(&card, &config.inner)?,
-                        2,
-                    ))
-                } else {
-                    None
-                };
-                card.data.fsrs_decay = stores_dr.then(|| round_to_places(fsrs.decay(), 3));
-                if state.is_some() && card.data.last_review_time.is_none() {
-                    card.data.last_review_time = self.last_answer_time(&card)?;
-                }
+                let retention = self.card_desired_retention(&card, &config.inner)?;
+                self.refresh_fsrs_data(&mut card, &config.inner, fsrs, retention)?;
             } else {
-                card.data.fsrs_stability = None;
-                card.data.fsrs_difficulty = None;
-                // Anki `clear_fsrs_data` (rslib/src/card/mod.rs:194-198).
-                card.data.fsrs_desired_retention = None;
-                card.data.fsrs_decay = None;
+                card.data.clear_fsrs();
             }
             if card.data != before {
                 self.update_card(&card)?;
@@ -166,22 +126,6 @@ impl Collection {
         }
         job.report(progress_label::RECOMPUTING, total, Some(total));
         Ok(written)
-    }
-
-    /// Time of the card's latest graded answer (not Manual/Rescheduled).
-    fn last_answer_time(&self, card: &Card) -> Result<Option<TimestampSecs>> {
-        Ok(self
-            .get_revlog_for_card(card.id)?
-            .iter()
-            .filter(|e| {
-                (1..=4).contains(&e.button_chosen)
-                    && !matches!(
-                        e.review_kind,
-                        RevlogReviewKind::Manual | RevlogReviewKind::Rescheduled
-                    )
-            })
-            .map(|e| TimestampSecs(e.id.0 / 1000))
-            .max())
     }
 }
 

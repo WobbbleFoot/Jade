@@ -23,9 +23,11 @@ use crate::progress::JobContext;
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
 use crate::scheduler::filtered::FilteredDeckForUpdate;
 use crate::scheduler::fuzz::FuzzMode;
+use crate::scheduler::states::{CardState, NormalState};
 use crate::time::{FixedClock, TimestampSecs};
 
 const MEMORY: &str = include_str!("testdata/fsrs_memory.json");
+const DERIVED: &str = include_str!("testdata/fsrs_derived.json");
 const RESCHEDULE: &str = include_str!("testdata/fsrs_reschedule.json");
 const RESCHEDULE_FUZZ: &str = include_str!("testdata/fsrs_reschedule_fuzz.json");
 const TRAINING: &str = include_str!("testdata/fsrs_training.json");
@@ -235,7 +237,7 @@ fn preset_fsrs(col: &mut Collection, params: &Value) {
 fn memory_states_match_anki() {
     let doc = fixture(MEMORY);
     let scenarios = doc["scenarios"].as_array().unwrap();
-    assert!(scenarios.len() >= 30);
+    assert_eq!(scenarios.len(), 44);
     // New-type cards: the API computes a state from history, the update path (recompute) does not.
     let mut failures = Vec::new();
     for sc in scenarios {
@@ -278,6 +280,63 @@ fn memory_states_match_anki() {
                 }
             }
             (a, e) => failures.push(format!("{name}: {a:?} vs {e}")),
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): a card with no stored state or no stored last review time is
+/// answered from the state and the elapsed days Anki derives: cram isn't a review
+/// (time_of_last_review.sql), and a card with no usable history and no interval is a first
+/// review (memory_state.rs:409-430).
+#[test]
+fn derived_states_match_anki() {
+    let doc = fixture(DERIVED);
+    let mut failures = Vec::new();
+    for sc in doc["scenarios"].as_array().unwrap() {
+        let name = sc["name"].as_str().unwrap();
+        let input = &sc["input"];
+        let mut col = collection();
+        preset_fsrs(&mut col, &input["fsrsParams"]);
+        if let Some(k) = input["cutoffDaysAgo"].as_i64() {
+            let date = cutoff_date(&col, k);
+            edit_preset(&mut col, |c| c.ignore_revlogs_before_date = date);
+        }
+        let idx = usize::try_from(int(input, "idx")).unwrap();
+        let id = add_cards(&mut col, idx + 1)[idx];
+        craft(&mut col, id, &input["card"]);
+        insert_entries(&mut col, id, idx, &input["entries"]);
+        if let Some(stored) = input["stored"].as_object() {
+            let mut card = col.get_card(id).unwrap().unwrap();
+            card.data.fsrs_stability = stored["stability"].as_f64().map(|v| v as f32);
+            card.data.fsrs_difficulty = stored["difficulty"].as_f64().map(|v| v as f32);
+            col.transact(Op::SkipUndo, |col| col.update_card(&card))
+                .unwrap();
+        }
+        let states = col.get_scheduling_states(id).unwrap();
+        for (button, state) in [
+            ("again", states.again),
+            ("hard", states.hard),
+            ("good", states.good),
+            ("easy", states.easy),
+        ] {
+            let memory = match state {
+                CardState::Normal(NormalState::Learning(s)) => s.memory_state,
+                CardState::Normal(NormalState::Review(s)) => s.memory_state,
+                CardState::Normal(NormalState::Relearning(s)) => s.learning.memory_state,
+                other => panic!("{name}: {other:?}"),
+            }
+            .unwrap();
+            let expected = &sc["output"]["memory"][button];
+            let (s, d) = (
+                expected["stability"].as_f64().unwrap() as f32,
+                expected["difficulty"].as_f64().unwrap() as f32,
+            );
+            if (memory.stability - s).abs() > 1e-3 * s.max(1.0)
+                || (memory.difficulty - d).abs() > 1e-3
+            {
+                failures.push(format!("{name} {button}: {memory:?} vs Anki ({s}, {d})"));
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));

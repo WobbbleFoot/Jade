@@ -9,6 +9,7 @@ use crate::collection::Collection;
 use crate::deckconfig::DeckConfigInner;
 use crate::error::{AppError, Result};
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::scheduler::answering::round_to_places;
 use crate::time::TimestampSecs;
 
 /// A card's usable history as FSRS items, and whether it reaches back to the card's first learning
@@ -107,8 +108,10 @@ pub(crate) fn reviews_for_fsrs(
             return None;
         }
     }
+    // A lone learning answer with nothing after it still gives the state (Anki params.rs:457-465).
     if let Some(index) = first_of_last_learn
         && entries[index].id.0 < ignore_before_ms
+        && (training || index + 1 < entries.len())
     {
         if training {
             return None;
@@ -218,7 +221,12 @@ pub(crate) fn single_card_revlog_to_item(
     let Some((ease, interval)) = first_review else {
         return Ok(None);
     };
-    let starting_state = fsrs.memory_state_from_sm2(ease, interval, sm2_retention)?;
+    let mut starting_state = fsrs.memory_state_from_sm2(ease, interval, sm2_retention)?;
+    // An answer given under FSRS stores its difficulty there, scaled to 0.1–1.1, not an ease (Anki
+    // memory_state.rs:552-555).
+    if ease <= 1.1 {
+        starting_state.difficulty = (ease - 0.1) * 9.0 + 1.0;
+    }
     item.reviews.remove(0);
     Ok(Some(FsrsItemForMemoryState {
         item,
@@ -251,22 +259,62 @@ impl Collection {
         config: &DeckConfigInner,
         fsrs: &Fsrs,
     ) -> Result<Option<FsrsMemoryState>> {
-        let entries = self.get_revlog_for_card(card.id)?;
-        let next_day_at = self.timing_today()?.next_day_at;
-        let ignore_before = ignore_revlogs_before_ms(self, &config.ignore_revlogs_before_date);
+        self.memory_state_from_history(&self.get_revlog_for_card(card.id)?, config, fsrs)
+    }
+
+    fn memory_state_from_history(
+        &self,
+        entries: &[RevlogEntry],
+        config: &DeckConfigInner,
+        fsrs: &Fsrs,
+    ) -> Result<Option<FsrsMemoryState>> {
         let item = single_card_revlog_to_item(
             fsrs,
-            &entries,
-            next_day_at,
+            entries,
+            self.timing_today()?.next_day_at,
             config.historical_retention,
-            ignore_before,
+            ignore_revlogs_before_ms(self, &config.ignore_revlogs_before_date),
         )?;
         item.map(|item| fsrs.memory_state(item.item, item.starting_state))
             .transpose()
     }
 
-    /// The state used for scheduling a card that has none stored: its history, else SM-2
-    /// values for a non-new card (ANALYSIS §8.3); new cards → `None`.
+    /// Puts on `card` what FSRS stores for it under this preset and retention (Anki
+    /// `update_memory_state`, memory_state.rs:82-300): the state its history gives, `dr`, `decay`
+    /// and a missing `lrt`. A new card keeps nothing, even with a history. A card whose rows give
+    /// no state (Manual only) still gets `dr` and `decay`; one with no rows is left as it is. The
+    /// caller writes the card.
+    pub(crate) fn refresh_fsrs_data(
+        &self,
+        card: &mut Card,
+        config: &DeckConfigInner,
+        fsrs: &Fsrs,
+        desired_retention: f32,
+    ) -> Result<()> {
+        if card.ctype == CardType::New {
+            card.data.clear_fsrs();
+            return Ok(());
+        }
+        let entries = self.get_revlog_for_card(card.id)?;
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let state = self.memory_state_from_history(&entries, config, fsrs)?;
+        // Rounded as written (rslib/src/storage/card/data.rs:93-112), so an unchanged card isn't
+        // rewritten.
+        card.data.fsrs_stability = state.map(|m| round_to_places(m.stability, 4));
+        card.data.fsrs_difficulty = state.map(|m| round_to_places(m.difficulty, 3));
+        card.data.fsrs_desired_retention = Some(round_to_places(desired_retention, 2));
+        card.data.fsrs_decay = Some(round_to_places(fsrs.decay(), 3));
+        if state.is_some() && card.data.last_review_time.is_none() {
+            card.data.last_review_time = self.storage.time_of_last_review(card.id)?;
+        }
+        Ok(())
+    }
+
+    /// The state used for scheduling a card that has none stored: its history, else its ease and
+    /// interval (ANALYSIS §8.3). `None`, so a first review, for a new card and for one that never
+    /// had an interval (Anki `Card::set_memory_state`, memory_state.rs:409-430).
     pub(crate) fn memory_state_with_sm2_fallback(
         &self,
         card: &Card,
@@ -276,7 +324,7 @@ impl Collection {
         if let Some(state) = self.compute_memory_state(card, config, fsrs)? {
             return Ok(Some(state));
         }
-        if card.ctype == CardType::New {
+        if card.ctype == CardType::New || card.interval == 0 {
             return Ok(None);
         }
         let ease = if card.ease_factor == 0 {
