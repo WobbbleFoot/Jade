@@ -143,3 +143,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - WIRE-P15.01b: Browser on `browserSearchPage`. `ResultPages` (pages.ts) is one search generation; selection = indices + generation, cleared on new generation; after an op the selection rides as `held` ids and is re-indexed with one unpaged search. Table fires no visible-range change in jsdom (no layout), so scroll-to-end is e2e only. SearchField commits its text on blur, so a test cannot type then focus the grid without running the search. Compound shell with `node -e` + heredoc or `cd x && just` is refused by the worktree guard; use Edit/Write and plain calls. `vi.fn<typeof commands.x>(() => ...)` types a spy without unused params.
 
 - JOBID-EXPORT: the export dialog now uses `newJobId` from `maintenance/api.ts` (the one counter, 1,000+); `extras/logic.ts` has no id helper. Any new progress-reporting command takes its id from there, never `Math.random`/`Date.now`. A fresh worktree has no `node_modules`: `pnpm install --frozen-lockfile --offline` in `app/`. `tools/gates/run.sh --paths` takes ONE quoted string. To freeze time under userEvent use `vi.useFakeTimers({ toFake: ["Date"] })`.
+
+- FRESH-SCREENS a/b: every `op_changes` is applied, this window's own merged for 50 ms (`ipc/queries.ts`).
+  A read that must not hear of its own window's saves: `meta: { ownOps: false }`; a screen with its own state:
+  `useOpApplied`. A profile switch or restore bumps `ipc/collection-epoch.ts`; key anything that holds ids on it, and
+  check `collectionEpoch()` before a write that can outlive its screen. Tests with the bridge: `mockWindows("main")`
+  before `installMockIpc`, wait until it listens, `cleanup()` before `clearMocks()`. New flags in core: rerun
+  `op_changes_fixture` (jade-app) with `UPDATE_OP_CHANGES_FIXTURE=1` and read the diff.
