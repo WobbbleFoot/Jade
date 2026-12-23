@@ -5,6 +5,7 @@ import { t } from "../../i18n/ns/add";
 export const STRINGS = {
   title: t("add.title"),
   notetype: t("add.notetype"),
+  notetypeFailed: t("add.notetypeFailed"),
   deck: t("add.deck"),
   noMatch: t("add.noMatch"),
   history: t("add.history"),
