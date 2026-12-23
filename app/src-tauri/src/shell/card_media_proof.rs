@@ -16,6 +16,7 @@ use tauri::{Assets, Builder, Runtime, Wry};
 
 use super::webrtc_harness::run_page;
 use super::webrtc_proof::{media_bytes, open_hidden, profile_with_media};
+use crate::profile::AppState;
 use crate::profile::store::tests::TempDir;
 use crate::protocols::card::{self, FRAME_ASSET, FRAME_PATH};
 use crate::protocols::csp::{CARD_SCHEME, MEDIA_SCHEME, base_url, card_frame_csp};
@@ -69,14 +70,14 @@ struct Built {
 }
 
 impl Built {
-    fn new() -> Self {
+    fn new(card_html: &str) -> Self {
         let dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../dist");
         assert!(
             dist.join(FRAME_ASSET.trim_start_matches('/')).is_file(),
             "NOT MEASURED: no built card frame, run `pnpm -C app exec vite build` first"
         );
         let payload = json!({
-            "html": CARD_HTML, "css": "", "side": "question", "ord": 0, "theme": "light",
+            "html": card_html, "css": "", "side": "question", "ord": 0, "theme": "light",
             "platform": "linux", "fontScale": 1, "autoplay": true, "seq": 1,
             "avTags": [{"kind": "sound", "filename": "probe.wav"}],
             "mediaBase": base_url(MEDIA_SCHEME),
@@ -106,6 +107,15 @@ impl<R: Runtime> Assets<R> for Built {
     }
 }
 
+/// Shows a card made of `html` and returns what it reported.
+fn show(html: &str, builder: Builder<Wry>, dir: &TempDir, state: AppState) -> Value {
+    let builder = builder.manage(state).any_thread();
+    run_page(builder, dir.path(), Built::new(html), |app| {
+        open_hidden(app, true)
+    })
+    .unwrap()
+}
+
 fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
     let dir = TempDir::new("card-media-proof");
     let [gif, wav] = media_bytes();
@@ -114,13 +124,7 @@ fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
         ("probe.wav", wav),
         ("_probe.css", b"p { color: red }".to_vec()),
     ];
-    let builder = builder
-        .manage(profile_with_media(&dir, &files))
-        .any_thread();
-    let seen = run_page(builder, dir.path(), Built::new(), |app| {
-        open_hidden(app, true)
-    })
-    .unwrap();
+    let seen = show(CARD_HTML, builder, &dir, profile_with_media(&dir, &files));
     println!("SUMMARY card media by relative name, {scenario}: {seen}");
     seen
 }
@@ -168,4 +172,108 @@ fn a_card_finds_no_media_when_the_csp_refuses_the_base() {
     let seen = observe("control, base-uri 'none'", builder);
     let want = json!({"ready": true, "image": "error", "stylesheet": "error", "sound": "error"});
     assert_eq!(seen, want);
+}
+
+/// A profile whose media folder also holds large files, which take no disk space: each is `head`
+/// and then zeros up to `len` bytes.
+fn profile_with_large_media(dir: &TempDir, files: &[(&str, Vec<u8>, u64)]) -> AppState {
+    let [gif, _] = media_bytes();
+    let state = profile_with_media(dir, &[("probe.gif", gif)]);
+    for (name, head, len) in files {
+        let path = state.with_col_blocking(|col| col.media_file_path(name));
+        let path = path.unwrap();
+        std::fs::write(&path, head).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_len(*len).unwrap();
+    }
+    state
+}
+
+/// `seconds` of silence at 1.536 MB a second.
+fn large_wav(name: &str, seconds: u32) -> (&str, Vec<u8>, u64) {
+    let (rate, bytes) = (192_000u32, seconds * 1_536_000);
+    let mut head = b"RIFF".to_vec();
+    head.extend((36 + bytes).to_le_bytes());
+    head.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0"); // PCM, stereo
+    head.extend(rate.to_le_bytes());
+    head.extend((rate * 8).to_le_bytes());
+    head.extend(b"\x08\0\x20\0data"); // 32 bits a sample
+    head.extend(bytes.to_le_bytes());
+    (name, head, 44 + u64::from(bytes))
+}
+
+/// MEDIA-RESPONSE-CAP: a large sound that the media protocol still sends whole (92 MB) plays to
+/// its end and seeks. One over the cap of 100 MiB (108 MB, 70 s) plays too: Chromium asks for the
+/// rest, while WebKitGTK takes the first part for the whole file and ends there.
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_plays_and_seeks_large_sounds() {
+    const HTML: &str = r#"<script>
+      const play = (name, from) => new Promise((resolve) => {
+        const a = new Audio(name);
+        a.muted = true;
+        a.onloadedmetadata = () => {
+          if (from) a.currentTime = from;
+          a.playbackRate = 8;
+          a.play().catch((e) => resolve(String(e)));
+        };
+        a.onended = () => resolve(`ended at ${Math.round(a.currentTime)} of ${Math.round(a.duration)} s`);
+        a.onerror = () => resolve("error");
+        setTimeout(() => resolve(`stuck at ${a.currentTime} of ${a.duration} s`), 16000);
+      });
+      Promise.all([play("whole.wav", 0), play("whole.wav", 55), play("over.wav", 0)]).then(
+        ([whole, seek, over]) => parent.postMessage(
+          { cardProbe: { whole, seek, over, image: "-", stylesheet: "-", sound: "-" } }, "*",
+        ),
+      );
+    </script>"#;
+    let dir = TempDir::new("card-media-large");
+    let files = [large_wav("whole.wav", 60), large_wav("over.wav", 70)];
+    let state = profile_with_large_media(&dir, &files);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    println!("SUMMARY card with large sounds: {seen}");
+    assert_eq!(seen["whole"], "ended at 60 of 60 s");
+    assert_eq!(seen["seek"], "ended at 60 of 60 s");
+    let over = if cfg!(target_os = "linux") { 68 } else { 70 };
+    assert_eq!(seen["over"], format!("ended at {over} of {over} s"));
+}
+
+/// MEDIA-RESPONSE-CAP: a card asks 80 times for a 1 GiB file, as a picture and as a sound. The
+/// app answers in bounded parts, a few at a time, so its memory stays far from the 80 GiB.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
+    const HTML: &str = r#"<script>
+      const kept = [];
+      let ended = 0;
+      const report = () => parent.postMessage(
+        { cardProbe: { ended, image: "-", stylesheet: "-", sound: "-" } }, "*",
+      );
+      const end = () => { ended += 1; if (ended === 80) report(); };
+      for (let i = 0; i < 40; i += 1) {
+        const image = new Image();
+        image.onload = image.onerror = end;
+        image.src = `huge.png?${i}`;
+        const sound = new Audio();
+        sound.preload = "auto";
+        sound.onerror = sound.oncanplaythrough = end;
+        sound.src = `huge.mp3?${i}`;
+        kept.push(image, sound);
+      }
+      setTimeout(report, 15000);
+    </script>"#;
+    let dir = TempDir::new("card-media-huge");
+    let png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let files = [
+        ("huge.png", png, 1 << 30),
+        ("huge.mp3", b"ID3".to_vec(), 1 << 30),
+    ];
+    let state = profile_with_large_media(&dir, &files);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let peak = status.lines().find(|l| l.starts_with("VmHWM")).unwrap();
+    println!("SUMMARY 80 requests for a 1 GiB file: {peak}, {seen}");
+    let kib: u64 = peak.split_whitespace().nth(1).unwrap().parse().unwrap();
+    assert!(kib < 1024 * 1024, "{peak}");
 }

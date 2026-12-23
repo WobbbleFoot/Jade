@@ -6,12 +6,46 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use tauri::async_runtime::{Receiver, Sender, channel};
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
 
 use super::csp::{MEDIA_RESPONSE_CSP, UrlForm};
 use super::http_util::{
     RangeSpec, allow_any_origin, mime_for, parse_range, percent_decode, refuse_other_hosts, status,
 };
+
+/// The most bytes one answer carries (MEDIA-RESPONSE-CAP). An answer is held in memory, and a
+/// package can hold a 1 GiB file in a few KB. This is the largest file Anki syncs
+/// (`MAX_INDIVIDUAL_MEDIA_FILE_SIZE`, `rslib/src/sync/media/mod.rs:27`), so every picture, font
+/// or script of a deck that syncs still comes whole: an `<img>` never asks for the rest.
+const MAX_BODY: u64 = 100 * 1024 * 1024;
+
+/// How many requests are answered at once. With [`MAX_BODY`] this bounds what cards can make the
+/// app read into memory.
+const READS_AT_ONCE: usize = 2;
+
+/// Lets [`READS_AT_ONCE`] requests in at a time, first come first served. The others wait without
+/// a thread or a buffer. It is a bounded channel that never carries a message: a place in it is
+/// reserved, and dropping the reservation gives it back.
+pub struct ReadSlots {
+    places: Sender<()>,
+    /// Keeps the channel open.
+    _open: Receiver<()>,
+}
+
+impl Default for ReadSlots {
+    fn default() -> Self {
+        let (places, _open) = channel(READS_AT_ONCE);
+        Self { places, _open }
+    }
+}
+
+impl ReadSlots {
+    /// Waits for a slot. It is free again when the result is dropped.
+    pub fn take(&self) -> impl Future<Output = impl Send + use<>> + Send + use<> {
+        self.places.clone().reserve_owned()
+    }
+}
 
 /// Turns the URL path into a media filename, or `None` if it could address anything other than
 /// one file directly inside the media folder.
@@ -127,6 +161,8 @@ fn read_response(
     let mime = mime_for(name, &sniff[..n]);
 
     let (code, start, end) = match parse_range(range, len) {
+        // Too large for one answer: its first part, which says so.
+        RangeSpec::Full if len > MAX_BODY => (StatusCode::PARTIAL_CONTENT, 0, len - 1),
         RangeSpec::Full => (StatusCode::OK, 0, len.saturating_sub(1)),
         RangeSpec::Partial { start, end } => (StatusCode::PARTIAL_CONTENT, start, end),
         RangeSpec::Unsatisfiable => {
@@ -135,7 +171,12 @@ fn read_response(
             return Ok(res);
         }
     };
-    let count = if len == 0 { 0 } else { end - start + 1 };
+    let count = if len == 0 {
+        0
+    } else {
+        (end - start + 1).min(MAX_BODY)
+    };
+    let end = (start + count).saturating_sub(1);
     let mut body = Vec::new();
     if !head_only && count > 0 {
         file.seek(SeekFrom::Start(start))?;
@@ -601,6 +642,22 @@ mod tests {
         assert_eq!(res.status(), StatusCode::OK);
         assert_eq!(res.body().len() as u64, ANKI_MAX);
         assert!(res.headers().get("content-range").is_none());
+    }
+
+    /// Requests over the limit wait, and go on when an earlier one has been handed over.
+    #[test]
+    fn only_a_few_files_are_read_at_once() {
+        use std::pin::pin;
+        use std::task::{Context, Poll, Waker};
+        let slots = ReadSlots::default();
+        let mut held: Vec<_> = (0..READS_AT_ONCE)
+            .map(|_| tauri::async_runtime::block_on(slots.take()))
+            .collect();
+        let mut next = pin!(slots.take());
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(next.as_mut().poll(&mut cx).is_pending());
+        held.pop();
+        assert!(matches!(next.as_mut().poll(&mut cx), Poll::Ready(_)));
     }
 
     #[test]

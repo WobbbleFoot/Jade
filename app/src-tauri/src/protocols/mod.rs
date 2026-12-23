@@ -29,18 +29,26 @@ pub fn register_only<R: Runtime>(
     schemes: &[&str],
 ) -> tauri::Builder<R> {
     if schemes.contains(&csp::MEDIA_SCHEME) {
+        let slots = media::ReadSlots::default();
         builder = builder.register_asynchronous_uri_scheme_protocol(
             csp::MEDIA_SCHEME,
-            |ctx, request, responder| {
+            move |ctx, request, responder| {
                 let app = ctx.app_handle().clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    let res = media::serve(&request, |name| {
-                        let state = app.try_state::<AppState>()?;
-                        state
-                            .with_col_blocking(|col| col.media_file_path(name))
-                            .ok()
+                let slot = slots.take();
+                tauri::async_runtime::spawn(async move {
+                    let slot = slot.await;
+                    tauri::async_runtime::spawn_blocking(move || {
+                        let res = media::serve(&request, |name| {
+                            let state = app.try_state::<AppState>()?;
+                            state
+                                .with_col_blocking(|col| col.media_file_path(name))
+                                .ok()
+                        });
+                        responder.respond(res);
+                        // The webview takes the answer on the main thread, so the slot is given
+                        // back there: answers can't pile up in front of a busy event loop.
+                        let _ = app.run_on_main_thread(move || drop(slot));
                     });
-                    responder.respond(res);
                 });
             },
         );

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jade_core::AppError;
 use serde::{Deserialize, Serialize};
@@ -41,8 +41,53 @@ impl ProfileStore {
     /// A store under `root`; creates `root/profiles` if missing.
     pub fn new(root: impl Into<PathBuf>) -> Result<Self, AppError> {
         let store = Self { root: root.into() };
-        fs::create_dir_all(store.profiles_dir())?;
+        create_private_dir(&store.profiles_dir())?;
+        #[cfg(unix)]
+        store.tighten();
         Ok(store)
+    }
+
+    /// Takes the access of other users away from the root and the profile folders that already
+    /// existed (MEDIA-RESPONSE-CAP). A folder that belongs to someone else stays as it is, and a
+    /// failure (a disk without permissions) never stops the start.
+    #[cfg(unix)]
+    fn tighten(&self) {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let profiles = self.names().unwrap_or_default();
+        let open: Vec<_> = [self.root.clone(), self.profiles_dir()]
+            .into_iter()
+            .chain(profiles.iter().map(|n| self.profiles_dir().join(n)))
+            .filter_map(|dir| fs::metadata(&dir).ok().map(|meta| (dir, meta)))
+            .filter(|(_, meta)| meta.mode() & 0o077 != 0)
+            .collect();
+        if open.is_empty() {
+            return;
+        }
+        let me = self.own_uid();
+        for (dir, meta) in open {
+            let tightened = match &me {
+                Ok(uid) if *uid == meta.uid() => {
+                    fs::set_permissions(&dir, fs::Permissions::from_mode(meta.mode() & 0o7700))
+                }
+                Ok(_) => Err(std::io::Error::other("it belongs to another user")),
+                Err(err) => Err(std::io::Error::new(err.kind(), err.to_string())),
+            };
+            if let Err(err) = tightened {
+                eprintln!("could not make {} private: {err}", dir.display());
+            }
+        }
+    }
+
+    /// This process's user, read from a file it creates in the root (the standard library has no
+    /// call for it).
+    #[cfg(unix)]
+    fn own_uid(&self) -> std::io::Result<u32> {
+        use std::os::unix::fs::MetadataExt;
+        let probe = self.root.join(format!(".owner-{}", std::process::id()));
+        let _ = fs::remove_file(&probe);
+        let uid = fs::File::create_new(&probe)?.metadata().map(|m| m.uid());
+        let _ = fs::remove_file(&probe);
+        uid
     }
 
     fn profiles_dir(&self) -> PathBuf {
@@ -148,7 +193,7 @@ impl ProfileStore {
         if self.find(name)?.is_some() {
             return Err(already_exists(name));
         }
-        fs::create_dir_all(self.profiles_dir().join(name))?;
+        create_private_dir(&self.profiles_dir().join(name))?;
         Ok(())
     }
 
@@ -255,6 +300,15 @@ pub fn validate_name(name: &str) -> Result<&str, AppError> {
     Ok(name)
 }
 
+/// `fs::create_dir_all`, but only this user can enter the folders it creates (Unix).
+pub(super) fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(path)
+}
+
 /// Whether `path` lies inside `root` lexically.
 #[cfg(test)]
 pub fn is_inside(root: &std::path::Path, path: &std::path::Path) -> bool {
@@ -265,7 +319,6 @@ pub fn is_inside(root: &std::path::Path, path: &std::path::Path) -> bool {
 pub(crate) mod tests {
     use super::*;
     use jade_core::AppErrorKind;
-    use std::path::Path;
 
     /// A self-deleting temp dir (no extra dev-dependency).
     pub(crate) struct TempDir(PathBuf);

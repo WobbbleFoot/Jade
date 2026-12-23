@@ -74,11 +74,15 @@ pub fn run() {
     #[allow(unused_mut)]
     let mut app = tauri::Builder::default();
 
-    #[cfg(desktop)]
+    #[cfg(all(desktop, not(target_os = "macos")))]
     {
         // The single-instance plugin's documentation wants it registered first. A second launch
         // focuses the first window and forwards its packages and links as `deep_link` events
         // (P09.06).
+        // Not on macOS (MEDIA-RESPONSE-CAP): there the plugin listens on a fixed path in `/tmp`
+        // without checking who owns it, so another user could take it first, receive our file
+        // paths and stop the app from starting. The system keeps one instance itself and hands
+        // files and links to it as `RunEvent::Opened` (below); the profile lock covers the rest.
         app = app.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             let _ = shell::windows::open_or_focus(app, commands::windows::WindowKind::Main);
             shell::open::deliver(app, shell::open::links_from_args(argv.into_iter().skip(1)));
@@ -271,7 +275,8 @@ mod tests {
         assert!(!after.contains("tauri_plugin_single_instance"));
         let block = before.rfind("\n    #[cfg(").expect("inside a cfg block");
         assert!(
-            before[block..].starts_with("\n    #[cfg(all(desktop, not(target_os = \"macos\")))]\n    {"),
+            before[block..]
+                .starts_with("\n    #[cfg(all(desktop, not(target_os = \"macos\")))]\n    {"),
             "{}",
             &before[block..]
         );
