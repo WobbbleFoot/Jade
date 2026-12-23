@@ -199,3 +199,65 @@ describe("plain-text paste", () => {
   });
 });
 
+describe("a new cloze's number", () => {
+  it.each([
+    ["an inline formula", "\\({{c1::x}}\\) and y", "\\({{c1::x}}\\) and {{c2::y}}"],
+    ["a display formula", "\\[{{c3::x}}\\] and y", "\\[{{c3::x}}\\] and {{c4::y}}"],
+    [
+      "a table",
+      "<table><tbody><tr><td>{{c1::x}}</td></tr></tbody></table>y",
+      "<table><tbody><tr><td>{{c1::x}}</td></tr></tbody></table>{{c2::y}}",
+    ],
+  ])("counts a cloze inside %s", (_where, html, expected) => {
+    const editor = make(html);
+    select(editor, "y");
+    editor.commands.wrapCloze();
+    expect(getFieldHtml(editor)).toBe(expected);
+  });
+
+  it("same number too", () => {
+    const editor = make("{{c1::a}} \\({{c2::x}}\\) y");
+    select(editor, "y");
+    editor.commands.wrapCloze({ same: true });
+    expect(getFieldHtml(editor)).toBe("{{c1::a}} \\({{c2::x}}\\) {{c2::y}}");
+  });
+});
+
+// What the reference's own button writes for each field in Chromium (`wrapInternal`,
+// ts/lib/tslib/wrap.ts), but for a list, which it breaks up.
+describe("cloze around a whole field", () => {
+  const TABLE = "<table><tbody><tr><td>t</td></tr></tbody></table>";
+  it.each([
+    ["Paris", "{{c1::Paris}}"],
+    ["<b>Paris</b>", "<b>{{c1::Paris}}</b>"],
+    ["a<br>b", "{{c1::a<br>b}}"],
+    ["Paris<br>", "{{c1::Paris}}<br>"],
+    ['<div class="k">a</div>', '<div class="k">{{c1::a}}</div>'],
+    ["", "{{c1::}}"],
+    ["<div>a</div><div>b</div>", "{{c1::<div>a</div><div>b</div>}}"],
+    ["a<div>b</div>", "{{c1::a<div>b</div>}}"],
+    ["<div>a</div>b", "{{c1::<div>a</div>b}}"],
+    ["<ul><li>a</li></ul>", "{{c1::<ul><li>a</li></ul>}}"],
+    [`a${TABLE}`, `{{c1::a${TABLE}}}`],
+    [TABLE, `{{c1::${TABLE}}}`],
+  ])("select all in %j", (html, expected) => {
+    const editor = make(html);
+    selectAll(editor);
+    editor.commands.wrapCloze();
+    expect(getFieldHtml(editor)).toBe(expected);
+    // The caret is after the closing braces, or inside an empty cloze.
+    type(editor, "!");
+    expect(getFieldHtml(editor)).toBe(
+      html === "" ? "{{c1::!}}" : expected.replace(/\}\}(?=(<\/b>|<br>|<\/div>)?$)/, "}}!"),
+    );
+  });
+
+  it("one selected table between two lines of text", () => {
+    const editor = make(`a${TABLE}b`);
+    const pos = editor.state.doc.firstChild?.nodeSize ?? 0;
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)));
+    editor.commands.wrapCloze();
+    expect(getFieldHtml(editor)).toBe(`a{{c1::${TABLE}}}b`);
+  });
+});
+

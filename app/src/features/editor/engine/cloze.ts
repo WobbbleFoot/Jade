@@ -6,7 +6,10 @@
  * for "new number" (⌘⇧C), or unchanged for "same number" (⌥⌘⇧C); never below 1.
  */
 import { Extension } from "@tiptap/core";
-import { TextSelection } from "@tiptap/pm/state";
+import type { Node as PMNode, ResolvedPos } from "@tiptap/pm/model";
+import { Selection } from "@tiptap/pm/state";
+import { tagOfItem } from "./schema";
+import { serializeFieldDoc } from "./serialize";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -37,6 +40,42 @@ export function nextClozeNumber(texts: readonly string[], same: boolean): number
   return Math.max(1, same ? highest : highest + 1);
 }
 
+/** A run of text with no element around it: the only block a marker can join unseen. */
+const isBareRun = (node: PMNode | null): boolean =>
+  node?.type.name === "paragraph" && tagOfItem(node) === null;
+
+/**
+ * Where a marker for the selection edge `$pos` goes. Inside text: right there. Between blocks
+ * (select all, or a selected table): in the bare text run beside it, so that no line break comes
+ * between marker and content; else `$pos` itself, and the marker becomes a run of its own.
+ * `inner` and `outer` are the blocks on the selected and the other side of the edge.
+ */
+function markerPos($pos: ResolvedPos, side: "open" | "close"): number {
+  if ($pos.parent.inlineContent) return $pos.pos;
+  const [inner, outer] =
+    side === "open" ? [$pos.nodeAfter, $pos.nodeBefore] : [$pos.nodeBefore, $pos.nodeAfter];
+  const inward = side === "open" ? 1 : -1;
+  if (isBareRun(inner)) return $pos.pos + inward;
+  return isBareRun(outer) ? $pos.pos - inward : $pos.pos;
+}
+
+/** The two marker positions for a selection, as the reference editor's cloze button puts them. */
+function clozeRange({ $from, $to }: Selection): { from: number; to: number } {
+  const only = $from.nodeAfter;
+  // One whole text block: the markers go inside it.
+  if (!$from.parent.inlineContent && only?.isTextblock && only === $to.nodeBefore) {
+    return trimBreak($from.doc, $from.pos + 1, $to.pos - 1);
+  }
+  return trimBreak($from.doc, markerPos($from, "open"), markerPos($to, "close"));
+}
+
+/** Leaves the line break that ends a text block (it shows nothing) out of the cloze. */
+function trimBreak(doc: PMNode, from: number, to: number): { from: number; to: number } {
+  const $to = doc.resolve(to);
+  const trailing = to > from && $to.nodeBefore?.type.name === "hardBreak" && $to.nodeAfter === null;
+  return { from, to: trailing ? to - 1 : to };
+}
+
 export interface FieldClozeOptions {
   /** HTML of the note's *other* fields, so numbering spans the whole note. */
   otherFields: () => readonly string[];
@@ -52,18 +91,20 @@ export const FieldCloze = Extension.create<FieldClozeOptions>({
       wrapCloze:
         (options) =>
         ({ state, tr, dispatch }) => {
-          const own = state.doc.textBetween(0, state.doc.content.size, "\n", "\n");
-          const n = nextClozeNumber([own, ...this.options.otherFields()], options?.same === true);
           if (!dispatch) return true;
-          const { from, to } = state.selection;
+          // The stored HTML, not the visible text: formulas and tables hold clozes too.
+          const own = serializeFieldDoc(state.doc);
+          const n = nextClozeNumber([own, ...this.options.otherFields()], options?.same === true);
+          const { from, to } = clozeRange(state.selection);
           const open = `{{c${String(n)}::`;
           const marksAt = (pos: number) => state.doc.resolve(pos).marks();
+          const before = tr.mapping.maps.length;
           // Closing marker first so `from` stays valid.
           tr.insert(to, state.schema.text("}}", marksAt(to)));
           tr.insert(from, state.schema.text(open, marksAt(from)));
           // Caret: inside an empty cloze, else after the closing braces.
-          const caret = from === to ? from + open.length : to + open.length + 2;
-          tr.setSelection(TextSelection.create(tr.doc, caret));
+          const caret = from === to ? from + open.length : tr.mapping.slice(before).map(to);
+          tr.setSelection(Selection.near(tr.doc.resolve(caret), -1));
           return true;
         },
     };
