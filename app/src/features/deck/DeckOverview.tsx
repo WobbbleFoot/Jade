@@ -8,7 +8,7 @@
  */
 import { Check, ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useCommandBus } from "../../app-frame/useActionHandlers";
+import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
@@ -30,12 +30,12 @@ import { defaultApi as defaultFilteredApi, type FilteredApi } from "../filtered/
 import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS as FILTERED } from "../filtered/strings";
+import { addCardsTo } from "../home/deck-actions";
 import { estimateOf, renamedFullName } from "../home/model";
 import { SCREEN } from "../home/layout";
 import { applyChanges, CommandError } from "../../ipc/queries";
 import { toastOp } from "../../ipc/undo-offer";
 import { showUndoRefused } from "../../app-frame/undo-refusal";
-import { openWindow } from "../../platform/windows";
 import { deckOverviewKey, settleOp, useWarmQuery } from "../home/warm";
 import { defaultApi, type DeckApi } from "./api";
 import { DeckMoreMenu, DescriptionSheet, RenameDeckDialog } from "./DeckMore";
@@ -271,12 +271,12 @@ export function DeckOverview({
   const done = load.state === "ok" && !emptyDeck && isDone(load.node);
   const okId = load.state === "ok";
 
-  /** Opens the Add window for this deck; the deck being studied stays. */
   const addCards = useCallback(() => {
-    openWindow("add", deckId).catch(() => {
-      toast.show({ title: STRINGS.empty.addFailed, kind: "error" });
-    });
-  }, [deckId]);
+    void addCardsTo(api, deckId, STRINGS.empty.addFailed);
+  }, [api, deckId]);
+  // While this page is on show, a plain Add (⌘N, the toolbar, the menu) is for its deck, as in
+  // Anki, where opening a deck makes it current. A filtered deck holds no notes of its own.
+  useActionHandlers(load.state === "ok" && !load.node.filtered ? { openAdd: addCards } : {});
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
   useEffect(() => {
     if (!okId || done) return;

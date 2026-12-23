@@ -45,6 +45,8 @@ export const defaultApi: AddApi = commands;
 /** Config keys: the reference collection's current deck / note type. */
 export const CUR_DECK_KEY = "curDeck";
 export const CUR_NOTETYPE_KEY = "curModel";
+/** The Default deck: where notes go when the current deck is filtered or gone (core's rule too). */
+const DEFAULT_DECK: DeckId = 1;
 /** Per note type: the deck its notes were last added to (core writes it on every add). */
 export const lastDeckKey = (notetypeId: NotetypeId) => `_nt_${notetypeId}_lastDeck`;
 /** Per deck: the note type last added to it (core writes it on every add). */
@@ -197,7 +199,7 @@ export function pickDeck(
   const remembered = base.addToCurrent ? null : rememberedDeck(base, notetypeId, lastDeck);
   if (remembered !== null) return remembered;
   if (base.curDeck !== null && base.decks.some((d) => d.id === base.curDeck)) return base.curDeck;
-  return base.decks[0]?.id ?? null;
+  return base.decks.some((d) => d.id === DEFAULT_DECK) ? DEFAULT_DECK : null;
 }
 
 /** First field with HTML stripped, for the History menu. */
@@ -495,7 +497,8 @@ export function useAddNote(api: AddApi) {
       from && from.notetype.id !== notetypeId
         ? toOtherType(from, own)
         : { fields: values, sticky: own.map((f) => f.sticky), started: values };
-    const tags = from ? from.note.tags : note.data.tags;
+    // A blank note that starts again keeps its tags too: often they are for a whole sitting.
+    const tags = (latestDraft.current ?? keep)?.note.tags ?? note.data.tags;
     const next: Draft = {
       notetype: nt.data,
       note: { ...note.data, fields, tags },
@@ -524,18 +527,26 @@ export function useAddNote(api: AddApi) {
 
   /**
    * The base data was read: the window was opened, opened again, or tried again. With nothing
-   * typed, a note starts with the defaults. A typed one (`edited` says so for image occlusion,
-   * whose fields aren't in the draft) stays; it only moves to the deck that was named.
+   * typed, a note starts with the defaults. A typed one stays, and so does one with work that isn't
+   * in the draft yet (`pending`: an occlusion image, an open formula or recording). It only moves
+   * to the deck that was named, or to the default one if its own can't take notes any more.
    */
-  const open = async (edited: () => boolean) => {
+  const open = async (pending: () => boolean) => {
     if (base.state !== "ok") return;
     const { target, notetypes, curNotetype } = base.data;
     if (target !== null) setDraft((d) => d && { ...d, deckId: target });
     const keeps = () => {
       const cur = latestDraft.current;
-      return cur !== null && (typed(cur) || edited());
+      return cur !== null && (typed(cur) || pending());
     };
-    if (keeps()) return;
+    if (keeps()) {
+      setDraft((d) =>
+        d && !base.data.decks.some((deck) => deck.id === d.deckId)
+          ? { ...d, deckId: pickDeck(base.data, d.notetype.id) }
+          : d,
+      );
+      return;
+    }
     const first = notetypes.find((n) => n.id === curNotetype) ?? notetypes[0];
     const error = first ? await start(first.id, undefined, keeps) : null;
     if (error) showDraftError(error);
