@@ -5,11 +5,10 @@
 
 use std::path::Path;
 use std::process::ExitCode;
-use std::sync::Arc;
 
 use jade_core::Collection;
+use jade_core::collection::CollectionBuilder;
 use jade_core::storage::QueryResult;
-use jade_core::time::SystemClock;
 
 const USAGE: &str = "usage:
   jade-cli new <path>                     create a new collection
@@ -79,7 +78,10 @@ fn open(path: &str, create: bool) -> Result<Collection, String> {
     if !create && !Path::new(path).is_file() {
         return Err(format!("{path}: no such collection"));
     }
-    Collection::open(path, Arc::new(SystemClock)).map_err(err)
+    CollectionBuilder::new(path)
+        .create(create)
+        .build()
+        .map_err(err)
 }
 
 fn err(e: jade_core::AppError) -> String {
@@ -135,6 +137,31 @@ mod tests {
         assert!(run(&s(&["info", "/nonexistent/x.anki2"])).is_err());
         assert!(run(&s(&["bogus"])).is_err());
 
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // Looking at a damaged collection must not turn it into a new one (DAMAGED-WAY-OUT).
+    #[test]
+    fn looking_at_an_empty_file_leaves_it_empty() {
+        let dir = std::env::temp_dir().join(format!("jade-cli-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("collection.db");
+        let p = path.to_str().unwrap();
+        for look in [
+            &["info", p][..],
+            &["dump", p, "decks"],
+            &["sql", p, "SELECT 1"],
+        ] {
+            std::fs::write(&path, "").unwrap();
+            let answer = run(&s(look));
+            assert!(
+                answer
+                    .as_ref()
+                    .is_err_and(|e| e.contains("missing or empty")),
+                "{look:?}: {answer:?}"
+            );
+            assert_eq!(std::fs::metadata(&path).unwrap().len(), 0, "{look:?}");
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jade_core::AppError;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,8 @@ pub const COLLECTION_FILE: &str = "collection.db";
 pub const BACKUP_DIR: &str = "backups";
 /// Index file name in the root.
 pub const INDEX_FILE: &str = "profiles.json";
+/// Start of the hidden folder name a removed profile gets until it is deleted.
+const REMOVED_PREFIX: &str = ".removed-";
 /// Longest accepted profile name, in characters.
 const MAX_NAME_CHARS: usize = 64;
 
@@ -68,8 +70,19 @@ impl ProfileStore {
         Ok(self.dir(name)?.join(BACKUP_DIR))
     }
 
+    /// Whether `name` never held a collection, as far as we can tell: it was not opened before
+    /// and has no backups. Only then may a missing or empty collection file become a new one.
+    pub fn is_new(&self, name: &str) -> Result<bool, AppError> {
+        let no_backups = match fs::read_dir(self.backup_dir(name)?) {
+            Ok(mut entries) => entries.next().is_none(),
+            Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+        };
+        Ok(no_backups && !self.read_index().last_opened.contains_key(name))
+    }
+
     fn read_index(&self) -> Index {
-        // A missing or corrupt index only loses "last used"; never block startup on it.
+        // A missing or corrupt index loses "last used" and which profiles were opened; never
+        // block startup on it.
         fs::read(self.index_path())
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -137,9 +150,21 @@ impl ProfileStore {
         Ok(out)
     }
 
-    /// The profile to open on launch: last used if it still exists, else the first one.
+    /// The profile to open on launch: the last used one, else the first; `None` only if there never
+    /// was one. The folder of a used one can be gone. Opening it says so, which a launch into
+    /// another or a new profile would hide.
     pub fn last_used(&self) -> Result<Option<String>, AppError> {
-        Ok(self.list()?.into_iter().next().map(|p| p.name))
+        let index = self.read_index();
+        let mut opened = index.last_opened;
+        opened.retain(|name, _| validate_name(name).is_ok());
+        if let Some(name) = index.last_used.filter(|name| opened.contains_key(name)) {
+            return Ok(Some(name));
+        }
+        if let Some(first) = self.list()?.into_iter().next() {
+            return Ok(Some(first.name));
+        }
+        let latest = opened.into_iter().max_by_key(|(_, stamp)| *stamp);
+        Ok(latest.map(|(name, _)| name))
     }
 
     /// Creates an empty profile folder. Names are unique case-insensitively.
@@ -148,22 +173,33 @@ impl ProfileStore {
         if self.find(name)?.is_some() {
             return Err(already_exists(name));
         }
+        // An earlier profile of this name whose folder was deleted by hand: this one is new.
+        let mut index = self.read_index();
+        if index.last_opened.remove(name).is_some() {
+            self.write_index(&index)?;
+        }
         fs::create_dir_all(self.profiles_dir().join(name))?;
         Ok(())
     }
 
-    /// Renames a profile folder and its index entries. The caller ensures it is not open.
-    pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+    /// Whether `old` may be renamed to `new`; changes nothing.
+    pub fn check_rename(&self, old: &str, new: &str) -> Result<(), AppError> {
         self.require(old)?;
-        let new = validate_name(new)?;
-        if old == new {
-            return Ok(());
-        }
+        validate_name(new)?;
         // A case-only rename of the same profile is allowed.
         if let Some(existing) = self.find(new)?
             && existing != old
         {
             return Err(already_exists(new));
+        }
+        Ok(())
+    }
+
+    /// Renames a profile folder and its index entries. The caller ensures it is not open.
+    pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+        self.check_rename(old, new)?;
+        if old == new {
+            return Ok(());
         }
         let from = self.profiles_dir().join(old);
         let to = self.profiles_dir().join(new);
@@ -173,7 +209,10 @@ impl ProfileStore {
                 .profiles_dir()
                 .join(format!(".rename-{}", std::process::id()));
             fs::rename(&from, &tmp)?;
-            fs::rename(&tmp, &to)?;
+            // The list hides the temporary name: never leave the profile there.
+            fs::rename(&tmp, &to).inspect_err(|_| {
+                let _ = fs::rename(&tmp, &from);
+            })?;
         } else {
             fs::rename(&from, &to)?;
         }
@@ -181,22 +220,52 @@ impl ProfileStore {
         if index.last_used.as_deref() == Some(old) {
             index.last_used = Some(new.to_owned());
         }
-        if let Some(stamp) = index.last_opened.remove(old) {
-            index.last_opened.insert(new.to_owned(), stamp);
-        }
-        self.write_index(&index)
+        // Without a stamp it was never opened, whatever once had the new name.
+        match index.last_opened.remove(old) {
+            Some(stamp) => index.last_opened.insert(new.to_owned(), stamp),
+            None => index.last_opened.remove(new),
+        };
+        // Renamed but not in the index, the next launch would look for the old name.
+        self.write_index(&index).inspect_err(|_| {
+            let _ = fs::rename(&to, &from);
+        })
     }
 
-    /// Deletes a profile and all its data. The caller ensures it is not open.
-    pub fn remove(&self, name: &str) -> Result<(), AppError> {
+    /// Removes a profile: from here on it is gone from the list and the index. Returns its folder,
+    /// under a hidden name, for the caller to delete ([`ProfileStore::delete_removed`] finishes a
+    /// delete that was cut off). The caller ensures it is not open.
+    pub fn remove(&self, name: &str) -> Result<PathBuf, AppError> {
         self.require(name)?;
-        fs::remove_dir_all(self.profiles_dir().join(name))?;
+        let dir = self.profiles_dir().join(name);
+        let numbered = |n: u32| self.profiles_dir().join(format!("{REMOVED_PREFIX}{n}"));
+        let mut n = 0;
+        while numbered(n).exists() {
+            n += 1;
+        }
+        let hidden = numbered(n);
+        fs::rename(&dir, &hidden)?;
         let mut index = self.read_index();
         if index.last_used.as_deref() == Some(name) {
             index.last_used = None;
         }
         index.last_opened.remove(name);
-        self.write_index(&index)
+        self.write_index(&index).inspect_err(|_| {
+            let _ = fs::rename(&hidden, &dir);
+        })?;
+        Ok(hidden)
+    }
+
+    /// Deletes what an earlier run left of removed profiles.
+    pub fn delete_removed(&self) {
+        delete_folders(&self.profiles_dir(), REMOVED_PREFIX);
+    }
+
+    /// Deletes the copies core makes to try a file with a `-journal` on
+    /// (`storage/sqlite.rs`, `try_on_a_copy`), left by a start that was killed. Only under the
+    /// profile's lock: nobody else is using one then.
+    pub fn delete_trial_copies(&self, name: &str) -> Result<(), AppError> {
+        delete_folders(&self.dir(name)?, &format!("{COLLECTION_FILE}.check-"));
+        Ok(())
     }
 
     /// Records `name` as last used, opened at `now_secs`.
@@ -206,6 +275,18 @@ impl ProfileStore {
         index.last_used = Some(name.to_owned());
         index.last_opened.insert(name.to_owned(), now_secs);
         self.write_index(&index)
+    }
+}
+
+/// Deletes the folders in `parent` whose names start with `prefix`. What can't be deleted now is
+/// left for the next time.
+fn delete_folders(parent: &Path, prefix: &str) {
+    for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+        let ours = entry.file_name().to_string_lossy().starts_with(prefix);
+        // Not through a link: `file_type` doesn't follow it.
+        if ours && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = fs::remove_dir_all(entry.path());
+        }
     }
 }
 
@@ -265,7 +346,6 @@ pub fn is_inside(root: &std::path::Path, path: &std::path::Path) -> bool {
 pub(crate) mod tests {
     use super::*;
     use jade_core::AppErrorKind;
-    use std::path::Path;
 
     /// A self-deleting temp dir (no extra dev-dependency).
     pub(crate) struct TempDir(PathBuf);

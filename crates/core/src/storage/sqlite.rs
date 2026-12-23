@@ -5,16 +5,18 @@
 //! `rollback_trx`) so `Collection::transact` (P01.10) can wrap whole operations.
 
 use std::cmp::Ordering;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, ErrorCode};
+use rusqlite::config::DbConfig;
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 use unicase::UniCase;
 
-use super::SqliteStorage;
 use super::checkpointer::{
-    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES,
+    Checkpointer, JOURNAL_SIZE_LIMIT_BYTES, Policy, WAL_AUTOCHECKPOINT_PAGES, committed_frames,
 };
+use super::{APP_SCHEMA_VERSION, SqliteStorage};
 use crate::error::{AppError, Result};
+use crate::time::Clock;
 
 /// Name of the case-insensitive collation Anki registers (ANALYSIS §3.1).
 pub(crate) const UNICASE_COLLATION: &str = "unicase";
@@ -56,31 +58,189 @@ pub(super) fn watched_file(sqlite_path: Option<&str>, given: &Path) -> std::path
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// `<path><suffix>`: SQLite's `-wal` and `-journal`.
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// Size of a file, 0 when it does not exist.
+fn file_len(path: &Path) -> Result<u64> {
+    match std::fs::metadata(path) {
+        Ok(meta) => Ok(meta.len()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(err) => Err(with_reason(err.into(), "unreadable")),
+    }
+}
+
+/// Adds `details.reason` to an error of opening a collection, unless it has one: `missing`,
+/// `damaged`, `inUse`, `newer` (a newer app wrote it) or `unreadable` (the disk or the folder).
+pub(crate) fn with_reason(mut err: AppError, reason: &str) -> AppError {
+    let details = err.details.get_or_insert_with(|| serde_json::json!({}));
+    if let Some(details) = details.as_object_mut() {
+        details.entry("reason").or_insert_with(|| reason.into());
+    }
+    err
+}
+
+/// An SQLite error while opening. A busy file or a full disk must not be called damage: the way
+/// out of damage is to replace the file.
+pub(super) fn open_error(err: rusqlite::Error) -> AppError {
+    let reason = match err.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => "inUse",
+        Some(
+            ErrorCode::CannotOpen
+            | ErrorCode::PermissionDenied
+            | ErrorCode::ReadOnly
+            | ErrorCode::DiskFull
+            | ErrorCode::SystemIoFailure
+            | ErrorCode::FileLockingProtocolFailed
+            | ErrorCode::OutOfMemory,
+        ) => "unreadable",
+        _ => "damaged",
+    };
+    with_reason(err.into(), reason)
+}
+
+fn missing() -> AppError {
+    with_reason(
+        AppError::db("the collection file is missing or empty"),
+        "missing",
+    )
+}
+
 impl SqliteStorage {
-    /// Opens (creating if missing) the database file and prepares the connection.
-    /// Does not touch the schema; see `upgrade_or_create`.
+    /// Opens the collection at `path` and brings its schema up to date; true if this created it,
+    /// which an empty or missing file allows only with `create`.
     ///
-    /// A file-backed collection also starts its background PASSIVE checkpointer (PERF-CHECKPOINT);
-    /// it is stopped and joined by `close` and by dropping the storage.
+    /// A refused file keeps every byte, and so do its `-wal` and `-journal`: they may be all that
+    /// is left of the user's data. Every error has `details.reason` ([`with_reason`]).
+    pub(crate) fn open_collection(
+        path: &Path,
+        create: bool,
+        clock: &dyn Clock,
+    ) -> Result<(Self, bool)> {
+        let open = || -> Result<(Self, bool)> {
+            if file_len(&sidecar(path, "-journal"))? > 0 {
+                Self::try_on_a_copy(path, create, clock)?;
+            }
+            let mut storage = Self::open_checked(path, create)?;
+            let created = storage.upgrade_or_create(clock)?;
+            storage.start(path)?;
+            Ok((storage, created))
+        };
+        open().map_err(|err| with_reason(err, "damaged"))
+    }
+
+    /// SQLite's first read plays a `-journal` back into the file and deletes it, before anything
+    /// can tell whether the result is a collection. So that is tried on a copy first.
+    fn try_on_a_copy(path: &Path, create: bool, clock: &dyn Clock) -> Result<()> {
+        let folder = sidecar(path, &format!(".check-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let copy = folder.join("collection.db");
+        let tried = (|| -> std::io::Result<()> {
+            std::fs::create_dir(&folder)?;
+            for suffix in ["", "-wal", "-journal"] {
+                match std::fs::copy(sidecar(path, suffix), sidecar(&copy, suffix)) {
+                    Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err),
+                    _ => {}
+                }
+            }
+            Ok(())
+        })()
+        .map_err(|err| with_reason(err.into(), "unreadable"))
+        .and_then(|()| Self::open_checked(&copy, create)?.upgrade_or_create(clock));
+        let _ = std::fs::remove_dir_all(&folder);
+        tried.map(|_| ())
+    }
+
+    /// Opens (creating if missing) the database file and prepares the connection.
+    /// Does not upgrade the schema; see `upgrade_or_create`.
     pub(crate) fn open_file(path: &Path) -> Result<Self> {
-        let mut storage = Self::prepare(Connection::open(path)?)?;
-        let file = watched_file(storage.db.path(), path);
-        storage.checkpointer = Checkpointer::spawn(file, Policy::default());
+        let mut storage = Self::open_checked(path, true)?;
+        storage.start(path)?;
         Ok(storage)
+    }
+
+    /// Opens the file and reads enough to refuse one we can't use, before anything writes to it.
+    /// [`SqliteStorage::start`] ends that care.
+    fn open_checked(path: &Path, create: bool) -> Result<Self> {
+        let wal = sidecar(path, "-wal");
+        // Decided without SQLite, which deletes the `-wal` of an empty file.
+        if file_len(path)? == 0 && (!create || file_len(&wal)? > 0) {
+            return Err(missing());
+        }
+        let mut flags = OpenFlags::default();
+        flags.set(OpenFlags::SQLITE_OPEN_CREATE, create);
+        let db = Connection::open_with_flags(path, flags).map_err(open_error)?;
+        // Closing the last connection would write a `-wal` left by a crash into the file and
+        // delete it.
+        db.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, wal.exists())?;
+        let storage = Self::register(db)?;
+        if storage.supported_version(APP_SCHEMA_VERSION)? > 0 {
+            storage.check_col_version()?;
+            storage.check_size(path)?;
+        } else if !create {
+            return Err(missing());
+        }
+        storage.apply_pragmas().map_err(open_error)?;
+        Ok(storage)
+    }
+
+    /// With a `-wal`, SQLite takes the size from there and doesn't notice a main file cut short.
+    /// The pages it lacks have to be in the `-wal`, which holds at most one per frame. (A file that
+    /// lost no more pages than that is not noticed here: it fails when such a page is read.)
+    fn check_size(&self, path: &Path) -> Result<()> {
+        let number = |pragma: &str| self.db.query_row(pragma, [], |r| r.get::<_, i64>(0));
+        let pages = number("PRAGMA page_count").map_err(open_error)?;
+        let page_size = number("PRAGMA page_size").map_err(open_error)?;
+        // Before the file's size: a checkpoint in between only makes the file longer.
+        let frames = committed_frames(&self.db).map_err(open_error)?.max(0);
+        let in_file = i64::try_from(file_len(path)?).unwrap_or(i64::MAX) / page_size.max(1);
+        // One to spare: SQLite never writes the page that holds its lock bytes, at 1 GiB.
+        if pages > in_file.saturating_add(frames).saturating_add(1) {
+            return Err(AppError::db(format!(
+                "the collection file is cut short: {in_file} of {pages} pages"
+            )));
+        }
+        Ok(())
+    }
+
+    /// The collection is open: closing checkpoints again, and the background PASSIVE checkpointer
+    /// starts (PERF-CHECKPOINT). `close` and dropping the storage stop and join it.
+    fn start(&mut self, path: &Path) -> Result<()> {
+        self.db
+            .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
+        let file = watched_file(self.db.path(), path);
+        self.checkpointer = Checkpointer::spawn(file, Policy::default());
+        Ok(())
     }
 
     /// A fresh in-memory database, prepared like a file connection (tests).
     pub(crate) fn open_in_memory() -> Result<Self> {
-        Self::prepare(Connection::open_in_memory()?)
+        let storage = Self::register(Connection::open_in_memory()?)?;
+        storage.apply_pragmas()?;
+        Ok(storage)
     }
 
-    /// Registers the collation and applies the session pragmas (ADR-0008).
-    fn prepare(db: Connection) -> Result<Self> {
+    /// Registers the collation and our SQL functions.
+    fn register(db: Connection) -> Result<Self> {
         db.create_collation(UNICASE_COLLATION, unicase_compare)?;
         // Search functions (`regexp`, `strip_combining`, `field_at_index`, …; P06.02).
         crate::search::register_search_functions(&db)?;
         // `extract_fsrs_retrievability` for `prop:r` and retrievability orders (P04.04).
         crate::scheduler::fsrs::retrievability::register_sql_functions(&db)?;
+        Ok(Self {
+            checkpointer: None,
+            db,
+            recorder: std::cell::RefCell::new(None),
+        })
+    }
+
+    /// The session pragmas (ADR-0008). `journal_mode` writes to a file not yet in WAL mode.
+    fn apply_pragmas(&self) -> rusqlite::Result<()> {
+        let db = &self.db;
         // `journal_mode` reports the resulting mode; in-memory databases stay "memory".
         let _mode: String =
             db.pragma_update_and_check(None, "journal_mode", "wal", |row| row.get(0))?;
@@ -92,12 +252,7 @@ impl SqliteStorage {
         // long before this backstop, and a big write that outruns it is still bounded. Keep the
         // file from staying huge once a checkpoint has caught up (PERF-CHECKPOINT).
         db.pragma_update(None, "wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES)?;
-        db.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT_BYTES)?;
-        Ok(Self {
-            checkpointer: None,
-            db,
-            recorder: std::cell::RefCell::new(None),
-        })
+        db.pragma_update(None, "journal_size_limit", JOURNAL_SIZE_LIMIT_BYTES)
     }
 
     /// Trace: the WAL counters of this file (tests and benches).
@@ -450,5 +605,99 @@ mod tests {
             .unwrap();
         assert_eq!(rows, vec![2]);
         assert!(db.db().is_autocommit());
+    }
+
+    fn reason(err: &AppError) -> &str {
+        let details = err.details.as_ref();
+        details.and_then(|d| d["reason"].as_str()).unwrap_or("")
+    }
+
+    #[test]
+    fn a_busy_file_or_a_full_disk_is_not_called_damage() {
+        use rusqlite::ffi;
+        for (code, expected) in [
+            (ffi::SQLITE_LOCKED, "inUse"),
+            (ffi::SQLITE_FULL, "unreadable"),
+            (ffi::SQLITE_READONLY, "unreadable"),
+            (ffi::SQLITE_CANTOPEN, "unreadable"),
+            (ffi::SQLITE_IOERR, "unreadable"),
+            (ffi::SQLITE_NOTADB, "damaged"),
+            (ffi::SQLITE_CORRUPT, "damaged"),
+        ] {
+            let err = rusqlite::Error::SqliteFailure(ffi::Error::new(code), None);
+            assert_eq!(reason(&open_error(err)), expected, "{code}");
+        }
+
+        // Another program is writing: reading works, our own write transaction does not.
+        let path = std::env::temp_dir().join(format!("jade-busy-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let clock = crate::time::FixedClock::at_secs(1_000_000);
+        let (storage, created) = SqliteStorage::open_collection(&path, true, &clock).unwrap();
+        assert!(created);
+        storage.begin_trx().unwrap();
+        let second = SqliteStorage::open_checked(&path, false).unwrap();
+        second.db.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let err = second.upgrade_or_create(&clock).unwrap_err();
+        assert_eq!(reason(&err), "inUse", "{}", err.message);
+        drop((second, storage));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn every_step_of_an_open_names_a_busy_file() {
+        let path = std::env::temp_dir().join(format!("jade-steps-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let clock = crate::time::FixedClock::at_secs(1_000_000);
+        let (storage, _) = SqliteStorage::open_collection(&path, true, &clock).unwrap();
+        storage.close().unwrap();
+        let other = Connection::open(&path).unwrap();
+        other
+            .pragma_update_and_check(None, "journal_mode", "delete", |_| Ok(()))
+            .unwrap();
+        other.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let storage = SqliteStorage::register(Connection::open(&path).unwrap()).unwrap();
+        storage.db.busy_timeout(std::time::Duration::ZERO).unwrap();
+        let steps = [
+            (
+                "version",
+                storage.supported_version(APP_SCHEMA_VERSION).map(|_| ()),
+            ),
+            ("app_meta", storage.get_meta("schemaVersion").map(|_| ())),
+            ("other tables", storage.has_foreign_tables().map(|_| ())),
+            ("col row", storage.check_col_version()),
+            (
+                "default deck",
+                storage.ensure_default_deck(clock.now_secs()),
+            ),
+        ];
+        let wrong: Vec<_> = steps
+            .iter()
+            .filter(|(_, result)| result.as_ref().map_err(reason) != Err("inUse"))
+            .collect();
+        drop((storage, other));
+        let _ = std::fs::remove_file(&path);
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    #[test]
+    fn a_disk_that_fills_up_while_creating_is_named() {
+        let clock = crate::time::FixedClock::at_secs(1_000_000);
+        let mut wrong = Vec::new();
+        for pages in 1.. {
+            let storage = SqliteStorage::open_in_memory().unwrap();
+            storage
+                .db
+                .query_row(&format!("PRAGMA max_page_count = {pages}"), [], |_| Ok(()))
+                .unwrap();
+            match storage.upgrade_or_create(&clock) {
+                Ok(_) => {
+                    assert!(pages > 10, "the limit never applied");
+                    break;
+                }
+                Err(err) if reason(&err) != "unreadable" => wrong.push((pages, err)),
+                Err(_) => {}
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
     }
 }

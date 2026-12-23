@@ -11,6 +11,7 @@
 
 use rusqlite::OptionalExtension;
 
+use super::sqlite::{open_error, with_reason};
 use super::{APP_SCHEMA_VERSION, SqliteStorage};
 use crate::error::{AppError, Result};
 use crate::time::TimestampMillis;
@@ -51,11 +52,14 @@ const CREATE_APP_META: &str = "CREATE TABLE IF NOT EXISTS app_meta (
 impl SqliteStorage {
     /// The applied migration version (0 for an empty database).
     pub(crate) fn app_schema_version(&self) -> Result<u32> {
-        let has_meta: bool = self.db().query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_meta')",
-            [],
-            |row| row.get(0),
-        )?;
+        let has_meta: bool = self
+            .db()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_meta')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(open_error)?;
         if !has_meta {
             return Ok(0);
         }
@@ -67,6 +71,25 @@ impl SqliteStorage {
         }
     }
 
+    /// [`SqliteStorage::app_schema_version`], refusing a file we must not write to: one of a
+    /// newer app or of another program. Only reads.
+    pub(super) fn supported_version(&self, latest: u32) -> Result<u32> {
+        let current = self.app_schema_version()?;
+        if current > latest {
+            let err = AppError::db(format!(
+                "collection schema {current} is newer than this version of the app supports ({latest})"
+            ))
+            .with_details(serde_json::json!({ "schema": current, "supported": latest }));
+            return Err(with_reason(err, "newer"));
+        }
+        if current == 0 && self.has_foreign_tables()? {
+            return Err(AppError::db(
+                "not an app collection: the database has tables but no app_meta version",
+            ));
+        }
+        Ok(current)
+    }
+
     /// Applies every migration newer than the stored version, in order. Idempotent.
     /// Must be called inside a transaction. Returns the number of migrations applied.
     pub(crate) fn run_migrations(
@@ -74,23 +97,14 @@ impl SqliteStorage {
         migrations: &[Migration],
         now: TimestampMillis,
     ) -> Result<u32> {
-        let current = self.app_schema_version()?;
         let latest = migrations.last().map_or(0, |m| m.version);
-        if current > latest {
-            return Err(AppError::db(format!(
-                "collection schema {current} is newer than this version of the app supports ({latest})"
-            ))
-            .with_details(serde_json::json!({ "schema": current, "supported": latest })));
-        }
-        if current == 0 && self.has_foreign_tables()? {
-            return Err(AppError::db(
-                "not an app collection: the database has tables but no app_meta version",
-            ));
-        }
-        self.db().execute_batch(CREATE_APP_META)?;
+        let current = self.supported_version(latest)?;
+        self.db()
+            .execute_batch(CREATE_APP_META)
+            .map_err(open_error)?;
         let mut applied = 0;
         for migration in migrations.iter().filter(|m| m.version > current) {
-            self.db().execute_batch(migration.sql)?;
+            self.db().execute_batch(migration.sql).map_err(open_error)?;
             self.set_meta(VERSION_KEY, &migration.version.to_string())?;
             self.set_meta(&format!("migration:{}", migration.name), &now.0.to_string())?;
             applied += 1;
@@ -99,33 +113,37 @@ impl SqliteStorage {
     }
 
     /// True if the database holds tables other than `app_meta` (e.g. an Anki file).
-    fn has_foreign_tables(&self) -> Result<bool> {
-        Ok(self.db().query_row(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table'
-               AND name NOT IN ('app_meta') AND name NOT LIKE 'sqlite_%')",
-            [],
-            |row| row.get(0),
-        )?)
+    pub(super) fn has_foreign_tables(&self) -> Result<bool> {
+        self.db()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table'
+                   AND name NOT IN ('app_meta') AND name NOT LIKE 'sqlite_%')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(open_error)
     }
 
     /// Writes an `app_meta` entry. Schema bookkeeping, deliberately outside undo.
     fn set_meta(&self, key: &str, value: &str) -> Result<()> {
-        self.db().execute(
-            "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [key, value],
-        )?;
+        self.db()
+            .execute(
+                "INSERT INTO app_meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                [key, value],
+            )
+            .map_err(open_error)?;
         Ok(())
     }
 
     /// Reads an `app_meta` entry.
     pub(crate) fn get_meta(&self, key: &str) -> Result<Option<String>> {
-        Ok(self
-            .db()
+        self.db()
             .query_row("SELECT value FROM app_meta WHERE key = ?1", [key], |row| {
                 row.get(0)
             })
-            .optional()?)
+            .optional()
+            .map_err(open_error)
     }
 }
 
