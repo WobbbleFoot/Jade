@@ -91,6 +91,19 @@ export function columnNumber(index: number): number {
   return index + 1;
 }
 
+/** No special columns at all. */
+export const NO_COLUMNS: CsvRoleColumns = {
+  tagsColumn: null,
+  deckColumn: null,
+  notetypeColumn: null,
+  guidColumn: null,
+};
+
+/** Nothing names a deck: neither a column, nor a picked deck, nor a new one from the file. */
+export function hasNoDeck(meta: CsvMetadata): boolean {
+  return meta.deckColumn === null && meta.deckId === null && meta.deckName === null;
+}
+
 /** Choices that don't depend on how the file is split into columns. */
 const FILE_CHOICES = ["isHtml", "deckId", "dupeResolution", "globalTags"] as const;
 

@@ -27,11 +27,13 @@ import {
   type CsvChoices,
   type CsvRole,
   csvReady,
+  hasNoDeck,
   isNotUtf8,
   keepChoices,
   keptColumns,
   mapField,
   mapRole,
+  NO_COLUMNS,
 } from "./logic";
 import { useLoad } from "./shared";
 import { STRINGS } from "./strings";
@@ -68,6 +70,17 @@ export function CsvOptions({
   const decks = useLoad("decks", () => api.decksGetAll());
   const notetypes = useLoad("notetypes", () => api.notetypesNames());
 
+  /** The metadata as chosen so far, over what core gave. */
+  const withEdits = (data: CsvMetadata) =>
+    edited?.key === key ? edited.meta : choices ? keepChoices(data, choices) : data;
+  // The file's deck column was taken away and no deck picked: the cards go to the current deck.
+  // Core knows which one that is, and the sheet has to show it.
+  const noDeck = loaded?.state === "ok" && hasNoDeck(withEdits(loaded.data));
+  const [deckRetry, setDeckRetry] = useState(0);
+  const currentDeck = useLoad(noDeck ? `${key} ${String(deckRetry)}` : null, () =>
+    api.importCsvMetadata(path, delimiter, notetypeId, NO_COLUMNS),
+  );
+
   if (loaded === null || loaded.state === "loading") {
     return (
       <>
@@ -79,20 +92,27 @@ export function CsvOptions({
       </>
     );
   }
-  if (loaded.state === "error") {
+  const error =
+    loaded.state === "error"
+      ? loaded.error
+      : currentDeck?.state === "error"
+        ? currentDeck.error
+        : null;
+  if (loaded.state === "error" || error !== null) {
     return (
       <>
-        <div role="alert" data-error-kind={loaded.error.kind}>
+        <div role="alert" data-error-kind={error?.kind}>
           <EmptyState
             size="inline"
             title={STRINGS.common.errorTitle}
             description={
-              isNotUtf8(loaded.error) ? STRINGS.import.notUtf8 : STRINGS.import.errorBody
+              error && isNotUtf8(error) ? STRINGS.import.notUtf8 : STRINGS.import.errorBody
             }
             action={
               <Button
                 onClick={() => {
-                  setRetry((n) => n + 1);
+                  // Only the deck is asked for again: a new `key` would drop the user's mapping.
+                  (noDeck ? setDeckRetry : setRetry)((n) => n + 1);
                 }}
               >
                 {STRINGS.common.retry}
@@ -106,8 +126,9 @@ export function CsvOptions({
   }
 
   const offered = loaded.data;
-  const fresh = choices ? keepChoices(offered, choices) : offered;
-  const meta = edited?.key === key ? edited.meta : fresh;
+  const mapped = withEdits(offered);
+  const meta =
+    currentDeck?.state === "ok" ? { ...mapped, deckId: currentDeck.data.deckId } : mapped;
   const update = (next: CsvMetadata) => {
     setEdited({ key, meta: next });
   };
@@ -207,7 +228,7 @@ export function CsvOptions({
           {T.firstFieldRequired}
         </p>
       )}
-      {footer(csvReady(meta) ? meta : null)}
+      {footer(csvReady(meta) && currentDeck?.state !== "loading" ? meta : null)}
     </>
   );
 }
