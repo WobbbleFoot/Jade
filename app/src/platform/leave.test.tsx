@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { leaving, useLeaveGuard, wouldLose } from "./leave";
 import { type FakeWindow, fakeWindow } from "./test-window";
 
@@ -281,5 +282,153 @@ describe("leaving inside the window", () => {
     await settle();
     expect(wouldLose()).toBe(false);
     expect(win.listeners).toBe(0);
+  });
+});
+
+/** A page with a field that commits on blur, as the Deck Options steps do. */
+function Form({ onAsk }: { onAsk?: () => void }) {
+  const [saved, setSaved] = useState("a");
+  const [value, setValue] = useState("a");
+  const [busy, setBusy] = useState(false);
+  const question = useLeaveGuard(value !== saved, {
+    busy,
+    commitsOnBlur: true,
+    onDiscard: () => {
+      setValue(saved);
+    },
+  });
+  if (question.open) onAsk?.();
+  return (
+    <>
+      <input
+        aria-label="field"
+        defaultValue={value}
+        onBlur={(e) => {
+          setValue(e.target.value);
+        }}
+      />
+      <p>value {value}</p>
+      <button
+        onClick={() => {
+          setBusy(true);
+        }}
+      >
+        Start saving
+      </button>
+      <button
+        onClick={() => {
+          setSaved(value);
+          setBusy(false);
+        }}
+      >
+        Saved
+      </button>
+      {question.open && (
+        <div role="alertdialog">
+          <button onClick={question.keep}>Keep</button>
+          <button onClick={question.discard}>Discard</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+describe("a page whose fields commit on blur (commitsOnBlur)", () => {
+  const typeText = (text: string) => {
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "field" });
+    act(() => {
+      field.focus();
+      field.value = text;
+    });
+    return field;
+  };
+
+  it("listens from the start, and closes at once when nothing was typed", async () => {
+    const asked = vi.fn();
+    render(<Form onAsk={asked} />);
+    await listening();
+    typeText("a");
+    await close();
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(asked).not.toHaveBeenCalled();
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("text still in the field counts, and the field has focus again", async () => {
+    render(<Form />);
+    await listening();
+    const field = typeText("b");
+    await close();
+    expect(question()).toHaveLength(1);
+    expect(screen.getByText("value b")).toBeInTheDocument();
+    expect(field).toHaveFocus();
+    await press("Keep");
+    expect(win.closed).toBe(false);
+    expect(win.listeners).toBe(1);
+    await close();
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+  });
+
+  it("a move: runs when nothing was typed, asks when something was, and guards the next one", async () => {
+    render(<Form />);
+    await listening();
+    const go = vi.fn();
+    act(() => {
+      leaving(go);
+    });
+    expect(go).toHaveBeenCalledOnce();
+    typeText("b");
+    act(() => {
+      leaving(go);
+    });
+    expect(question()).toHaveLength(1);
+    expect(go).toHaveBeenCalledOnce();
+    await press("Discard");
+    expect(go).toHaveBeenCalledTimes(2);
+    // The page is still here, still guarded.
+    typeText("c");
+    act(() => {
+      leaving(go);
+    });
+    expect(question()).toHaveLength(1);
+    expect(go).toHaveBeenCalledTimes(2);
+  });
+
+  it("a close during a save waits for it", async () => {
+    render(<Form />);
+    await listening();
+    typeText("b");
+    act(() => {
+      screen.getByRole("textbox", { name: "field" }).blur();
+    });
+    await press("Start saving");
+    await close();
+    expect(question()).toHaveLength(0);
+    expect(win.closed).toBe(false);
+    await press("Saved");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+  });
+
+  it("a close that fails leaves the page guarded", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    win.refuseClose = true;
+    render(<Form />);
+    await listening();
+    await close();
+    await waitFor(() => {
+      expect(cancelQuit).toHaveBeenCalledOnce();
+    });
+    await listening();
+    typeText("b");
+    await close();
+    expect(question()).toHaveLength(1);
+    error.mockRestore();
   });
 });

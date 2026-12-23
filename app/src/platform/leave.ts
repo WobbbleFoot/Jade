@@ -9,13 +9,16 @@
  * Closing needs no permission to destroy the window (only main may, capability_lock.rs): the
  * request is prevented, and once the user has agreed the page stops listening and asks to close
  * again. Nothing holds that request, so the window closes by itself. A page with nothing to lose
- * doesn't listen at all, so its window closes even if the page hangs.
+ * doesn't listen at all, so its window closes even if the page hangs. Except one with
+ * `commitsOnBlur`: it always listens, so while it hangs only Quit gets past it (the shell's ping,
+ * shell/close.rs).
  *
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`).
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { commands } from "../ipc/bindings";
 
 type Go = () => void;
@@ -29,7 +32,7 @@ export function leaving(go: Go): void {
   else go();
 }
 
-/** Something here is unsaved, so `leaving` would ask. */
+/** Something here is unsaved, so `leaving` would ask (or may be: a `commitsOnBlur` page). */
 export const wouldLose = (): boolean => guard !== null;
 
 /** The current window, or null outside Tauri (nothing to hold there). */
@@ -75,11 +78,26 @@ function holdClose(onRequest: () => void): { release: () => Promise<void> } {
   };
 }
 
+/** Commits the text field being edited, and gives it focus back for a user who stays. */
+function commitField(): void {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+  flushSync(() => {
+    field.blur();
+  });
+  field.focus({ preventScroll: true });
+}
+
 export interface LeaveGuardOptions {
   /** A save is on its way: whoever wants to leave waits for its outcome before being asked. */
   busy?: boolean;
   /** Drops the unsaved work, for a page that stays on screen after "Discard". */
   onDiscard?: () => void;
+  /**
+   * Fields here commit what was typed only when they lose focus, so `unsaved` can't see it yet:
+   * hold every request, and commit the field being edited before deciding.
+   */
+  commitsOnBlur?: boolean;
 }
 
 export interface LeaveQuestion {
@@ -94,7 +112,7 @@ export interface LeaveQuestion {
 /** Guards this page while `unsaved` (see the file comment). One page per window uses it. */
 export function useLeaveGuard(
   unsaved: boolean,
-  { busy = false, onDiscard }: LeaveGuardOptions = {},
+  { busy = false, onDiscard, commitsOnBlur = false }: LeaveGuardOptions = {},
 ): LeaveQuestion {
   const [asked, setAsked] = useState<{ go: Go } | null>(null);
   // Bumped when closing failed: the window is still here, so it is guarded again.
@@ -102,11 +120,13 @@ export function useLeaveGuard(
   const disarm = useRef<() => void>(() => undefined);
   // The question on show was answered: an alert reports that it closed after "Discard" too.
   const answered = useRef(false);
-  const armed = unsaved || busy;
+  const pending = unsaved || busy;
+  const armed = pending || commitsOnBlur;
 
   useEffect(() => {
     if (!armed) return;
     const ask = (go: Go) => {
+      if (commitsOnBlur) commitField();
       setAsked((already) => already ?? { go });
     };
     const close = () => {
@@ -120,6 +140,7 @@ export function useLeaveGuard(
         });
     };
     const held = holdClose(() => {
+      if (commitsOnBlur) commitField();
       setAsked((already) => (already?.go === close ? already : { go: close }));
     });
     guard = ask;
@@ -131,19 +152,19 @@ export function useLeaveGuard(
       off();
       held.release().catch(() => undefined);
     };
-  }, [armed, round]);
+  }, [armed, commitsOnBlur, round]);
 
   useEffect(() => {
     answered.current = false;
   }, [asked]);
 
-  // The save someone waited for went through: nothing is left to ask about.
+  // Nothing to ask about: the save someone waited for went through, or nothing had been typed.
   useEffect(() => {
-    if (!asked || armed) return;
+    if (!asked || pending) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs what was asked for, once
     setAsked(null);
     asked.go();
-  }, [asked, armed]);
+  }, [asked, pending]);
 
   return {
     open: asked !== null && unsaved && !busy,
@@ -156,7 +177,8 @@ export function useLeaveGuard(
       if (!asked || answered.current) return;
       answered.current = true;
       setAsked(null);
-      disarm.current();
+      // A page that is always held stays guarded: it may still be here afterwards.
+      if (!commitsOnBlur) disarm.current();
       onDiscard?.();
       asked.go();
     },
