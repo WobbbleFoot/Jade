@@ -139,7 +139,7 @@ export function DeckTiles({
         sparkline={<ForecastBars days={data.forecastNext7} />}
         footer={
           <>
-            <p>{STRINGS.tile.next7}</p>
+            <p>{STRINGS.nextSeven(node.forecast7)}</p>
             {estimate !== null && <p>{estimate}</p>}
           </>
         }
