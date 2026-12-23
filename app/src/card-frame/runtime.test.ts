@@ -337,6 +337,11 @@ describe("frame runtime", () => {
     const html =
       '<a id="one" href="https://one.test/">1</a><a id="two" href="https://two.test/">2</a>';
     const link = (id: string) => document.getElementById(id) as HTMLAnchorElement;
+    const byId = (id: string): HTMLElement => {
+      const el = document.getElementById(id);
+      if (!el) throw new Error(`no #${id}`);
+      return el;
+    };
     const click = (el: Element) => {
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
       el.dispatchEvent(ev);
@@ -347,10 +352,22 @@ describe("frame runtime", () => {
       el.dispatchEvent(ev);
       return ev;
     };
-    /** What a real Tab onto `el` looks like to the frame: from the host, only the keyup. */
+    /** A real Tab from the app onto `el`: the frame gets the focus, then `el`, then the keyup. */
     const tabTo = (el: HTMLElement) => {
+      window.dispatchEvent(new FocusEvent("focus"));
       el.focus();
-      key(el, "keyup", { key: "Tab" });
+      key(document.activeElement ?? el, "keyup", { key: "Tab" });
+    };
+    /** A real Tab inside the card: the browser moves the focus once the keydown is over. */
+    const tabWithin = (el: HTMLElement) => {
+      const down = key(document.activeElement ?? document.body, "keydown", { key: "Tab" });
+      if (!down.defaultPrevented) el.focus();
+      key(document.activeElement ?? el, "keyup", { key: "Tab" });
+    };
+    /** The user's ↩ on whatever has the focus, with the click the browser makes of it. */
+    const enter = () => {
+      const at = document.activeElement ?? document.body;
+      if (!key(at, "keydown", { key: "Enter" }).defaultPrevented) click(at);
     };
     function open() {
       const rig = setup();
@@ -439,6 +456,183 @@ describe("frame runtime", () => {
         Object.defineProperty(KeyboardEvent.prototype, "key", real);
       }
       expect(urls()).toEqual([]);
+    });
+
+    it("↩ on a link reached with Tab inside the card opens it", () => {
+      const { urls, keys } = open();
+      tabWithin(link("one"));
+      tabWithin(link("two"));
+      enter();
+      expect(urls()).toEqual(["https://two.test/"]);
+      expect(keys.filter((m) => m.type === "key" && m.key === "Enter")).toEqual([]);
+    });
+
+    // The script moves the focus during the Tab itself, before its keyup.
+    describe.each([
+      ["from the app", tabTo],
+      ["inside the card", tabWithin],
+    ])("a Tab %s", (_from, tab) => {
+      it.each(["keydown", "blur", "focusout", "focus", "focusin"])(
+        "cannot be stolen by a %s handler that focuses the script's link",
+        (type) => {
+          const { urls, keys, qa } = open();
+          qa()?.insertAdjacentHTML(
+            "beforeend",
+            "<button id='was'>w</button><button id='b'>b</button>",
+          );
+          document.getElementById("was")?.focus();
+          const steal = (e: Event) => {
+            if (e.target !== link("two") && document.activeElement !== link("two"))
+              link("two").focus();
+          };
+          document.addEventListener(type, steal, true);
+          try {
+            tab(byId("b"));
+            link("two").focus();
+            enter();
+          } finally {
+            document.removeEventListener(type, steal, true);
+          }
+          expect(urls()).toEqual([]);
+          expect(keys.at(-1)).toMatchObject({ type: "key", key: "Enter" });
+        },
+      );
+    });
+
+    it("a script that cancels the Tab and focuses its own link gains nothing", async () => {
+      const { urls } = open();
+      const cancel = (e: Event) => {
+        e.preventDefault();
+      };
+      document.addEventListener("keydown", cancel);
+      tabWithin(link("one"));
+      document.removeEventListener("keydown", cancel);
+      link("two").focus();
+      enter();
+      expect(urls()).toEqual([]);
+      // A Tab that moved nothing is over with its task.
+      key(document.body, "keydown", { key: "Tab" });
+      await new Promise((r) => setTimeout(r, 5));
+      link("one").focus();
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    it("a link focused before the window came back is not one the user tabbed to", () => {
+      const { urls } = open();
+      link("two").focus();
+      window.dispatchEvent(new FocusEvent("focus"));
+      link("two").dispatchEvent(new FocusEvent("focus"));
+      key(link("two"), "keyup", { key: "Tab" }); // the end of ⌥Tab
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    it("a click on a # link allows no other address later", () => {
+      const { urls, keys } = open();
+      const a = link("one");
+      a.setAttribute("href", "#");
+      vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+      a.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      a.focus();
+      click(a);
+      a.href = "https://evil.test/";
+      enter();
+      expect(urls()).toEqual([]);
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "Enter" })]);
+    });
+
+    it("↩ opens only the address the link had when the user reached it", () => {
+      const { urls } = open();
+      tabTo(link("one"));
+      link("one").href = "https://evil.test/";
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    it("the right to open ends with the render, even for a link a script carries over", () => {
+      const { urls, keys, render, qa } = open();
+      const a = link("one");
+      tabTo(a);
+      render({ seq: 2, html: "<p>next</p>" });
+      qa()?.append(a);
+      a.focus();
+      enter();
+      expect(urls()).toEqual([]);
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "Enter" })]);
+    });
+
+    it("the right to open ends when the focus leaves the link", () => {
+      const { urls } = open();
+      tabTo(link("one"));
+      link("one").blur();
+      link("one").focus();
+      enter();
+      expect(urls()).toEqual([]);
+    });
+
+    describe("a card that patches the browser's own getters", () => {
+      const patches: [string, object, PropertyDescriptor][] = [
+        [
+          "closest",
+          Element.prototype,
+          { value: (s: string) => (s === "a[href]" ? link("two") : null) },
+        ],
+        ["target", Event.prototype, { get: () => link("two") }],
+        ["activeElement", Document.prototype, { get: () => link("two") }],
+        ["href", HTMLAnchorElement.prototype, { get: () => "https://two.test/" }],
+      ];
+      const patched = (name: string, proto: object, by: PropertyDescriptor, run: () => void) => {
+        const real = Object.getOwnPropertyDescriptor(proto, name);
+        if (!real) throw new Error(`no ${name}`);
+        Object.defineProperty(proto, name, { configurable: true, ...by });
+        try {
+          run();
+        } finally {
+          Object.defineProperty(proto, name, real);
+        }
+      };
+
+      it.each(patches)("%s: a click on plain text opens nothing", (name, proto, by) => {
+        const { urls, qa } = open();
+        qa()?.insertAdjacentHTML("beforeend", "<p id='text'>t</p>");
+        const text = byId("text");
+        patched(name, proto, by, () => click(text));
+        expect(urls()).toEqual([]);
+      });
+
+      it.each(patches)("%s: Tab and ↩ on a button open nothing", (name, proto, by) => {
+        const { urls, qa } = open();
+        qa()?.insertAdjacentHTML("beforeend", "<button id='b'>b</button>");
+        const button = byId("b");
+        patched(name, proto, by, () => {
+          window.dispatchEvent(new FocusEvent("focus"));
+          button.focus();
+          key(button, "keyup", { key: "Tab" });
+          key(button, "keydown", { key: "Enter" });
+          click(button);
+        });
+        expect(urls()).toEqual([]);
+      });
+
+      it("href: the address that opens is the link's own", () => {
+        const { urls } = open();
+        patched("href", HTMLAnchorElement.prototype, { get: () => "https://evil.test/" }, () =>
+          click(link("one")),
+        );
+        expect(urls()).toEqual(["https://one.test/"]);
+      });
+
+      it("defaultPrevented: a cancelled click stays cancelled", () => {
+        const { urls } = open();
+        link("one").addEventListener("click", (e) => {
+          e.preventDefault();
+        });
+        patched("defaultPrevented", Event.prototype, { get: () => false }, () =>
+          click(link("one")),
+        );
+        expect(urls()).toEqual([]);
+      });
     });
 
     it("the mouse works again after a key", () => {

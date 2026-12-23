@@ -154,6 +154,9 @@ type Obj = Partial<
   >
 >;
 
+/** The longest link a card may open: one can't carry a whole card's text away. */
+export const MAX_LINK = 2048;
+
 const MAX_STRING = 1_000_000;
 /**
  * The longest typed answer the host accepts, in UTF-16 units; a longer one is dropped. Card scripts
@@ -322,7 +325,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
           }
         : null;
     case "link:open":
-      return isStr(data.url, 8192) && isSafeExternalUrl(data.url)
+      return isStr(data.url, MAX_LINK) && isSafeExternalUrl(data.url)
         ? { v: 1, type: "link:open", url: data.url }
         : null;
     case "key": {

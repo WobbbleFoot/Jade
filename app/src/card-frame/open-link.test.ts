@@ -40,6 +40,17 @@ it.each([
   expect(calls).toEqual([]);
 });
 
+it("opens 2,048 characters and no more, counted before and after normalising", async () => {
+  const calls = record();
+  const longest = "https://x.test/?q=".padEnd(2048, "a");
+  await openCardLink(`${longest}a`);
+  await openCardLink("https://x.test/?q=".padEnd(1000, "é")); // `%C3%A9` each
+  await openCardLink(" ".repeat(2048) + "https://x.test/"); // trimmed by `new URL`
+  expect(calls).toEqual([]);
+  await openCardLink(longest);
+  expect(calls).toHaveLength(1);
+});
+
 it("says so when the browser can't be opened", async () => {
   mockIPC(() => {
     throw new Error("no browser");

@@ -5,8 +5,10 @@
  */
 import { toast } from "../design/primitives/toast-store";
 import { t } from "../i18n/ns/study";
+import { MAX_LINK } from "./protocol";
 
 export async function openCardLink(url: string): Promise<void> {
+  if (url.length > MAX_LINK) return;
   let target: URL;
   try {
     target = new URL(url);
@@ -14,6 +16,7 @@ export async function openCardLink(url: string): Promise<void> {
     return;
   }
   if (target.protocol !== "http:" && target.protocol !== "https:") return;
+  if (target.href.length > MAX_LINK) return; // `é` becomes `%C3%A9`
   try {
     const { openUrl } = await import("@tauri-apps/plugin-opener");
     await openUrl(target.href);

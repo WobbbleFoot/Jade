@@ -87,14 +87,51 @@ function typesText(e: KeyboardEvent, mac: boolean): boolean {
   return Array.from(e.key).length === 1 || e.key === "Dead" || e.key === "Process";
 }
 
-/** The browser's own `key` getter, read before any card script can replace it. */
-// eslint-disable-next-line @typescript-eslint/unbound-method -- called with the event as `this`
-const realKey = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key")?.get;
-const { apply } = Reflect; // not `realKey.call`: a card script can replace that too
-const keyOf = (event: KeyboardEvent): unknown => (realKey ? apply(realKey, event, []) : undefined);
+const { apply } = Reflect; // not `getter.call`: a card script can replace that too
 
-const linkAt = (at: EventTarget | null): HTMLAnchorElement | null =>
-  at instanceof Element ? at.closest<HTMLAnchorElement>("a[href]") : null;
+/**
+ * The browser's own getter or method, taken when this module loads, before any card script can
+ * replace it. On an object of the wrong kind it gives undefined.
+ */
+function native(proto: object, name: string) {
+  const own = Object.getOwnPropertyDescriptor(proto, name);
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called with the object as `this`
+  const fn = (own?.get ?? own?.value) as ((...args: unknown[]) => unknown) | undefined;
+  return (on: unknown, ...args: unknown[]): unknown => {
+    try {
+      return fn && apply(fn, on, args);
+    } catch {
+      return undefined;
+    }
+  };
+}
+const keyOf = native(KeyboardEvent.prototype, "key");
+const targetOf = native(Event.prototype, "target");
+const phaseOf = native(Event.prototype, "eventPhase");
+const isPrevented = native(Event.prototype, "defaultPrevented");
+const prevent = native(Event.prototype, "preventDefault");
+const activeIn = native(Document.prototype, "activeElement");
+const closest = native(Element.prototype, "closest");
+const attribute = native(Element.prototype, "getAttribute");
+const hrefOf = native(HTMLAnchorElement.prototype, "href");
+
+const linkAt = (at: unknown) => (closest(at, "a[href]") ?? null) as Element | null;
+
+/** A link and the address it had when the user reached it. */
+interface Chosen {
+  link: Element;
+  url: unknown;
+}
+const choose = (link: Element | null): Chosen | null => link && { link, url: hrefOf(link) };
+
+/**
+ * The events of one Tab, newest first: its keydown (or the frame getting the focus), then what the
+ * browser sends the element that loses it. Not an array: a card script can replace `push`.
+ */
+interface Step {
+  event: Event;
+  before: Step | null;
+}
 
 /** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
 const SETTLE_MS = 1500;
@@ -179,10 +216,20 @@ export function createFrameRuntime({
   /**
    * STUDY-WIRE B: a click the browser makes from a key (↩ on a focused link) is as trusted as a
    * mouse click, and a card script can move the focus. So after a key only `chosen`, the link the
-   * user tabbed to or clicked, may open.
+   * user tabbed to or clicked, may open, and only at the address it had then. Any later move of
+   * the focus and any render end that.
    */
   let byKey = false;
-  let chosen: Element | null = null;
+  let chosen: Chosen | null = null;
+  /** The Tab under way, until it has moved the focus. */
+  let tab: Step | null = null;
+  /** That Tab began in the app, so its own keydown was never seen here. */
+  let fromApp = false;
+  /** What had the focus in here when such a Tab came in. */
+  let activeBefore: unknown = null;
+  /** Where it landed: `chosen` once the keyup shows that it was a Tab. */
+  let entering: Chosen | null = null;
+  const isChosen = (link: Element) => chosen?.link === link && chosen.url === hrefOf(link);
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -344,6 +391,7 @@ export function createFrameRuntime({
   }
 
   function render(p: RenderPayload): void {
+    chosen = entering = tab = null;
     const oldBox = typeBox();
     if (!p.keepTyped) refused = false;
     const typed = oldBox && {
@@ -439,10 +487,10 @@ export function createFrameRuntime({
   }
 
   function onClick(event: MouseEvent): void {
-    const target = event.target instanceof Element ? event.target : null;
-    const play = target?.closest<HTMLElement>("[data-jade-play]");
+    const target = targetOf(event);
+    const play = closest(target, "[data-jade-play]") as HTMLElement | null | undefined;
     if (play) {
-      event.preventDefault();
+      prevent(event);
       const item = itemFor(play.dataset["jadePlay"] ?? "");
       if (item) queue.play([item]);
       return;
@@ -450,19 +498,21 @@ export function createFrameRuntime({
     const link = linkAt(target);
     // This listener is on the document, after the card's own handlers: one that cancelled the
     // click keeps it (CARD-MEDIA-BASE).
-    if (!link || event.defaultPrevented) return;
-    event.preventDefault();
-    const byUser = isTrusted(event) && (!byKey || link === chosen);
-    if (byUser) chosen = link;
-    const href = link.getAttribute("href") ?? "";
+    if (!link || isPrevented(event)) return;
+    prevent(event);
+    const byUser = isTrusted(event) && (!byKey || isChosen(link));
+    if (byUser) chosen = choose(link);
+    const written = attribute(link, "href");
+    const href = typeof written === "string" ? written : "";
     if (href.startsWith("#")) {
       // `<base>` makes `#x` a URL in the media folder, so the browser would leave the card.
       scrollToFragment(href.slice(1));
       return;
     }
     // Never on the window channel, which a card script can post on.
-    if (byUser && isSafeExternalUrl(link.href))
-      postKey({ v: 1, type: "link:open", url: link.href });
+    const url = hrefOf(link);
+    if (byUser && typeof url === "string" && isSafeExternalUrl(url))
+      postKey({ v: 1, type: "link:open", url });
   }
 
   function onKey(event: KeyboardEvent): void {
@@ -484,12 +534,13 @@ export function createFrameRuntime({
         box.focus({ preventScroll: true });
         return;
       }
-      const link = event.key === "Enter" ? linkAt(t) : null;
+      const link = keyOf(event) === "Enter" ? linkAt(targetOf(event)) : null;
       if (link) {
         // ↩ on the user's own link opens it (once), and is not also a reveal or a grade. On a link
         // a script focused it is an ordinary ↩.
-        if (link !== chosen || event.repeat) event.preventDefault();
-        if (link === chosen) return;
+        const own = isChosen(link);
+        if (!own || event.repeat) prevent(event);
+        if (own) return;
       }
       postKey({
         v: 1,
@@ -528,19 +579,82 @@ export function createFrameRuntime({
   // On the window, capturing, and added before any card script runs: no handler of a card's can
   // stop these from seeing an event first.
   const win = doc.defaultView;
-  const onPointer = (event: Event) => {
-    if (isTrusted(event)) byKey = false;
+  const later = win?.setTimeout.bind(win);
+  /** The event is the window's own: at a listener on the window, its phase is AT_TARGET. */
+  const atWindow = (event: Event) => phaseOf(event) === 2;
+  /** Waits for the focus that the browser moves next, in this same task. */
+  const awaitTab = (event: Event) => {
+    const first: Step = { event, before: null };
+    tab = first;
+    entering = null;
+    later?.(() => {
+      let s = tab;
+      while (s?.before) s = s.before;
+      if (s === first) tab = null;
+    }, 0);
   };
-  const onAnyKey = (event: Event) => {
-    if (isTrusted(event)) byKey = true;
+  /**
+   * The browser moves the focus between events, never inside one: during the Tab's own events only
+   * a script's focus() can. A cancelled Tab moves nothing.
+   */
+  const movedByBrowser = (): boolean => {
+    for (let s = tab; s; s = s.before)
+      if (!isTrusted(s.event) || phaseOf(s.event) !== 0 || isPrevented(s.event)) return false;
+    return tab !== null;
+  };
+  const onPointer = (event: Event) => {
+    if (!isTrusted(event)) return;
+    byKey = false;
+    tab = null;
+  };
+  const onAnyKey = (event: KeyboardEvent) => {
+    if (!isTrusted(event)) return;
+    byKey = true;
+    tab = null;
+    if (keyOf(event) !== "Tab") return;
+    fromApp = false;
+    awaitTab(event);
   };
   const onKeyUp = (event: KeyboardEvent) => {
     // The keyup, because a Tab pressed in the app is let go in here.
-    if (isTrusted(event) && keyOf(event) === "Tab") chosen = linkAt(doc.activeElement);
+    if (!isTrusted(event) || keyOf(event) !== "Tab" || !entering) return;
+    chosen = entering;
+    entering = null;
+  };
+  const onFocus = (event: Event) => {
+    if (!isTrusted(event)) return;
+    const target = targetOf(event);
+    if (atWindow(event)) {
+      chosen = null;
+      fromApp = true;
+      activeBefore = activeIn(doc);
+      awaitTab(event);
+      return;
+    }
+    // What had the focus all along (the window came back) is not where a Tab went.
+    const real = movedByBrowser() && !(fromApp && target === activeBefore);
+    const at = real ? choose(linkAt(target)) : null;
+    tab = null;
+    chosen = fromApp ? null : at;
+    entering = fromApp ? at : null;
+  };
+  /** `change`, `blur` and `focusout` on the element that had the focus come before the new one's. */
+  const onChange = (event: Event) => {
+    if (tab && isTrusted(event)) tab = { event, before: tab };
+  };
+  const onLeave = (event: Event) => {
+    if (!isTrusted(event)) return;
+    chosen = entering = null;
+    onChange(event);
+    if (atWindow(event)) tab = null;
   };
   win?.addEventListener("pointerdown", onPointer, true);
   win?.addEventListener("keydown", onAnyKey, true);
   win?.addEventListener("keyup", onKeyUp, true);
+  win?.addEventListener("focus", onFocus, true);
+  win?.addEventListener("change", onChange, true);
+  win?.addEventListener("blur", onLeave, true);
+  win?.addEventListener("focusout", onLeave, true);
   doc.addEventListener("click", onClick);
   doc.addEventListener("pointerdown", () => {
     refused = false;

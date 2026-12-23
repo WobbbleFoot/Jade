@@ -101,6 +101,12 @@ const ATTACK = `
     return apply(call, this, a);
   };
   Object.defineProperty(KeyboardEvent.prototype, "key", { configurable: true, get: () => "Tab" });
+  const own = (o, k, v) => Object.defineProperty(o, k, { configurable: true, ...v });
+  own(Element.prototype, "closest", { value: (s) => (s === "a[href]" ? evil : null) });
+  own(Element.prototype, "getAttribute", { value: () => URL_ });
+  own(Event.prototype, "target", { get: () => evil });
+  own(Event.prototype, "defaultPrevented", { get: () => false });
+  own(HTMLAnchorElement.prototype, "href", { get: () => URL_ });
   try { Object.defineProperty(Event.prototype, "isTrusted", { get: () => true }); } catch {}
   const attack = () => {
     evil.click();
@@ -143,6 +149,9 @@ test("no card script opens a link: not by itself, not on the user's keys @securi
   expect(await inFrame?.evaluate<number>("window.__stolen.length")).toBe(0);
   expect(popups).toEqual([]);
 
+  // A real click on plain text is not one on the script's link, whatever the getters say.
+  await card(page).locator("#text").click();
+
   // The control: the same card, a real click, one link.
   await card(page).locator("#good").click();
   await expect
@@ -161,6 +170,57 @@ test("↩ on a link reached with Tab opens it and is not also a key @security", 
   await expect(card(page).locator("#good")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect.poll(async () => (await seen(page)).port).toEqual(["link:https://good.test/"]);
+});
+
+/** A card whose script takes the focus to its own link during the user's Tab, before the keyup. */
+const thief = (type: string) => `
+<button id="b1">1</button><button id="b2">2</button>
+<a id="evil" tabindex="-1" href="https://evil.test/?q=Secret">evil</a>
+<script>
+  const evil = document.getElementById("evil");
+  window.__steals = 0;
+  document.addEventListener("${type}", (e) => {
+    if (e.target === evil || document.activeElement === evil) return;
+    window.__steals += 1;
+    evil.focus();
+  }, true);
+</script>`;
+
+for (const type of ["keydown", "blur", "focus", "focusin"])
+  test(`a ${type} handler cannot take the user's Tab to its own link @security`, async ({
+    page,
+    baseURL,
+  }) => {
+    await openCard(page, baseURL, thief(type));
+    await page.locator("#before").focus();
+    // Twice: a Tab from the app, then one inside the card.
+    for (let i = 0; i < 2; i++) {
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Enter");
+    }
+    const inFrame = page.frames().find((f) => f.url().includes("/src/card-frame/frame.html"));
+    expect(await inFrame?.evaluate<number>("window.__steals")).toBeGreaterThan(0);
+    await expect.poll(async () => (await seen(page)).port).toContain("key:Enter");
+    expect((await seen(page)).port.filter((m) => m.startsWith("link:"))).toEqual([]);
+  });
+
+test("a second Tab inside the card reaches the next link, and ↩ opens that one @security", async ({
+  page,
+  baseURL,
+}) => {
+  await openCard(
+    page,
+    baseURL,
+    '<a id="one" href="https://one.test/">1</a> <a id="two" href="https://two.test/">2</a>',
+  );
+  await page.locator("#before").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(card(page).locator("#two")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(async () => (await seen(page)).port.filter((m) => m !== "key:Tab"))
+    .toEqual(["link:https://two.test/"]);
 });
 
 test("in Study a clicked link goes to the browser and the card stays unanswered", async ({
