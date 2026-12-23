@@ -120,6 +120,32 @@ describe("Decks page", () => {
     }
   });
 
+  it("writes large counts whole, grouped by the locale as on Today", async () => {
+    const big = {
+      deckId: 5,
+      name: "Spanish",
+      level: 1,
+      collapsed: false,
+      filtered: false,
+      newCount: 9999,
+      learnCount: 0,
+      reviewCount: 188_204,
+      estimatedSecs: null,
+      totalCards: 0,
+      children: [],
+    };
+    const root = { ...big, deckId: 0, name: "", level: 0, children: [big] };
+    setup({
+      api: {
+        ...commands,
+        studyDeckTree: () => Promise.resolve({ status: "ok" as const, data: root }),
+      },
+    });
+    await tree();
+    expect(within(row("Spanish")).getByText("9,999")).toBeInTheDocument();
+    expect(within(row("Spanish")).getByText("188,204")).toBeInTheDocument();
+  });
+
   it("leads with the top-level decks only: the rows the list shows (DECK-COUNT-TOPLEVEL)", async () => {
     setup();
     await tree();
@@ -541,6 +567,10 @@ describe("Decks page", () => {
     };
     const { user } = setup({ api });
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
+    // The one filled button: New Deck in the header stays quiet (§3).
+    expect(
+      [...document.querySelectorAll('[data-variant="primary"]')].map((el) => el.textContent),
+    ).toEqual(["Try Again"]);
     // While it tries again, the error stays (nothing blinks) and the button says it is working.
     let answer: (v: Awaited<ReturnType<HomeApi["studyDeckTree"]>>) => void = () => undefined;
     api.studyDeckTree = () =>

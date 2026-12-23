@@ -61,6 +61,13 @@ describe("Sidebar", () => {
     expect(document.documentElement.getAttribute("lang"), "<html lang> as found").toBe("en");
   });
 
+  it("gives a row's whole name as a tooltip, for a name cut to fit", () => {
+    renderThemed(<Example />);
+    expect(screen.getByTitle("Biology")).toHaveTextContent("Biology");
+    // The tooltip is not a second name for the row.
+    expect(item("Biology")).toHaveAccessibleName("Biology");
+  });
+
   it("exposes a tree with levels, positions, expansion and selection", () => {
     renderThemed(<Example />);
     expect(screen.getByRole("tree", { name: "Library" })).toBeInTheDocument();

@@ -10,6 +10,7 @@
  */
 import { area as d3area, curveMonotoneX, line as d3line } from "d3-shape";
 import { sum } from "d3-array";
+import type { ReactNode } from "react";
 import { cx } from "../primitives/cx";
 import type { SeriesDef } from "./adapters";
 import { bidiText, isolate, mirrorX, useMirror } from "./direction";
@@ -28,8 +29,8 @@ import {
   MARGINS,
   stackValues,
   xBand,
-  Y_TICKS,
   yScale,
+  yTicks,
   type ChartDatum,
 } from "./scales";
 
@@ -39,6 +40,8 @@ const X_LABEL_GAP = 48;
 const X_LABEL_PAD = 10;
 /** Gap between a y tick label and the plot. */
 const TICK_PAD = 6;
+/** An axis that reaches this many uses short tick labels: full ones run out of the tile. */
+const COMPACT_FROM = 10_000;
 /** Padding between bars (fraction of the step). */
 const BAR_PADDING = 0.2;
 /** Radius of the line chart's highlighted points. */
@@ -55,7 +58,10 @@ export interface CartesianChartProps {
   series?: readonly SeriesDef[] | undefined;
   /** Header of the table's first column (the x quantity, e.g. "Day"). */
   xLabel?: string | undefined;
-  /** Value formatter for ticks, tooltip and table. Default `messages.formatNumber`. */
+  /**
+   * Value formatter for ticks, tooltip and table. Default `messages.formatNumber`, with
+   * `messages.formatCompact` on the ticks of an axis that reaches 10,000.
+   */
   formatValue?: ((n: number) => string) | undefined;
   /** Replaces the generated screen-reader summary. */
   summary?: string | undefined;
@@ -65,6 +71,8 @@ export interface CartesianChartProps {
   showLegend?: boolean | undefined;
   showTable?: boolean | undefined;
   headingLevel?: 2 | 3 | 4 | undefined;
+  /** A small control on the title's row (see ChartFrame). */
+  titleAction?: ReactNode | undefined;
   /** Bar or point click, or Enter/Space at the keyboard cursor, with the datum index (CCR-10). */
   onActivate?: ((index: number) => void) | undefined;
   /**
@@ -118,6 +126,7 @@ function CartesianChart({
   showLegend,
   showTable,
   headingLevel,
+  titleAction,
   onActivate,
   timeAxis,
   className,
@@ -159,6 +168,7 @@ function CartesianChart({
       count={data.length}
       height={height}
       headingLevel={headingLevel}
+      titleAction={titleAction}
       showTable={showTable}
       className={className}
       legend={(showLegend ?? multi) ? series : undefined}
@@ -180,6 +190,10 @@ function CartesianChart({
       renderPlot={(width, active) => {
         const x = xBand(data, width, padding);
         const y = yScale(data, stacked, height);
+        const tickLabel =
+          formatValue === undefined && (y.domain()[1] ?? 0) >= COMPACT_FROM
+            ? messages.formatCompact
+            : format;
         const stride = labelStride(data.length, width - MARGINS.left - MARGINS.right, X_LABEL_GAP);
         const baseline = y(0);
         // Geometry is laid out left to right, then mirrored: the identity left to right.
@@ -190,7 +204,7 @@ function CartesianChart({
           <>
             {/* Gridlines and y ticks */}
             <g className="text-fine tabular-nums">
-              {y.ticks(Y_TICKS).map((t) => (
+              {yTicks(y, data).map((t) => (
                 <g key={t}>
                   {t > 0 && (
                     <line
@@ -209,7 +223,7 @@ function CartesianChart({
                     className="fill-chart-label"
                     {...bidiText(rtl)}
                   >
-                    {isolate(format(t), rtl)}
+                    {isolate(tickLabel(t), rtl)}
                   </text>
                 </g>
               ))}

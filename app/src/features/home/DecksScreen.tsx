@@ -199,6 +199,7 @@ export function DecksScreen({
           description={STRINGS.error.body}
           action={
             <Button
+              variant="primary"
               loading={retrying}
               onClick={() => {
                 setRetrying(true);

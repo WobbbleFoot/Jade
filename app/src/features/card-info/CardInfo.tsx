@@ -25,6 +25,7 @@ import {
   commands,
   type NoteId,
 } from "../../ipc/bindings";
+import { fullDeckPath } from "../study/deck-path";
 import {
   difficultyLevel,
   easeLevel,
@@ -89,6 +90,29 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
+/** The screen's title (window host only: a sheet has its own) over the card's subtitle. */
+function Header({
+  host,
+  subtitle,
+  children,
+}: {
+  host: "window" | "sheet";
+  subtitle: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
+      <div className="flex min-w-0 flex-col gap-1">
+        {host === "window" && (
+          <h1 className="text-section-title text-balance text-label">{STRINGS.title}</h1>
+        )}
+        {subtitle}
+      </div>
+      {children}
+    </header>
+  );
+}
+
 export function CardInfo({
   cardId,
   api = defaultApi,
@@ -140,15 +164,22 @@ export function CardInfo({
     body = <EmptyState title={STRINGS.none.title} description={STRINGS.none.body} />;
   } else if (current.state === "loading") {
     body = showSkeleton ? (
-      <div
-        role="status"
-        aria-busy="true"
-        aria-label={STRINGS.loading}
-        className="flex flex-col gap-3"
-      >
-        <Skeleton className="h-64 rounded-xl" />
-        <Skeleton className="h-48 rounded-xl" />
-      </div>
+      <>
+        <Header host={host} subtitle={<Skeleton shape="text" className="w-64 text-reading" />}>
+          {/* The height of the buttons that come with the card. */}
+          {(onBrowse ?? onEdit) && <span aria-hidden className="h-(--control-md)" />}
+        </Header>
+        <div
+          role="status"
+          aria-busy="true"
+          aria-label={STRINGS.loading}
+          className="flex flex-col gap-3"
+        >
+          {/* As tall as the facts tile: twelve rows, Technical details and the padding. */}
+          <Skeleton className="h-[calc(var(--row-list)*14)] rounded-xl" />
+          <Skeleton className="h-48 rounded-xl" />
+        </div>
+      </>
     ) : null;
   } else if (current.state === "error") {
     body = (
@@ -160,6 +191,7 @@ export function CardInfo({
         action={
           current.error.kind === "NotFound" ? undefined : (
             <Button
+              variant="primary"
               onClick={() => {
                 setLoad({ state: "loading" });
                 setAttempt((n) => n + 1);
@@ -217,6 +249,7 @@ function Details({
 }) {
   const fsrs = stats.memoryState !== null;
   const isNew = stats.reviews === 0 && stats.duePosition !== null;
+  const deck = fullDeckPath(stats.deck);
   const date = (secs: number | null) =>
     secs === null ? STRINGS.facts.never : formatDate(secs, locale);
   const oldestFirst = [...stats.revlog].reverse();
@@ -228,15 +261,14 @@ function Details({
 
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3 pb-1">
-        <div className="flex min-w-0 flex-col gap-1">
-          {host === "window" && (
-            <h1 className="text-section-title text-balance text-label">{STRINGS.title}</h1>
-          )}
+      <Header
+        host={host}
+        subtitle={
           <p className="truncate text-reading text-label-2">
-            {stats.template} · {stats.notetype} · {stats.deck}
+            {stats.template} · {stats.notetype} · {deck}
           </p>
-        </div>
+        }
+      >
         {(onBrowse !== undefined || onEdit !== undefined) && (
           <div role="group" aria-label={STRINGS.actions.label} className="flex gap-2">
             {onBrowse && (
@@ -251,7 +283,7 @@ function Details({
             )}
           </div>
         )}
-      </header>
+      </Header>
 
       <Tile as="section" aria-label={STRINGS.facts.label} padding="none" className="px-6 py-3">
         <dl className={FACTS}>
@@ -274,7 +306,7 @@ function Details({
           <Fact term={STRINGS.facts.totalTime}>{formatDuration(stats.totalMillis)}</Fact>
           <Fact term={STRINGS.facts.notetype}>{stats.notetype}</Fact>
           <Fact term={STRINGS.facts.template}>{stats.template}</Fact>
-          <Fact term={STRINGS.facts.deck}>{stats.deck}</Fact>
+          <Fact term={STRINGS.facts.deck}>{deck}</Fact>
         </dl>
         <Disclosure title={STRINGS.technical.title} className="mt-1 mb-2">
           <dl className={FACTS}>

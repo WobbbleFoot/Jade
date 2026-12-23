@@ -196,6 +196,8 @@ describe("Insights Deck screen: tiles", () => {
     expect(
       workload.getByRole("img", { name: /^Next 7 days, one bar per day: / }),
     ).toBeInTheDocument();
+    // The same words and number as the Dashboard's "Due today" cell.
+    expect(workload.getByText(STRINGS.nextSeven(node.forecast7))).toBeInTheDocument();
 
     const speed = within(tile("Average time per card"));
     expect(speed.getByText(/^\d+\.\d s$/)).toBeInTheDocument();

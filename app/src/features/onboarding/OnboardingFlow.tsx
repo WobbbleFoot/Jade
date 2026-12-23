@@ -5,7 +5,7 @@
  * entry point uses. The sample decks are created by core through `notes_add`.
  */
 import { BookOpen, FileUp, Sparkles } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { Dialog } from "../../design/primitives/Dialog";
@@ -52,6 +52,28 @@ export function OnboardingFlow({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  // Where the keyboard starts on each step: Next on a slide (Return goes on, never skips), the
+  // first tile on the choices.
+  const start = useRef<HTMLButtonElement>(null);
+  const pressed = useRef<HTMLButtonElement | null>(null);
+  const goTo = (next: number, from: HTMLButtonElement) => {
+    pressed.current = from;
+    setStep(next);
+  };
+  // A button that left with its step would drop focus to the page.
+  useEffect(() => {
+    if (pressed.current && !pressed.current.isConnected) start.current?.focus();
+    pressed.current = null;
+  }, [step]);
+
+  /**
+   * Each step puts focus on its next button, so a held Return would run through the slides and
+   * into "Import a deck": only its first press counts.
+   */
+  const ignoreHeldReturn = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && e.repeat) e.preventDefault();
+  };
+
   const finish = async (choice: OnboardingChoice) => {
     await api.configSetJson(ONBOARDING_DONE_KEY, true, true).catch(() => null);
     setStep(0);
@@ -84,10 +106,13 @@ export function OnboardingFlow({
   // the one filled pill (owner: "Keep all three").
   const footer = onChoose ? (
     <Button
+      // Its own button: without a key React would turn the slides' Skip into it, focus and all.
+      key="back-to-slides"
       variant="plain"
       disabled={busy}
-      onClick={() => {
-        setStep(LAST - 1);
+      onKeyDown={ignoreHeldReturn}
+      onClick={(e) => {
+        goTo(LAST - 1, e.currentTarget);
       }}
     >
       {STRINGS.back}
@@ -97,8 +122,9 @@ export function OnboardingFlow({
       <Button
         variant="plain"
         className="me-auto"
-        onClick={() => {
-          setStep(LAST);
+        onKeyDown={ignoreHeldReturn}
+        onClick={(e) => {
+          goTo(LAST, e.currentTarget);
         }}
       >
         {STRINGS.skip}
@@ -106,17 +132,20 @@ export function OnboardingFlow({
       {step > 0 && (
         <Button
           variant="plain"
-          onClick={() => {
-            setStep(step - 1);
+          onKeyDown={ignoreHeldReturn}
+          onClick={(e) => {
+            goTo(step - 1, e.currentTarget);
           }}
         >
           {STRINGS.back}
         </Button>
       )}
       <Button
+        ref={start}
         variant="primary"
-        onClick={() => {
-          setStep(step + 1);
+        onKeyDown={ignoreHeldReturn}
+        onClick={(e) => {
+          goTo(step + 1, e.currentTarget);
         }}
       >
         {STRINGS.next}
@@ -128,6 +157,7 @@ export function OnboardingFlow({
   const [active, setActive] = useState(0);
   /** Roving focus over the three choices: Up/Down/Home/End move, Tab leaves the group. */
   const onChoiceKey = (e: React.KeyboardEvent) => {
+    ignoreHeldReturn(e);
     const count = 3;
     let next: number | null = null;
     if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (active + 1) % count;
@@ -150,6 +180,7 @@ export function OnboardingFlow({
       description={<span className="block text-lead">{description}</span>}
       size="lg"
       dismissible={false}
+      initialFocus={start}
       footer={footer}
     >
       <p className="text-ui text-label-2">{STRINGS.progress(step + 1, LAST + 1)}</p>
@@ -169,6 +200,7 @@ export function OnboardingFlow({
             className={CHOICE}
             ref={(el) => {
               choices.current[0] = el;
+              start.current = el;
             }}
             onKeyDown={onChoiceKey}
             tabIndex={active === 0 ? 0 : -1}

@@ -38,8 +38,9 @@ export function MaintenanceWindow({
       defaultValue={initialTool}
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
     >
+      {/* The band draws the one hairline, so the tab list's own is off (as in Settings). */}
       <div className="border-b border-separator px-5 pt-3">
-        <TabList label={STRINGS.window.tabs}>
+        <TabList label={STRINGS.window.tabs} className="border-b-0!">
           <Tab value="checkDatabase">{STRINGS.checkDatabase.tab}</Tab>
           <Tab value="emptyCards">{STRINGS.emptyCards.tab}</Tab>
           <Tab value="checkMedia">{STRINGS.checkMedia.tab}</Tab>

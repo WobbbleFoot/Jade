@@ -73,7 +73,6 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
             {S.restoreTrash}
           </Button>
           <Button
-            variant="destructive"
             onClick={() => {
               setConfirmEmpty(true);
             }}
@@ -120,7 +119,7 @@ export function CheckMediaPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         onOpenChange={setConfirmEmpty}
         title={S.emptyTrashTitle}
         message={S.emptyTrashBody}
-        confirmLabel={S.emptyTrash}
+        confirmLabel={S.emptyTrashConfirm}
         cancelLabel={STRINGS.common.cancel}
         destructive
         onConfirm={() => act("empty", () => api.mediaEmptyTrash(), S.emptied)}

@@ -85,7 +85,9 @@ export function KpiCard({
           {label}
         </Heading>
         {help ? (
-          <IconButton label={help} size="sm" tooltipSide="top">
+          // Taller than the title line: the negative margin keeps this row as tall as in a tile
+          // without the button, and the button its full size.
+          <IconButton label={help} size="sm" tooltipSide="top" className="-my-1">
             <Info aria-hidden="true" />
           </IconButton>
         ) : null}
