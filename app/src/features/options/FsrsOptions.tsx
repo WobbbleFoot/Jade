@@ -31,7 +31,7 @@ import {
   parseParams,
   SIM_RETENTIONS,
 } from "./fsrsLogic";
-import { NumberOption, OptionRow, ToggleOption } from "./rows";
+import { NumberOption, OptionRow, ToggleOption, useTypedText } from "./rows";
 import { normalOf } from "./logic";
 
 const DEFAULT_RETENTION = 0.9;
