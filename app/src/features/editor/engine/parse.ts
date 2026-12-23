@@ -19,8 +19,13 @@ import { MARK_FOR_TAG } from "./schema";
 
 type JsonMark = NonNullable<JSONContent["marks"]>[number];
 
-/** `\(…\)`, `\[…\]` (MathJax) and `[sound:…]` tokens inside a text node. */
-const TOKEN_RE = /\\\(([\s\S]*?)\\\)|\\\[([\s\S]*?)\\\]|\[sound:([^\]]+?)\]/g;
+/** What opens and closes `\(…\)`, `\[…\]` (MathJax) and `[sound:…]` tokens inside a text node. */
+const TOKEN_OPEN = /\\[([]|\[sound:/g;
+const TOKEN_CLOSE: Readonly<Record<string, string>> = {
+  "\\(": "\\)",
+  "\\[": "\\]",
+  "[sound:": "]",
+};
 
 const COMMENT_NODE = 8;
 const TEXT_NODE = 3;
@@ -52,19 +57,32 @@ function hasBlockDescendant(el: Element): boolean {
 function textTokens(text: string, marks: JsonMark[]): JSONContent[] {
   const out: JSONContent[] = [];
   let last = 0;
-  for (const match of text.matchAll(TOKEN_RE)) {
-    const index = match.index;
-    if (index > last) out.push(withMarks({ type: "text", text: text.slice(last, index) }, marks));
-    const [, inline, display, sound] = match;
-    if (sound !== undefined) {
-      out.push(withMarks({ type: "sound", attrs: { filename: sound } }, marks));
-    } else {
-      const latex = inline ?? display ?? "";
-      out.push(
-        withMarks({ type: "mathjax", attrs: { latex, display: inline === undefined } }, marks),
-      );
+  /** Openers with no closer in the rest of the text: looking again for each would be quadratic. */
+  const unclosed = new Set<string>();
+  TOKEN_OPEN.lastIndex = 0;
+  for (let match = TOKEN_OPEN.exec(text); match !== null; match = TOKEN_OPEN.exec(text)) {
+    const [open] = match;
+    const { index } = match;
+    const start = index + open.length;
+    const close = TOKEN_CLOSE[open] ?? "";
+    const end = unclosed.has(open) ? -1 : text.indexOf(close, start);
+    if (end < 0) unclosed.add(open);
+    // Not a token (a sound needs a name): one may still open inside it.
+    if (end < 0 || (open === "[sound:" && end === start)) {
+      TOKEN_OPEN.lastIndex = index + 1;
+      continue;
     }
-    last = index + match[0].length;
+    if (index > last) out.push(withMarks({ type: "text", text: text.slice(last, index) }, marks));
+    const inner = text.slice(start, end);
+    out.push(
+      withMarks(
+        open === "[sound:"
+          ? { type: "sound", attrs: { filename: inner } }
+          : { type: "mathjax", attrs: { latex: inner, display: open === "\\[" } },
+        marks,
+      ),
+    );
+    last = TOKEN_OPEN.lastIndex = end + close.length;
   }
   if (last < text.length) out.push(withMarks({ type: "text", text: text.slice(last) }, marks));
   return out;
