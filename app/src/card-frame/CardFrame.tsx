@@ -182,6 +182,7 @@ export interface CardFrameProps {
    * size). Until then the frame shows nothing of a previous card: hosts keep their placeholder.
    */
   onDrawn?: (card: RenderedCard) => void;
+  /** `submit`: a real ↩ in the box, never one a card script sent. */
   onTypeAnswer?: (value: string, submit: boolean) => void;
   /** Already scheme-checked; the app must still confirm before opening (ADR-0006). */
   onLinkOpen?: (url: string) => void;
@@ -336,6 +337,9 @@ export function CardFrame({
             port.onmessage = (e: MessageEvent) => {
               const m = parseFrameMessage(e.data);
               if (m?.type === "key") handlers.current.onKey?.(m);
+              // T1: a real ↩ in the type-in box.
+              else if (m?.type === "typeAnswer" && m.submit)
+                handlers.current.onTypeAnswer?.(m.value, true);
             };
           }
           setBooted(true);
@@ -353,7 +357,8 @@ export function CardFrame({
           h.onHeight?.(msg.height, msg.answerTop);
           break;
         case "typeAnswer":
-          h.onTypeAnswer?.(msg.value, msg.submit);
+          // T1: `submit` here is forgeable by card JS, like `key`: only the text is taken.
+          h.onTypeAnswer?.(msg.value, false);
           break;
         case "link:open":
           h.onLinkOpen?.(msg.url);

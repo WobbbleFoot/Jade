@@ -83,6 +83,10 @@ export type FrameToHost =
    * placeholder for the card in one step. Later size changes arrive as `resize`.
    */
   | { v: 1; type: "drawn"; seq: number; height: number; answerTop: number | null }
+  /**
+   * The text in the type-in box. `submit` (↩ was pressed) counts only on the private MessagePort,
+   * like `key`: on the window card JS can forge it, and it moves focus into the app (T1).
+   */
   | { v: 1; type: "typeAnswer"; value: string; submit: boolean }
   | { v: 1; type: "audio:start"; index: number }
   | { v: 1; type: "audio:end" }
