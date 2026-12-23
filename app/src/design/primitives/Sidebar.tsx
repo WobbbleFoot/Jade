@@ -535,7 +535,8 @@ export function Sidebar({
           />
         ) : (
           // `data-tree-label`: the row's name alone (the Decks list's shared title starts here, §2.5).
-          <span data-tree-label="" className="min-w-0 flex-1 truncate">
+          // `title`: a long name is cut to fit; the tooltip has all of it.
+          <span data-tree-label="" title={node.label} className="min-w-0 flex-1 truncate">
             <bdi>{node.label}</bdi>
           </span>
         )}

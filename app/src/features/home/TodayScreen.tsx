@@ -235,6 +235,7 @@ export function TodayScreen({
           description={STRINGS.error.body}
           action={
             <Button
+              variant="primary"
               loading={retrying}
               onClick={() => {
                 setRetrying(true);

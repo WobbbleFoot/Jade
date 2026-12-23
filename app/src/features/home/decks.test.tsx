@@ -538,6 +538,10 @@ describe("Decks page", () => {
     };
     const { user } = setup({ api });
     expect(await screen.findByText("Couldn’t load your decks")).toBeInTheDocument();
+    // The one filled button: New Deck in the header stays quiet (§3).
+    expect(
+      [...document.querySelectorAll('[data-variant="primary"]')].map((el) => el.textContent),
+    ).toEqual(["Try Again"]);
     // While it tries again, the error stays (nothing blinks) and the button says it is working.
     let answer: (v: Awaited<ReturnType<HomeApi["studyDeckTree"]>>) => void = () => undefined;
     api.studyDeckTree = () =>
