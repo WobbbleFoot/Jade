@@ -658,7 +658,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       await user.click(
         await within(dialog).findByRole("radio", { name: "Review forgotten cards" }),
       );
-      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await user.click(within(dialog).getByRole("button", { name: "Build and Study" }));
       await waitFor(() => {
         expect(dispatched).toEqual(["studyNow"]);
       });
@@ -679,7 +679,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       await user.click(screen.getByRole("button", { name: "Custom Study…" }));
       const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
       expect(await within(dialog).findByText("12 new cards available")).toBeInTheDocument();
-      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await user.click(within(dialog).getByRole("button", { name: "Change Limit" }));
       await waitFor(() => {
         expect(studyDeckTree.mock.calls.length).toBeGreaterThan(before);
       });

@@ -102,8 +102,9 @@ runs:
     - name: Playwright browsers
       if: inputs.playwright == 'true' && steps.playwright-cache.outputs.cache-hit != 'true'
       shell: bash
-      run: pnpm -C app exec playwright install --with-deps chromium webkit
-    - name: Playwright system dependencies (browsers from the cache)
-      if: inputs.playwright == 'true' && steps.playwright-cache.outputs.cache-hit == 'true'
+      run: pnpm -C app exec playwright install chromium webkit
+    - name: Playwright system dependencies
+      if: inputs.playwright == 'true'
       shell: bash
-      run: pnpm -C app exec playwright install-deps chromium webkit
+      # Three attempts with a time limit and the mirror switch (self-tested).
+      run: tools/ci/playwright-deps.sh

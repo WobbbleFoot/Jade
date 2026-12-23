@@ -8,6 +8,18 @@ pub mod protocols;
 mod shell;
 pub mod sync_auth;
 
+// The probe programs' unit tests run with the lib's (CCR-SYNC-CLOSE-BG-2, WEBVIEW-MOTION-PROBE),
+// so the quick gate builds neither the programs nor the rlib they link (GATE-LEAN). Only their
+// tests use the code here; CI runs the programs themselves (`cargo run --example`).
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../examples/hidden_ipc_probe.rs"]
+mod hidden_ipc_probe;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../examples/webview_motion_probe.rs"]
+mod webview_motion_probe;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -290,13 +302,27 @@ mod tests {
 
     /// The committed bindings must equal a fresh export. Gate G5 checks this test (it replaced the
     /// separate CI "bindings-drift" job: CI speed policy, ORCHESTRATION §12).
+    ///
+    /// `just bindings` runs it with `JADE_WRITE_BINDINGS=1`, which writes the file instead. A check
+    /// must never repair the file it judges, so that is refused in CI and inside a gate or
+    /// `check-fast` (`GATE_ID`); `tools/gates/lib.sh` refuses the variable too.
     #[test]
     fn bindings_are_up_to_date() {
+        let committed = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(super::BINDINGS_PATH);
+        if std::env::var_os("JADE_WRITE_BINDINGS").is_some_and(|v| v == "1") {
+            for check in ["CI", "GATE_ID"] {
+                assert!(
+                    std::env::var_os(check).is_none(),
+                    "JADE_WRITE_BINDINGS is set while {check} is: a check must not write bindings.ts"
+                );
+            }
+            super::export_bindings(&committed).unwrap();
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("jade-bindings-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let fresh = dir.join("bindings.ts");
         super::export_bindings(&fresh).unwrap();
-        let committed = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(super::BINDINGS_PATH);
         let committed = std::fs::read_to_string(committed).unwrap_or_default();
         assert_eq!(
             std::fs::read_to_string(&fresh).unwrap(),

@@ -1,0 +1,241 @@
+{
+  "csv": "#separator:tab\n#html:false\n#columns:Front\tBack\tTopic\tPlace\tKind\tKey\n#tags column:3\nel gato\tthe cat\tlang::es\tSpanish\tBasic (and reversed card)\tkey-1\n",
+  "edits": [
+    {
+      "column": 2,
+      "metadata": {
+        "columnLabels": [
+          "Front",
+          "Back",
+          "Topic",
+          "Place",
+          "Kind",
+          "Key"
+        ],
+        "deckColumn": null,
+        "deckId": 1,
+        "deckName": null,
+        "delimiter": "tab",
+        "dupeResolution": "update",
+        "fieldColumns": [
+          2,
+          null
+        ],
+        "globalTags": [],
+        "guidColumn": null,
+        "isHtml": false,
+        "matchScope": "notetype",
+        "notetypeColumn": null,
+        "notetypeId": 1709999999994,
+        "preview": [
+          [
+            "el gato",
+            "the cat",
+            "lang::es",
+            "Spanish",
+            "Basic (and reversed card)",
+            "key-1"
+          ]
+        ],
+        "tagsColumn": 3
+      },
+      "target": "Front"
+    },
+    {
+      "column": 4,
+      "metadata": {
+        "columnLabels": [
+          "Front",
+          "Back",
+          "Topic",
+          "Place",
+          "Kind",
+          "Key"
+        ],
+        "deckColumn": null,
+        "deckId": 1,
+        "deckName": null,
+        "delimiter": "tab",
+        "dupeResolution": "update",
+        "fieldColumns": [
+          1,
+          2
+        ],
+        "globalTags": [],
+        "guidColumn": null,
+        "isHtml": false,
+        "matchScope": "notetype",
+        "notetypeColumn": null,
+        "notetypeId": 1709999999994,
+        "preview": [
+          [
+            "el gato",
+            "the cat",
+            "lang::es",
+            "Spanish",
+            "Basic (and reversed card)",
+            "key-1"
+          ]
+        ],
+        "tagsColumn": 4
+      },
+      "target": "Tags"
+    },
+    {
+      "column": 4,
+      "metadata": {
+        "columnLabels": [
+          "Front",
+          "Back",
+          "Topic",
+          "Place",
+          "Kind",
+          "Key"
+        ],
+        "deckColumn": 4,
+        "deckId": 1,
+        "deckName": null,
+        "delimiter": "tab",
+        "dupeResolution": "update",
+        "fieldColumns": [
+          1,
+          2
+        ],
+        "globalTags": [],
+        "guidColumn": null,
+        "isHtml": false,
+        "matchScope": "notetype",
+        "notetypeColumn": null,
+        "notetypeId": 1709999999994,
+        "preview": [
+          [
+            "el gato",
+            "the cat",
+            "lang::es",
+            "Spanish",
+            "Basic (and reversed card)",
+            "key-1"
+          ]
+        ],
+        "tagsColumn": 3
+      },
+      "target": "Deck"
+    },
+    {
+      "column": 5,
+      "metadata": {
+        "columnLabels": [
+          "Front",
+          "Back",
+          "Topic",
+          "Place",
+          "Kind",
+          "Key"
+        ],
+        "deckColumn": null,
+        "deckId": 1,
+        "deckName": null,
+        "delimiter": "tab",
+        "dupeResolution": "update",
+        "fieldColumns": [
+          1,
+          2
+        ],
+        "globalTags": [],
+        "guidColumn": null,
+        "isHtml": false,
+        "matchScope": "notetype",
+        "notetypeColumn": 5,
+        "notetypeId": 1709999999994,
+        "preview": [
+          [
+            "el gato",
+            "the cat",
+            "lang::es",
+            "Spanish",
+            "Basic (and reversed card)",
+            "key-1"
+          ]
+        ],
+        "tagsColumn": 3
+      },
+      "target": "Note type"
+    },
+    {
+      "column": 6,
+      "metadata": {
+        "columnLabels": [
+          "Front",
+          "Back",
+          "Topic",
+          "Place",
+          "Kind",
+          "Key"
+        ],
+        "deckColumn": null,
+        "deckId": 1,
+        "deckName": null,
+        "delimiter": "tab",
+        "dupeResolution": "update",
+        "fieldColumns": [
+          1,
+          2
+        ],
+        "globalTags": [],
+        "guidColumn": 6,
+        "isHtml": false,
+        "matchScope": "notetype",
+        "notetypeColumn": null,
+        "notetypeId": 1709999999994,
+        "preview": [
+          [
+            "el gato",
+            "the cat",
+            "lang::es",
+            "Spanish",
+            "Basic (and reversed card)",
+            "key-1"
+          ]
+        ],
+        "tagsColumn": 3
+      },
+      "target": "ID"
+    }
+  ],
+  "metadata": {
+    "columnLabels": [
+      "Front",
+      "Back",
+      "Topic",
+      "Place",
+      "Kind",
+      "Key"
+    ],
+    "deckColumn": null,
+    "deckId": 1,
+    "deckName": null,
+    "delimiter": "tab",
+    "dupeResolution": "update",
+    "fieldColumns": [
+      1,
+      2
+    ],
+    "globalTags": [],
+    "guidColumn": null,
+    "isHtml": false,
+    "matchScope": "notetype",
+    "notetypeColumn": null,
+    "notetypeId": 1709999999994,
+    "preview": [
+      [
+        "el gato",
+        "the cat",
+        "lang::es",
+        "Spanish",
+        "Basic (and reversed card)",
+        "key-1"
+      ]
+    ],
+    "tagsColumn": 3
+  }
+}

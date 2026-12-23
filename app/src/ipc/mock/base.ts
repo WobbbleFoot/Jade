@@ -1305,9 +1305,10 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       notetypeColumn: null,
       deckId: 1,
       deckColumn: null,
-      tagsColumn: 2,
+      // Columns count from 1, as in core (csv-contract.test.tsx).
+      tagsColumn: 3,
       guidColumn: null,
-      fieldColumns: [0, 1],
+      fieldColumns: [1, 2],
       globalTags: [],
       dupeResolution: "update",
       matchScope: "notetype",

@@ -5,6 +5,7 @@
 import type {
   AppError,
   CsvMetadata,
+  CsvRoleColumns,
   ExportScope,
   ImportAnkiPackageOptions,
   ImportLog,
@@ -49,7 +50,7 @@ export const DEFAULT_APKG_OPTIONS: ImportAnkiPackageOptions = {
 };
 
 /** Special columns a CSV column can be mapped to besides a field. */
-export type CsvRole = "tagsColumn" | "deckColumn" | "notetypeColumn" | "guidColumn";
+export type CsvRole = keyof CsvRoleColumns;
 export const CSV_ROLES: readonly CsvRole[] = [
   "tagsColumn",
   "deckColumn",
@@ -83,12 +84,60 @@ function releaseColumn(meta: CsvMetadata, column: number | null): CsvMetadata {
 }
 
 /**
+ * Core's number for the column at `index` of `columnLabels` or of a preview row: `CsvMetadata`
+ * counts columns from 1, like the file's own `#tags column:3`. The only place the UI converts.
+ */
+export function columnNumber(index: number): number {
+  return index + 1;
+}
+
+/** Choices that don't depend on how the file is split into columns. */
+const FILE_CHOICES = ["isHtml", "deckId", "dupeResolution", "globalTags"] as const;
+
+/** What the user had chosen when the metadata was asked for again. */
+export interface CsvChoices {
+  /** The metadata core gave. */
+  offered: CsvMetadata;
+  /** The same with the user's edits. */
+  chosen: CsvMetadata;
+}
+
+/** `fresh` metadata with the user's own file choices kept; core's answer stands for the rest. */
+export function keepChoices(fresh: CsvMetadata, { offered, chosen }: CsvChoices): CsvMetadata {
+  let next = fresh;
+  for (const key of FILE_CHOICES) {
+    if (chosen[key] !== offered[key]) next = { ...next, [key]: chosen[key] };
+  }
+  return next;
+}
+
+/**
+ * The special columns to keep when only the note type changes. Core gets them with the request, so
+ * it maps the new type's fields around them.
+ */
+export function keptColumns({ offered, chosen }: CsvChoices): CsvRoleColumns {
+  const kept = (role: CsvRole) =>
+    // Cleared only because a field took its column: that field mapping isn't kept, so the role is.
+    chosen[role] === null && chosen.fieldColumns.includes(offered[role])
+      ? offered[role]
+      : chosen[role];
+  return {
+    tagsColumn: kept("tagsColumn"),
+    deckColumn: kept("deckColumn"),
+    notetypeColumn: kept("notetypeColumn"),
+    guidColumn: kept("guidColumn"),
+  };
+}
+
+/**
  * The CSV import needs the first field mapped to some column. This gate matches the reference's
  * field mapper (ts/routes/import-csv/FieldMapper.svelte:24-28 in the reference tree under
  * tools/parity/: the first field must be assigned some column, so it offers no "nothing" choice).
  * Once mapped, core skips only a row whose first cell is literally empty (CSV-FIRST-FIELD-ADD).
+ * With a note type column there is no mapping: core fills each row's fields in column order.
  */
 export function csvReady(meta: CsvMetadata): boolean {
+  if (meta.notetypeColumn !== null) return true;
   return meta.fieldColumns.length > 0 && meta.fieldColumns[0] !== null;
 }
 
@@ -145,11 +194,25 @@ export function idOutOfRange(error: AppError): string | null {
   return typeof d["object"] === "string" ? d["object"] : "";
 }
 
+/** The backup before the import failed (the command layer's `backupFailed`): not the file's fault. */
+export function isBackupFailure(error: AppError): boolean {
+  const d = error.details;
+  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
+  return d["reason"] === "backupFailed";
+}
+
 /** A merge that met a cloze type on one side only (the core's `notetypeKindMergeConflict`). */
 export function isKindMergeConflict(error: AppError): boolean {
   const d = error.details;
   if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
   return d["reason"] === "notetypeKindMergeConflict";
+}
+
+/** A text file in another encoding (the core's `notUtf8`): readable once saved as UTF-8. */
+export function isNotUtf8(error: AppError): boolean {
+  const d = error.details;
+  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
+  return d["reason"] === "notUtf8";
 }
 
 /** Notes worth opening in the Browser after an import (added and updated). */

@@ -15,6 +15,7 @@ import {
   events,
   type Progress,
 } from "../../ipc/bindings";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import { newJobId, type Result, useAsync } from "../maintenance/api";
 import {
   limitedOn,
@@ -127,6 +128,9 @@ function withWrites(data: Loaded, presets: readonly DeckConfig[], decks: readonl
 }
 
 /** Calls `fn`; a throw becomes an Internal error. */
+/** Another profile (or a restore) opened mid-save: what is left belongs to the closed collection. */
+const CLOSED: AppError = { kind: "NotFound", message: "the collection was closed" };
+
 const attempt = (fn: () => Promise<AppError | null>) =>
   fn().catch((x: unknown): AppError => ({ kind: "Internal", message: String(x) }));
 
@@ -372,6 +376,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     const shownScript = savedScript;
     // A script over the cap is never sent; the rest still saves and the bar says so.
     const skipScript = draft !== null && scriptOver;
+    const collection = collectionEpoch();
+    const closed = () => collectionEpoch() !== collection;
     const writtenPresets: DeckConfig[] = [];
     const writtenDecks: Deck[] = [];
     let sentDeck = deck;
@@ -398,10 +404,12 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
             sentDeck = moveDayLimits(deck, loaded.today, day);
           }
           for (const p of sentPresets) {
+            if (closed()) return CLOSED;
             const r = await api.decksConfigUpdate(p);
             if (r.status === "error") return r.error;
             writtenPresets.push(p);
           }
+          if (closed()) return CLOSED;
           if (deckDirty) {
             const r = await api.decksUpdate(sentDeck);
             if (r.status === "error") return r.error;
@@ -410,6 +418,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           if (subdecks) {
             for (const d of subdecksOf(deck, loaded.decks)) {
               if (normalOf(d)?.configId === selectedId) continue;
+              if (closed()) return CLOSED;
               const linked = withNormal(d, { configId: selectedId });
               const r = await api.decksUpdate(linked);
               if (r.status === "error") return r.error;
@@ -424,6 +433,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         if (out.writeError === null && draft !== null && !skipScript) {
           out.scriptError = await attempt(async () => {
             const now = await api.schedulerCustomScriptGet();
+            if (closed()) return CLOSED;
             if (now.status === "error") return now.error;
             if (now.data !== shownScript) {
               out.newer = now.data;
@@ -456,6 +466,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
           for (const p of rescheduled) {
+            if (closed()) break;
             const e = await rescheduleOne(p.id);
             if (e) {
               report(e);

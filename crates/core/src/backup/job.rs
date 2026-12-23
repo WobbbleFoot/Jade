@@ -21,15 +21,13 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
-use super::{
-    BackupLimits, MINIMUM_BACKUP_INTERVAL_SECS, backup_file_name, backups_to_delete, list_backups,
-};
+use super::{BackupLimits, backup_file_name, backups_to_delete, list_backups};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::error::{AppError, Result};
 use crate::import_export::package::PackageReader;
 use crate::progress::JobContext;
 use crate::scheduler::fuzz::FuzzMode;
-use crate::time::{Clock, TimestampSecs};
+use crate::time::{Clock, TimestampMillis, TimestampSecs};
 
 /// Backup folders with a backup in flight (canonical paths). A second backup into the same
 /// folder must not start; synchronous callers wait instead.
@@ -110,8 +108,21 @@ pub(super) struct Plan {
     folder: PathBuf,
     stamp: TimestampSecs,
     now: TimestampSecs,
-    limits: BackupLimits,
+    /// `col.mod` as it goes into the backup.
+    modified: TimestampMillis,
+    /// Thin old backups to these counts afterwards; `None` keeps every file.
+    thin: Option<BackupLimits>,
 }
+
+/// The last backup this session made (Anki's `last_backup_modified`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LastBackup {
+    modified: TimestampMillis,
+    stamp: TimestampSecs,
+}
+
+/// How many seconds [`publish`] may move a backup's stamp on when the name is taken.
+const STAMP_TRIES: i64 = 64;
 
 /// Where a running job is, for the crash-simulation hook of the tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,6 +199,13 @@ fn crashed() -> AppError {
 }
 
 impl Plan {
+    fn last_backup(&self) -> LastBackup {
+        LastBackup {
+            modified: self.modified,
+            stamp: self.stamp,
+        }
+    }
+
     /// fsync, verify, publish, sync the folder, thin.
     fn finish(self, mut build: Scratch, job: &JobContext, hook: &mut StageHook) -> Result<PathBuf> {
         job.check_cancelled()?;
@@ -206,10 +224,12 @@ impl Plan {
             return Err(crashed());
         }
         drop(build);
-        let all = list_backups(&self.folder)?;
-        for doomed in backups_to_delete(&all, self.now, self.limits) {
-            // Best effort: an undeletable old backup must not fail the new one.
-            let _ = std::fs::remove_file(&doomed.path);
+        if let Some(limits) = self.thin {
+            let all = list_backups(&self.folder)?;
+            for doomed in backups_to_delete(&all, self.now, limits) {
+                // Best effort: an undeletable old backup must not fail the new one.
+                let _ = std::fs::remove_file(&doomed.path);
+            }
         }
         Ok(published)
     }
@@ -219,7 +239,7 @@ impl Plan {
 /// moves on by a second if the name is taken). A filesystem without hard links falls back to a
 /// rename; the folder guard keeps this process's own backups from racing.
 fn publish(build: &Path, folder: &Path, mut stamp: TimestampSecs) -> Result<PathBuf> {
-    for _ in 0..64 {
+    for _ in 0..STAMP_TRIES {
         let target = folder.join(backup_file_name(stamp));
         match std::fs::hard_link(build, &target) {
             Ok(()) => return Ok(target),
@@ -289,15 +309,26 @@ impl Collection {
     /// `Conflict` (`details.reason`: `transactionOpen`, `checkpointBusy`) when no consistent
     /// snapshot can be taken now (try again later); `InvalidInput` for an in-memory collection.
     pub fn start_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<BackupJob>> {
-        self.start_backup_with(backup_folder, force, BackupLimits::default())
+        let limits = self.backup_limits()?;
+        self.start_backup_inner(backup_folder, force, limits, !force)
     }
 
-    /// [`Collection::start_backup`] with custom limits.
+    /// [`Collection::start_backup`] with custom limits, thinning a forced backup's folder too.
     pub fn start_backup_with(
         &mut self,
         backup_folder: &Path,
         force: bool,
         limits: BackupLimits,
+    ) -> Result<Option<BackupJob>> {
+        self.start_backup_inner(backup_folder, force, limits, true)
+    }
+
+    fn start_backup_inner(
+        &mut self,
+        backup_folder: &Path,
+        force: bool,
+        limits: BackupLimits,
+        thin: bool,
     ) -> Result<Option<BackupJob>> {
         #[cfg(test)]
         {
@@ -305,12 +336,14 @@ impl Collection {
         }
         #[cfg(test)]
         let plan_began = std::time::Instant::now();
-        let Some(plan) = self.plan_backup(backup_folder, force, limits, false)? else {
+        let Some(mut plan) = self.plan_backup(backup_folder, force, limits, false)? else {
             return Ok(None);
         };
+        plan.thin = thin.then_some(limits);
         #[cfg(test)]
         crate::storage::checkpointer_trace::update(|t| t.plan = plan_began.elapsed());
         let snapshot = self.take_snapshot()?;
+        self.state.last_backup = Some(plan.last_backup());
         Ok(Some(BackupJob {
             plan,
             snapshot,
@@ -326,10 +359,13 @@ impl Collection {
         backup_folder: &Path,
         force: bool,
         limits: BackupLimits,
+        thin: bool,
     ) -> Result<Option<PathBuf>> {
-        let Some(plan) = self.plan_backup(backup_folder, force, limits, true)? else {
+        let Some(mut plan) = self.plan_backup(backup_folder, force, limits, true)? else {
             return Ok(None);
         };
+        plan.thin = thin.then_some(limits);
+        self.state.last_backup = Some(plan.last_backup());
         if self.is_in_memory() {
             return self.backup_live(plan).map(Some);
         }
@@ -377,11 +413,26 @@ impl Collection {
             return Ok(None);
         };
         let now = self.now_secs();
+        let modified = self.storage.modified()?;
         let existing = list_backups(folder)?;
-        if !force && let Some(newest) = existing.first() {
-            let modified_secs = self.storage.modified()?.0.div_euclid(1000);
-            let too_soon = now.0 - newest.created.0 < MINIMUM_BACKUP_INTERVAL_SECS;
-            let unchanged = modified_secs < newest.created.0;
+        // One made while the clock was ahead says nothing about now (Anki skips those too).
+        let newest = existing.iter().find(|b| b.created.0 <= now.0);
+        if !force && let Some(newest) = newest {
+            let interval = i64::from(limits.minimum_interval_mins) * 60;
+            let too_soon = now.0 - newest.created.0 < interval;
+            // The collection's stamp at the last backup, compared for equality as Anki does
+            // (`changed_since_last_backup`): the order says nothing once the clock was corrected.
+            // Only while that file is there: a job can fail after its snapshot. A new session has
+            // no stamp yet and goes by the files.
+            let unchanged = match self.state.last_backup {
+                Some(last) => {
+                    last.modified == modified
+                        && existing.iter().any(|b| {
+                            (last.stamp.0..last.stamp.0 + STAMP_TRIES).contains(&b.created.0)
+                        })
+                }
+                None => modified.0.div_euclid(1000) < newest.created.0,
+            };
             if too_soon || unchanged {
                 return Ok(None);
             }
@@ -407,7 +458,8 @@ impl Collection {
             folder: folder.to_path_buf(),
             stamp,
             now,
-            limits,
+            modified,
+            thin: Some(limits),
         }))
     }
 
