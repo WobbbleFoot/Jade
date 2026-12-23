@@ -1067,3 +1067,37 @@ fn reveals_bug_change_notetype_applies_a_mapping_made_before_undo() {
         crate::error::AppErrorKind::Conflict
     );
 }
+
+/// Anki's `TemplateMap.removed` covers only `0..old_template_count`
+/// (rslib/src/notetype/notetypechange.rs:64-66), so the card keeps its ord and history, whether
+/// card types move, go, or the new type has one more at its ord.
+#[test]
+fn reveals_bug_change_notetype_deletes_a_card_without_a_card_type() {
+    for map in [
+        vec![Some(0), Some(1), Some(2)],
+        vec![Some(1), Some(0), None],
+        vec![Some(0), Some(1), Some(2), None],
+    ] {
+        let (mut col, clock) = col_with_clock();
+        let (from, nid) = abc(&mut col, &clock);
+        let cid = orphan(&mut col, nid);
+        let mut target = col.get_notetype(from).unwrap().unwrap();
+        target.id = NotetypeId(0);
+        target.name = "Target".into();
+        if map.len() == 4 {
+            let mut added = template("Card 4", "{{A}} {{B}}");
+            added.config.a_format = "{{FrontSide}}".into();
+            target.templates.push(added);
+        }
+        let to = col.add_notetype(target).unwrap().output;
+        let stored = col.get_card(cid).unwrap().unwrap();
+        clock.advance_secs(10);
+        let mut request = change_request(&mut col, from, nid, to);
+        request.new_templates = Some(map.clone());
+        col.change_notetype(request).unwrap();
+        assert_eq!(ord_and_reps(&col, nid, cid), Some((3, 7)), "{map:?}");
+        assert_eq!(ords(&col, nid), [0, 1, 2, 3], "{map:?}");
+        // Not rewritten: Anki touches only the remapped cards.
+        assert_eq!(col.get_card(cid).unwrap().unwrap(), stored, "{map:?}");
+    }
+}

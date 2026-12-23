@@ -431,9 +431,9 @@ impl Collection {
     /// Changes the note type of `request.note_ids`. `mode` picks the user op's rules or an
     /// import's (MERGE-NOTETYPES-b), which folds note types with Anki's
     /// `change_notetype_of_notes_inner` (rslib/src/notetype/notetypechange.rs:212-279):
-    /// - template map: the user op refuses one with a cloze side; the import takes Anki's
-    ///   `TemplateMap` (:46-70): a card whose ord the map names moves, one with an old ord the
-    ///   map leaves out is deleted, any other (a cloze number, an orphan) stays as it is;
+    /// - template map: Anki's `TemplateMap` (:46-70): a card whose ord the map names moves, one
+    ///   with an old ord the map leaves out is deleted, any other (a cloze number, an orphan) stays
+    ///   as it is; the user op refuses a map with a cloze side;
     /// - new cards: in both, to the new note type's "last deck added to", else Default
     ///   (`get_last_deck_added_to_for_notetype`, :265);
     /// - the schema is marked modified in both, as Anki (:222).
@@ -527,13 +527,9 @@ impl Collection {
                 let target = match &template_map {
                     Some(map) => match map.iter().position(|o| *o == Some(card.template_idx)) {
                         Some(i) => u16::try_from(i).ok(),
-                        // Anki keeps an ord its map doesn't cover (`TemplateMap.removed` is
-                        // `0..old_template_count` minus the mapped ones).
-                        None if mode == SchemaSave::Import
-                            && usize::from(card.template_idx) >= old.templates.len() =>
-                        {
-                            Some(card.template_idx)
-                        }
+                        // Anki keeps an ord its map doesn't cover, untouched (`TemplateMap.removed`
+                        // is `0..old_template_count` minus the mapped ones).
+                        None if usize::from(card.template_idx) >= old.templates.len() => continue,
                         None => None,
                     },
                     None => Some(card.template_idx).filter(|&o| usize::from(o) < new_len),
