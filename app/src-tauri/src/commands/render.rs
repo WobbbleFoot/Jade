@@ -52,16 +52,16 @@ pub async fn notetypes_render_preview(
     .await
 }
 
-/// Type-in answer diff. (core step P02.09)
+/// Fills the type-in comparison into a rendered card's answer HTML. (STUDY-WIRE A1)
 #[tauri::command]
 #[specta::specta]
-pub async fn render_compare_answer(
-    expected: String,
-    provided: String,
-    options: jade_core::template::TypeAnswerOptions,
-) -> Result<Vec<jade_core::template::DiffToken>, AppError> {
-    Ok(jade_core::template::compare_typed_answer(
-        &expected, &provided, options,
+pub async fn render_typed_answer(
+    answer_html: String,
+    typed: String,
+) -> Result<jade_core::template::TypedAnswer, AppError> {
+    Ok(jade_core::template::render_typed_answer(
+        &answer_html,
+        &typed,
     ))
 }
 
