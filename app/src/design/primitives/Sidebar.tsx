@@ -549,6 +549,10 @@ export function Sidebar({
       ref={treeRef}
       role="tree"
       aria-label={label}
+      onPointerDownCapture={() => {
+        // A drop on another row sends no click to swallow: a new press is never that click.
+        suppressClick.current = false;
+      }}
       onContextMenuCapture={(event) => {
         const row = (event.target as Element).closest<HTMLElement>("[data-tree-id]");
         setContextId(row?.dataset["treeId"] ?? null);

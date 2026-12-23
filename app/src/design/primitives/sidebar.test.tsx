@@ -281,6 +281,18 @@ describe("Sidebar", () => {
       expect(onMove).not.toHaveBeenCalled();
     });
 
+    it("the first click after a drop on another row counts (LIST-CLICKS, finding 64)", async () => {
+      const onSelect = vi.fn();
+      renderThemed(<Example onMove={vi.fn()} onSelect={onSelect} selectedId={undefined} />);
+      document.elementFromPoint = () => item("Today");
+      fireEvent.pointerDown(item("Biology"), { button: 0, clientX: 0, clientY: 0 });
+      fireEvent.pointerMove(window, { clientX: 0, clientY: 20 });
+      // Released over another row: the browser sends no click to either row.
+      fireEvent.pointerUp(window);
+      await userEvent.click(item("Biology"));
+      expect(onSelect).toHaveBeenCalledExactlyOnceWith("bio");
+    });
+
     it("cancels with Escape and doesn't select on the drop click", async () => {
       const onSelect = vi.fn();
       const onMove = vi.fn();
