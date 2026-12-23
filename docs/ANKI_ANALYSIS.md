@@ -395,7 +395,9 @@ if lower == upper && 2 < upper < max: upper = lower + 1
 result = floor(lower + fuzz_factor × (1 + upper − lower))
 ```
 
-`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (Anki ≥ 24.11; `loadBalancerEnabled`, missing key reads as **true**: verified on 26.09.4) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages.
+`fuzz_factor ∈ [0,1)` comes from a **seeded** RNG: seed = card id + reps, so the same card in the same state always gets the same fuzz — previews and the final answer agree, and undo/redo is stable. The **load balancer** (Anki ≥ 24.11; `loadBalancerEnabled`, missing key reads as **true**: verified on 26.09.4) replaces the uniform pick with a weighted pick favouring days with fewer due cards, also honouring Easy Days percentages. Two conditions (SCHED-ANSWER; verified with real Anki 26.09.4, `load_balancer.json` `busy_*`): it moves a card away from its siblings' days **only when the preset buries review siblings** (`bury_reviews`, off by default), and it uses the preset of the card's **home deck**, so cards answered in a rescheduling filtered deck are balanced and honour Easy Days too [`tools/parity/anki-ref/rslib/src/scheduler/answering/mod.rs:243-262`].
+
+What is fuzzed (FSRS): a passing review fuzzes FSRS's unrounded interval; a card **leaving learning or relearning** fuzzes the interval **rounded first** (`interval.round().max(1.0)`), which gives another range about half the time (3.6 days → 3–5, not 2–5). Only the Good value that sets Easy's minimum stays unrounded [`states/relearning.rs:59, 108, 159, 190-193`; `load_balancer.json` `fsrs_relearning/*`].
 
 Worked check values from Anki's tests: ivl 2.5 → range 2–4; ivl 7 → 5–9; ivl 17 → 14–20.
 

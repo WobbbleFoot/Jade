@@ -196,8 +196,8 @@ fn study_day_weekday_counts_from_today() {
     assert_eq!(study_day_weekday(&west, next_day_at, 0), 5);
 }
 
-/// Off by default (parity); on → a balancer for the card's preset; never in filtered decks;
-/// malformed Easy Days → none.
+/// Off → none; on → a balancer for the preset of the card's home deck, in a filtered deck too
+/// (Anki answering/mod.rs:243-262, `ctx.original_deck`); malformed Easy Days → none.
 #[test]
 fn load_balancer_is_opt_in() {
     let mut col = col();
@@ -215,10 +215,11 @@ fn load_balancer_is_opt_in() {
     assert!(lb.day_counts.iter().all(|&n| n == 0));
     assert!(lb.sibling_days.is_empty());
     let filtered = Card {
+        deck_id: DeckId(999),
         original_deck_id: DeckId(1),
         ..card.clone()
     };
-    assert_eq!(col.load_balancer_for(&filtered).unwrap(), None);
+    assert_eq!(col.load_balancer_for(&filtered).unwrap(), Some(lb));
 
     let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
     config.inner.easy_days_percentages = vec![1.0; 3];
@@ -229,7 +230,8 @@ fn load_balancer_is_opt_in() {
 /// Anki's `get_all_cards_due_in_range` quirk, kept for parity: every card whose `due` falls in
 /// `[today, today + 99)` counts for its deck's preset — suspended, buried, even a new card
 /// whose due is a queue position — while a filtered-deck card counts for nothing (its deck
-/// maps to no preset). Siblings come from any preset, once per day.
+/// maps to no preset). Siblings come from any preset, once per day, and only when the card's
+/// preset buries review siblings (answering/mod.rs:249-256).
 #[test]
 fn due_range_counting_matches_anki_quirks() {
     let mut col = col();
@@ -316,6 +318,13 @@ fn due_range_counting_matches_anki_quirks() {
         .collect();
     // Day 0 is the target itself (due today).
     assert_eq!(counted, vec![(0, 1), (5, 1), (6, 1), (7, 1), (10, 2)]);
+    assert_eq!(lb.sibling_days, Vec::<u32>::new());
+
+    let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+    config.inner.bury_reviews = true;
+    col.update_deck_config(config).unwrap();
+    col.state.card_queues = Some(CardQueues::default());
+    let lb = col.load_balancer_for(&target).unwrap().unwrap();
     assert_eq!(lb.sibling_days, vec![10]);
 }
 

@@ -146,15 +146,23 @@ pub fn load_balancer() {
             .fuzz(FuzzMode::On)
             .build()
             .unwrap();
-        col.set_bool(BoolKey::Fsrs, false).unwrap();
-        col.set_bool(BoolKey::LoadBalancerEnabled, true).unwrap();
+        let fsrs_params = f32s(&input["fsrsParams"]);
+        col.set_bool(BoolKey::Fsrs, !fsrs_params.is_empty())
+            .unwrap();
+        col.set_bool(
+            BoolKey::LoadBalancerEnabled,
+            input["loadBalancer"].as_bool().unwrap(),
+        )
+        .unwrap();
         col.set_config(ConfigKey::Rollover, &rollover).unwrap();
-        if let Some(easy) = input["easyDays"].as_array() {
-            let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
-            config.inner.easy_days_percentages =
-                easy.iter().map(|v| v.as_f64().unwrap() as f32).collect();
-            col.update_deck_config(config).unwrap();
+        let mut config = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+        config.inner.fsrs_params_6 = fsrs_params;
+        config.inner.relearn_steps = f32s(&input["relearnSteps"]);
+        config.inner.bury_reviews = input["buryReviews"].as_bool().unwrap();
+        if input["easyDays"].is_array() {
+            config.inner.easy_days_percentages = f32s(&input["easyDays"]);
         }
+        col.update_deck_config(config).unwrap();
         let nt = basic_notetype(&mut col);
         let card_id = int(input, "cardId");
         let id = add_new_card(&mut col, &nt, card_id / 100, 1);

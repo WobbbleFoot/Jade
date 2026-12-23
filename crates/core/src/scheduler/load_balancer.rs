@@ -2,7 +2,8 @@
 //! `rslib/src/scheduler/states/load_balancer.rs` (facts in
 //! `docs/orchestration/notes/anki-load-balancer-source.md`): instead of a uniform pick inside
 //! the fuzz range, a weighted pick (seeded like fuzz) favouring days with fewer due cards of
-//! the same preset, shorter intervals, days away from siblings, and the preset's Easy Days.
+//! the same preset, shorter intervals, days away from siblings (only when the preset buries
+//! review siblings), and the preset's Easy Days.
 //!
 //! Behind config `loadBalancerEnabled` (default on, A-Q14: Anki 26.09.4 reads a missing key as true).
 //! PARITY-LB fixtures are the final judge.
@@ -148,7 +149,8 @@ pub(crate) fn day_weight(review_count: usize, target: u32, sibling: f32, easy_da
 pub(crate) struct LoadBalancer {
     /// `day_counts[d]` = review cards of the preset due `d` days from today.
     day_counts: Vec<usize>,
-    /// Days from today on which the card's siblings (any preset) are due.
+    /// Days from today on which the card's siblings (any preset) are due; empty unless the
+    /// preset buries review siblings.
     sibling_days: Vec<u32>,
     easy_days: [EasyDay; 7],
     /// Weekday of today, Monday = 0.
@@ -270,12 +272,12 @@ impl SessionLoadBalancer {
         }
     }
 
-    /// The balancer for `card`: its preset's day counts and its siblings' days in any preset
-    /// (a day once).
+    /// A card's balancer: its preset's day counts and, when `siblings_of` names the card, its
+    /// siblings' days in any preset (a day once).
     pub(crate) fn view(
         &self,
         preset: DeckConfigId,
-        card: &Card,
+        siblings_of: Option<&Card>,
         easy_days: [EasyDay; 7],
         today_weekday: usize,
     ) -> LoadBalancer {
@@ -284,13 +286,15 @@ impl SessionLoadBalancer {
             |days| days.iter().map(Vec::len).collect(),
         );
         let mut sibling_days = BTreeSet::new();
-        for days in self.days_by_preset.values() {
-            for (d, cards) in days.iter().enumerate() {
-                if cards
-                    .iter()
-                    .any(|&(cid, nid)| nid == card.note_id.0 && cid != card.id.0)
-                {
-                    sibling_days.insert(u32::try_from(d).unwrap_or(u32::MAX));
+        if let Some(card) = siblings_of {
+            for days in self.days_by_preset.values() {
+                for (d, cards) in days.iter().enumerate() {
+                    if cards
+                        .iter()
+                        .any(|&(cid, nid)| nid == card.note_id.0 && cid != card.id.0)
+                    {
+                        sibling_days.insert(u32::try_from(d).unwrap_or(u32::MAX));
+                    }
                 }
             }
         }
@@ -392,15 +396,19 @@ impl Collection {
     }
 
     /// The load balancer for `card`, or `None` when disabled, the study queues are not built,
-    /// the card is in a filtered deck, or the preset's Easy Days are malformed.
+    /// or the preset's Easy Days are malformed.
+    ///
+    /// As Anki (scheduler/answering/mod.rs:243-262): the preset is the home deck's, so a card
+    /// in a filtered deck is balanced too, and siblings are only spread when that preset buries
+    /// review siblings.
     ///
     /// Lifecycle as Anki: the balancer lives in the queue state, so it only acts once the
     /// session's queues exist (`get_queued_cards`); before that, plain fuzz (PARITY-LB).
     pub(crate) fn load_balancer_for(&mut self, card: &Card) -> Result<Option<LoadBalancer>> {
-        if !self.get_bool(BoolKey::LoadBalancerEnabled)? || card.original_deck_id.0 != 0 {
+        if !self.get_bool(BoolKey::LoadBalancerEnabled)? {
             return Ok(None);
         }
-        let config = self.config_for_deck(card.deck_id)?;
+        let config = self.config_for_deck(card.home_deck_id())?;
         let Some(easy_days) = easy_days_classes(&config.inner.easy_days_percentages) else {
             return Ok(None);
         };
@@ -411,7 +419,13 @@ impl Collection {
         let session = session
             .lock()
             .map_err(|_| AppError::internal("load balancer lock poisoned"))?;
-        Ok(Some(session.view(config.id, card, easy_days, weekday)))
+        let siblings_of = config.inner.bury_reviews.then_some(card);
+        Ok(Some(session.view(
+            config.id,
+            siblings_of,
+            easy_days,
+            weekday,
+        )))
     }
 
     /// Anki's update after an answer: the card leaves its old day and, when its new interval
