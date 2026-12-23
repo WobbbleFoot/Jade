@@ -90,7 +90,7 @@ export function walkEnv(root) {
 
 const REQUIRED = [...Object.keys(FOLDERS), "DBUS_SESSION_BUS_ADDRESS", "DBUS_SYSTEM_BUS_ADDRESS", "WAYLAND_DISPLAY"];
 /** Set by the driver, D-Bus or WebKit for the processes they start. */
-const ADDED_LATER = /^(WEBKIT_|WEBKIT2_|DBUS_STARTER_|GIO_LAUNCHED_|GST_|GDK_|PWD$|OLDPWD$|SHLVL$|_$|INVOCATION_ID$)/;
+const ADDED_LATER = /^(WEBKIT_|WEBKIT2_|DBUS_STARTER_|GIO_LAUNCHED_|GST_|GDK_|GTK_OVERLAY_SCROLLING$|PWD$|OLDPWD$|SHLVL$|_$|INVOCATION_ID$)/;
 
 /** What in `env` could reach the owner's session or data. Empty when it is isolated. */
 export function envLeaks(env, root) {
@@ -110,12 +110,17 @@ export function envLeaks(env, root) {
   return leaks;
 }
 
-/** What a running process holds that it must not: `env` and `files` as /proc shows them. */
-export function processLeaks({ env, files }, root) {
+/**
+ * What a running process holds that it must not: `name`, `env` and `files` as /proc shows them.
+ * GTK reads its icons in a "glycin" process, which has a sandbox of its own with an emptied
+ * environment and its own home: only what it does have is checked.
+ */
+export function processLeaks({ name = "", env, files }, root) {
   const real = resolved(root);
+  const icons = name.startsWith("glycin-") && env.HOME === "/tmp-home";
   const forbidden = [OWNER_HOME, "/run", "/dev/snd", "/tmp/.X11-unix"];
   return [
-    ...envLeaks(env, root),
+    ...envLeaks(icons ? { ...walkEnv(root), ...env, HOME: walkEnv(root).HOME } : env, root),
     ...files.filter((f) => !inside(f, real) && forbidden.some((d) => inside(f, d))).map((f) => `open file ${f}`),
   ];
 }
@@ -291,6 +296,8 @@ export class Session {
   /** Starts the app, then proves through /proc that it is isolated. Kills everything if not. */
   async launch(args = []) {
     await this.wd.start(this.binary, args);
+    // A window gets its keyboard with the first key pressed, and misses that key.
+    await this.press("shift");
     try {
       await this.#until("the app's own collection file", () => this.collection() !== null);
       this.evidence = this.assertIsolated();
@@ -342,7 +349,7 @@ export class Session {
         if (state && state !== "Z") leaks.push(`${name} (${pid}) cannot be read`);
         continue;
       }
-      leaks.push(...processLeaks({ env, files }, this.root).map((l) => `${name} (${pid}): ${l}`));
+      leaks.push(...processLeaks({ name, env, files }, this.root).map((l) => `${name} (${pid}): ${l}`));
       checked.push({ pid, name, files: files.length, home: env.HOME, display: env.DISPLAY ?? null, wayland: env.WAYLAND_DISPLAY, bus: env.DBUS_SESSION_BUS_ADDRESS });
     }
     const ss = execFileSync("/usr/bin/ss", ["-xpH"], { encoding: "utf8", maxBuffer: 1 << 26 });

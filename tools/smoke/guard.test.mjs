@@ -103,6 +103,14 @@ describe("running process guard", () => {
     assert.match(processLeaks({ env: { ...walkEnv(root), DISPLAY: ":0" }, files: [] }, root).join(), /DISPLAY/);
   });
 
+  it("lets GTK's icon reader have its own empty home, and nothing of the owner's", () => {
+    const icons = { name: "glycin-svg", env: { HOME: "/tmp-home", LANG: "C.UTF-8" }, files: [] };
+    assert.deepEqual(processLeaks(icons, root), []);
+    assert.equal(processLeaks({ ...icons, name: "jade-app" }, root).length > 0, true);
+    assert.equal(processLeaks({ ...icons, env: { ...icons.env, DISPLAY: ":0" } }, root).length, 1);
+    assert.equal(processLeaks({ ...icons, files: [path.join(home, "x")] }, root).length, 1);
+  });
+
   it("refuses a socket whose other end is not ours", () => {
     const ss = [
       'u_str ESTAB 0 0 * 10 * 11 users:(("jade-app",pid=100,fd=5))',
