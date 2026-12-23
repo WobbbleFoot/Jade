@@ -1,8 +1,8 @@
 # FSRS-MEMORY report
 
-Branch `agent/scheduler/FSRS-MEMORY`, base `lane/base-core`. Findings 14, 15, 20, 21, 35, 70, 71, 72 (UNCHECKED-AREAS-2026-12-23), C1 and C9 (SEC-PASS-WAVE1). All held; none dropped. 14 = 70 and 15 = 72 are the same defects.
+Branch `agent/scheduler/FSRS-MEMORY`, base `lane/base-core`; the fix round is on `agent/scheduler/FSRS-MEMORY-fix1`, which starts at its head `379c9288`. Findings 14, 15, 20, 21, 35, 70, 71, 72 (UNCHECKED-AREAS-2026-12-23), C1 and C9 (SEC-PASS-WAVE1). All held; none dropped. 14 = 70 and 15 = 72 are the same defects.
 
-New proof is from real Anki 26.09.4 (the unpacked copy in `.claude/tmp/anki-26.09.4`), through `tools/parity/generate_fsrs_history.py`: 10 scenarios appended to `fsrs_memory.json` and `fsrs_training.json` (the old ones came out the same, apart from cutoff dates that follow the day of generation), and two new files, `fsrs_derived.json` (12 cards x 4 buttons) and `fsrs_set_deck.json` (11 cards x 5 moves).
+New proof is from real Anki 26.09.4 (the unpacked copy in `.claude/tmp/anki-26.09.4`), through `tools/parity/generate_fsrs_history.py`: 10 scenarios appended to `fsrs_memory.json` and `fsrs_training.json` (the old ones came out the same, apart from cutoff dates that follow the day of generation), and two new files, `fsrs_derived.json` (22 cards x 4 buttons, 10 of them from the fix round) and `fsrs_set_deck.json` (11 cards x 5 moves).
 
 | Finding | Red (old behaviour, same tests) | Fix | Anki |
 |---|---|---|---|
@@ -13,9 +13,21 @@ New proof is from real Anki 26.09.4 (the unpacked copy in `.claude/tmp/anki-26.0
 | 21 | `a_custom_search_uses_the_open_presets_settings`, `suspended_cards_train_only_when_searched_for`, `relearning_steps_of_a_day_or_more_are_not_counted`; UI: 3 red in `fsrs.test.tsx` | Optimize and Evaluate send what the screen shows (`FsrsTrainingRequest`) | `FsrsOptions.svelte:81, 192-233` |
 | 35, 71 | `set_deck_matches_anki`: old S, D, `dr`, `decay` and step count kept | Change Deck adjusts the steps left and works the FSRS data out again, in one undo step | `card/mod.rs:201-205, 252-274, 370-424` |
 | C1 | `a_long_history_is_held_once`: 12,507,501 reviews held for 5,001; `training_items_of_a_long_history_are_bounded` | one item outside training; at most 512 reviews in a training item | `fsrs/params.rs:528-543` |
-| C9 | `unusable_parameters_in_one_preset_dont_stop_the_others`: the recompute ends with an error | a parameter set the model refuses is passed over (older set, else defaults) | Jade's own rule, see below |
+| C9 | `unusable_parameters_in_one_preset_dont_stop_the_others`: the recompute ends with an error | a parameter set the model refuses is passed over (older set, else defaults); the historical retention: fix round, 1 | Jade's own rule, see below |
 
-## Runs
+## Fix round after the review (all four findings held)
+| Review finding | Red (old code, same tests) | Fix | Anki |
+|---|---|---|---|
+| 1, rest of C9: a historical retention outside 0.7-0.97 | `unusable_parameters_...` and the new `change_deck_works_with_an_unusable_preset`: `InvalidInput` at 1, where they stop (1.5 and 0 come after it); `derived_states_match_anki`: `InvalidInput` at 1 and 1.5, a wrong state at 0, 0.69 and 0.98 | it reads as 0.9 in `Fsrs::memory_state_from_sm2`, which every use goes through; the stored value stays | `deckconfig/mod.rs:309-321`; fixture |
+| 2: a new card with a history | `derived_states_match_anki` (`new_with_*`): Good gives S 69.9 and 51.8 against 2.31; `a_new_card_with_a_history_is_a_first_review` | the history of a new card isn't read | `answering/mod.rs:490`; fixture |
+| 3: another preset picked, not saved | `fsrs.test.tsx` "waits for a Save ..." | Tune and Check are off, with a line that says to save first | `FsrsOptions.svelte:205-208`, `:288-291` |
+| 4: Tune on settings that can't be checked | `fsrs.test.tsx` "offers the tuned settings ..." | the result shows without a comparison, with Apply; Cancel still stops it | `fsrs/params.rs:152` |
+
+- Red: 4 of 4 in `jade-core`, 2 of 32 in `fsrs.test.tsx` ("cancelling the check ..." passed before too; it guards fix 4). Green: `scheduler:: browser:: deckconfig::` 424 of 424, options and i18n tests 236 of 236, clippy `jade-core --all-targets`, tsc, eslint, prettier, fmt. After the UI run one comment in `FsrsOptions.tsx` changed (prettier run again). Not run: whole suites, Playwright, `run.sh`, a benchmark, the app itself.
+- `fsrs_derived.json` was made again by real Anki 26.09.4: its 12 old cards came out the same.
+- No contract change. Speed: a new card no longer reads its history when it is shown; the range check is two comparisons.
+
+## Runs (first round)
 - Red: the new tests on the old behaviour, 11 of 87 failed in `jade-core`, 3 of 29 in `fsrs.test.tsx`. For 21 the red run already had the request type, filled in the old way.
 - Green on the committed tree: `scheduler::fsrs:: set_deck deckconfig::` 110 of 110; clippy for `jade-core`. Before the last test edit, with the same product code: `scheduler:: browser:: deckconfig:: cards:: decks:: storage::revlog config:: dbcheck::` plus `import_export::`, 936 of 937. The one failure was the new C9 test: two mistakes in its setup, now fixed, and it was red again with the old `model.rs`.
 - App: `commands::scheduler` 6 of 6, clippy for `jade-app`, options tests 170 of 170, tsc, eslint, prettier.
@@ -39,9 +51,9 @@ New proof is from real Anki 26.09.4 (the unpacked copy in `.claude/tmp/anki-26.0
 Nothing on the study or browse path does more work, by reading (not benchmarked). A card with no `lrt` reads one row through the `cid` index instead of its whole history. The recompute reads a card's history once, not up to three times. Change Deck reads each moved card's history once when FSRS is on, as Anki does.
 
 ## Merge with OPTIONS-WINDOW-d (finding 16)
-Read, not duplicated. A trial merge (`git merge-tree`) with its tip `6121e866` leaves the core code clean. Conflicts: the `fsrs::{...}` import list in `app/src-tauri/src/commands/scheduler.rs` (keep both names), `bindings.ts` and `public-api.txt` (regenerate), and neighbouring lines in `ipc.md`, `core-api.md`, `ANKI_ANALYSIS.md` and `notes/scheduler.md` (keep both). The merged tree was not built.
+Read, not duplicated. A trial merge (`git merge-tree`) with its tip `6121e866` (fix round: `7ca6532f`, and `349bf254`, the same conflicts) leaves the core code clean. Conflicts: the `fsrs::{...}` import list in `app/src-tauri/src/commands/scheduler.rs` (keep both names), `bindings.ts` and `public-api.txt` (regenerate), and neighbouring lines in `ipc.md`, `core-api.md`, `ANKI_ANALYSIS.md` and `notes/scheduler.md` (keep both). The merged tree was not built.
 
 ## Follow-ups (not done)
 - `ignore_revlogs_before_ms` reads the date as local midnight; Anki reads it as UTC midnight (`fsrs/params.rs:35-48`, and `new Date("YYYY-MM-DD")` in the options screen). A review between the two is counted differently.
 - Editing a preset's steps, or giving a deck another preset, doesn't adjust the steps left on its learning cards (known item S6). `remaining_after_change` in `states/steps.rs` is there for it.
-- Optimize on a preset whose stored parameters have a wrong count trains, but the "before" check fails on them, so no result is shown until the field is cleared.
+- Of the ranges Anki enforces when it reads a preset (`ensure_deck_config_values_valid`, `deckconfig/mod.rs:227-315`) Jade now has the one for the historical retention only. The others (desired retention 0.7-0.99, multipliers, maximum interval and so on) are taken from a package as they are.

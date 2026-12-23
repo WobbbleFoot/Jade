@@ -146,6 +146,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `refresh_fsrs_data(card, preset, model, retention)` in `fsrs/memory_state.rs` is what FSRS stores on a card; the recompute and Change Deck share it. The caller writes the card.
 - `storage.time_of_last_review` = Anki's `time_of_last_review.sql`. Don't filter revlog rows by hand for "last review": cram is easy to forget.
 - `reviews_for_fsrs` returns one item outside training. Training items are capped at 512 reviews (`MAX_TRAINING_REVIEWS`), above the trainer's `max_seq_len` of 256.
+- `Fsrs::memory_state_from_sm2` reads a historical retention outside 0.7-0.97 as 0.9 (Anki does it when it reads a preset). With `preset_params` below, no preset value I know of can stop the recompute.
 - `Fsrs::preset_params` passes over a set the model refuses. Every finite set of 21 is accepted: `FSRS::new` clips it.
 - `FsrsTrainingRequest` = what the options screen shows, saved or not. Core never reads the stored preset for training settings.
 - Real Anki 26.09.4 for fixtures: `TZ=UTC ANKI_TEST_MODE=1 .claude/tmp/anki-26.09.4/python tools/parity/generate_fsrs_history.py <dir> memory derived set_deck` (main checkout; not `python3 -I`, the system Anki is newer).
