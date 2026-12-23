@@ -290,3 +290,87 @@ describe("Onboarding look (AW-READ-b4)", () => {
     expect(ONBOARDING_SECTIONS.map((s) => s.id)).toContain("onboarding");
   });
 });
+
+// PASS-A R1-1: Return or Space on first launch must go on, not skip the introduction.
+describe("Onboarding focus", () => {
+  const button = (name: string) => screen.getByRole("button", { name });
+  const slide = (name: string) => screen.findByRole("dialog", { name });
+
+  it("starts on Next, so Return goes to the second slide", async () => {
+    const { user } = setup();
+    await slide("Remember more, review less");
+    await waitFor(() => {
+      expect(button("Next")).toHaveFocus();
+    });
+    await user.keyboard("{Enter}");
+    expect(await slide("Answer honestly")).toBeInTheDocument();
+    expect(button("Next")).toHaveFocus();
+  });
+
+  it("goes from Next to the first choice, and from Back there to Next again", async () => {
+    const { user } = setup();
+    await slide("Remember more, review less");
+    await waitFor(() => {
+      expect(button("Next")).toHaveFocus();
+    });
+    await user.keyboard("{Enter}{Enter}{Enter}");
+    await slide("How would you like to start?");
+    expect(button("Import a deck")).toHaveFocus();
+    // The group starts at its first tile again, whichever one had focus before.
+    await user.keyboard("{End}");
+    expect(button("Start empty")).toHaveFocus();
+    await user.click(button("Back"));
+    await slide("What the numbers mean");
+    expect(button("Next")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(button("Import a deck")).toHaveFocus();
+    expect(button("Import a deck").tabIndex).toBe(0);
+  });
+
+  it("Skip goes to the first choice", async () => {
+    const { user } = setup();
+    await slide("Remember more, review less");
+    await user.click(button("Skip"));
+    await slide("How would you like to start?");
+    expect(button("Import a deck")).toHaveFocus();
+  });
+
+  it("Back keeps focus while it is there, and hands it to Next on the first slide", async () => {
+    const { user } = setup();
+    await slide("Remember more, review less");
+    await user.click(button("Next"));
+    await user.click(button("Next"));
+    await user.click(button("Back"));
+    await slide("Answer honestly");
+    expect(button("Back")).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await slide("Remember more, review less");
+    expect(button("Next")).toHaveFocus();
+  });
+
+  it("opened on the choices, it starts on the first tile", async () => {
+    const section = ONBOARDING_SECTIONS.find((s) => s.id === "onboarding-choices");
+    renderThemed(<>{section?.render()}</>);
+    await slide("How would you like to start?");
+    await waitFor(() => {
+      expect(button("Import a deck")).toHaveFocus();
+    });
+  });
+
+  it("Escape closes it from a slide and from the choices", async () => {
+    const { user, bus } = setup();
+    await slide("Remember more, review less");
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    act(() => {
+      bus.dispatch("showOnboarding", "program");
+    });
+    await toChoice(user);
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+});
