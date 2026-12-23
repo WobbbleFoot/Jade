@@ -671,6 +671,15 @@ describe("the app's card changes", () => {
     expect(motionState().cardLevel).toBe(0);
   });
 
+  it("a visible change with no frame at all is one miss of the time it took", () => {
+    fakeFrames();
+    const now = vi.spyOn(performance, "now").mockReturnValue(5000);
+    const stop = probeCard();
+    now.mockReturnValue(6010);
+    stop(true, 100);
+    expect(info).toHaveBeenCalledWith("[motion] card worst 1010 ms median 1010 ms level 1");
+  });
+
   it("prints nothing in production", () => {
     vi.stubEnv("DEV", false);
     cardChange([0, 16, 32]);

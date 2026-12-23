@@ -305,7 +305,10 @@ describe("Study's card changes and the frame probe", () => {
       expect(frames.waiting).toBe(0);
     });
 
-    it("with no transition events at all, the cap ends it uncounted and asks for no frame", async () => {
+    it.each([
+      ["visible all along: the change counts", false, true],
+      ["hidden at any point: it is untimed", true, false],
+    ])("no transition events at all, the page %s", async (_, hides, counted) => {
       await mount();
       draw("active");
       draw("next");
@@ -313,15 +316,21 @@ describe("Study's card changes and the frame probe", () => {
       fakeTimers();
       await answerGood();
       expect(fake.probes).toEqual([[]]);
+      if (hides)
+        for (const state of ["hidden", "visible"] as const)
+          act(() => {
+            visibility = state;
+            document.dispatchEvent(new Event("visibilitychange"));
+          });
       // 10 × the 100 ms card fade.
       act(() => {
         vi.advanceTimersByTime(999);
       });
-      expect(fake.probes).toEqual([[]]);
+      expect(fake.probes).toEqual(hides ? [[false]] : [[]]);
       act(() => {
         vi.advanceTimersByTime(1);
       });
-      expect(fake.probes).toEqual([[false]]);
+      expect(fake.probes).toEqual([[counted]]);
       expect(frames.waiting).toBe(0);
     });
 
@@ -372,7 +381,7 @@ describe("Study's card changes and the frame probe", () => {
       act(() => {
         vi.advanceTimersByTime(1);
       });
-      expect(fake.probes).toEqual([[false]]);
+      expect(fake.probes).toEqual([[true]]);
     });
 
     it("a slot whose computed duration is 0 starts no probe", async () => {
