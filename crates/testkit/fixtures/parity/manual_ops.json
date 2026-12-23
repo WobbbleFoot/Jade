@@ -1430,6 +1430,282 @@
      "factor": 2400,
      "ivl": 12,
      "lapses": 1,
+     "lrtDaysAgo": 9,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100100,
+    "days": [
+     "0"
+    ],
+    "fsrs": true
+   },
+   "name": "set_due_date_0/fsrs_review_last_review",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 33,
+     "factor": 2400,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 33,
+     "lapses": 1,
+     "left": 0,
+     "memory": {
+      "difficulty": 5.19,
+      "stability": 32.6023
+     },
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 7,
+     "type": 2
+    },
+    "card": {
+     "deck": "Default",
+     "dueDaysFromToday": 0,
+     "factor": 2400,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 9,
+     "lapses": 1,
+     "left": 0,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "revlog": [
+     {
+      "ease": 0,
+      "factor": 566,
+      "ivl": 9,
+      "lastIvl": 12,
+      "type": 4
+     },
+     {
+      "ease": 3,
+      "factor": 566,
+      "ivl": 33,
+      "lastIvl": 9,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "lrtDaysAgo": 9,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100100,
+    "days": [
+     "5"
+    ],
+    "fsrs": true
+   },
+   "name": "set_due_date_5/fsrs_review_last_review",
+   "output": {
+    "card": {
+     "deck": "Default",
+     "dueDaysFromToday": 5,
+     "factor": 2400,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 14,
+     "lapses": 1,
+     "left": 0,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "revlog": [
+     {
+      "ease": 0,
+      "factor": 566,
+      "ivl": 14,
+      "lastIvl": 12,
+      "type": 4
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "lrtDaysAgo": 9,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100100,
+    "days": [
+     "5!"
+    ],
+    "fsrs": true
+   },
+   "name": "set_due_date_5!/fsrs_review_last_review",
+   "output": {
+    "card": {
+     "deck": "Default",
+     "dueDaysFromToday": 5,
+     "factor": 2400,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 14,
+     "lapses": 1,
+     "left": 0,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "revlog": [
+     {
+      "ease": 0,
+      "factor": 566,
+      "ivl": 14,
+      "lastIvl": 12,
+      "type": 4
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
+     "lrtDaysAgo": 9,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "cardId": 100100,
+    "days": [
+     "30",
+     "0"
+    ],
+    "fsrs": true
+   },
+   "name": "set_due_date_30_then_0/fsrs_review_last_review",
+   "output": {
+    "afterGood": {
+     "deck": "Default",
+     "dueDaysFromToday": 33,
+     "factor": 2400,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 33,
+     "lapses": 1,
+     "left": 0,
+     "memory": {
+      "difficulty": 5.19,
+      "stability": 32.6023
+     },
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 7,
+     "type": 2
+    },
+    "card": {
+     "deck": "Default",
+     "dueDaysFromToday": 0,
+     "factor": 2400,
+     "flags": 0,
+     "id": 100100,
+     "ivl": 9,
+     "lapses": 1,
+     "left": 0,
+     "memory": {
+      "difficulty": 5.2,
+      "stability": 12.5
+     },
+     "odeck": null,
+     "ord": 0,
+     "queue": 2,
+     "reps": 6,
+     "type": 2
+    },
+    "revlog": [
+     {
+      "ease": 0,
+      "factor": 566,
+      "ivl": 39,
+      "lastIvl": 12,
+      "type": 4
+     },
+     {
+      "ease": 0,
+      "factor": 566,
+      "ivl": 9,
+      "lastIvl": 39,
+      "type": 4
+     },
+     {
+      "ease": 3,
+      "factor": 566,
+      "ivl": 33,
+      "lastIvl": 9,
+      "type": 1
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "daysOverdue": 2,
+     "factor": 2400,
+     "ivl": 12,
+     "lapses": 1,
      "memory": {
       "difficulty": 5.2,
       "stability": 12.5

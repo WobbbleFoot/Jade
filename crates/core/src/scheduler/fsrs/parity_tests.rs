@@ -395,7 +395,7 @@ fn same(ours: &Value, anki: &Value, at: &str) {
 }
 
 /// ANALYSIS §6 and §8.3: `get_scheduling_states` for 11 crafted card states x 5 presets (3 SM-2,
-/// 2 FSRS) equals Anki's, for every button and the current state, and so do 11 for short-term
+/// 2 FSRS) equals Anki's, for every button and the current state, and so do 15 for short-term
 /// scheduling without steps (weights w17 and w18 positive, w17 = 0, w18 = 0). One departure (A-Q22,
 /// ANALYSIS §18.1): for a learning card answered "in the future" Anki's `elapsedSecs` wraps a
 /// negative value to about 2^32; Jade clamps it to 0.
@@ -403,7 +403,7 @@ fn same(ours: &Value, anki: &Value, at: &str) {
 fn next_states_match_anki() {
     let fixture: Value = serde_json::from_str(NEXT_STATES).unwrap();
     let scenarios = fixture["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 66);
+    assert_eq!(scenarios.len(), 70);
     for scenario in scenarios {
         let name = scenario["name"].as_str().unwrap();
         let input = &scenario["input"];
@@ -504,7 +504,7 @@ fn add_due_review(col: &mut Collection, note: Option<crate::ids::NoteId>, id: i6
 fn load_balancer_matches_anki() {
     let fixture: Value = serde_json::from_str(LOAD_BALANCER).unwrap();
     let scenarios = fixture["scenarios"].as_array().unwrap();
-    assert_eq!(scenarios.len(), 31);
+    assert_eq!(scenarios.len(), 35);
     for scenario in scenarios {
         let name = scenario["name"].as_str().unwrap();
         let input = &scenario["input"];

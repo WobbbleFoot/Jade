@@ -12,7 +12,7 @@ use jade_core::notes::Note;
 use jade_core::notetype::{CardTemplate, CardTemplateConfig, NoteField, Notetype};
 use jade_core::ops::Op;
 use jade_core::scheduler::fuzz::FuzzMode;
-use jade_core::time::FixedClock;
+use jade_core::time::{FixedClock, TimestampSecs};
 use serde_json::Value;
 
 /// 2024-03-10 15:30 UTC: 12.5 h before the 04:00 rollover (room for intraday waits).
@@ -538,6 +538,9 @@ pub fn craft(col: &mut Collection, id: CardId, st: &Value) {
     if let Some(m) = st.get("memory") {
         card.data.fsrs_stability = Some(m["stability"].as_f64().unwrap() as f32);
         card.data.fsrs_difficulty = Some(m["difficulty"].as_f64().unwrap() as f32);
+    }
+    if let Some(days) = st.get("lrtDaysAgo").and_then(Value::as_i64) {
+        card.data.last_review_time = Some(TimestampSecs(col.now_secs().0 - days * 86_400));
     }
     col.transact(Op::SkipUndo, |col| col.update_card(&card))
         .unwrap();

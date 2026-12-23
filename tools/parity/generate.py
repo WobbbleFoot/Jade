@@ -178,7 +178,8 @@ def relative_due(key: str, due: int, ctype: int, today: int, now: int) -> dict:
 
 
 def craft(ctx: Ctx, cid: int, st: dict) -> None:
-    """Apply a crafted state: {type, queue, ivl, factor, reps, lapses, left, daysOverdue | dueSecs}."""
+    """Apply a crafted state: {type, queue, ivl, factor, reps, lapses, left, daysOverdue | dueSecs,
+    memory, lrtDaysAgo}."""
     col = ctx.col
     c = col.get_card(cid)
     c.type = st["type"]
@@ -198,6 +199,8 @@ def craft(ctx: Ctx, cid: int, st: dict) -> None:
         c.memory_state = FSRSMemoryState(
             stability=st["memory"]["stability"], difficulty=st["memory"]["difficulty"]
         )
+    if "lrtDaysAgo" in st:
+        c.last_review_time = int(time.time()) - st["lrtDaysAgo"] * 86_400
     col.update_card(c, skip_undo_entry=True)
 
 
@@ -260,7 +263,12 @@ CRAFTED = {
     "relearning": {"type": 3, "queue": 1, "ivl": 5, "factor": 2300, "reps": 6, "lapses": 1, "left": 1, "dueSecs": 0},
 }
 FSRS_MEM = {"stability": 12.5, "difficulty": 5.2}
-SHORT_TERM_STATES = ["new", "learning_last_step", "review_due_today", "relearning"]
+SHORT_TERM_STATES = {
+    **{n: CRAFTED[n] for n in ("new", "learning_last_step", "review_due_today", "relearning")},
+    # Answered 10 minutes after its due: Anki keeps the elapsed seconds on Hard and Good here
+    # (states/relearning.rs:107-119, 158-173), unlike a learning card.
+    "relearning_late": {**CRAFTED["relearning"], "dueSecs": -600},
+}
 SHORT_TERM_MEM = {"stability": 0.3, "difficulty": 8.0}
 
 
@@ -312,14 +320,11 @@ def scenario_next_states(tmp: str) -> list:
         ctx.col.set_config("fsrs", True)
         params = [0.0 if i == zeroed else w for i, w in enumerate(FSRS_PARAMS)]
         cfg = preset(ctx, "Default", pname, fsrsParams6=params, new__delays=[], lapse__delays=[])
-        # With short-term scheduling on, a relearning card's own next states still differ in two
-        # bookkeeping fields (report SCHED-ANSWER, follow-ups), so that pair isn't recorded yet.
-        states = [n for n in SHORT_TERM_STATES if zeroed is not None or n != "relearning"]
-        for sname in states:
+        for sname in SHORT_TERM_STATES:
             ctx.add("Basic", [f"{pname}-{sname}", "b"])
         ctx.renumber()
-        for i, sname in enumerate(states):
-            st = dict(CRAFTED[sname])
+        for i, (sname, st) in enumerate(SHORT_TERM_STATES.items()):
+            st = dict(st)
             if st["type"] != 0:
                 st["memory"] = SHORT_TERM_MEM
             cid = ctx.cid(f"guid{i + 1:04d}")
@@ -740,6 +745,8 @@ def scenario_manual_ops(tmp: str) -> list:
         "fsrs_learning": (True, {"type": 1, "queue": 1, "left": 2, "reps": 1, "dueSecs": 600}),
         "fsrs_review": (True, review),
         "fsrs_review_memory": (True, {**review, **memory}),
+        # Reviewed 9 days ago, not the interval's 14: the stored time decides (reviews.rs:44-47).
+        "fsrs_review_last_review": (True, {**review, **memory, "lrtDaysAgo": 9}),
         "sm2_review_memory": (False, {**review, **memory}),
     }
     for start, (fsrs, card) in starts.items():
@@ -1206,6 +1213,9 @@ KINDS = [
 
 LB_REVIEW = {"type": 2, "queue": 2, "ivl": 10, "factor": 2500, "reps": 5, "daysOverdue": 0}
 EASY_DAYS = [1.0, 1.0, 1.0, 1.0, 1.0, 0.5, 0.0]  # Mon..Sun
+# Seeds where Anki picks another day than without the card's own entry, and than plain fuzz.
+LB_OWN_ENTRY_REPS = (7, 13)
+LB_90_REPS = (5, 6)
 # Time zones putting the local date on three different weekdays at any instant.
 LB_TIME_ZONES = ["Etc/GMT+11", "UTC", "Etc/GMT-13"]
 
@@ -1242,12 +1252,13 @@ def lb_run(tmp: str, name: str, *, target=None, load=(), easy_days=None, sibling
         ctx.add("Basic", [f"load{n}", "b"])
     ctx.renumber()
     cid = ctx.cid("guid0001")
-    craft(ctx, cid, target)
     if sibling_day is not None:
         craft(ctx, ctx.cid("guid0001", 1), {**LB_REVIEW, "daysOverdue": -sibling_day})
     for n, day in enumerate(load):
         craft(ctx, ctx.cid(f"guid{n + 2:04d}"),
               {"type": 2, "queue": 2, "ivl": 20, "factor": 2500, "reps": 3, "daysOverdue": -day})
+    # Last: a relearning target's `dueSecs` counts from now, and crafting the others takes a while.
+    craft(ctx, cid, target)
     if filtered:
         did = col.decks.new_filtered("Cram")
         deck = col.decks.get(did)
@@ -1327,6 +1338,17 @@ def lb_scenarios_for_zone(tmp: str) -> list:
             out.append(lb_run(tmp, f"busy_filtered_resched/reps{reps}", target=target, load=busy, filtered=True))
             out.append(lb_run(tmp, f"busy_filtered_resched/easy_days_reps{reps}", target=target, load=busy,
                               filtered=True, easy_days=EASY_DAYS))
+        # The card's own entry, due today, is a sibling day too when burying is on (`has_sibling`
+        # looks only at the note, states/load_balancer.rs:88-90): intervals up to 4 days change.
+        near = lb_load({d: 2 for d in range(1, 13)})
+        for reps in LB_OWN_ENTRY_REPS:
+            out.append(lb_run(tmp, f"busy_own_entry/bury_on_reps{reps}", target={**LB_REVIEW, "ivl": 2, "reps": reps},
+                              load=near, bury_reviews=True))
+        # 36 x 2.514 = 90.5 days is still balanced (`interval as usize > 90`, :220).
+        far = lb_load({d: 2 + d % 3 for d in range(80, 99)})
+        for reps in LB_90_REPS:
+            out.append(lb_run(tmp, f"good_90.5_days/reps{reps}",
+                              target={**LB_REVIEW, "ivl": 36, "factor": 2514, "reps": reps}, load=far))
         # FSRS leaving relearning: the interval is rounded, then fuzzed (states/relearning.rs:59,
         # 108, 159, 193). These stabilities give other fuzz ranges and other days unrounded.
         relearning = {"type": 3, "queue": 1, "ivl": 5, "factor": 2300, "lapses": 1, "left": 1, "dueSecs": 0}
@@ -1347,26 +1369,121 @@ def lb_scenarios_for_zone(tmp: str) -> list:
     return out
 
 
-def scenario_load_balancer(tmp: str) -> list:
-    """Parent: one fuzz-on child per time zone (fuzz and TZ are per-process settings)."""
+def fuzz_on_child(flag: str, zone: str) -> list:
+    """Runs this script's `flag` with fuzz on and `TZ` set (both are per-process settings)."""
     import subprocess
 
-    out = []
-    for zone in LB_TIME_ZONES:
-        env = {k: v for k, v in os.environ.items() if k != "ANKI_TEST_MODE"}
-        env.update({"PARITY_FUZZ_ON": "1", "TZ": zone})
-        # The child must import the same `anki` as this process: `-I` would drop a PYTHONPATH
-        # (an unpacked 26.09.4) and could pick up another installed version.
-        flags = ["-I"] if sys.flags.isolated else ["-P", "-s"]
-        child = subprocess.run(
-            [sys.executable, *flags, os.path.abspath(__file__), "--lb-child"],
-            env=env, capture_output=True, text=True, check=True,
-        )
-        out.extend(json.loads(child.stdout))
-    return out
+    env = {k: v for k, v in os.environ.items() if k != "ANKI_TEST_MODE"}
+    env.update({"PARITY_FUZZ_ON": "1", "TZ": zone})
+    # The child must import the same `anki` as this process: `-I` would drop a PYTHONPATH
+    # (an unpacked 26.09.4) and could pick up another installed version.
+    flags = ["-I"] if sys.flags.isolated else ["-P", "-s"]
+    child = subprocess.run(
+        [sys.executable, *flags, os.path.abspath(__file__), flag],
+        env=env, capture_output=True, text=True, check=True,
+    )
+    return json.loads(child.stdout)
+
+
+def scenario_load_balancer(tmp: str) -> list:
+    """Parent: one fuzz-on child per time zone."""
+    return [scenario for zone in LB_TIME_ZONES for scenario in fuzz_on_child("--lb-child", zone)]
 
 
 KINDS.append(("load_balancer", scenario_load_balancer))
+
+
+def lb_session(tmp: str, name: str, cards: list, *, load=(), easy_days=None, filtered=False,
+               bury_reviews=False, balancer=True) -> dict:
+    """A session with the balancer: `cards` (states plus the rating to give) answered from the
+    head of the queue until none is left, so every answer's effect on the balancer reaches the
+    next card (scheduler/answering/mod.rs:365-376, `LoadBalancer::add_card`). `filtered`: all of
+    them in one rescheduling filtered deck. Records each answered card's queue and interval."""
+    ctx = Ctx(tmp, "lbs_" + name.replace("/", "_"))
+    col = ctx.col
+    col._set_load_balancer_enabled(balancer)
+    # A lapse to half the interval, so relearning cards have an interval worth balancing.
+    changes = {"lapse__mult": 0.5}
+    if easy_days is not None:
+        changes["easyDaysPercentages"] = easy_days
+    if bury_reviews:
+        changes["rev__bury"] = True
+    preset(ctx, "Default", "Session", **changes)
+    for n in range(len(cards) + len(load)):
+        ctx.add("Basic", [f"session{n}", "b"])
+    ctx.renumber()
+    ratings = {}
+    for n, card in enumerate(cards):
+        cid = ctx.cid(f"guid{n + 1:04d}")
+        ratings[cid] = card["rating"]
+        craft(ctx, cid, card)
+    for n, day in enumerate(load):
+        craft(ctx, ctx.cid(f"guid{len(cards) + n + 1:04d}"),
+              {"type": 2, "queue": 2, "ivl": 20, "factor": 2500, "reps": 3, "daysOverdue": -day})
+    if filtered:
+        did = col.decks.new_filtered("Cram")
+        deck = col.decks.get(did)
+        deck["terms"] = [[f"cid:{','.join(map(str, ratings))}", 100, 5]]  # 5: by note id
+        deck["resched"] = True
+        col.decks.save(deck)
+        col.sched.rebuild_filtered_deck(did)
+    answered = []
+    for _ in cards:
+        cid = col.sched.get_queued_cards(fetch_limit=1).cards[0].card.id
+        answer(ctx, cid, ratings[cid])
+        after = col.get_card(cid)
+        answered.append({"cardId": cid, "queue": after.queue, "ivl": after.ivl})
+    now = int(time.time())
+    out = {
+        "name": name,
+        "input": {
+            "cards": cards,
+            "loadDaysFromToday": list(load),
+            "easyDays": easy_days,
+            "filteredResched": filtered,
+            "buryReviews": bury_reviews,
+            "loadBalancer": balancer,
+            "lapseMult": changes["lapse__mult"],
+            "todayWeekday": time.localtime(now - 4 * 3600).tm_wday,
+            "rollover": 4,
+            "utcOffsetMins": 0,
+        },
+        "output": answered,
+    }
+    ctx.close()
+    return out
+
+
+def lb_session_scenarios(tmp: str) -> list:
+    def cards(first_overdue: int, last_overdue: int, rating: str = "good", ivl: int = 10) -> list:
+        """One card per overdue day: ties would be answered in an order that changes per run."""
+        return [{**LB_REVIEW, "ivl": ivl, "daysOverdue": late, "rating": rating}
+                for late in range(first_overdue, last_overdue - 1, -1)]
+
+    overdue = cards(30, 1)
+    out = [
+        # No card of the preset is due outside the filtered deck, so it has no entry in the
+        # balancer (`self.days_by_preset.get(&deckconfig_id)?`) and answers never add one
+        # (`add_card` uses `get_mut`): plain fuzz for the whole session, Easy Days unused.
+        lb_session(tmp, "filtered_whole_preset", overdue, filtered=True),
+        lb_session(tmp, "filtered_whole_preset/easy_days", overdue, filtered=True, easy_days=EASY_DAYS),
+        # One other card of the preset due on day 40: balanced, and each answer counts.
+        lb_session(tmp, "filtered_other_card_due", overdue, filtered=True, load=[40]),
+        # The same in a normal deck whose cards are all overdue.
+        lb_session(tmp, "overdue_whole_preset", overdue),
+        lb_session(tmp, "overdue_other_card_due", overdue, load=[40]),
+        # Lapsed cards (interval 10, now about 5) are relearning, not in the review queue, so they
+        # are not counted (answering/mod.rs:365); then cards with Good at 4 to 10 days.
+        lb_session(tmp, "lapses_are_not_counted", cards(30, 21, "again") + cards(6, 1, ivl=1), load=[40]),
+    ]
+    return out
+
+
+def scenario_load_balancer_session(tmp: str) -> list:
+    return fuzz_on_child("--lb-session-child", "UTC")
+
+
+KINDS.append(("load_balancer_session", scenario_load_balancer_session))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1579,10 +1696,11 @@ def write(out_dir: str, kind: str, scenarios: list) -> None:
 def main() -> None:
     if anki_version != PINNED:
         sys.exit(f"anki {anki_version} installed; fixtures must come from {PINNED} (pip install -r requirements.txt)")
-    if sys.argv[1:] == ["--lb-child"]:
+    children = {"--lb-child": lb_scenarios_for_zone, "--lb-session-child": lb_session_scenarios}
+    if len(sys.argv) == 2 and sys.argv[1] in children:
         assert "ANKI_TEST_MODE" not in os.environ, "load balancer scenarios need fuzz on"
         with tempfile.TemporaryDirectory() as tmp:
-            print(json.dumps(lb_scenarios_for_zone(tmp)))
+            print(json.dumps(children[sys.argv[1]](tmp)))
         return
     out_dir = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else "crates/testkit/fixtures/parity")
     only = set(sys.argv[2:])
