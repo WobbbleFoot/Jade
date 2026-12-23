@@ -91,6 +91,7 @@
   "import.export.withNotetype": "Include note type name",
   "import.export.withScheduling": "Include learning progress",
   "import.export.withTags": "Include tags",
+  "import.import.backupFailed": "{appName} couldn’t back up your collection, so nothing was imported. Run Check Database, or check that the disk isn’t full.",
   "import.import.backupNotice": "Your collection is backed up automatically before importing, so you can restore it from Profiles → Backups if needed.",
   "import.import.browse": "Browse Imported",
   "import.import.cancelledBody": "Nothing was imported.",

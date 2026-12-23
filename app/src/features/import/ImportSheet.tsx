@@ -25,6 +25,7 @@ import { Group, SelectRow, ToggleRow } from "./controls";
 import {
   baseName,
   idOutOfRange,
+  isBackupFailure,
   isKindMergeConflict,
   DEFAULT_APKG_OPTIONS,
   detectKind,
@@ -236,6 +237,7 @@ export function ImportFlow({
 }
 
 function errorBody(error: AppError): string {
+  if (isBackupFailure(error)) return S.backupFailed;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
   if (object === null) return S.errorBody;
@@ -383,6 +385,8 @@ function CsvStep({
     <div className="flex max-h-[70vh] min-h-0 flex-col gap-4">
       {header}
       <CsvOptions
+        // Another file starts from its own metadata, not from the last one's choices.
+        key={path}
         path={path}
         api={api}
         footer={(meta) => (

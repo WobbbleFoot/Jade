@@ -3,12 +3,14 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
+import { APP_NAME } from "../../config/brand";
 import { commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
 import { IMPORT_SECTIONS } from "./gallery";
 import { ImportFlow, ImportSheet } from "./ImportSheet";
+import { STRINGS } from "./strings";
 
 function fakeFiles(pick: string | null = "/in/Spanish.apkg", save: string | null = "/out/x.apkg") {
   return {
@@ -158,6 +160,40 @@ describe("Import", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("larger than 64 KB");
   });
 
+  it("names the backup made for this import, never another one (IMPORT-SAFETY)", async () => {
+    // Core's list, with a backup newer than this import's.
+    const mine = { path: "/backups/mine.colpkg", created: 1_700_000_000, sizeBytes: 1 };
+    const newer = { path: "/backups/newer.colpkg", created: 1_700_009_999, sizeBytes: 1 };
+    const show = (backupPath: string | null) => {
+      const files = fakeFiles();
+      const importApkg: TransferApi["importApkg"] = async (...args) => {
+        const r = await commands.importApkg(...args);
+        if (r.status === "error") return r;
+        return { ...r, data: { ...r.data, output: { ...r.data.output, backupPath } } };
+      };
+      const exportListBackups = vi.fn<TransferApi["exportListBackups"]>(() =>
+        Promise.resolve({ status: "ok", data: [newer, mine] }),
+      );
+      const api = withApi({ importApkg, exportListBackups });
+      const view = renderThemed(<ImportFlow initialPath="/x/a.apkg" api={api} files={files} />);
+      return { files, exportListBackups, unmount: view.unmount };
+    };
+    const first = show(mine.path);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Show in Folder" }));
+    expect(first.files.reveal).toHaveBeenCalledWith(mine.path);
+    first.unmount();
+
+    const second = show(null);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Import complete");
+    await waitFor(() => {
+      expect(second.exportListBackups).toHaveBeenCalled();
+    });
+    await act(() => Promise.resolve());
+    expect(screen.queryByText(/Backup made/)).not.toBeInTheDocument();
+  });
+
   it("lists rows skipped for a missing deck under Skipped (IMPORT-MISSING-DECK-LABEL)", async () => {
     // The mock's result, with a log of only missing-deck rows.
     const importApkg: TransferApi["importApkg"] = async (...args) => {
@@ -221,6 +257,19 @@ describe("Import", () => {
     expect(alert).toHaveTextContent("Turn off “Merge note types”");
   });
 
+  it("blames the backup, not the file, when the backup failed (IMPORT-SAFETY)", async () => {
+    const error = { kind: "Io" as const, message: "x", details: { reason: "backupFailed" } };
+    const importApkg: TransferApi["importApkg"] = () => Promise.resolve({ status: "error", error });
+    const api = withApi({ importApkg });
+    renderThemed(<ImportFlow initialPath="/x/a.apkg" api={api} files={fakeFiles()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      `${APP_NAME} couldn’t back up your collection, so nothing was imported. Run Check Database, or check that the disk isn’t full.`,
+    );
+    expect(alert).not.toHaveTextContent("damaged");
+  });
+
   it("warns before replacing the collection with a .colpkg", async () => {
     renderThemed(<ImportFlow initialPath="/x/all.colpkg" files={fakeFiles()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");
@@ -242,9 +291,117 @@ describe("Import", () => {
       await screen.findByText("Import complete");
       expect(importCsv).toHaveBeenCalledWith(
         "/x/words.csv",
-        expect.objectContaining({ globalTags: ["vocab"], fieldColumns: [0, 1], tagsColumn: 2 }),
+        expect.objectContaining({ globalTags: ["vocab"], fieldColumns: [1, 2], tagsColumn: 3 }),
         expect.any(Number),
       );
+    });
+
+    const pick = async (select: HTMLElement, option: string) => {
+      await userEvent.click(select);
+      await userEvent.click(await screen.findByRole("option", { name: option }));
+    };
+
+    it("imports a file whose rows name their note type, and drops that column for a picked one", async () => {
+      // What core answers for a `#notetype column:4` header, without and with a note type.
+      const importCsvMetadata: TransferApi["importCsvMetadata"] = async (...args) => {
+        const r = await commands.importCsvMetadata(...args);
+        if (r.status === "error") return r;
+        const picked = args[2];
+        const mapping =
+          picked === null
+            ? { notetypeColumn: 4, fieldColumns: [] }
+            : { notetypeColumn: null, fieldColumns: [1, 2] };
+        return { ...r, data: { ...r.data, notetypeId: picked, ...mapping } };
+      };
+      const importCsv = vi.fn(commands.importCsv);
+      renderThemed(
+        <ImportFlow
+          initialPath="/x/words.csv"
+          api={withApi({ importCsv, importCsvMetadata })}
+          files={fakeFiles()}
+        />,
+      );
+      await screen.findByRole("table", { name: "Preview" });
+      expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+      expect(screen.queryByText(/Map a column to the first field/)).not.toBeInTheDocument();
+      // Core ignores the field mapping while a column names the note type: no rows for it.
+      expect(screen.queryByRole("combobox", { name: "Front" })).not.toBeInTheDocument();
+
+      const [notetype = document.body] = screen.getAllByRole("combobox", { name: "Note type" });
+      await pick(notetype, "Basic");
+      expect(await screen.findByRole("combobox", { name: "Front" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByText("Import complete");
+      expect(importCsv).toHaveBeenCalledWith(
+        "/x/words.csv",
+        expect.objectContaining({ notetypeId: 1_700_000_000_001, notetypeColumn: null }),
+        expect.any(Number),
+      );
+    });
+
+    it.each([
+      // [the file's columns, the Tags column, Front's and Back's columns]
+      { file: "front, tags, back", tags: 2, fields: [1, 3] },
+      { file: "tags, front, back", tags: 1, fields: [2, 3] },
+    ])("maps another note type around the kept Tags column: $file", async ({ tags, fields }) => {
+      // Core's answer for a file without a header: the fields take the columns no role has.
+      const importCsvMetadata: TransferApi["importCsvMetadata"] = async (...args) => {
+        const r = await commands.importCsvMetadata(...args);
+        if (r.status === "error") return r;
+        const [, , picked, columns] = args;
+        const roles = columns ?? { tagsColumn: null };
+        const free = [1, 2, 3].filter((c) => c !== roles.tagsColumn);
+        const answer = {
+          columnLabels: ["", "", ""],
+          notetypeId: picked ?? r.data.notetypeId,
+          ...roles,
+          fieldColumns: free.slice(0, 2),
+        };
+        return { ...r, data: { ...r.data, ...answer } };
+      };
+      const importCsv = vi.fn(commands.importCsv);
+      const api = withApi({ importCsv, importCsvMetadata });
+      renderThemed(<ImportFlow initialPath="/x/words.csv" api={api} files={fakeFiles()} />);
+      await screen.findByRole("table", { name: "Preview" });
+      await pick(screen.getByRole("combobox", { name: "Tags" }), `Column ${tags}`);
+      const [notetype = document.body] = screen.getAllByRole("combobox", { name: "Note type" });
+      await pick(notetype, "Basic (and reversed card)");
+      await screen.findByRole("table", { name: "Preview" });
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByText("Import complete");
+      expect(importCsv).toHaveBeenCalledWith(
+        "/x/words.csv",
+        expect.objectContaining({ tagsColumn: tags, fieldColumns: fields }),
+        expect.any(Number),
+      );
+    });
+
+    it("keeps the other choices when the delimiter changes, and forgets them for another file", async () => {
+      const importCsvMetadata = vi.fn(commands.importCsvMetadata);
+      renderThemed(
+        <ImportFlow
+          initialPath="/x/words.csv"
+          api={withApi({ importCsvMetadata })}
+          files={fakeFiles("/x/other.csv")}
+        />,
+      );
+      await userEvent.type(
+        await screen.findByRole("textbox", { name: "Tags for all notes" }),
+        "vocab",
+      );
+      await userEvent.click(screen.getByRole("switch", { name: STRINGS.csv.isHtml }));
+      await pick(screen.getByRole("combobox", { name: STRINGS.csv.delimiter }), "Semicolon");
+      expect(await screen.findByRole("textbox", { name: "Tags for all notes" })).toHaveValue(
+        "vocab",
+      );
+      expect(screen.getByRole("switch", { name: STRINGS.csv.isHtml })).toBeChecked();
+      expect(importCsvMetadata).toHaveBeenLastCalledWith("/x/words.csv", "semicolon", null, null);
+
+      await userEvent.click(screen.getByRole("button", { name: STRINGS.import.chooseOther }));
+      await waitFor(() => {
+        expect(importCsvMetadata).toHaveBeenLastCalledWith("/x/other.csv", null, null, null);
+      });
+      expect(await screen.findByRole("textbox", { name: "Tags for all notes" })).toHaveValue("");
     });
 
     it("blocks the import until the first field is mapped", async () => {

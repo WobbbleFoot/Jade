@@ -10,6 +10,8 @@ import {
   isKindMergeConflict,
   logExtras,
   importedNoteIds,
+  keepChoices,
+  keptColumns,
   mapField,
   mapRole,
   sanitizeFileName,
@@ -26,9 +28,9 @@ const META: CsvMetadata = {
   notetypeColumn: null,
   deckId: 1,
   deckColumn: null,
-  tagsColumn: 2,
+  tagsColumn: 3,
   guidColumn: null,
-  fieldColumns: [0, 1],
+  fieldColumns: [1, 2],
   globalTags: [],
   dupeResolution: "update",
   matchScope: "notetype",
@@ -59,26 +61,63 @@ it("baseName handles both separators", () => {
 
 describe("CSV mapping", () => {
   it("maps a field and frees the column from any other target", () => {
-    const m = mapField(META, 0, 2);
-    expect(m.fieldColumns).toEqual([2, 1]);
+    const m = mapField(META, 0, 3);
+    expect(m.fieldColumns).toEqual([3, 2]);
     expect(m.tagsColumn).toBeNull();
   });
 
   it("maps a role and frees the column from fields", () => {
-    const m = mapRole(META, "deckColumn", 1);
-    expect(m.deckColumn).toBe(1);
-    expect(m.fieldColumns).toEqual([0, null]);
+    const m = mapRole(META, "deckColumn", 2);
+    expect(m.deckColumn).toBe(2);
+    expect(m.fieldColumns).toEqual([1, null]);
   });
 
   it("unmapping leaves others alone", () => {
     const m = mapField(META, 1, null);
-    expect(m.fieldColumns).toEqual([0, null]);
-    expect(m.tagsColumn).toBe(2);
+    expect(m.fieldColumns).toEqual([1, null]);
+    expect(m.tagsColumn).toBe(3);
   });
 
   it("is ready only with the first field mapped", () => {
     expect(csvReady(META)).toBe(true);
     expect(csvReady(mapField(META, 0, null))).toBe(false);
+  });
+
+  it("is ready without a mapping when a column names each row's note type", () => {
+    expect(csvReady({ ...META, notetypeId: null, notetypeColumn: 3, fieldColumns: [] })).toBe(true);
+  });
+
+  it("keeps the user's file choices over fresh metadata, and core's answer for the rest", () => {
+    const chosen: CsvMetadata = {
+      ...mapRole(META, "tagsColumn", 2),
+      deckId: 7,
+      dupeResolution: "preserve",
+      globalTags: ["x"],
+    };
+    const fresh: CsvMetadata = { ...META, notetypeId: 9, isHtml: true, fieldColumns: [1, 2, null] };
+    expect(keepChoices(fresh, { offered: META, chosen })).toEqual({
+      ...fresh,
+      deckId: 7,
+      dupeResolution: "preserve",
+      globalTags: ["x"],
+    });
+  });
+});
+
+describe("special columns kept for another note type", () => {
+  const kept = (chosen: CsvMetadata) => keptColumns({ offered: META, chosen });
+
+  it("are the user's own", () => {
+    expect(kept(mapRole(META, "tagsColumn", 2)).tagsColumn).toBe(2);
+    expect(kept(mapRole(META, "tagsColumn", null)).tagsColumn).toBeNull();
+    const moved = kept(mapRole(META, "deckColumn", 3));
+    expect([moved.deckColumn, moved.tagsColumn]).toEqual([3, null]);
+  });
+
+  it("don't lose the Tags column to a field mapping that isn't kept", () => {
+    const chosen = mapField(META, 1, 3);
+    expect(chosen.tagsColumn).toBeNull();
+    expect(kept(chosen).tagsColumn).toBe(3);
   });
 });
 

@@ -50,6 +50,7 @@ export const STRINGS = {
     detected: (kind: string, name: string) => t("import.import.detected", { kind, name }),
     legacyPackage: t("import.import.legacyPackage"),
     backupNotice: t("import.import.backupNotice"),
+    backupFailed: t("import.import.backupFailed"),
     replaceWarningTitle: t("import.import.replaceWarningTitle"),
     replaceWarning: t("import.import.replaceWarning"),
     start: t("import.import.start"),

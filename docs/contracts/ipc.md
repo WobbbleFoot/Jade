@@ -247,8 +247,8 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 |---|---|---|---|---|
 | `import_inspect_package` | path: String | `PackageVersion` | P08.01 | Detects package version. |
 | `import_apkg` | path: String, options: ImportAnkiPackageOptions, job_id: u32 | `OpOutput<ImportLog>` | P08.03 | Imports an .apkg. |
-| `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId> | `CsvMetadata` | P08.06 | CSV header, preview and proposed mapping. |
-| `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06 | Imports a CSV. |
+| `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns> | `CsvMetadata` | P08.06; IMPORT-SAFETY (CCR-CSV-COLUMNS) | CSV header, preview and proposed mapping. `columns` (tags, deck, note type, ID; from 1) replace the header's special columns, and the fields are mapped around them. |
+| `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06; IMPORT-SAFETY | Imports a CSV, after a backup made under the same hold of the collection; a failed backup stops the import. |
 | `import_colpkg` | path: String, job_id: u32 | `u32` | P08.05 | Replaces the collection (platform closes/reopens it). |
 
 ### `export_*` — `commands/export.rs` — owner: interop-parity
