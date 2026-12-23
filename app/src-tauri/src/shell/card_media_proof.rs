@@ -1,6 +1,7 @@
 //! Real-webview proof that a card finds its media by relative name (CARD-MEDIA-BASE): the built
 //! card frame and runtime, served by the card protocol with its CSP, render a card whose image,
-//! stylesheet and `[sound:]` are plain file names, as real notes have them.
+//! stylesheet and `[sound:]` are plain file names, as real notes have them. A second card is an image
+//! occlusion note imported from Anki's own package: its masks lie over its picture (IO-PARITY).
 //!
 //! It needs the built frontend in `app/dist` (`pnpm -C app exec vite build`) and a display, so it is
 //! ignored by default. How to run it: `webrtc_proof.rs`, with `test(/card_media_proof/)`.
@@ -9,6 +10,10 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use jade_core::import_export::ImportAnkiPackageOptions;
+use jade_core::progress::JobContext;
+use jade_core::search::SearchOrder;
+use jade_core::template::RenderOptions;
 use serde_json::{Value, json};
 use tauri::http::{HeaderValue, header};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
@@ -35,7 +40,37 @@ const CARD_HTML: &str = r#"<link rel="stylesheet" href="_probe.css"><img src="pr
 }
 </script>"#;
 
-/// The host's half of the frame protocol: answers `ready` with one render and reports.
+/// Added to the imported occlusion card: where its canvas lies and what is painted there. The colours
+/// are Anki's own, from the note type's CSS, and the ellipse's green is the shape's.
+const MASK_PROBE: &str = r##"<script>
+{
+  const img = document.querySelector("#image-occlusion-container img");
+  const canvas = document.getElementById("image-occlusion-canvas");
+  const look = () => {
+    const [a, b] = [img, canvas].map((el) => el.getBoundingClientRect());
+    const at = (x, y) => document.elementFromPoint(b.left + x * b.width, b.top + y * b.height);
+    const same = ["left", "top", "width", "height"].every((k) => Math.abs(a[k] - b[k]) <= 1);
+    const over = same && a.width > 100 && at(0.2, 0.2) === canvas;
+    const pixel = (x, y) =>
+      canvas.getContext("2d").getImageData(x * canvas.width, y * canvas.height, 1, 1).data.join();
+    // Inside the card's own mask: a rect turned by 45 degrees about its corner.
+    const own = [0.05 * canvas.width, 0.05 * canvas.height];
+    const turned = [(own[0] - own[1]) * Math.SQRT1_2, (own[0] + own[1]) * Math.SQRT1_2];
+    parent.postMessage({ cardProbe: {
+      masks: over ? "over the picture" : JSON.stringify([a, b]),
+      own: pixel(0.5 + turned[0] / canvas.width, 0.1 + turned[1] / canvas.height),
+      other: pixel(0.2, 0.2),
+      unmasked: pixel(0.15, 0.85),
+    } }, "*");
+  };
+  // After the card's own script, which draws when the picture has loaded.
+  if (img.complete) look();
+  else img.addEventListener("load", look);
+}
+</script>"##;
+
+/// The host's half of the frame protocol: answers `ready` with one render and reports once the card
+/// has said everything in `__WANTED__`.
 const TOP_PAGE: &str = r#"<!doctype html><html><body><script>
 const seen = {};
 let sent = false;
@@ -46,6 +81,7 @@ const send = () => {
 };
 const frame = document.createElement("iframe");
 frame.setAttribute("sandbox", "allow-scripts");
+frame.width = frame.height = 600;
 addEventListener("message", (e) => {
   if (e.source !== frame.contentWindow) return;
   const m = e.data;
@@ -56,7 +92,7 @@ addEventListener("message", (e) => {
   if (m.cardProbe) Object.assign(seen, m.cardProbe);
   if (m.type === "audio:error") seen.sound = "error";
   if (m.type === "audio:end") seen.sound ??= "played";
-  if (seen.image && seen.stylesheet && seen.sound) send();
+  if (__WANTED__.every((name) => seen[name])) send();
 });
 setTimeout(send, 20000);
 frame.src = __FRAME__;
@@ -80,17 +116,19 @@ impl Built {
         Built { dist, pages }
     }
 
-    fn new(card_html: &str) -> Self {
+    /// A page that shows one question and waits for what the card says about `wanted`.
+    fn card(html: &str, css: &str, av_tags: Value, wanted: &[&str]) -> Self {
         let payload = json!({
-            "html": card_html, "css": "", "side": "question", "ord": 0, "theme": "light",
+            "html": html, "css": css, "side": "question", "ord": 0, "theme": "light",
             "platform": "linux", "fontScale": 1, "autoplay": true, "seq": 1,
-            "avTags": [{"kind": "sound", "filename": "probe.wav"}],
+            "avTags": av_tags,
             "mediaBase": base_url(MEDIA_SCHEME),
         });
         let script_safe = |v: Value| v.to_string().replace("</", "<\\/");
         let frame = base_url(CARD_SCHEME) + FRAME_PATH.trim_start_matches('/');
         let top = TOP_PAGE
             .replace("__PAYLOAD__", &script_safe(payload))
+            .replace("__WANTED__", &json!(wanted).to_string())
             .replace("__FRAME__", &script_safe(json!(frame)));
         Built::with(FRAME_ASSET, vec![("/index.html", top)])
     }
@@ -112,10 +150,16 @@ impl<R: Runtime> Assets<R> for Built {
     }
 }
 
-/// Shows a card made of `html` and returns what it reported.
+/// Shows a card made of `html`, with one sound to play, and returns what it reported.
 fn show(html: &str, builder: Builder<Wry>, dir: &TempDir, state: AppState) -> Value {
     let builder = builder.manage(state).any_thread();
-    run_page(builder, dir.path(), Built::new(html), None, |app| {
+    let page = Built::card(
+        html,
+        "",
+        json!([{"kind": "sound", "filename": "probe.wav"}]),
+        &["image", "stylesheet", "sound"],
+    );
+    run_page(builder, dir.path(), page, None, |app| {
         open_hidden(app, true)
     })
     .unwrap()
@@ -142,7 +186,47 @@ fn a_card_finds_its_media_by_relative_name() {
     assert_eq!(seen, want);
 }
 
-/// The control: the same card under the CSP as it was, with no allowed base. The runtime runs, and
+/// The whole way of a shared deck: Anki's package imported with its picture, its card rendered by
+/// core, and drawn by the built frame under the shipped CSP.
+#[test]
+#[ignore = "opens a real webview"]
+fn an_imported_occlusion_card_shows_its_masks_over_the_picture() {
+    let dir = TempDir::new("card-media-proof");
+    let state = profile_with_media(&dir, &[]);
+    let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/testkit/fixtures/parity/packages/io_shapes.apkg");
+    let card = state
+        .with_col_blocking(|col| {
+            let options = ImportAnkiPackageOptions::default();
+            col.import_apkg(&package, options, &JobContext::none())?;
+            // The first card's own mask is the turned rect.
+            for id in col.search_cards("", SearchOrder::None)? {
+                let card = col.render_card(id, RenderOptions::default())?;
+                if card.ord == 0 {
+                    return Ok(card);
+                }
+            }
+            panic!("the package has a first card")
+        })
+        .unwrap();
+    let html = card.question_html + MASK_PROBE;
+    let page = Built::card(&html, &card.css, json!([]), &["masks"]);
+    let builder = crate::shell_builder(Builder::default())
+        .manage(state)
+        .any_thread();
+    let seen = run_page(builder, dir.path(), page, None, |app| {
+        open_hidden(app, true)
+    })
+    .unwrap();
+    println!("SUMMARY imported occlusion card: {seen}");
+    let want = json!({
+        "ready": true, "masks": "over the picture",
+        "own": "255,142,142,255", "other": "0,255,0,255", "unmasked": "0,0,0,0",
+    });
+    assert_eq!(seen, want);
+}
+
+/// The control: the first card under the CSP as it was, with no allowed base. The runtime runs, and
 /// every name resolves against the card's own URL and fails.
 #[test]
 #[ignore = "opens a real webview"]

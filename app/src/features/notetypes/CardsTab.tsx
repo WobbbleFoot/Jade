@@ -4,6 +4,7 @@
  * inside the sandboxed CardFrame (ADR-0006) with a light/dark toggle and sample/real note.
  */
 import { lazy, Suspense, useEffect, useState } from "react";
+import { useFrameChords } from "../../app-frame/useFrameChords";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
 import { Disclosure } from "../../design/primitives/Disclosure";
@@ -279,6 +280,7 @@ function Preview({
 }) {
   const [side, setSide] = useState<"question" | "answer">("question");
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const onKey = useFrameChords();
   const [source, setSource] = useState<"sample" | "real">("sample");
   const [card, setCard] = useState<RenderedCard | null | "error">(null);
 
@@ -350,6 +352,7 @@ function Preview({
             platform="linux"
             autoplay={false}
             title={S.preview}
+            onKey={onKey}
           />
         )}
       </div>

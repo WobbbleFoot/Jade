@@ -6,6 +6,7 @@
  */
 import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
+import type { MathLoader } from "./mathjax";
 import * as native from "./native";
 import {
   CARD_COLOR_KEYS,
@@ -14,6 +15,7 @@ import {
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
+  hasMath,
   isSafeExternalUrl,
   parseHostMessage,
   sanitizeCardColors,
@@ -21,12 +23,6 @@ import {
 
 /** Replay-button marker emitted by the renderer in place of an AV tag: `[anki:play:q:0]`. */
 const PLAY_MARKER = /\[anki:play:([qa]):(\d+)\]/g;
-
-/** Minimal MathJax 3 surface; MathJax is loaded into the frame when bundled (see report). */
-export interface MathJaxLike {
-  typesetPromise?: (elements?: Element[]) => Promise<unknown>;
-  typesetClear?: (elements?: Element[]) => void;
-}
 
 export interface FrameRuntimeDeps {
   doc: Document;
@@ -36,7 +32,8 @@ export interface FrameRuntimeDeps {
   /** Test seam; defaults to `event.isTrusted` (true only for real user input). */
   isTrusted?: (event: Event) => boolean;
   audio: AudioBackend;
-  mathJax?: () => MathJaxLike | undefined;
+  /** Loads MathJax for the first card with a formula (MATHJAX). */
+  math?: MathLoader;
 }
 
 /**
@@ -66,7 +63,7 @@ function escapeAttr(s: string): string {
 export function withReplayButtons(html: string): string {
   return html.replace(PLAY_MARKER, (_m, side: string, idx: string) => {
     const label = escapeAttr(FRAME_STRINGS.replay);
-    return `<button type="button" class="replay-button soundLink" data-jade-play="${side}:${idx}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" class="playImage"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>`;
+    return `<button type="button" class="replay-button soundLink" data-jade-play="${side}:${idx}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" class="playImage"><circle cx="12" cy="12" r="11"/><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>`;
   });
 }
 
@@ -94,13 +91,19 @@ function typesText(k: NativeKey, mac: boolean): boolean {
 
 const linkAt = (at: unknown) => (native.closest(at, "a[href]") ?? null) as Element | null;
 
+/**
+ * A link's full address. `\href` in a formula makes an SVG link, which has only what was written
+ * (MATHJAX).
+ */
+const addressOf = (link: Element): unknown =>
+  native.linkAddress(link) ?? native.attribute(link, "href");
+
 /** A link and the address it had when the user reached it. */
 interface Chosen {
   link: Element;
   url: unknown;
 }
-const choose = (link: Element | null): Chosen | null =>
-  link && { link, url: native.linkAddress(link) };
+const choose = (link: Element | null): Chosen | null => link && { link, url: addressOf(link) };
 
 /**
  * The events of one Tab, newest first: its keydown (or the frame getting the focus), then what the
@@ -176,7 +179,7 @@ export function createFrameRuntime({
   postKey,
   isTrusted = (e) => e.isTrusted,
   audio,
-  mathJax,
+  math,
 }: FrameRuntimeDeps) {
   const queue = new AudioQueue(audio, post);
   /** Tears down the running reveal fade (cancels animations, unwraps text runs). */
@@ -187,6 +190,8 @@ export function createFrameRuntime({
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
   let awaiting: RenderPayload | null = null;
+  /** The render that waits for MathJax to load; what was on screen stays there meanwhile. */
+  let waiting: RenderPayload | null = null;
   /** The box just took focus: a key still held from the previous card must not type into it. */
   let heldKey = false;
   /**
@@ -212,8 +217,7 @@ export function createFrameRuntime({
   let activeBefore: unknown = null;
   /** Where it landed: `chosen` once the keyup shows that it was a Tab. */
   let entering: Chosen | null = null;
-  const isChosen = (link: Element) =>
-    chosen?.link === link && chosen.url === native.linkAddress(link);
+  const isChosen = (link: Element) => chosen?.link === link && chosen.url === addressOf(link);
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -229,10 +233,28 @@ export function createFrameRuntime({
   qa.dir = "auto"; // the reference reviewer (tools/parity, qt/aqt/reviewer.py:338)
   doc.body.appendChild(qa);
 
+  /** A table or code line that runs past the card's edge, where it would be cut off, scrolls instead. */
+  function scrollWide(): void {
+    // A right-to-left card overflows to the left, which only the element with that direction counts.
+    if ([doc.body, qa].every((el) => el.scrollWidth <= el.clientWidth)) return;
+    const card = doc.body.getBoundingClientRect();
+    const range = doc.createRange();
+    for (const el of Array.from(qa.querySelectorAll<HTMLElement>("table, pre"))) {
+      if (el.parentElement?.closest("[data-jade-scroll]")) continue;
+      range.selectNodeContents(el);
+      const { left, right, width } = range.getBoundingClientRect();
+      // No width: hidden, and `[data-jade-scroll]` would show it.
+      if (width === 0 || (left >= card.left && right <= card.right)) continue;
+      el.dataset["jadeScroll"] = "";
+      el.tabIndex = 0; // the keyboard can scroll it
+    }
+  }
+
   /** The content size, or null while the frame has no width (hidden, collapsed, dragged shut). */
   function measure(): { height: number; answerTop: number | null } | null {
     // At zero width every word wraps: the height would be nonsense and stretch the host's stage.
     if ((doc.defaultView?.innerWidth ?? 1) < 1) return null;
+    scrollWide();
     // The body's margins (20 px in frame.html, as in the reference reviewer) are part of the frame's height. Not
     // `documentElement.scrollHeight`: that never drops below the viewport, so a card could not shrink.
     const margins = doc.defaultView?.getComputedStyle(doc.body);
@@ -261,6 +283,7 @@ export function createFrameRuntime({
       post({ v: 1, type: "drawn", seq: p.seq, ...size });
       releaseFade?.(size.height);
       if (p.autoplay && !p.lookOnly && p.avTags.length > 0) queue.play(p.avTags);
+      if (p.mathAhead) void math?.load();
       return;
     }
     if (size.height === lastHeight) return;
@@ -374,7 +397,60 @@ export function createFrameRuntime({
       : null;
   }
 
-  function render(p: RenderPayload): void {
+  /**
+   * Typesets the formulas in the render task, so no frame shows their source. Returns a promise only
+   * when a formula needs an asynchronous step (the first `\require{physics}`).
+   */
+  function typeset(): Promise<unknown> | undefined {
+    const mj = math?.api();
+    if (!mj) return undefined;
+    // A formula wider than the card scrolls (frame.html); WebKit gives a scroller no tab stop.
+    const reachable = () => {
+      for (const el of qa.querySelectorAll<HTMLElement>('mjx-container[display="true"]'))
+        if (el.scrollWidth > el.clientWidth) el.tabIndex = 0;
+    };
+    const clear = () => {
+      mj.typesetClear();
+      mj.texReset();
+    };
+    clear();
+    try {
+      mj.typeset([qa]);
+      reachable();
+      return undefined;
+    } catch {
+      clear();
+      return mj.typesetPromise([qa]).then(reachable, () => undefined);
+    }
+  }
+
+  function render(next: RenderPayload): void {
+    let p = next;
+    if (waiting) {
+      // It replaces a render that was never drawn, so it is a new card or side if that one was.
+      p = {
+        ...next,
+        lookOnly: (next.lookOnly ?? false) && (waiting.lookOnly ?? false),
+        keepTyped: (next.keepTyped ?? false) && (waiting.keepTyped ?? false),
+        autoplay: next.lookOnly ? waiting.autoplay : next.autoplay,
+      };
+      waiting = null;
+    }
+    if (!math || math.api() || !hasMath(p.html)) {
+      draw(p);
+      return;
+    }
+    if (!p.lookOnly) queue.stop();
+    awaiting = null;
+    waiting = p;
+    void math.load().then(() => {
+      if (waiting !== p) return;
+      waiting = null;
+      draw(p);
+    });
+  }
+
+  function draw(p: RenderPayload): void {
     chosen = entering = tab = null;
     const oldBox = typeBox();
     const oldSide = current?.side;
@@ -409,8 +485,6 @@ export function createFrameRuntime({
       else doc.documentElement.style.removeProperty(`--jade-card-${k}`);
     }
     qa.style.setProperty("zoom", String(p.fontScale));
-    const mj = mathJax?.();
-    mj?.typesetClear?.([qa]);
     qa.innerHTML = withReplayButtons(p.html);
     const box = typeBox();
     // Kept while one question replaces another (the card was edited): the user is still typing.
@@ -427,10 +501,11 @@ export function createFrameRuntime({
       if (typed?.focused) box.focus({ preventScroll: true });
     }
     runScripts(qa, doc);
+    const typesetting = hasMath(p.html) ? typeset() : undefined;
     if (reveal) startReveal();
     const settle = () => {
       // A newer render replaced this one while it was settling: it acks for itself.
-      if (current !== p) return;
+      if (current !== p || waiting) return;
       awaiting = p;
       reportSize();
     };
@@ -440,7 +515,7 @@ export function createFrameRuntime({
     const fonts = (doc as Partial<Pick<Document, "fonts">>).fonts;
     const waits: Promise<unknown>[] = images.map(imageSettled);
     if (fonts?.status === "loading") waits.push(fonts.ready);
-    if (mj?.typesetPromise) waits.push(mj.typesetPromise([qa]).catch(() => undefined));
+    if (typesetting) waits.push(typesetting);
     if (waits.length === 0) {
       settle();
       return;
@@ -496,7 +571,7 @@ export function createFrameRuntime({
       return;
     }
     // Never on the window channel, which a card script can post on.
-    const url = native.linkAddress(link);
+    const url = addressOf(link);
     if (byUser && typeof url === "string" && isSafeExternalUrl(url))
       postKey({ v: 1, type: "link:open", url });
   }
@@ -519,12 +594,13 @@ export function createFrameRuntime({
 
   /**
    * Which of the app's keys that work even in the type-answer box this is: Mod+B (Browse), Mod+F
-   * (Find) or a bare F5 (Replay Audio). Letters as in the app's `eventKey` (platform/shortcuts.ts),
-   * which the frame may not import: a Latin letter counts as itself, anything else by its place on
-   * the keyboard. The host decides again what a key may do (`frameActionForKey`). Comparisons only:
-   * a card script may have replaced the methods of strings and regular expressions (T1).
+   * (Find), a flag's (Mod+1 to Mod+7) or a bare F5 (Replay Audio). Letters as in the app's
+   * `eventKey` (platform/shortcuts.ts), which the frame may not import: a Latin letter counts as
+   * itself, anything else by its place on the keyboard. The host decides again what a key may do
+   * (`frameActionForKey`). Comparisons only: a card script may have replaced the methods of strings
+   * and regular expressions (T1).
    */
-  function appChord(k: NativeKey): "B" | "F" | "F5" | null {
+  function appChord(k: NativeKey): "B" | "F" | "F5" | "flag" | null {
     const mac = current?.platform === "mac";
     const mod = mac ? k.metaKey : k.ctrlKey;
     const other = mac ? k.ctrlKey : k.metaKey;
@@ -534,7 +610,13 @@ export function createFrameRuntime({
       k.key.length === 1 && ((k.key >= "a" && k.key <= "z") || (k.key >= "A" && k.key <= "Z"));
     const is = (lower: string, upper: string, code: string) =>
       latin ? k.key === lower || k.key === upper : k.code === code;
-    return is("b", "B", "KeyB") ? "B" : is("f", "F", "KeyF") ? "F" : null;
+    if (is("b", "B", "KeyB")) return "B";
+    if (is("f", "F", "KeyF")) return "F";
+    if (latin) return null;
+    // The digit typed, or its place in the row; never the numpad's place (End without Num Lock).
+    const typed = k.key.length === 1 && k.key >= "1" && k.key <= "7";
+    const placed = k.code.length === 6 && k.code >= "Digit1" && k.code <= "Digit7";
+    return typed || placed ? "flag" : null;
   }
 
   /**
@@ -662,7 +744,12 @@ export function createFrameRuntime({
     fromApp = false;
     awaitTab(event);
   };
+  /** A button is pressed on these; its keydown may have gone to a frame inside the card. */
+  const onKeyPress = (event: Event) => {
+    if (isTrusted(event)) byKey = true;
+  };
   const onKeyUp = (event: KeyboardEvent) => {
+    onKeyPress(event);
     // The keyup, because a Tab pressed in the app is let go in here.
     if (!isTrusted(event) || native.readKey(event).key !== "Tab" || !entering) return;
     chosen = entering;
@@ -697,6 +784,7 @@ export function createFrameRuntime({
   };
   win?.addEventListener("pointerdown", onPointer, true);
   win?.addEventListener("keydown", onAnyKey, true);
+  win?.addEventListener("keypress", onKeyPress, true);
   win?.addEventListener("keyup", onKeyUp, true);
   win?.addEventListener("focus", onFocus, true);
   win?.addEventListener("change", onChange, true);

@@ -1,6 +1,7 @@
 // ADR-0006: the postMessage protocol is versioned and schema-validated on both sides.
 import {
   MAX_FRAME_HEIGHT,
+  hasMath,
   parseFrameMessage,
   parseHostMessage,
   sanitizeCardColors,
@@ -168,6 +169,32 @@ describe("type-in box (STUDY-WIRE)", () => {
     expect(keep).toEqual({ v: 1, type: "render", payload: { ...payload, keepTyped: true } });
     const bad = parseHostMessage({ v: 1, type: "render", payload: { ...payload, keepTyped: 1 } });
     expect(bad).toEqual({ v: 1, type: "render", payload });
+  });
+});
+
+describe("formulas (MATHJAX)", () => {
+  it.each([
+    ["a \\(x^2\\) b", true],
+    ["\\[x\ny\\]", true],
+    ["\\) then \\(", false],
+    ["\\(x\\]", false],
+    ["f(x) [y] $z$", false],
+    ["", false],
+  ])("hasMath(%j) is %s", (html, expected) => {
+    expect(hasMath(html)).toBe(expected);
+  });
+
+  it("stays fast on a card full of unclosed openers", () => {
+    const start = performance.now();
+    expect(hasMath("\\(\\[".repeat(250_000))).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it("keeps a boolean mathAhead and drops anything else, never the render", () => {
+    const read = (mathAhead: unknown) =>
+      parseHostMessage({ v: 1, type: "render", payload: { ...payload, mathAhead } });
+    expect(read(true)).toEqual({ v: 1, type: "render", payload: { ...payload, mathAhead: true } });
+    expect(read("yes")).toEqual({ v: 1, type: "render", payload });
   });
 });
 

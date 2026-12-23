@@ -79,6 +79,17 @@ test("the first typed card has the keyboard: digits and spaces are typed, ↩ co
   await expect(good(page)).toBeFocused();
 });
 
+test("the box is centred, in its field's font and size (CARD-BASE-CSS)", async ({ page }) => {
+  await openTyping(page);
+  await expect(frame(page).locator("center > input#typeans")).toHaveCSS("font-size", "20px");
+  await expect(box(page)).toHaveCSS("font-family", "Arial");
+  const dir = process.env.TYPE_SHOTS;
+  if (dir)
+    await page.locator("[data-tile]").screenshot({
+      path: join(dir, `type-box-${test.info().project.name}.png`),
+    });
+});
+
 test("a session on the keyboard: type, ↩, 3, and the next card's box is ready", async ({
   page,
 }) => {
@@ -401,29 +412,35 @@ test.describe("a hostile card", () => {
     });
 });
 
-test("a hostile card can't turn a harmless key into a flag", async ({ page }) => {
-  await openTyping(page);
-  await expectReady(page);
-  // Outside the box, where the card's keys go to the reviewer and Mod+1 sets the red flag.
-  await frame(page).getByText("And what do we do now?").click();
-  const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
-  const card = await handle.contentFrame();
-  if (!card) throw new Error("no card frame");
-  await card.evaluate(() => {
-    Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "1" });
-    Object.defineProperty(KeyboardEvent.prototype, "code", { get: () => "Digit1" });
-    const mod = navigator.userAgent.includes("Mac") ? "metaKey" : "ctrlKey";
-    Object.defineProperty(KeyboardEvent.prototype, mod, { get: () => true });
+// Wherever the focus is. A click on the card's text leaves the box in some browsers' runs and not in
+// others, so each place is set by hand.
+for (const at of ["the box", "the card's text"])
+  test(`a hostile card can't turn a harmless key into a flag, the user's own Mod+1 flags: from ${at}`, async ({
+    page,
+  }) => {
+    await openTyping(page);
+    await expectReady(page);
+    if (at === "the box") await box(page).click();
+    else await frame(page).getByText("And what do we do now?").click();
+    const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+    const card = await handle.contentFrame();
+    if (!card) throw new Error("no card frame");
+    await card.evaluate((inBox) => {
+      if (!inBox) (document.activeElement as HTMLElement | null)?.blur();
+      Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "1" });
+      Object.defineProperty(KeyboardEvent.prototype, "code", { get: () => "Digit1" });
+      const mod = navigator.userAgent.includes("Mac") ? "metaKey" : "ctrlKey";
+      Object.defineProperty(KeyboardEvent.prototype, mod, { get: () => true });
+    }, at === "the box");
+    await page.keyboard.press("x");
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    // Counted once: a retrying check would only wait for the toast to go.
+    expect(await page.getByText(/^Flagged/).count()).toBe(0);
+    await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
+    // The same place takes the user's own chord, so the line above is no empty check.
+    await page.keyboard.press(`${await modKey(page)}+1`);
+    await expect(page.getByText("Flagged red").first()).toBeVisible();
   });
-  await page.keyboard.press("x");
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
-  // Counted once: a retrying check would only wait for the toast to go.
-  expect(await page.getByText(/^Flagged/).count()).toBe(0);
-  await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
-  // The same place takes the user's own chord, so the line above is no empty check.
-  await page.keyboard.press(`${await modKey(page)}+1`);
-  await expect(page.getByText("Flagged red").first()).toBeVisible();
-});
 
 // Browsers leave a gap in an underline under a letter that dips below the line: a missing "g" alone
 // would then have no mark at all where the grey fill is gone.

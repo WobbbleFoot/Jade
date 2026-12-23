@@ -508,7 +508,12 @@ export class StudySession {
       if (gen !== this.generation) return;
       let saved = false;
       try {
-        const result = await this.send(answer, queued);
+        let result: AnswerResult | undefined;
+        try {
+          result = await this.api.answer(answer);
+        } catch (error) {
+          result = await this.resend(error, answer, queued);
+        }
         saved = true;
         this.answerStep = result?.undoStep ?? null;
         // A saved answer ends the collection's redo chain, so an undone answer can't come back.
@@ -553,7 +558,7 @@ export class StudySession {
         if (notAtTop(error) || appErrorOf(error)?.kind === "Conflict") {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale), or the card
-          // changed and `send` could not grade it as it is now: nothing was written, so re-read
+          // changed and `resend` could not grade it as it is now: nothing was written, so re-read
           // from the head.
           if (this.backstopArmed) {
             this.backstopArmed = false;
@@ -567,25 +572,25 @@ export class StudySession {
   }
 
   /**
-   * Writes the answer. Options saved after the card was read change its states, and the core then
+   * The core refused `answer`. Options saved after the card was read change its states, and it then
    * refuses the old ones (`Conflict`) with nothing written: the same grade goes out once more with
    * the states the card has now. Not when the card was answered elsewhere (its reps differ), which
    * would grade it twice, or can't be answered now: the caller restarts from the head.
    */
-  private async send(answer: CardAnswer, queued: QueuedCard): Promise<AnswerResult | undefined> {
-    try {
-      return await this.api.answer(answer);
-    } catch (error) {
-      if (appErrorOf(error)?.kind !== "Conflict") throw error;
-      const { cards } = await this.api.queuedCards(this.fetchLimit);
-      const fresh = cards.find((c) => c.card.id === answer.cardId);
-      if (!fresh?.answerable || fresh.card.reps !== queued.card.reps) throw error;
-      return this.api.answer({
-        ...answer,
-        currentState: fresh.states.current,
-        ...chosenAnswer(fresh.states, this.customFor(fresh), answer.rating),
-      });
-    }
+  private async resend(
+    error: unknown,
+    answer: CardAnswer,
+    queued: QueuedCard,
+  ): Promise<AnswerResult | undefined> {
+    if (appErrorOf(error)?.kind !== "Conflict") throw error;
+    const { cards } = await this.api.queuedCards(this.fetchLimit);
+    const fresh = cards.find((c) => c.card.id === answer.cardId);
+    if (!fresh?.answerable || fresh.card.reps !== queued.card.reps) throw error;
+    return this.api.answer({
+      ...answer,
+      currentState: fresh.states.current,
+      ...chosenAnswer(fresh.states, this.customFor(fresh), answer.rating),
+    });
   }
 
   /**
@@ -707,14 +712,12 @@ export class StudySession {
 
   private async prepare(queued: QueuedCard): Promise<PreparedCard> {
     this.runCustomizer(queued);
-    const [rendered, first] = await Promise.all([
-      this.api.render(queued.card.id),
-      this.readOptions(queued),
-    ]);
-    let options = first;
-    // Saved options overtook this read.
-    while (options && this.optionsRead.get(queued.card.id) !== this.optionsVersion)
-      options = await this.readOptions(queued);
+    // Both at once; the read never fails.
+    const reading = this.readOptions(queued);
+    const rendered = await this.api.render(queued.card.id);
+    const options = await reading;
+    // Not read again when a save overtook this read: the card would wait for it. The refresh that
+    // comes with the save, or the next answer, finds the version old and brings the new ones.
     return { queued, rendered, options: options ?? DEFAULT_STUDY_OPTIONS };
   }
 

@@ -286,6 +286,12 @@ describe("frame runtime", () => {
     expect(audio.played).toEqual(["a.mp3", "q.mp3", "a.mp3"]);
   });
 
+  it("draws the replay icon's triangle on a disc, so it shows on a dark card", () => {
+    const { render, qa } = setup();
+    render({ html: "[anki:play:q:0]" });
+    expect(qa()?.querySelector(".replay-button svg > circle + path")).not.toBeNull();
+  });
+
   it("autoplays the playlist in order", () => {
     const { render, audio, posted } = setup();
     render({
@@ -367,7 +373,7 @@ describe("frame runtime", () => {
       el.dispatchEvent(ev);
       return ev;
     };
-    const key = (el: Element, type: "keydown" | "keyup", init: KeyboardEventInit) => {
+    const key = (el: Element, type: "keydown" | "keypress" | "keyup", init: KeyboardEventInit) => {
       const ev = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
       el.dispatchEvent(ev);
       return ev;
@@ -404,6 +410,28 @@ describe("frame runtime", () => {
       expect(urls()).toEqual([]);
       expect(posted.some((m) => m.type === "link:open")).toBe(false);
     });
+
+    // Browsers press a focused button on `keypress` or `keyup`. A frame inside the card can take the
+    // keydown and then give the focus away, so this frame never sees one.
+    it.each(["keypress", "keyup"] as const)(
+      "a click after a %s with no keydown opens nothing",
+      (type) => {
+        const { urls, setTrusted } = open();
+        const opens = (trusted: boolean) => {
+          const before = urls().length;
+          setTrusted(true);
+          link("one").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+          setTrusted(trusted);
+          key(link("two"), type, { key: "Enter" });
+          setTrusted(true);
+          click(link("two"));
+          return urls().length > before;
+        };
+        expect(opens(true)).toBe(false);
+        // A script's own key event does not take the user's click away.
+        expect(opens(false)).toBe(true);
+      },
+    );
 
     it("a click the card's own handler cancelled opens nothing", () => {
       const { urls } = open();
@@ -662,6 +690,23 @@ describe("frame runtime", () => {
       click(link("two"));
       expect(urls()).toEqual(["https://two.test/"]);
     });
+  });
+
+  // MATHJAX: `\href` in a formula makes an SVG link, whose `href` property is not a string.
+  it("an SVG link goes through the same filter", () => {
+    const { render, posted, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({
+      html: '<svg><a href="https://example.org/x"><g/></a><a href="javascript:void 0"><g/></a><a href="https://"><g/></a></svg>',
+    });
+    for (const g of document.querySelectorAll("g")) {
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+      g.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+    }
+    // On the private port only, like every link.
+    expect(keys).toEqual([{ v: 1, type: "link:open", url: "https://example.org/x" }]);
+    expect(posted.some((m) => m.type === "link:open")).toBe(false);
   });
 
   // CARD-MEDIA-BASE: with the media base set, the browser would take `#x` to another document.
@@ -1219,7 +1264,14 @@ describe("frame runtime", () => {
       setTrusted(true);
       const others: KeyboardEventInit[] = [
         { key: "b", code: "KeyB" },
-        { key: "1", code: "Digit1", ctrlKey: true },
+        { key: "1", code: "Digit1" },
+        { key: "8", code: "Digit8", ctrlKey: true },
+        { key: "0", code: "Digit0", ctrlKey: true },
+        { key: "!", code: "Digit1", ctrlKey: true, shiftKey: true },
+        { key: "1", code: "Digit1", ctrlKey: true, altKey: true },
+        // The numpad's 1 without Num Lock: to the end of the text.
+        { key: "End", code: "Numpad1", ctrlKey: true },
+        { key: "y", code: "KeyY", ctrlKey: true },
         { key: "Backspace", code: "Backspace", ctrlKey: true },
         { key: "z", code: "KeyZ", ctrlKey: true },
         { key: "x", code: "KeyB", ctrlKey: true },
@@ -1235,6 +1287,27 @@ describe("frame runtime", () => {
       expect(keys).toEqual([]);
       press({ key: "и", code: "KeyB", ctrlKey: true });
       expect(keys).toHaveLength(1);
+    });
+
+    it("a real flag chord leaves the box too, a scripted one does not (KEYS-FOLLOWUP)", () => {
+      const { press, keys, posted, setTrusted } = box();
+      const flags = ["1", "2", "3", "4", "5", "6", "7"].map((key) => ({
+        key,
+        code: `Digit${key}`,
+        ctrlKey: true,
+      }));
+      for (const init of flags) press(init);
+      expect(keys).toEqual([]);
+      setTrusted(true);
+      for (const init of flags) expect(press(init).defaultPrevented).toBe(false);
+      expect(keys).toMatchObject(flags);
+      // French AZERTY, and the numpad with Num Lock.
+      press({ key: "&", code: "Digit1", ctrlKey: true });
+      press({ key: "1", code: "Numpad1", ctrlKey: true });
+      expect(keys).toHaveLength(9);
+      press(flags[0] ?? {}, "other");
+      expect(keys).toHaveLength(9);
+      expect(posted.filter((m) => m.type === "key")).toEqual([]);
     });
 
     it("macOS: Command, not Control (that moves the caret)", () => {
@@ -1253,25 +1326,188 @@ describe("frame runtime", () => {
     render({ side: "answer", html: 'front<hr id="answer">back' });
     expect(posted.at(-1)).toMatchObject({ type: "drawn", answerTop: 0 });
   });
+});
 
-  it("typesets with MathJax before reporting size when available", async () => {
+// MATHJAX: the load order and the render order; the real MathJax runs in e2e/study/mathjax.spec.ts.
+describe("formulas (MATHJAX)", () => {
+  function setupMath() {
     document.head.innerHTML = "";
     document.body.innerHTML = "";
-    const posted: FrameToHost[] = [];
-    const typesetPromise = vi.fn(() => Promise.resolve());
+    const order: string[] = [];
+    const drawn: number[] = [];
+    const audio = fakeAudio();
+    const mj = {
+      typeset: vi.fn(() => {
+        order.push(`typeset ${document.getElementById("qa")?.textContent ?? ""}`);
+      }),
+      typesetPromise: vi.fn(() => Promise.resolve()),
+      typesetClear: vi.fn(),
+      texReset: vi.fn(),
+    };
+    let api: typeof mj | undefined;
+    let finish: () => void = () => undefined;
+    const loaded = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const load = vi.fn(() => loaded);
     const rt = createFrameRuntime({
       doc: document,
-      post: (m) => posted.push(m),
+      post: (m) => {
+        if (m.type === "drawn") {
+          order.push(`drawn ${String(m.seq)}`);
+          drawn.push(m.seq);
+        }
+      },
       postKey: () => undefined,
-      audio: fakeAudio().backend,
-      mathJax: () => ({ typesetPromise }),
+      audio: audio.backend,
+      math: { api: () => api, load },
     });
-    rt.receive({ v: 1, type: "render", payload: { ...base, html: "\\(x^2\\)" } });
-    expect(typesetPromise).toHaveBeenCalledOnce();
-    expect(posted.some((m) => m.type === "drawn")).toBe(false);
+    return {
+      rt,
+      order,
+      drawn,
+      audio,
+      mj,
+      load,
+      render: (p: Partial<RenderPayload>) => {
+        rt.receive({ v: 1, type: "render", payload: { ...base, ...p } });
+      },
+      /** Ends the load, with MathJax or (`ok` false) without. */
+      finishLoad: async (ok = true) => {
+        if (ok) api = mj;
+        finish();
+        await loaded;
+        await Promise.resolve();
+      },
+      text: () => document.getElementById("qa")?.textContent,
+    };
+  }
+
+  it("a card without a formula loads nothing and is drawn at once", () => {
+    const { load, mj, drawn, render } = setupMath();
+    render({ html: "f(x) = [1]" });
+    expect(drawn).toEqual([1]);
+    expect(load).not.toHaveBeenCalled();
+    expect(mj.typeset).not.toHaveBeenCalled();
+  });
+
+  it("the first formula waits for the load with the old card in place, then typesets before drawn", async () => {
+    const { order, render, finishLoad, text } = setupMath();
+    render({ html: "old" });
+    render({ html: "\\(x\\)", seq: 2 });
+    expect(text()).toBe("old");
+    expect(order).toEqual(["drawn 1"]);
+    await finishLoad();
+    expect(order).toEqual(["drawn 1", "typeset \\(x\\)", "drawn 2"]);
+  });
+
+  it("once loaded, a formula card is typeset and drawn in the render task", async () => {
+    const { order, mj, render, finishLoad } = setupMath();
+    render({ html: "\\(x\\)" });
+    await finishLoad();
+    order.length = 0;
+    render({ html: "\\[y\\]", seq: 2 });
+    expect(order).toEqual(["typeset \\[y\\]", "drawn 2"]);
+    expect(mj.typesetPromise).not.toHaveBeenCalled();
+    expect(mj.texReset).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs the card's scripts before it typesets", async () => {
+    const { mj, render, finishLoad } = setupMath();
+    let seen = "";
+    mj.typeset.mockImplementation(() => {
+      seen = document.getElementById("s")?.textContent ?? "";
+    });
+    render({
+      html: `<p id="s"></p><script>document.getElementById("s").textContent = "\\\\(z\\\\)"</script>`,
+    });
+    await finishLoad();
+    expect(seen).toBe("\\(z\\)");
+  });
+
+  it("a newer render replaces the one that waits", async () => {
+    const { drawn, render, finishLoad, text } = setupMath();
+    render({ html: "\\(a\\)" });
+    render({ html: "plain", seq: 2 });
+    expect(drawn).toEqual([2]);
+    await finishLoad();
+    expect(drawn).toEqual([2]);
+    expect(text()).toBe("plain");
+  });
+
+  it("a look-only render that replaces a waiting card is still a new card: its sound plays, no typed text stays", async () => {
+    const { audio, render, finishLoad } = setupMath();
+    render({ html: '<input id="typeans">' });
+    (document.getElementById("typeans") as HTMLInputElement).value = "old answer";
+    const next: Partial<RenderPayload> = {
+      html: '\\(a\\)<input id="typeans">',
+      avTags: [{ kind: "sound", filename: "a.mp3" }],
+    };
+    render({ ...next, autoplay: true, seq: 2 });
+    render({ ...next, theme: "dark", lookOnly: true, keepTyped: true, seq: 3 });
+    await finishLoad();
+    expect(audio.played).toEqual(["a.mp3"]);
+    expect(document.getElementById("typeans")).toHaveValue("");
+  });
+
+  it("the card on screen neither draws nor plays while the next one waits", async () => {
+    const { audio, drawn, render, finishLoad } = setupMath();
+    render({
+      html: '<img src="x.png">',
+      avTags: [{ kind: "sound", filename: "a.mp3" }],
+      autoplay: true,
+    });
+    render({ html: "\\(b\\)", seq: 2 });
+    document.querySelector("img")?.dispatchEvent(new Event("load"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(drawn).toEqual([]);
+    expect(audio.played).toEqual([]);
+    await finishLoad();
+    expect(drawn).toEqual([2]);
+  });
+
+  it("nor does a card that settled while the frame had no width", async () => {
+    const { audio, drawn, rt, render, finishLoad } = setupMath();
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(0);
+    render({ avTags: [{ kind: "sound", filename: "a.mp3" }], autoplay: true });
+    render({ html: "\\(b\\)", seq: 2 });
+    width.mockRestore();
+    rt.reportSize();
+    expect(drawn).toEqual([]);
+    expect(audio.played).toEqual([]);
+    await finishLoad();
+    expect(drawn).toEqual([2]);
+  });
+
+  it("shows the source, and still draws, when MathJax does not load", async () => {
+    const { drawn, render, finishLoad, text } = setupMath();
+    render({ html: "\\(x\\)" });
+    await finishLoad(false);
+    expect(text()).toBe("\\(x\\)");
+    expect(drawn).toEqual([1]);
+  });
+
+  it("a formula that needs an asynchronous step is waited for", async () => {
+    const { mj, drawn, render, finishLoad } = setupMath();
+    mj.typeset.mockImplementation(() => {
+      throw new Error("MathJax retry");
+    });
+    render({ html: "\\(\\require{physics}\\)" });
+    await finishLoad();
+    expect(mj.typesetPromise).toHaveBeenCalledOnce();
     await vi.waitFor(() => {
-      expect(posted.some((m) => m.type === "drawn")).toBe(true);
+      expect(drawn).toEqual([1]);
     });
+  });
+
+  it("loads ahead, after the question is drawn, when only the answer has a formula", () => {
+    const { load, order, render } = setupMath();
+    load.mockImplementation(() => {
+      order.push("load");
+      return Promise.resolve();
+    });
+    render({ html: "Area?", mathAhead: true });
+    expect(order).toEqual(["drawn 1", "load"]);
   });
 });
 
