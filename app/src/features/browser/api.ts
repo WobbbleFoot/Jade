@@ -34,6 +34,9 @@ export type BrowserApi = Pick<
   | "renderCard"
   | "tagsAll"
   | "notesUpdate"
+  | "notesGetImageOcclusion"
+  | "notesAddImageOcclusion"
+  | "notesUpdateImageOcclusion"
   | "mediaAddFile"
 > &
   BulkApi;
