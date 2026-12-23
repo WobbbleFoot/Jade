@@ -504,6 +504,82 @@ describe("SearchField", () => {
     expect(onSearch.mock.calls).toEqual([["is:due"]]);
   });
 
+  function setupOwned(searchDelayMs: number) {
+    const onSearch = vi.fn();
+    function Harness() {
+      const [text, setText] = useState("");
+      return (
+        <>
+          <SearchField
+            aria-label="Search"
+            clearLabel="Clear"
+            value={text}
+            onValueChange={setText}
+            onSearch={onSearch}
+            searchDelayMs={searchDelayMs}
+          />
+          <button
+            onClick={() => {
+              setText("deck:Spanish");
+            }}
+          >
+            Spanish
+          </button>
+        </>
+      );
+    }
+    renderThemed(<Harness />);
+    const input = screen.getByRole("combobox", { name: "Search" });
+    return {
+      onSearch,
+      input,
+      // One change event with the whole text, as a paste sends it.
+      paste: (value: string) => fireEvent.change(input, { target: { value } }),
+      ownerSearches: () => {
+        fireEvent.click(screen.getByRole("button", { name: "Spanish" }));
+        expect(input).toHaveValue("deck:Spanish");
+      },
+    };
+  }
+
+  it("searches a repeated query once the owner has changed the text (LIST-CLICKS, finding 62)", () => {
+    const { onSearch, paste, ownerSearches } = setupOwned(0);
+    paste("dog");
+    expect(onSearch.mock.calls).toEqual([["dog"]]);
+    ownerSearches();
+    paste("dog");
+    expect(onSearch.mock.calls).toEqual([["dog"], ["dog"]]);
+  });
+
+  it("a search still waiting for its delay doesn't undo the owner's (LIST-CLICKS)", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSearch, paste, ownerSearches } = setupOwned(150);
+      paste("dog");
+      ownerSearches();
+      vi.advanceTimersByTime(1000);
+      expect(onSearch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't repeat the search in force when typing returns to it", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSearch, input } = setup({ searchDelayMs: 150 });
+      const type = (value: string) => fireEvent.change(input, { target: { value } });
+      type("dog");
+      vi.advanceTimersByTime(150);
+      type("dogs");
+      type("dog");
+      vi.advanceTimersByTime(1000);
+      expect(onSearch.mock.calls).toEqual([["dog"]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("Escape clears the text (after closing any list); the clear button searches ''", async () => {
     const user = userEvent.setup();
     const { onSearch, input } = setup({ defaultValue: "cat" });
