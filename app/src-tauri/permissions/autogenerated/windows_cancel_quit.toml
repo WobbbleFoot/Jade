@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-windows-cancel-quit"
+description = "Enables the windows_cancel_quit command without any pre-configured scope."
+commands.allow = ["windows_cancel_quit"]
+
+[[permission]]
+identifier = "deny-windows-cancel-quit"
+description = "Denies the windows_cancel_quit command without any pre-configured scope."
+commands.deny = ["windows_cancel_quit"]

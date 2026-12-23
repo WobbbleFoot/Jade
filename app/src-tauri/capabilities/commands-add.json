@@ -8,6 +8,7 @@
   "permissions": [
     "core:window:allow-close",
     "cmds-base",
+    "cmds-quit",
     "cmds-undo",
     "cmds-catalog-read",
     "cmds-config-write",

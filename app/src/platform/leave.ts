@@ -9,9 +9,13 @@
  * request is prevented, and once the user has agreed the page stops listening and asks to close
  * again. Nothing holds that request, so the window closes by itself. A page with nothing to lose
  * doesn't listen at all, so its window closes even if the page hangs.
+ *
+ * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
+ * the quit, so the shell is told (`windows_cancel_quit`).
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { commands } from "../ipc/bindings";
 
 type Go = () => void;
 
@@ -32,6 +36,14 @@ async function currentWindow() {
   if (!isTauri()) return null;
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   return getCurrentWindow();
+}
+
+/** The user stays: a quit that waited for this window is over. */
+function cancelQuit(): void {
+  if (!isTauri()) return;
+  commands.windowsCancelQuit().catch((error: unknown) => {
+    console.error("could not drop the quit", error);
+  });
 }
 
 /** Holds this window's close requests and reports each; `release` resolves once it no longer does. */
@@ -72,7 +84,7 @@ export interface LeaveGuardOptions {
 export interface LeaveQuestion {
   /** Show the question. */
   open: boolean;
-  /** "Keep Editing": nothing happens. */
+  /** "Keep Editing", or the question dismissed (Escape). Does nothing once it is answered. */
   keep: () => void;
   /** "Discard Changes": the work goes, and what was asked for happens. */
   discard: () => void;
@@ -87,6 +99,8 @@ export function useLeaveGuard(
   // Bumped when closing failed: the window is still here, so it is guarded again.
   const [round, setRound] = useState(0);
   const disarm = useRef<() => void>(() => undefined);
+  // The question on show was answered: an alert reports that it closed after "Discard" too.
+  const answered = useRef(false);
   const armed = unsaved || busy;
 
   useEffect(() => {
@@ -116,6 +130,10 @@ export function useLeaveGuard(
     };
   }, [armed, round]);
 
+  useEffect(() => {
+    answered.current = false;
+  }, [asked]);
+
   // The save someone waited for went through: nothing is left to ask about.
   useEffect(() => {
     if (!asked || armed) return;
@@ -127,10 +145,13 @@ export function useLeaveGuard(
   return {
     open: asked !== null && unsaved && !busy,
     keep: () => {
+      if (!asked || answered.current) return;
       setAsked(null);
+      cancelQuit();
     },
     discard: () => {
-      if (!asked) return;
+      if (!asked || answered.current) return;
+      answered.current = true;
       setAsked(null);
       disarm.current();
       onDiscard?.();

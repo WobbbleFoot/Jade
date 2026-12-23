@@ -479,6 +479,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     windowsOpen: () => null,
     // No native window to hide: a close sync in the browser keeps its overlay (SYNC-CLOSE-BG-b).
     windowsCloseSyncBackground: () => false,
+    windowsCancelQuit: () => null,
 
     // Undo
     collectionUndo: () => {

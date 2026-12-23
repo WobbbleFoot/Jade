@@ -298,6 +298,21 @@ pub(crate) mod tests {
         assert_eq!(holders, Set::from(expected));
     }
 
+    /// OPTIONS-WINDOW b: only main and the windows Quit asks may drop a quit.
+    #[test]
+    fn only_the_windows_quit_asks_may_cancel_it() {
+        let mut expected: Set = crate::shell::close::ASKED
+            .map(|k| label(k).to_owned())
+            .into();
+        expected.insert("main".to_owned());
+        let holders: Set = per_window()
+            .into_iter()
+            .filter(|(_, cmds)| cmds.contains("windows_cancel_quit"))
+            .map(|(w, _)| w)
+            .collect();
+        assert_eq!(holders, expected);
+    }
+
     /// MENU-ZOOM: View > Zoom sets the zoom of the window's own webview, so every window (main
     /// and each secondary one) holds `core:webview:allow-set-webview-zoom`, and that is the ONLY
     /// `core:webview:` permission any capability grants (no webview creation, no reparenting, no

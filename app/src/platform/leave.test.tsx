@@ -7,9 +7,15 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
   isTauri: () => true,
 }));
+const cancelQuit = vi.hoisted(() => vi.fn(() => Promise.resolve({ status: "ok", data: null })));
+vi.mock("../ipc/bindings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../ipc/bindings")>();
+  return { ...real, commands: { ...real.commands, windowsCancelQuit: cancelQuit } };
+});
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win.api }));
 
 beforeEach(() => {
+  cancelQuit.mockClear();
   win = fakeWindow();
 });
 
@@ -134,6 +140,43 @@ describe("closing the window", () => {
     await close();
     expect(question()).toHaveLength(1);
     expect(win.closed).toBe(false);
+    error.mockRestore();
+  });
+});
+
+describe("Quit (shell/close.rs waits for this window)", () => {
+  it("Keep drops the quit, every time", async () => {
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    expect(cancelQuit).not.toHaveBeenCalled();
+    await press("Keep");
+    expect(cancelQuit).toHaveBeenCalledTimes(1);
+    await close();
+    await press("Keep");
+    expect(cancelQuit).toHaveBeenCalledTimes(2);
+  });
+
+  it("Discard lets it go on", async () => {
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("a shell that refuses is reported, and the page stays as it is", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    cancelQuit.mockRejectedValueOnce(new Error("no"));
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    await press("Keep");
+    expect(error).toHaveBeenCalledOnce();
+    expect(screen.getByText("page")).toBeInTheDocument();
     error.mockRestore();
   });
 });

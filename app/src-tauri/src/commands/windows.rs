@@ -61,3 +61,13 @@ pub async fn windows_close_sync_background(
     crate::shell::close::close_sync_background(window.app_handle(), window.label(), background)
         .map_err(|err| AppError::internal(format!("could not show the main window: {err}")))
 }
+
+/// "Keep Editing": this window asked about unsaved work and the user stays. A quit that was
+/// waiting for its close is dropped, so closing the main window later doesn't end the app.
+#[tauri::command]
+#[specta::specta]
+pub async fn windows_cancel_quit(window: tauri::Window) -> Result<(), AppError> {
+    use tauri::Manager;
+    crate::shell::close::cancel_quit(window.app_handle(), window.label());
+    Ok(())
+}

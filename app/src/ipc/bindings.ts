@@ -385,6 +385,11 @@ export const commands = {
 	 *  destroyed 45 s after hiding if its page has not ended the close by then.
 	 */
 	windowsCloseSyncBackground: (background: boolean, options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("windows_close_sync_background", { background }, options)),
+	/**
+	 *  "Keep Editing": this window asked about unsaved work and the user stays. A quit that was
+	 *  waiting for its close is dropped, so closing the main window later doesn't end the app.
+	 */
+	windowsCancelQuit: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_cancel_quit", undefined, options)),
 };
 
 /** Events */
@@ -2550,6 +2555,7 @@ export type MockCommandHandlers = {
     syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
     windowsOpen: (args: { window: WindowKind }) => null | Promise<null>,
     windowsCloseSyncBackground: (args: { background: boolean }) => boolean | Promise<boolean>,
+    windowsCancelQuit: () => null | Promise<null>,
 };
 
 /**
@@ -2739,6 +2745,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "sync_full_sync_summary": return mockCommandHandler(mockHandlers.syncFullSyncSummary, "sync_full_sync_summary", args);
             case "windows_open": return mockCommandHandler(mockHandlers.windowsOpen, "windows_open", args);
             case "windows_close_sync_background": return mockCommandHandler(mockHandlers.windowsCloseSyncBackground, "windows_close_sync_background", args);
+            case "windows_cancel_quit": return mockCommandHandler(mockHandlers.windowsCancelQuit, "windows_cancel_quit", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

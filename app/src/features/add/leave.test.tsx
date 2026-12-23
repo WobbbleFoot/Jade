@@ -85,6 +85,32 @@ describe("closing the Add window", { timeout: 30_000 }, () => {
     });
   });
 
+  // The real alert reports "closed" after every answer, Discard included.
+  it("Escape is Keep Editing and drops a quit; Discard Changes doesn't", async () => {
+    const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
+    renderAdd();
+    await type("Back", "the house");
+    await held();
+    await close();
+    await question();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(cancelQuit).toHaveBeenCalledTimes(1);
+    expect(win.closed).toBe(false);
+    expect(await field("Back")).toHaveTextContent("the house");
+    await close();
+    await userEvent.click(
+      within(await question()).getByRole("button", { name: "Discard Changes" }),
+    );
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(cancelQuit).toHaveBeenCalledTimes(1);
+    cancelQuit.mockRestore();
+  });
+
   it("nothing typed closes at once, also with a pin set or a tag added", async () => {
     renderAdd();
     await field("Front");

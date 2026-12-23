@@ -190,5 +190,6 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         sync::sync_full_sync_summary,
         windows::windows_open,
         windows::windows_close_sync_background,
+        windows::windows_cancel_quit,
     ]
 }

@@ -17,6 +17,7 @@
     "window-state:default",
     "cmds-base",
     "cmds-main-shell",
+    "cmds-quit",
     "cmds-undo",
     "cmds-catalog-read",
     "cmds-config-write",

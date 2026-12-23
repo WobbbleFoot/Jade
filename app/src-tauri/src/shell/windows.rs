@@ -620,6 +620,86 @@ mod tests {
         );
     }
 
+    /// OPTIONS-WINDOW b: Quit asks Deck Options, Add and Note Types, one at a time, then main. A
+    /// mock window never goes away by itself, so each step starts with the windows still open.
+    #[test]
+    fn quit_asks_the_windows_with_unsaved_work_one_at_a_time_then_main() {
+        use super::super::close::{self, Quit};
+        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes};
+        let steps: [(&[WindowKind], Option<WindowKind>, Quit); 4] = [
+            (
+                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                None,
+                Quit::Asks(DeckOptions),
+            ),
+            (
+                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                Some(DeckOptions),
+                Quit::Asks(Add),
+            ),
+            (
+                &[Main, Browse, NoteTypes, Add],
+                Some(Add),
+                Quit::Asks(NoteTypes),
+            ),
+            (
+                &[Main, Browse, NoteTypes],
+                Some(NoteTypes),
+                Quit::ClosesMain,
+            ),
+        ];
+        for (open, gone, expected) in steps {
+            let app = mock_app();
+            for kind in open {
+                mock_window(&app, *kind);
+            }
+            let handle = app.handle();
+            let first = close::request_quit(handle).unwrap();
+            let did = match gone {
+                None => first,
+                Some(kind) => close::window_destroyed(handle, kind)
+                    .expect("quitting")
+                    .unwrap(),
+            };
+            assert_eq!(did, expected, "after {gone:?} closed");
+            assert!(close::quit_pending(handle));
+        }
+    }
+
+    /// Main can go first (its hidden close sync ends): the app stays until the others are asked.
+    #[test]
+    fn main_gone_during_a_quit_does_not_skip_an_open_window() {
+        use super::super::close::{self, Quit};
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        mock_window(&app, WindowKind::Add);
+        let handle = app.handle();
+        close::request_quit(handle).unwrap();
+        let next = close::window_destroyed(handle, WindowKind::Main);
+        assert_eq!(
+            next.expect("quitting").unwrap(),
+            Quit::Asks(WindowKind::Add)
+        );
+        assert!(close::quit_pending(handle));
+    }
+
+    /// "Keep Editing" ends the quit; a window that has no question can't.
+    #[test]
+    fn keep_editing_drops_the_quit() {
+        use super::super::close;
+        let app = mock_app();
+        mock_window(&app, WindowKind::Main);
+        mock_window(&app, WindowKind::Add);
+        let handle = app.handle();
+        close::request_quit(handle).unwrap();
+        close::cancel_quit(handle, "browse");
+        assert!(close::quit_pending(handle));
+        close::cancel_quit(handle, "add");
+        assert!(!close::quit_pending(handle));
+        assert!(close::window_destroyed(handle, WindowKind::Add).is_none());
+        assert!(close::window_destroyed(handle, WindowKind::Main).is_none());
+    }
+
     /// Finding 7: the page gives main back after a refused destroy (`background` false): a quit
     /// that was waiting for that close is dropped.
     #[test]
