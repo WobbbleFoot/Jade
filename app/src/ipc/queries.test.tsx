@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
@@ -102,16 +103,16 @@ describe("useMutationOp", () => {
     await waitFor(() => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: ["decks"] });
     });
-    const again = await commands.collectionUndo(null);
+    const again = await commands.collectionUndo(null, null);
     expect(again.status).toBe("error");
   });
 
   it("offers no Undo when nothing changed (UNDO-RIGHT)", async () => {
     const { wrapper } = setup();
-    await commands.configSetJson("k", 1);
+    await commands.configSetJson("k", 1, true);
     const { result } = renderHook(
       () =>
-        useMutationOp((v: number) => commands.configSetJson("k", v), {
+        useMutationOp((v: number) => commands.configSetJson("k", v, true), {
           undoToast: { title: "Saved k", undoLabel: "Undo" },
         }),
       { wrapper },
@@ -164,6 +165,41 @@ describe("profile_switched event (CCR-15)", () => {
     });
     expect(client.getQueryData(["study", "counts", 1])).toBeUndefined();
     unmount(); // unsubscribe while the event mock still exists
+  });
+});
+
+describe("a mounted read after a profile switch (FRESH-SCREENS b)", () => {
+  it("reads the new collection, and never shows the old answer meanwhile", async () => {
+    const { client, wrapper } = setup();
+    let answer = "old profile";
+    const read = vi.fn(() => Promise.resolve(answer));
+    const seen: (string | undefined)[] = [];
+    const { result } = renderHook(
+      () => {
+        const q = useQuery({ queryKey: ["config", "json", "k"], queryFn: read });
+        seen.push(q.data);
+        return q;
+      },
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.data).toBe("old profile");
+    });
+    answer = "new profile";
+    seen.length = 0;
+    act(() => {
+      queries.applyProfileSwitch(client);
+    });
+    await waitFor(() => {
+      expect(result.current.data).toBe("new profile");
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(seen).not.toContain("old profile");
+    // Still attached: a later change reaches it as before.
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["config"] });
+    });
+    expect(read).toHaveBeenCalledTimes(3);
   });
 });
 

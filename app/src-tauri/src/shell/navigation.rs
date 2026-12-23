@@ -7,11 +7,11 @@
 //! The engine's hook carries no frame information. WebView2 (Windows) reports top-level
 //! navigations only, so there the guard is exact. WebKit (macOS, Linux) and the Android WebView
 //! also report sub-frame loads through the same callback, with no way to tell them apart:
-//! refusing the two frame documents the app embeds (the card frame and a plugin's `__frame.html`)
-//! would break every card and plugin, so exactly those two URLs, in the running platform's URL
-//! form, pass there and everything else is refused. They are harmless as top-level pages: the card
-//! frame document has no content without its host, and a plugin's frame document runs no plugin
-//! script outside a frame (`plugin_sdk.js`). Whether WebKit really reports sub-frames is to be
+//! refusing the three frame documents the app embeds (the card frame, the custom scheduling
+//! script's sandbox and a plugin's `__frame.html`) would break them, so exactly those URLs, in the
+//! running platform's URL form, pass there and everything else is refused. They are harmless as
+//! top-level pages: the card frame and the script sandbox do nothing without their host, and a
+//! plugin's frame document runs no plugin script outside a frame (`plugin_sdk.js`). Whether WebKit really reports sub-frames is to be
 //! probed on a real webview; if it does not, delete the exception (`Platform::reports_sub_frames`).
 //!
 //! Framework behaviour the guard cannot change: a URL the `url` crate cannot parse is allowed
@@ -111,15 +111,16 @@ fn on_protocol_origin(form: UrlForm, scheme: &str, url: &Url) -> bool {
     })
 }
 
-/// Exactly the two documents the app puts in an iframe, in `form`. A fragment is ignored (a
+/// Exactly the documents the app puts in an iframe, in `form`. A fragment is ignored (a
 /// same-document navigation such as `href="#x"` inside a card is reported by WebKit as a
-/// navigation to `frame.html#x`); a query is not.
+/// navigation to `frame.html#x`), except on the script sandbox, which has no links; a query is not.
 fn is_embedded_frame_document(form: UrlForm, url: &Url) -> bool {
     if url.query().is_some() {
         return false;
     }
     if on_protocol_origin(form, CARD_SCHEME, url) {
-        return url.path() == card::FRAME_PATH;
+        return url.path() == card::FRAME_PATH
+            || (url.path() == card::SCRIPT_SANDBOX_PATH && url.fragment().is_none());
     }
     if on_protocol_origin(form, PLUGIN_SCHEME, url) {
         return plugin::split_path(url.path()).is_some_and(|(_, rel)| rel == plugin::FRAME_FILE);
@@ -326,10 +327,44 @@ mod tests {
         let form = platform.form;
         for url in [
             at(form, CARD_SCHEME, "frame.html"),
+            at(form, CARD_SCHEME, "script-sandbox.html"),
             at(form, PLUGIN_SCHEME, "demo.plugin/__frame.html"),
             at(form, MEDIA_SCHEME, "a.png"),
         ] {
             assert!(!allows(platform, &url, None), "{url}");
+        }
+    }
+
+    /// SCRIPT-SANDBOX-CSP: the custom scheduling sandbox passes at exactly one URL, in each engine's
+    /// own form.
+    #[test]
+    fn the_script_sandbox_passes_at_exactly_its_own_url() {
+        for (platform, other) in [
+            (Platform::WEBKIT, UrlForm::HttpLocalhost),
+            (Platform::ANDROID, UrlForm::Scheme),
+        ] {
+            let form = platform.form;
+            let ok = at(form, CARD_SCHEME, "script-sandbox.html");
+            assert!(allows(platform, &ok, None), "{platform:?} refused {ok}");
+            for no in [
+                at(form, CARD_SCHEME, "script-sandbox.html?x=1"),
+                at(form, CARD_SCHEME, "script-sandbox.html?"),
+                at(form, CARD_SCHEME, "script-sandbox.html#x"),
+                at(form, CARD_SCHEME, "script-sandbox.html/"),
+                at(form, CARD_SCHEME, "script-sandbox.html/x"),
+                at(form, CARD_SCHEME, "script-sandbox.html.js"),
+                at(form, CARD_SCHEME, "script-sandbox"),
+                at(form, CARD_SCHEME, "Script-Sandbox.html"),
+                at(form, CARD_SCHEME, "script-sandbox%2Ehtml"),
+                at(form, CARD_SCHEME, "assets/script-sandbox.html"),
+                at(form, MEDIA_SCHEME, "script-sandbox.html"),
+                at(form, PLUGIN_SCHEME, "script-sandbox.html"),
+                at(form, PLUGIN_SCHEME, "demo.plugin/script-sandbox.html"),
+                at(other, CARD_SCHEME, "script-sandbox.html"),
+                u("http://jade-card.localhost/script-sandbox.html"),
+            ] {
+                assert!(!allows(platform, &no, None), "{platform:?} allowed {no}");
+            }
         }
     }
 

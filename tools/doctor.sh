@@ -42,11 +42,11 @@ fi
 linux_fix() {
   case " $distro " in
     *" arch "*|*" manjaro "*|*" endeavouros "*)
-      echo "sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg xdotool patchelf" ;;
+      echo "sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg xdotool patchelf gst-plugins-base gst-plugins-good" ;;
     *" fedora "*|*" rhel "*)
-      echo "sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel patchelf rpm-build && sudo dnf group install c-development" ;;
+      echo "sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel libxdo-devel patchelf rpm-build gstreamer1-plugins-base gstreamer1-plugins-good && sudo dnf group install c-development" ;;
     *" debian "*|*" ubuntu "*)
-      echo "sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf" ;;
+      echo "sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf gstreamer1.0-plugins-base gstreamer1.0-plugins-good" ;;
     *) echo "install WebKitGTK 4.1, librsvg, libappindicator/ayatana, libxdo, OpenSSL dev packages (see docs/BUILDING.md)" ;;
   esac
 }

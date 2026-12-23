@@ -236,7 +236,7 @@ describe("Deck overview", () => {
     const { user, dispatched } = setup(dueDeck().id);
     await screen.findByRole("heading", { level: 1 });
     await user.click(screen.getByRole("button", { name: "Options" }));
-    await user.click(screen.getByRole("button", { name: "Browse deck" }));
+    await user.click(screen.getByRole("button", { name: "Browse Deck" }));
     await waitFor(() => {
       expect(dispatched).toEqual(["openDeckOptions", "openBrowse"]);
     });
@@ -258,7 +258,7 @@ describe("Deck overview", () => {
     await waitFor(() => {
       expect(screen.queryAllByText("Couldn’t open this deck")).toHaveLength(0);
     });
-    await user.click(screen.getByRole("button", { name: "Browse deck" }));
+    await user.click(screen.getByRole("button", { name: "Browse Deck" }));
     expect((await screen.findAllByText("Couldn’t open this deck")).length).toBeGreaterThan(0);
     expect(dispatched).toEqual([]);
   });
@@ -370,11 +370,13 @@ describe("Deck overview", () => {
   });
 
   it("unburies and offers Undo", async () => {
-    const unbury = vi.fn(() => ok({ output: 4, changes: changes("cards"), op: "unbury" as const }));
+    const unbury = vi.fn(() =>
+      ok({ output: 4, changes: changes("cards"), op: "unbury" as const, undoStep: 1 }),
+    );
     const { user } = setup(1, {
       api: doneApi(info({ haveSchedBuried: true }), { schedulerUnburyDeck: unbury }),
     });
-    await user.click(await screen.findByRole("button", { name: "Unbury cards" }));
+    await user.click(await screen.findByRole("button", { name: "Unbury Cards" }));
     expect(unbury).toHaveBeenCalledWith(1, "all");
     expect((await screen.findAllByText("Unburied 4 cards")).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
@@ -382,7 +384,7 @@ describe("Deck overview", () => {
 
   it("offers no Undo when there was nothing to unbury (UNDO-RIGHT)", async () => {
     const { user } = setup(1, { api: doneApi(info({ haveSchedBuried: true })) });
-    await user.click(await screen.findByRole("button", { name: "Unbury cards" }));
+    await user.click(await screen.findByRole("button", { name: "Unbury Cards" }));
     expect((await screen.findAllByText("Unburied 0 cards")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
@@ -395,7 +397,7 @@ describe("Deck overview", () => {
     };
     setup(1, { api: failing });
     expect(await screen.findByText("boom")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
   });
 
   it("names where Back goes: Today or Decks, and Decks when there is nothing to go back to", async () => {
@@ -462,7 +464,7 @@ describe("Deck overview", () => {
         await screen.findByRole("heading", { name: "This deck has no cards yet" }),
       ).toBeVisible();
       expect(screen.getByText("Add cards to it, or import a deck.")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Add cards" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add Cards" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Import…" })).toBeInTheDocument();
       expect(screen.queryByText("Done for today")).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Study Now" })).not.toBeInTheDocument();
@@ -474,7 +476,7 @@ describe("Deck overview", () => {
       const created = store.decks.find((d) => d.name === "sugoi");
       if (!created) throw new Error("deck not created");
       setup(created.id);
-      expect(await screen.findByRole("button", { name: "Add cards" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Add Cards" })).toBeInTheDocument();
       expect(screen.queryByText("Done for today")).not.toBeInTheDocument();
     });
 
@@ -488,7 +490,7 @@ describe("Deck overview", () => {
       // Core's totalCards covers the subtree, so the parent reports the subdeck's cards.
       setup(1, { api: treeApi((id) => (id === 1 ? 3 : 0)) });
       expect(await screen.findByText("Done for today")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Add cards" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add Cards" })).not.toBeInTheDocument();
     });
 
     it("Add cards makes this deck current, then opens the Add window", async () => {
@@ -496,7 +498,7 @@ describe("Deck overview", () => {
       const { user, dispatched } = setup(1, {
         api: treeApi(() => 0, { decksSetCurrent: setCurrent }),
       });
-      await user.click(await screen.findByRole("button", { name: "Add cards" }));
+      await user.click(await screen.findByRole("button", { name: "Add Cards" }));
       await waitFor(() => {
         expect(dispatched).toEqual(["openAdd"]);
       });
@@ -511,10 +513,10 @@ describe("Deck overview", () => {
 
     it("Add cards is the first tab stop of the state and Return activates it", async () => {
       const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
-      await screen.findByRole("button", { name: "Add cards" });
+      await screen.findByRole("button", { name: "Add Cards" });
       await user.tab(); // Back to Decks
       await user.tab();
-      expect(screen.getByRole("button", { name: "Add cards" })).toHaveFocus();
+      expect(screen.getByRole("button", { name: "Add Cards" })).toHaveFocus();
       await user.keyboard("{Enter}");
       await waitFor(() => {
         expect(dispatched).toEqual(["openAdd"]);
@@ -524,7 +526,8 @@ describe("Deck overview", () => {
 });
 
 describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
-  const op = <T,>(output: T, name: Op) => ok({ output, changes: changes("cards"), op: name });
+  const op = <T,>(output: T, name: Op) =>
+    ok({ output, changes: changes("cards"), op: name, undoStep: 1 });
 
   /** The real mock backend, with a spy on the deck tree so each (re)load can be counted. */
   function trackedApi(filteredId: number | null) {
@@ -555,8 +558,8 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getByRole("button", { name: "Rebuild" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Empty" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit filtered deck…" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Browse deck" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit Filtered Deck…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Browse Deck" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Custom Study…" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Options" })).not.toBeInTheDocument();
   });
@@ -599,7 +602,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
     const afterEmpty = studyDeckTree.mock.calls.length;
     expect(undo).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Undo" }));
-    expect(undo).toHaveBeenCalledTimes(1);
+    expect(undo).toHaveBeenCalledExactlyOnceWith(null, 1);
     await waitFor(() => {
       expect(studyDeckTree.mock.calls.length).toBeGreaterThan(afterEmpty);
     });
@@ -608,7 +611,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
   it("Empty on a deck with no cards offers no Undo: it would undo the change before (UNDO-RIGHT)", async () => {
     const deck = dueDeck();
     store.cards = store.cards.filter((c) => c.deckId !== deck.id);
-    await commands.configSetJson("earlier", 1);
+    await commands.configSetJson("earlier", 1, true);
     const { api, studyDeckTree } = trackedApi(deck.id);
     const { user } = setup(deck.id, { api });
     await loaded(studyDeckTree);
@@ -628,7 +631,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
     const { user } = setup(deck.id, { api, filteredApi });
     await screen.findByRole("heading", { level: 1 });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit filtered deck…" }));
+    await user.click(screen.getByRole("button", { name: "Edit Filtered Deck…" }));
     expect(await screen.findByRole("dialog", { name: "Edit Filtered Deck" })).toBeInTheDocument();
     expect(get).toHaveBeenCalledWith(deck.id);
   });
@@ -655,7 +658,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       await user.click(
         await within(dialog).findByRole("radio", { name: "Review forgotten cards" }),
       );
-      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await user.click(within(dialog).getByRole("button", { name: "Build and Study" }));
       await waitFor(() => {
         expect(dispatched).toEqual(["studyNow"]);
       });
@@ -676,7 +679,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       await user.click(screen.getByRole("button", { name: "Custom Study…" }));
       const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
       expect(await within(dialog).findByText("12 new cards available")).toBeInTheDocument();
-      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await user.click(within(dialog).getByRole("button", { name: "Change Limit" }));
       await waitFor(() => {
         expect(studyDeckTree.mock.calls.length).toBeGreaterThan(before);
       });
@@ -1025,10 +1028,10 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     let calls = 0;
     const base = doneApi(info({ haveSchedBuried: true }), {
       schedulerUnburyDeck: () =>
-        ok({ output: 4, changes: changes("cards"), op: "unbury" as const }),
+        ok({ output: 4, changes: changes("cards"), op: "unbury" as const, undoStep: 1 }),
       // Already current: core reports no changes (r1: the visit's set-current refreshes nothing).
       decksSetCurrent: () =>
-        ok({ output: null, changes: NO_CHANGES, op: "setCurrentDeck" as const }),
+        ok({ output: null, changes: NO_CHANGES, op: "setCurrentDeck" as const, undoStep: null }),
     });
     const api: DeckApi = {
       ...base,
@@ -1040,7 +1043,7 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
       },
     };
     const { user } = setup(1, { api }, client);
-    const unbury = await screen.findByRole("button", { name: "Unbury cards" });
+    const unbury = await screen.findByRole("button", { name: "Unbury Cards" });
     fail = true;
     // Unburying reloads the page; that reload fails.
     await user.click(unbury);
@@ -1053,7 +1056,7 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     });
     expect(screen.getByRole("region", { name: "Done for today" })).toBeInTheDocument();
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
   });
 });
 
@@ -1242,7 +1245,7 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
     });
     expect(notices(show, REFRESH_FAILED)).toBe(2);
     expect(screen.getByRole("heading", { level: 1, name: /Japanese/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
   });
 
   it("forgets a deck's page 30 minutes after the last visit", async () => {
@@ -1290,7 +1293,7 @@ describe("warm return visit, review round 1 (SCREEN-DATA-WARM r1)", () => {
       // The revisit's own refresh fails: nothing it can trust, so the error view, not "gone".
       fail = true;
       setup(deck.id, { api }, client);
-      expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Try Again" })).toBeInTheDocument();
       expect(screen.queryByText(MISSING)).not.toBeInTheDocument();
       expect(notices(show, REFRESH_FAILED)).toBe(0);
     });

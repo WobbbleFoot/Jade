@@ -205,3 +205,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `page.addInitScript` runs in the sandboxed card frame too: a deterministic way to hold the reveal fade at 60 ms (patch `Element.prototype.animate`: pause, set `currentTime`).
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
+
+## TEST-FLAKES
+
+- `type-ahead.ts` is a document-level key recorder: whoever closes the palette must disarm it (AppFrame's layout effect does). A swallowed Escape in one test can come from the test before.
+- A testing-library DOM dump in a CI log is cut at a fixed length: compare where it is cut with local dumps of known states to learn the page's state.
+- Under load WebKit can run a whole fade with 0 or 1 frames: `probeCard` counts it as a miss of the fade's length.

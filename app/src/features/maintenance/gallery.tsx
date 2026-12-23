@@ -37,6 +37,7 @@ const worstCase: MaintenanceApi = {
         // A rename rewrote notes: the check's `SkipUndo` transaction (MEDIA-CHECK-OPCHANGES).
         changes: changes("notes", "noteText", "browserTable"),
         op: "skipUndo",
+        undoStep: null,
       },
     }),
 };

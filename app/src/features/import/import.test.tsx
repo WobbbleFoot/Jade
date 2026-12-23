@@ -3,11 +3,14 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
+import { APP_NAME } from "../../config/brand";
 import { commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
-import { ImportFlow } from "./ImportSheet";
+import { IMPORT_SECTIONS } from "./gallery";
+import { ImportFlow, ImportSheet } from "./ImportSheet";
+import { STRINGS } from "./strings";
 
 function fakeFiles(pick: string | null = "/in/Spanish.apkg", save: string | null = "/out/x.apkg") {
   return {
@@ -33,7 +36,9 @@ describe("Import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Choose File…" }));
     expect(await screen.findByText("Deck package")).toBeInTheDocument();
     expect(screen.getByText("Spanish.apkg")).toBeInTheDocument();
-    expect(screen.getByText(/backed up automatically before importing/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/backed up automatically before importing.*Switch Profile… › Backups/),
+    ).toBeInTheDocument();
   });
 
   it("rejects unsupported files with a clear message", () => {
@@ -157,6 +162,40 @@ describe("Import", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("larger than 64 KB");
   });
 
+  it("names the backup made for this import, never another one (IMPORT-SAFETY)", async () => {
+    // Core's list, with a backup newer than this import's.
+    const mine = { path: "/backups/mine.colpkg", created: 1_700_000_000, sizeBytes: 1 };
+    const newer = { path: "/backups/newer.colpkg", created: 1_700_009_999, sizeBytes: 1 };
+    const show = (backupPath: string | null) => {
+      const files = fakeFiles();
+      const importApkg: TransferApi["importApkg"] = async (...args) => {
+        const r = await commands.importApkg(...args);
+        if (r.status === "error") return r;
+        return { ...r, data: { ...r.data, output: { ...r.data.output, backupPath } } };
+      };
+      const exportListBackups = vi.fn<TransferApi["exportListBackups"]>(() =>
+        Promise.resolve({ status: "ok", data: [newer, mine] }),
+      );
+      const api = withApi({ importApkg, exportListBackups });
+      const view = renderThemed(<ImportFlow initialPath="/x/a.apkg" api={api} files={files} />);
+      return { files, exportListBackups, unmount: view.unmount };
+    };
+    const first = show(mine.path);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Show in Folder" }));
+    expect(first.files.reveal).toHaveBeenCalledWith(mine.path);
+    first.unmount();
+
+    const second = show(null);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Import complete");
+    await waitFor(() => {
+      expect(second.exportListBackups).toHaveBeenCalled();
+    });
+    await act(() => Promise.resolve());
+    expect(screen.queryByText(/Backup made/)).not.toBeInTheDocument();
+  });
+
   it("lists rows skipped for a missing deck under Skipped (IMPORT-MISSING-DECK-LABEL)", async () => {
     // The mock's result, with a log of only missing-deck rows.
     const importApkg: TransferApi["importApkg"] = async (...args) => {
@@ -220,6 +259,19 @@ describe("Import", () => {
     expect(alert).toHaveTextContent("Turn off “Merge note types”");
   });
 
+  it("blames the backup, not the file, when the backup failed (IMPORT-SAFETY)", async () => {
+    const error = { kind: "Io" as const, message: "x", details: { reason: "backupFailed" } };
+    const importApkg: TransferApi["importApkg"] = () => Promise.resolve({ status: "error", error });
+    const api = withApi({ importApkg });
+    renderThemed(<ImportFlow initialPath="/x/a.apkg" api={api} files={fakeFiles()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      `${APP_NAME} couldn’t back up your collection, so nothing was imported. Run Check Database, or check that the disk isn’t full.`,
+    );
+    expect(alert).not.toHaveTextContent("damaged");
+  });
+
   it("warns before replacing the collection with a .colpkg", async () => {
     renderThemed(<ImportFlow initialPath="/x/all.colpkg" files={fakeFiles()} />);
     expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");
@@ -241,9 +293,117 @@ describe("Import", () => {
       await screen.findByText("Import complete");
       expect(importCsv).toHaveBeenCalledWith(
         "/x/words.csv",
-        expect.objectContaining({ globalTags: ["vocab"], fieldColumns: [0, 1], tagsColumn: 2 }),
+        expect.objectContaining({ globalTags: ["vocab"], fieldColumns: [1, 2], tagsColumn: 3 }),
         expect.any(Number),
       );
+    });
+
+    const pick = async (select: HTMLElement, option: string) => {
+      await userEvent.click(select);
+      await userEvent.click(await screen.findByRole("option", { name: option }));
+    };
+
+    it("imports a file whose rows name their note type, and drops that column for a picked one", async () => {
+      // What core answers for a `#notetype column:4` header, without and with a note type.
+      const importCsvMetadata: TransferApi["importCsvMetadata"] = async (...args) => {
+        const r = await commands.importCsvMetadata(...args);
+        if (r.status === "error") return r;
+        const picked = args[2];
+        const mapping =
+          picked === null
+            ? { notetypeColumn: 4, fieldColumns: [] }
+            : { notetypeColumn: null, fieldColumns: [1, 2] };
+        return { ...r, data: { ...r.data, notetypeId: picked, ...mapping } };
+      };
+      const importCsv = vi.fn(commands.importCsv);
+      renderThemed(
+        <ImportFlow
+          initialPath="/x/words.csv"
+          api={withApi({ importCsv, importCsvMetadata })}
+          files={fakeFiles()}
+        />,
+      );
+      await screen.findByRole("table", { name: "Preview" });
+      expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+      expect(screen.queryByText(/Map a column to the first field/)).not.toBeInTheDocument();
+      // Core ignores the field mapping while a column names the note type: no rows for it.
+      expect(screen.queryByRole("combobox", { name: "Front" })).not.toBeInTheDocument();
+
+      const [notetype = document.body] = screen.getAllByRole("combobox", { name: "Note type" });
+      await pick(notetype, "Basic");
+      expect(await screen.findByRole("combobox", { name: "Front" })).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByText("Import complete");
+      expect(importCsv).toHaveBeenCalledWith(
+        "/x/words.csv",
+        expect.objectContaining({ notetypeId: 1_700_000_000_001, notetypeColumn: null }),
+        expect.any(Number),
+      );
+    });
+
+    it.each([
+      // [the file's columns, the Tags column, Front's and Back's columns]
+      { file: "front, tags, back", tags: 2, fields: [1, 3] },
+      { file: "tags, front, back", tags: 1, fields: [2, 3] },
+    ])("maps another note type around the kept Tags column: $file", async ({ tags, fields }) => {
+      // Core's answer for a file without a header: the fields take the columns no role has.
+      const importCsvMetadata: TransferApi["importCsvMetadata"] = async (...args) => {
+        const r = await commands.importCsvMetadata(...args);
+        if (r.status === "error") return r;
+        const [, , picked, columns] = args;
+        const roles = columns ?? { tagsColumn: null };
+        const free = [1, 2, 3].filter((c) => c !== roles.tagsColumn);
+        const answer = {
+          columnLabels: ["", "", ""],
+          notetypeId: picked ?? r.data.notetypeId,
+          ...roles,
+          fieldColumns: free.slice(0, 2),
+        };
+        return { ...r, data: { ...r.data, ...answer } };
+      };
+      const importCsv = vi.fn(commands.importCsv);
+      const api = withApi({ importCsv, importCsvMetadata });
+      renderThemed(<ImportFlow initialPath="/x/words.csv" api={api} files={fakeFiles()} />);
+      await screen.findByRole("table", { name: "Preview" });
+      await pick(screen.getByRole("combobox", { name: "Tags" }), `Column ${tags}`);
+      const [notetype = document.body] = screen.getAllByRole("combobox", { name: "Note type" });
+      await pick(notetype, "Basic (and reversed card)");
+      await screen.findByRole("table", { name: "Preview" });
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByText("Import complete");
+      expect(importCsv).toHaveBeenCalledWith(
+        "/x/words.csv",
+        expect.objectContaining({ tagsColumn: tags, fieldColumns: fields }),
+        expect.any(Number),
+      );
+    });
+
+    it("keeps the other choices when the delimiter changes, and forgets them for another file", async () => {
+      const importCsvMetadata = vi.fn(commands.importCsvMetadata);
+      renderThemed(
+        <ImportFlow
+          initialPath="/x/words.csv"
+          api={withApi({ importCsvMetadata })}
+          files={fakeFiles("/x/other.csv")}
+        />,
+      );
+      await userEvent.type(
+        await screen.findByRole("textbox", { name: "Tags for all notes" }),
+        "vocab",
+      );
+      await userEvent.click(screen.getByRole("switch", { name: STRINGS.csv.isHtml }));
+      await pick(screen.getByRole("combobox", { name: STRINGS.csv.delimiter }), "Semicolon");
+      expect(await screen.findByRole("textbox", { name: "Tags for all notes" })).toHaveValue(
+        "vocab",
+      );
+      expect(screen.getByRole("switch", { name: STRINGS.csv.isHtml })).toBeChecked();
+      expect(importCsvMetadata).toHaveBeenLastCalledWith("/x/words.csv", "semicolon", null, null);
+
+      await userEvent.click(screen.getByRole("button", { name: STRINGS.import.chooseOther }));
+      await waitFor(() => {
+        expect(importCsvMetadata).toHaveBeenLastCalledWith("/x/other.csv", null, null, null);
+      });
+      expect(await screen.findByRole("textbox", { name: "Tags for all notes" })).toHaveValue("");
     });
 
     it("blocks the import until the first field is mapped", async () => {
@@ -260,6 +420,31 @@ describe("Import", () => {
       );
       expect(await screen.findByText(/Map a column to the first field/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+    });
+
+    it("says so when the file is not UTF-8, and Try Again reads it again", async () => {
+      let calls = 0;
+      const importCsvMetadata: TransferApi["importCsvMetadata"] = (...args) => {
+        calls++;
+        return calls === 1
+          ? Promise.resolve({
+              status: "error",
+              error: { kind: "ImportFailed", message: "x", details: { reason: "notUtf8" } },
+            })
+          : commands.importCsvMetadata(...args);
+      };
+      renderThemed(
+        <ImportFlow
+          initialPath="/x/words.csv"
+          api={withApi({ importCsvMetadata })}
+          files={fakeFiles()}
+        />,
+      );
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("isn’t saved as UTF-8");
+      expect(alert).not.toHaveTextContent("damaged");
+      await userEvent.click(screen.getByRole("button", { name: "Try Again" }));
+      expect(await screen.findByRole("table", { name: "Preview" })).toBeInTheDocument();
     });
 
     it("shows a retryable error when the file can't be read", async () => {
@@ -297,6 +482,7 @@ describe("Export", () => {
     expect(screen.getByRole("radio", { name: "Selected 3 notes" })).toBeChecked();
     // A collection package can't hold a subset.
     expect(screen.queryByRole("radio", { name: /Collection package/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/opens in Anki versions before 2\.1\.50/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("switch", { name: "Support older versions" }));
     await userEvent.click(screen.getByRole("button", { name: "Export…" }));
     expect(files.pickSave).toHaveBeenCalledWith("Export to", "Selected 3 notes.apkg", "apkg");
@@ -405,6 +591,16 @@ describe("Export", () => {
     expect(screen.queryByRole("radio", { name: /Deck “/ })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: /Collection package/ })).toBeInTheDocument();
   });
+
+  it.each(["Collection package (.colpkg)", "Notes in plain text (.txt)"])(
+    "the gallery's fake save dialog ends in an export as %s (P15.06)",
+    async (format) => {
+      renderThemed(<>{IMPORT_SECTIONS.find((s) => s.id === "export-collection")?.render()}</>);
+      await userEvent.click(screen.getByRole("radio", { name: new RegExp(format.slice(0, 15)) }));
+      await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByText("Export complete")).toBeInTheDocument();
+    },
+  );
 
   it("does nothing when the save dialog is cancelled", async () => {
     const exportApkg = vi.fn(commands.exportApkg);
@@ -653,4 +849,109 @@ describe("Export", () => {
     expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "Internal");
     expect(exportApkg).not.toHaveBeenCalled();
   });
+});
+
+/** P15.06: the pressed button leaves with its step, so focus goes to the sheet (WCAG 2.4.3). */
+describe("focus stays in the sheet when a step replaces the pressed button", () => {
+  async function pressAndFail(name: string) {
+    const button = screen.getByRole("button", { name });
+    // The sheet takes focus when it opens: let that land first.
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    const back = await screen.findByRole("button", { name: "Back" });
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    back.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("button", { name })).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+  }
+
+  it("Import", async () => {
+    renderThemed(
+      <ImportSheet open onOpenChange={vi.fn()} initialPath="/x/broken.apkg" files={fakeFiles()} />,
+    );
+    await pressAndFail("Import");
+  });
+
+  it("Export", async () => {
+    const files = fakeFiles(null, "/out/broken.apkg");
+    renderThemed(<ExportSheet open onOpenChange={vi.fn()} files={files} />);
+    await pressAndFail("Export…");
+  });
+
+  /** The save dialog's answers and the file check, held until the test gives them. */
+  async function pressBusyExport() {
+    const picks: ((path: string | null) => void)[] = [];
+    const files = fakeFiles();
+    files.pickSave.mockImplementation(() => new Promise((resolve) => picks.push(resolve)));
+    const inspect = () => Promise.resolve({ status: "ok" as const, data: "latest" as const });
+    renderThemed(
+      <ExportSheet
+        open
+        onOpenChange={vi.fn()}
+        api={withApi({ importInspectPackage: inspect })}
+        files={files}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Export…" });
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+    });
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveFocus();
+    // The name without its extension is taken: the save dialog opens again.
+    picks[0]?.("/out/deck");
+    await waitFor(() => {
+      expect(picks).toHaveLength(2);
+    });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(button).toHaveFocus();
+    return { button, answer: (path: string | null) => picks[1]?.(path) };
+  }
+
+  it("Export: while busy, through a reopened save dialog, to the result", async () => {
+    const { answer } = await pressBusyExport();
+    answer("/out/deck.apkg");
+    expect(await screen.findByText("Export complete")).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("Export: a reopened save dialog that is cancelled leaves focus on Export…", async () => {
+    const { button, answer } = await pressBusyExport();
+    answer(null);
+    await waitFor(() => {
+      expect(button).not.toHaveAttribute("aria-busy");
+    });
+    expect(button).toHaveFocus();
+  });
+});
+
+it("Escape during an export doesn't close the sheet; its result shows, and Escape closes that (P15.06)", async () => {
+  let finish: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const exportApkg = vi.fn(async (...args: Parameters<typeof commands.exportApkg>) => {
+    await held;
+    return commands.exportApkg(...args);
+  });
+  const change = vi.fn();
+  renderThemed(
+    <ExportSheet open onOpenChange={change} api={withApi({ exportApkg })} files={fakeFiles()} />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+  await waitFor(() => {
+    expect(exportApkg).toHaveBeenCalled();
+  });
+  await userEvent.keyboard("{Escape}");
+  expect(change).not.toHaveBeenCalled();
+  finish();
+  expect(await screen.findByText("Export complete")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(change).toHaveBeenCalledWith(false);
 });

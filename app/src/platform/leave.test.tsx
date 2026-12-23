@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { leaving, useLeaveGuard, wouldLose } from "./leave";
 import { type FakeWindow, fakeWindow } from "./test-window";
 
@@ -168,6 +169,73 @@ describe("Quit (shell/close.rs waits for this window)", () => {
     expect(cancelQuit).not.toHaveBeenCalled();
   });
 
+  // The question is open for a move inside the window when Quit (or the title bar) asks to close.
+  it("a close asked for while the question is open is what Discard then does", async () => {
+    const move = vi.fn();
+    render(<Page unsaved />);
+    await listening();
+    act(() => {
+      leaving(move);
+    });
+    await close();
+    expect(question()).toHaveLength(1);
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(move).not.toHaveBeenCalled();
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("Keep then drops both the move and the quit, and the next close is an ordinary one", async () => {
+    const move = vi.fn();
+    render(<Page unsaved />);
+    await listening();
+    act(() => {
+      leaving(move);
+    });
+    await close();
+    await press("Keep");
+    expect(cancelQuit).toHaveBeenCalledOnce();
+    expect(move).not.toHaveBeenCalled();
+    expect(win.closed).toBe(false);
+    await close();
+    expect(question()).toHaveLength(1);
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(cancelQuit).toHaveBeenCalledOnce();
+  });
+
+  it("a move asked for after a close doesn't replace the close", async () => {
+    const move = vi.fn();
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    act(() => {
+      leaving(move);
+    });
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(move).not.toHaveBeenCalled();
+  });
+
+  it("a close that fails after Discard drops the quit: the window is still here", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    win.refuseClose = true;
+    render(<Page unsaved />);
+    await listening();
+    await close();
+    await press("Discard");
+    await waitFor(() => {
+      expect(cancelQuit).toHaveBeenCalledOnce();
+    });
+    error.mockRestore();
+  });
+
   it("a shell that refuses is reported, and the page stays as it is", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     cancelQuit.mockRejectedValueOnce(new Error("no"));
@@ -214,5 +282,152 @@ describe("leaving inside the window", () => {
     await settle();
     expect(wouldLose()).toBe(false);
     expect(win.listeners).toBe(0);
+  });
+
+  it("asks again for the next move when something is still unsaved after Discard", async () => {
+    render(<Page unsaved />);
+    const [first, second] = [vi.fn(), vi.fn()];
+    act(() => {
+      leaving(first);
+    });
+    await press("Discard");
+    expect(first).toHaveBeenCalledOnce();
+    act(() => {
+      leaving(second);
+    });
+    expect(second).not.toHaveBeenCalled();
+    expect(question()).toHaveLength(1);
+  });
+});
+
+// A profile switch, or a save that loads the page's data anew.
+describe("a page that goes while something waits for its answer", () => {
+  it.each([true, false])("drops a waiting quit (a save was running: %s)", async (busy) => {
+    const { unmount } = render(<Page unsaved busy={busy} />);
+    await listening();
+    await close();
+    expect(cancelQuit).not.toHaveBeenCalled();
+    unmount();
+    await settle();
+    expect(cancelQuit).toHaveBeenCalledOnce();
+    expect(win.listeners).toBe(0);
+  });
+
+  it("Discard, then gone: the quit goes on", async () => {
+    const { unmount } = render(<Page unsaved />);
+    await listening();
+    await close();
+    // Gone in the same moment, before the window is.
+    act(() => {
+      screen.getByRole("button", { name: "Discard" }).click();
+      unmount();
+    });
+    await settle();
+    expect(win.closed).toBe(true);
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("the save worked, then gone: the quit goes on", async () => {
+    const { rerender, unmount } = render(<Page unsaved busy />);
+    await listening();
+    await close();
+    rerender(<Page unsaved={false} />);
+    unmount();
+    await settle();
+    expect(win.closed).toBe(true);
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    "says nothing when no close was asked for (a move was: %s)",
+    async (moved) => {
+      const { unmount } = render(<Page unsaved />);
+      await listening();
+      const move = vi.fn();
+      if (moved)
+        act(() => {
+          leaving(move);
+        });
+      unmount();
+      await settle();
+      expect(move).not.toHaveBeenCalled();
+      expect(cancelQuit).not.toHaveBeenCalled();
+    },
+  );
+
+  it("StrictMode's second mount cancels nothing, and the page still asks", async () => {
+    render(
+      <StrictMode>
+        <Page unsaved />
+      </StrictMode>,
+    );
+    await settle();
+    await listening();
+    await close();
+    expect(question()).toHaveLength(1);
+    expect(cancelQuit).not.toHaveBeenCalled();
+    await press("Discard");
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+});
+
+// The Edit Note sheet over a Note Types screen with a draft (Card Info opens from any screen).
+describe("two guarded pages at once", () => {
+  const pages = (over: boolean, onDiscard: () => void) => (
+    <>
+      <Page unsaved onDiscard={onDiscard} />
+      {over && <Page key="over" unsaved />}
+    </>
+  );
+  it("the newest one asks, alone; the older one guards again when it is gone", async () => {
+    const under = vi.fn();
+    const { rerender } = render(pages(false, under));
+    await listening();
+    rerender(pages(true, under));
+    await waitFor(() => {
+      expect(win.listeners).toBe(2);
+    });
+    const go = vi.fn();
+    act(() => {
+      leaving(go);
+    });
+    expect(question()).toHaveLength(1);
+    await press("Keep");
+    await close();
+    expect(question()).toHaveLength(1);
+    await press("Keep");
+    rerender(pages(false, under));
+    await listening();
+    expect(wouldLose()).toBe(true);
+    act(() => {
+      leaving(go);
+    });
+    expect(go).not.toHaveBeenCalled();
+    await press("Discard");
+    expect(under).toHaveBeenCalledOnce();
+    expect(go).toHaveBeenCalledOnce();
+  });
+
+  it("closing asks both in turn, the newest first", async () => {
+    const under = vi.fn();
+    const { rerender } = render(pages(false, under));
+    await listening();
+    rerender(pages(true, under));
+    await waitFor(() => {
+      expect(win.listeners).toBe(2);
+    });
+    await close();
+    await press("Discard");
+    expect(under).not.toHaveBeenCalled();
+    expect(win.closed).toBe(false);
+    expect(question()).toHaveLength(1);
+    await press("Discard");
+    expect(under).toHaveBeenCalledOnce();
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
   });
 });

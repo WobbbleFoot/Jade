@@ -51,7 +51,7 @@ if rust_tests_changed; then
   pkgs=$(touched_packages)
   step "nextest $pkgs"
   # shellcheck disable=SC2086
-  run_once - cargo nextest run $pkgs --no-tests=pass --no-fail-fast
+  run_once - cargo nextest run $pkgs --tests --no-tests=pass --no-fail-fast
 fi
 
 if app_changed; then

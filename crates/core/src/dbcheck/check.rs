@@ -251,6 +251,7 @@ impl Collection {
                 },
                 changes: OpChanges::none(),
                 op: Op::CheckDatabase,
+                undo_step: None,
             });
         }
         job.check_cancelled()?;
@@ -1228,7 +1229,7 @@ fn config_defaults(local_offset: i32) -> HashMap<&'static str, serde_json::Value
         (ConfigKey::AnswerTimeLimitSecs, json!(0)),
         (ConfigKey::BrowserSortColumn, json!("noteFld")),
         (ConfigKey::BrowserSortBackwards, json!(false)),
-        (ConfigKey::Backups, json!(BackupLimits::default())),
+        (ConfigKey::Backups, BackupLimits::default().to_stored()),
     ]
     .into_iter()
     .map(|(k, v)| (k.as_str(), v))
@@ -1262,7 +1263,7 @@ fn config_defaults(local_offset: i32) -> HashMap<&'static str, serde_json::Value
 fn same_json_kind(value: &serde_json::Value, default: &serde_json::Value, key: &str) -> bool {
     use serde_json::Value as J;
     if key == ConfigKey::Backups.as_str() {
-        return serde_json::from_value::<BackupLimits>(value.clone()).is_ok();
+        return BackupLimits::from_stored(value.clone()).is_some();
     }
     match (value, default) {
         (J::Bool(_), J::Bool(_)) | (J::String(_), J::String(_)) | (J::Array(_), J::Array(_)) => {

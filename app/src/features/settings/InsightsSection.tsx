@@ -82,7 +82,7 @@ export function useInsightsControls(api: InsightsApi) {
         s.state === "ok" ? { state: "ok", data: { ...s.data, [field]: previous } } : s,
       );
     };
-    api.configSetJson(INSIGHTS_KEYS[field], stored).then((r) => {
+    api.configSetJson(INSIGHTS_KEYS[field], stored, true).then((r) => {
       if (r.status === "ok") {
         client?.setQueryData(queryKey("configGetJson", [INSIGHTS_KEYS[field]]), stored);
       } else {

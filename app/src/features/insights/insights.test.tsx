@@ -293,7 +293,7 @@ describe("Insights Dashboard states", () => {
     expect(alert).toHaveTextContent("boom: SQLITE_BUSY");
     expect(within(alert).getByText("Details")).toBeInTheDocument();
     failing = false;
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await user.click(screen.getByRole("button", { name: "Try Again" }));
     expect(await screen.findByRole("treegrid")).toBeInTheDocument();
   });
 
@@ -470,7 +470,7 @@ describe("Insights Dashboard: retention info tooltip (INSIGHTS-RETENTION-TOOLTIP
       { timeout: 1500 },
     );
     expect(tip).toHaveTextContent(
-      "Share of reviews where you didn't press Again. Answers inside a short learning step aren't counted. Also called true retention.",
+      "Share of reviews where you didn’t press Again. Answers inside a short learning step aren’t counted. Also called true retention.",
     );
     expect(tip).not.toHaveTextContent("Learning steps are excluded");
   });

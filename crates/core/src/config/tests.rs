@@ -214,6 +214,49 @@ fn backup_limits_use_camel_case_json() {
     assert_eq!(col.backup_limits().unwrap(), limits);
 }
 
+/// Settings stores the limits as Anki does and Anki's own value is read (both checked with the
+/// 26.09.4 package); so is what Jade wrote before.
+#[test]
+fn backup_limits_are_stored_as_anki_stores_them() {
+    let mut col = col();
+    // Anki 26.09.4, daily 30 and five minutes in its preferences.
+    put_raw(
+        &col,
+        "backups",
+        r#"{"daily": 30, "minimum_interval_mins": 5, "monthly": 9, "weekly": 10}"#,
+    );
+    let anki = BackupLimits {
+        daily: 30,
+        minimum_interval_mins: 5,
+        ..BackupLimits::default()
+    };
+    assert_eq!(col.backup_limits().unwrap(), anki);
+    let mut prefs = col.get_preferences().unwrap();
+    assert_eq!(prefs.backups, anki);
+    prefs.backups.monthly = 1;
+    col.set_preferences(prefs).unwrap();
+    assert_eq!(
+        col.get_config_json("backups").unwrap(),
+        Some(serde_json::json!({
+            "daily": 30, "weekly": 10, "monthly": 1, "minimum_interval_mins": 5
+        }))
+    );
+    put_raw(
+        &col,
+        "backups",
+        r#"{"daily":3,"weekly":2,"monthly":1,"minimumIntervalMins":7}"#,
+    );
+    assert_eq!(
+        col.backup_limits().unwrap(),
+        BackupLimits {
+            daily: 3,
+            weekly: 2,
+            monthly: 1,
+            minimum_interval_mins: 7
+        }
+    );
+}
+
 #[test]
 fn next_new_card_position_returns_and_increments() {
     let mut col = col();

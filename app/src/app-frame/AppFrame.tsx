@@ -36,6 +36,7 @@ import { cx } from "../design/primitives/cx";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { commands, type MenuAction } from "../ipc/bindings";
+import { useCollectionEpoch } from "../ipc/collection-epoch";
 import { NARROW_QUERY } from "../design/breakpoints";
 import { leaving, wouldLose } from "../platform/leave";
 import { useNarrowWindow } from "./useNarrowWindow";
@@ -48,7 +49,7 @@ import {
 } from "../platform";
 import menuTable from "../platform/actions.json";
 import { commandPalette } from "./palette-chunk";
-import { armTypeAhead } from "./type-ahead";
+import { armTypeAhead, disarmTypeAhead } from "./type-ahead";
 import { DEFAULT_MOUNTS, type FrameMounts, HeadlessMounts, SyncMount } from "./FrameMounts";
 import {
   type NavigationState,
@@ -63,6 +64,7 @@ import {
   initialNavigation,
   MAX_HISTORY,
   navigate,
+  reopened,
   replace,
   routeKey,
   sameRoute,
@@ -337,6 +339,9 @@ export function AppFrame({
     markStartup("frame");
   }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Type-ahead ends with the palette: closed before its input had focus (a link, the shortcut
+  // again), it would go on swallowing Escape and typed keys until its 5 s give-up.
+  useLayoutEffect(() => (paletteOpen ? disarmTypeAhead : undefined), [paletteOpen]);
   // The palette's code loads after first paint (SIZE-2); asking for it earlier loads it at once.
   const palette = useLazyModule(commandPalette);
   const route = shownRoute(currentRoute(nav), insightsEnabled);
@@ -421,6 +426,31 @@ export function AppFrame({
     stopFollow.current?.();
     stopFollow.current = followHeading(page);
   }, [nav, scrollMemory]);
+  // A profile switch or a restore (FRESH-SCREENS b). The state changes while rendering, so no
+  // screen of the closed collection is ever mounted on the new one (a deck page makes its deck
+  // current as it opens). It never goes through `move`: nothing here can be kept, so nothing asks.
+  const epoch = useCollectionEpoch();
+  const [seenEpoch, setSeenEpoch] = useState(epoch);
+  if (seenEpoch !== epoch) {
+    setSeenEpoch(epoch);
+    setNav(reopened);
+    setWaitingFor(null);
+    setPaletteOpen(false);
+    setCardInfoId(undefined);
+    // Import stays: a restore runs in it, and its result is still to come.
+    if (overlay !== "import") setOverlayState(null);
+  }
+  const settledEpoch = useRef(epoch);
+  useLayoutEffect(() => {
+    if (settledEpoch.current === epoch) return;
+    settledEpoch.current = epoch;
+    if (overlayNow.current !== "import") overlayNow.current = null;
+    // A change still waiting, or a Study start reading its deck, never lands.
+    moves.current += 1;
+    cancelScreenChange();
+    pending.current = null;
+    settleEntry.current = true;
+  }, [epoch]);
   const move = (
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
@@ -914,7 +944,7 @@ export function AppFrame({
         className="flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <Screen
-          key={screenKey(nav, route)}
+          key={`${String(epoch)}/${screenKey(nav, route)}`}
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
@@ -992,6 +1022,9 @@ export function AppFrame({
               initialPath: importFile,
               onTaken: (taken: boolean) => {
                 importTaken.current = taken;
+                // The sheet has no file: the one it was opened at is done with, so the same file
+                // can be handed over again.
+                if (!taken) setImportFile(null);
                 // The picker was cancelled: a file that arrived meanwhile fills the sheet.
                 if (!taken)
                   void import("../platform/deeplinks").then((m) => {

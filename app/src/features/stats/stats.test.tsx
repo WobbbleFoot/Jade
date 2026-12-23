@@ -142,7 +142,7 @@ describe("Statistics screen", () => {
   it("browses the given deck's due cards", async () => {
     const onBrowse = vi.fn();
     const { user } = setup({ onBrowse, deckSearch: 'deck:"Spanish"' });
-    await user.click(await screen.findByRole("button", { name: "Browse cards due today" }));
+    await user.click(await screen.findByRole("button", { name: "Browse Cards Due Today" }));
     expect(onBrowse).toHaveBeenCalledWith('deck:"Spanish" prop:due<=0');
   });
 
@@ -158,7 +158,7 @@ describe("Statistics screen", () => {
   it("clicks through from Future Due to the browser with a prop:due search", async () => {
     const onBrowse = vi.fn();
     const { user } = setup({ onBrowse });
-    await user.click(await screen.findByRole("button", { name: "Browse cards due tomorrow" }));
+    await user.click(await screen.findByRole("button", { name: "Browse Cards Due Tomorrow" }));
     expect(onBrowse).toHaveBeenCalledWith("prop:due=1");
   });
 
@@ -188,7 +188,7 @@ describe("Statistics screen", () => {
 
   it("dispatches openBrowse without a handler", async () => {
     const { user, dispatched } = setup();
-    await user.click(await screen.findByRole("button", { name: "Browse cards due today" }));
+    await user.click(await screen.findByRole("button", { name: "Browse Cards Due Today" }));
     expect(dispatched).toEqual(["openBrowse"]);
   });
 
@@ -323,7 +323,7 @@ describe("Statistics screen", () => {
           : commands.statsGraphs(s, d),
     };
     const { user } = setup({ api });
-    const retry = await screen.findByRole("button", { name: "Try again" });
+    const retry = await screen.findByRole("button", { name: "Try Again" });
     fail = false;
     await user.click(retry);
     expect(await heading("Reviews")).toBeInTheDocument();

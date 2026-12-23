@@ -98,7 +98,12 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     const notesUpdate = vi.fn(() =>
       Promise.resolve({
         status: "ok" as const,
-        data: { output: null, op: "updateNote" as const, changes: { ...NO_CHANGES } },
+        data: {
+          output: null,
+          op: "updateNote" as const,
+          changes: { ...NO_CHANGES },
+          undoStep: null,
+        },
       }),
     );
     renderSheet({ api: withApi({ notesUpdate }) });
@@ -146,7 +151,8 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     const { onSaved } = renderSheet({ api: withApi({ notesUpdate }) });
     await typeInto("Front", "mine");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText(/This note changed elsewhere/)).toBeInTheDocument();
+    const tile = (await screen.findByText(/This note couldn’t be saved/)).closest("[role=alert]");
+    expect(tile).toHaveTextContent("The fields of its note type changed while you were editing.");
     expect(onSaved).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
@@ -164,7 +170,7 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     const { onSaved } = renderSheet({ api: withApi({ notetypesGet, notesUpdate }) });
     await typeInto("Front", "mine");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText(/This note changed elsewhere/)).toBeInTheDocument();
+    expect(await screen.findByText(/This note couldn’t be saved/)).toBeInTheDocument();
     expect(notesUpdate).toHaveBeenCalledWith(expect.anything(), ["Back", "Front"]);
     expect(onSaved).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
@@ -267,7 +273,7 @@ describe("EditNoteSheet look (AW-WORK-c1)", { timeout: 30_000 }, () => {
     renderSheet({ api: withApi({ notesUpdate }) });
     await typeInto("Front", "mine");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    const banner = (await screen.findByText(/This note changed elsewhere/)).closest("[role=alert]");
+    const banner = (await screen.findByText(/This note couldn’t be saved/)).closest("[role=alert]");
     expect(banner).toHaveAttribute("data-tile");
     expect(banner).toHaveClass("bg-fill-3");
     expect(banner?.className).not.toMatch(/(^|\s)ring-separator(\s|$)/);

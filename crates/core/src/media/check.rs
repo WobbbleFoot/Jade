@@ -12,8 +12,8 @@ use super::files::{self, normalize_filename};
 use super::{DECK_ASSET_PREFIX, MediaCheckOutput};
 use crate::collection::Collection;
 use crate::error::Result;
-use crate::ids::NoteId;
-use crate::ids::Usn;
+use crate::ids::{NoteId, NotetypeId, Usn};
+use crate::latex::extract_latex_expanding_clozes;
 use crate::notes::{FIELD_SEPARATOR, Note};
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
@@ -81,7 +81,8 @@ impl Collection {
     ///    stopped check left).
     ///
     /// "Still names" is a byte-exact match on the old name, as Anki matches references: in a
-    /// field, or, for `_` deck assets only, in a template or the CSS. A rewrite that would change
+    /// field, or, for `_` deck assets only, in a template or the CSS; a field name in another case
+    /// or form that the folder opens counts as naming the file it opens. A rewrite that would change
     /// a neighbouring reference is declined (ANALYSIS §15) and the field keeps the old name.
     ///
     /// A stop before 4 leaves the originals and some copies (the next check reuses them: same
@@ -128,13 +129,28 @@ impl Collection {
         let mut resolvable = after_copy.clone();
         resolvable.extend(renamed.values().cloned());
 
+        // The same entries by name without case and form, for a folder that ignores them.
+        let mut by_folded_name: HashMap<UniCase<String>, Vec<&String>> = HashMap::new();
+        for name in &after_copy {
+            by_folded_name.entry(folded(name)).or_default().push(name);
+        }
+
+        let mut notetypes = HashMap::new();
+        for nt in self.storage.get_notetype_names_with_use()? {
+            if let Some(notetype) = self.storage.get_notetype(nt.id)? {
+                notetypes.insert(nt.id, notetype);
+            }
+        }
+
         // 3a. Notes: rewrite renamed references, collect referenced names.
-        let rows: Vec<(i64, String)> = {
+        let rows: Vec<(i64, NotetypeId, String)> = {
             let mut stmt = self
                 .storage
                 .db()
-                .prepare("SELECT id, flds FROM notes ORDER BY id")?;
-            let mapped = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                .prepare("SELECT id, mid, flds FROM notes ORDER BY id")?;
+            let mapped = stmt.query_map([], |row| {
+                Ok((row.get(0)?, NotetypeId(row.get(1)?), row.get(2)?))
+            })?;
             mapped.collect::<std::result::Result<_, _>>()?
         };
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
@@ -144,7 +160,7 @@ impl Collection {
         let mut rewrites: Vec<(NoteId, Vec<String>)> = Vec::new();
         // Originals at least one reference was rewritten away from.
         let mut rewritten: BTreeSet<String> = BTreeSet::new();
-        for (i, (id, flds)) in rows.iter().enumerate() {
+        for (i, (id, ntid, flds)) in rows.iter().enumerate() {
             if i % PROGRESS_INTERVAL == 0 {
                 job.check_cancelled()?;
                 job.report(
@@ -174,13 +190,22 @@ impl Collection {
                 }
             }
             let mut note_missing = false;
+            let svg = notetypes.get(ntid).is_some_and(|nt| nt.config.latex_svg);
             for field in &fields {
-                for media in extract_media_refs(field) {
-                    if resolvable.contains(&media.fname) {
-                        referenced.insert(media.fname);
+                let media = extract_media_refs(field).into_iter().map(|m| m.fname);
+                // LaTeX pictures too, as Anki (`rslib/src/media/check.rs:450-451`).
+                let latex = extract_latex_expanding_clozes(field, svg);
+                for fname in media.chain(latex.into_iter().map(|l| l.fname)) {
+                    if resolvable.contains(&fname) {
+                        referenced.insert(fname);
+                    } else if let Some(entries) = by_folded_name.get(&folded(&fname))
+                        && folder.join(&fname).is_file()
+                    {
+                        // The folder opens `Cat.JPG` as its `cat.jpg`: that file is used.
+                        referenced.extend(entries.iter().map(|e| (*e).clone()));
                     } else {
                         note_missing = true;
-                        missing.insert(media.fname);
+                        missing.insert(fname);
                     }
                 }
             }
@@ -193,10 +218,7 @@ impl Collection {
         }
 
         // 3b. Templates and CSS: `_` deck assets only (ANALYSIS §15). They are never rewritten.
-        for nt in self.storage.get_notetype_names_with_use()? {
-            let Some(notetype) = self.storage.get_notetype(nt.id)? else {
-                continue;
-            };
+        for notetype in notetypes.values() {
             let mut sources = vec![notetype.config.css.clone()];
             for template in &notetype.templates {
                 sources.push(template.config.q_format.clone());
@@ -322,6 +344,7 @@ impl Collection {
             },
             changes,
             op,
+            undo_step: None,
         })
     }
 
@@ -437,9 +460,12 @@ fn settle_copies(
 
 /// Whether a case- and normalisation-insensitive folder (APFS) opens `a` and `b` as one entry.
 fn same_name_ignoring_case_and_form(a: &str, b: &str) -> bool {
-    let a: String = a.nfc().collect();
-    let b: String = b.nfc().collect();
-    UniCase::new(a) == UniCase::new(b)
+    folded(a) == folded(b)
+}
+
+/// `name` as a case- and normalisation-insensitive key.
+fn folded(name: &str) -> UniCase<String> {
+    UniCase::new(name.nfc().collect())
 }
 
 /// How many references in `field` name each file.

@@ -173,7 +173,7 @@ describe("Check Database", () => {
     expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
     expect(screen.queryByText("Something went wrong")).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Run again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Run Again" }));
     expect(
       await screen.findByRole("progressbar", { name: "Checking file integrity…" }),
     ).toBeVisible();
@@ -191,7 +191,7 @@ describe("Check Database", () => {
     await dispatch("checkDatabase");
     expect(await screen.findByText("Something went wrong")).toBeVisible();
     expect(document.body.textContent).not.toContain("SQLITE");
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try Again" }));
     expect(await screen.findByText("Fixed 4 problems")).toBeInTheDocument();
     expect(maintenanceCheckDatabase).toHaveBeenCalledTimes(2);
   });
@@ -201,6 +201,7 @@ describe("Check Database", () => {
       ok({
         output: { problems: [], integrityOk: false },
         op: "checkDatabase" as const,
+        undoStep: null,
         changes: {} as never,
       });
     renderFrame(withApi({ maintenanceCheckDatabase }));
@@ -213,6 +214,7 @@ describe("Check Database", () => {
       ok({
         output: { problems: [["dbcheck.fromTheFuture", 7] as [string, number]], integrityOk: true },
         op: "checkDatabase" as const,
+        undoStep: null,
         changes: {} as never,
       });
     renderFrame(withApi({ maintenanceCheckDatabase }));
@@ -292,6 +294,7 @@ describe("Check Media", () => {
         output: { missing: [], unused: [name], renamed: [], missingMediaNotes: [], trashCount: 0 },
         changes: NO_CHANGES,
         op: "checkMedia" as const,
+        undoStep: null,
       });
     renderFrame(withApi({ mediaCheck }));
     await dispatch("checkMedia");

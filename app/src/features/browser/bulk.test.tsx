@@ -35,7 +35,12 @@ const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]
 const op = <T,>(output: T) =>
   Promise.resolve({
     status: "ok" as const,
-    data: { output, changes: changes("cards"), op: "updateCard" } as unknown as OpOutput<T>,
+    data: {
+      output,
+      changes: changes("cards"),
+      op: "updateCard",
+      undoStep: 7,
+    } as unknown as OpOutput<T>,
   });
 
 /** Mock backend with spies on every bulk command. */
@@ -246,7 +251,7 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     const grid = await withSelection(api);
     fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(s.collectionUndo).toHaveBeenCalledWith("answerCard");
+    expect(s.collectionUndo).toHaveBeenCalledWith("answerCard", 7);
     expect(
       (await screen.findAllByText("Answers are undone from the main window.")).length,
     ).toBeGreaterThan(0);
@@ -258,7 +263,7 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     const grid = await withSelection(api);
     fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
     await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
-    expect(s.collectionUndo).toHaveBeenCalledWith(null);
+    expect(s.collectionUndo).toHaveBeenCalledWith(null, 7);
     expect(screen.queryByText("Answers are undone from the main window.")).toBeNull();
   });
 
@@ -451,6 +456,11 @@ describe("bulk dialogs in the new look (AW-WORK-b2)", () => {
     expectNewLook(dialog, 0);
     expect(within(dialog).getByText(ACTIONS.tagsDialog.help)).toHaveClass("text-fine");
     expect(within(dialog).getByText(ACTIONS.tagsDialog.label)).toHaveClass("text-ui");
+  });
+
+  it("Set Due Date: the help explains a plain number before the ! form", async () => {
+    renderThemed(<DueDialog {...base} onConfirm={noop} />);
+    expect(await screen.findByText(/^0 = today, 1 = tomorrow, 1! = /)).toBeInTheDocument();
   });
 
   it("Set Due Date: the error is ui", async () => {

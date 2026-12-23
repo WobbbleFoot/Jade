@@ -2,10 +2,9 @@ crates/core/src/backup/job.rs: #[derive(Debug)] pub struct BackupJob { }
 crates/core/src/backup/job.rs: pub fn run(self, job: &JobContext) -> Result<PathBuf>
 crates/core/src/backup/job.rs: pub fn start_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<BackupJob>>
 crates/core/src/backup/job.rs: pub fn start_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<BackupJob>>
+crates/core/src/backup/mod.rs: pub use crate::config::BackupLimits;
 crates/core/src/backup/mod.rs: pub use job::BackupJob;
-crates/core/src/backup/mod.rs: pub const MINIMUM_BACKUP_INTERVAL_SECS: i64 = 30 * 60;
 crates/core/src/backup/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BackupInfo { pub path: String, pub created: TimestampSecs, pub size_bytes: u64, }
-crates/core/src/backup/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq)] pub struct BackupLimits { pub daily: u32, pub weekly: u32, pub monthly: u32, }
 crates/core/src/backup/mod.rs: pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn maybe_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
@@ -87,6 +86,7 @@ crates/core/src/config/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Seria
 crates/core/src/config/mod.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Preferences { pub rollover: u8, pub learn_ahead_mins: u32, pub time_limit_mins: u32, pub add_to_current_deck: bool, pub new_cards_ignore_review_limit: bool, pub apply_all_parent_limits: bool, pub fsrs: bool, pub load_balancer: bool, pub backups: BackupLimits, }
 crates/core/src/config/mod.rs: pub fn get_config_json(&self, key: &str) -> Result<Option<serde_json::Value>>
 crates/core/src/config/mod.rs: pub fn set_config_json(&mut self, key: &str, value: serde_json::Value) -> Result<OpOutput<()>>
+crates/core/src/config/mod.rs: pub fn set_config_json_no_undo( &mut self, key: &str, value: serde_json::Value, ) -> Result<OpOutput<()>>
 crates/core/src/config/mod.rs: pub fn remove_config(&mut self, key: &str) -> Result<OpOutput<()>>
 crates/core/src/config/mod.rs: pub fn get_config<T: serde::de::DeserializeOwned>(&self, key: ConfigKey) -> Result<Option<T>>
 crates/core/src/config/mod.rs: pub fn set_config<T: Serialize>(&mut self, key: ConfigKey, value: &T) -> Result<()>
@@ -201,12 +201,13 @@ crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq
 crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum CsvDupeResolution { Update, Preserve, Duplicate, }
 crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum CsvMatchScope { #[default] Notetype, NotetypeAndDeck, }
 crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CsvMetadata { pub delimiter: CsvDelimiter, pub is_html: bool, pub column_labels: Vec<String>, pub preview: Vec<Vec<String>>, pub notetype_id: Option<NotetypeId>, pub notetype_column: Option<u32>, pub deck_id: Option<DeckId>, pub deck_column: Option<u32>, pub tags_column: Option<u32>, pub guid_column: Option<u32>, pub field_columns: Vec<Option<u32>>, pub global_tags: Vec<String>, pub dupe_resolution: CsvDupeResolution, pub match_scope: CsvMatchScope, pub deck_name: Option<String>, }
+crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct CsvRoleColumns { pub tags_column: Option<u32>, pub deck_column: Option<u32>, pub notetype_column: Option<u32>, pub guid_column: Option<u32>, }
 crates/core/src/import_export/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct ExportNoteCsvOptions { pub scope: ExportScope, pub with_html: bool, pub with_tags: bool, pub with_deck: bool, pub with_notetype: bool, pub with_guid: bool, }
 crates/core/src/import_export/mod.rs: pub fn inspect_package(path: &Path) -> Result<PackageVersion>
 crates/core/src/import_export/mod.rs: pub fn import_apkg( &mut self, path: &Path, options: ImportAnkiPackageOptions, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
 crates/core/src/import_export/mod.rs: pub fn export_apkg( &mut self, out_path: &Path, options: ExportAnkiPackageOptions, job: &JobContext, ) -> Result<u32>
 crates/core/src/import_export/mod.rs: pub fn export_colpkg( &mut self, out_path: &Path, include_media: bool, legacy: bool, job: &JobContext, ) -> Result<()>
-crates/core/src/import_export/mod.rs: pub fn get_csv_metadata( &mut self, path: &Path, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, ) -> Result<CsvMetadata>
+crates/core/src/import_export/mod.rs: pub fn get_csv_metadata( &mut self, path: &Path, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns>, ) -> Result<CsvMetadata>
 crates/core/src/import_export/mod.rs: pub fn import_csv( &mut self, path: &Path, metadata: CsvMetadata, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
 crates/core/src/import_export/mod.rs: pub fn export_note_csv( &mut self, out_path: &Path, options: ExportNoteCsvOptions, job: &JobContext, ) -> Result<u32>
 crates/core/src/import_export/mod.rs: pub fn import_colpkg( colpkg: &Path, col_path: &Path, media_folder: &Path, backup: &Path, not_before: crate::time::TimestampSecs, job: &JobContext, ) -> Result<u32>
@@ -359,7 +360,7 @@ crates/core/src/ops.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize
 crates/core/src/ops.rs: pub fn none() -> Self
 crates/core/src/ops.rs: pub fn is_empty(&self) -> bool
 crates/core/src/ops.rs: #[must_use] pub fn merged(self, other: &OpChanges) -> Self
-crates/core/src/ops.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct OpOutput<T> { pub output: T, pub changes: OpChanges, pub op: Op, }
+crates/core/src/ops.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct OpOutput<T> { pub output: T, pub changes: OpChanges, pub op: Op, pub undo_step: Option<u32>, }
 crates/core/src/ops.rs: pub fn map<U>(self, f: impl FnOnce(T) -> U) -> OpOutput<U>
 crates/core/src/ops.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct UndoStatus { pub undo: Option<Op>, pub redo: Option<Op>, }
 crates/core/src/progress.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Progress { pub label: String, pub current: u32, pub total: Option<u32>, }
@@ -667,12 +668,14 @@ crates/core/src/time.rs: pub fn advance_days(&self, days: i64)
 crates/core/src/time.rs: pub fn set_offset_mins(&self, offset_mins_west: i32)
 crates/core/src/undo/mod.rs: pub const REFUSED: &str = "undo refused for this op";
 crates/core/src/undo/mod.rs: pub const REFUSED_REASON: &str = "refusedOp";
+crates/core/src/undo/mod.rs: pub const NOT_LATEST: &str = "a newer change was made";
+crates/core/src/undo/mod.rs: pub const NOT_LATEST_REASON: &str = "notLatest";
 crates/core/src/undo/mod.rs: pub const UNDO_LIMIT: usize = 30;
 crates/core/src/undo/mod.rs: #[derive(Debug, Default)] pub struct UndoManager { }
 crates/core/src/undo/mod.rs: pub fn transact<T>( &mut self, op: Op, f: impl FnOnce(&mut Collection) -> Result<T>, ) -> Result<OpOutput<T>>
 crates/core/src/undo/mod.rs: pub fn transact_no_undo<T>( &mut self, f: impl FnOnce(&mut Collection) -> Result<T>, ) -> Result<T>
 crates/core/src/undo/mod.rs: pub fn undo(&mut self) -> Result<OpOutput<()>>
-crates/core/src/undo/mod.rs: pub fn undo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>>
+crates/core/src/undo/mod.rs: pub fn undo_refusing( &mut self, refuse: Option<&Op>, only_step: Option<u32>, ) -> Result<OpOutput<()>>
 crates/core/src/undo/mod.rs: pub fn redo(&mut self) -> Result<OpOutput<()>>
 crates/core/src/undo/mod.rs: pub fn redo_refusing(&mut self, refuse: Option<&Op>) -> Result<OpOutput<()>>
 crates/core/src/undo/mod.rs: pub fn undo_status(&self) -> UndoStatus
@@ -699,7 +702,7 @@ app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub a
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_find_replace_tag( window: tauri::Window, state: State<'_, AppState>, note_ids: Vec<jade_core::ids::NoteId>, search: String, replacement: String, regex: bool, match_case: bool, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_toggle_mark( window: tauri::Window, state: State<'_, AppState>, note_ids: Vec<jade_core::ids::NoteId>, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
 app/src-tauri/src/commands/browser.rs: #[tauri::command] #[specta::specta] pub async fn browser_find_and_replace( window: tauri::Window, state: State<'_, AppState>, request: jade_core::browser::FindReplaceRequest, ) -> Result<jade_core::ops::OpOutput<u32>, AppError>
-app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo( window: tauri::Window, state: State<'_, AppState>, refuse_op: Option<jade_core::ops::Op>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo( window: tauri::Window, state: State<'_, AppState>, refuse_op: Option<jade_core::ops::Op>, only_step: Option<u32>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_redo( window: tauri::Window, state: State<'_, AppState>, refuse_op: Option<jade_core::ops::Op>, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/collection.rs: #[tauri::command] #[specta::specta] pub async fn collection_undo_status( state: State<'_, AppState>, ) -> Result<jade_core::ops::UndoStatus, AppError>
 app/src-tauri/src/commands/config.rs: pub const FSRS_RECOMPUTE_JOB_ID: u32 = u32::MAX - 1;
@@ -708,7 +711,7 @@ app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub as
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_bool( state: State<'_, AppState>, key: jade_core::config::BoolKey, ) -> Result<bool, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_bool( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, key: jade_core::config::BoolKey, value: bool, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_get_json( state: State<'_, AppState>, key: String, ) -> Result<Option<serde_json::Value>, AppError>
-app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_json( window: tauri::Window, state: State<'_, AppState>, key: String, value: serde_json::Value, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/config.rs: #[tauri::command] #[specta::specta] pub async fn config_set_json( window: tauri::Window, state: State<'_, AppState>, key: String, value: serde_json::Value, undoable: bool, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_get( state: State<'_, AppState>, id: jade_core::ids::DeckId, ) -> Result<Option<jade_core::decks::Deck>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_get_all( state: State<'_, AppState>, ) -> Result<Vec<jade_core::decks::Deck>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_tree( state: State<'_, AppState>, ) -> Result<jade_core::decks::DeckTreeNode, AppError>
@@ -731,7 +734,7 @@ app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub as
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_list_backups( state: State<'_, AppState>, ) -> Result<Vec<jade_core::backup::BackupInfo>, AppError>
 app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_inspect_package( path: String, ) -> Result<jade_core::import_export::PackageVersion, AppError>
 app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_apkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, path: String, options: jade_core::import_export::ImportAnkiPackageOptions, job_id: u32, ) -> Result<jade_core::ops::OpOutput<jade_core::import_export::ImportLog>, AppError>
-app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_csv_metadata( state: State<'_, AppState>, path: String, delimiter: Option<jade_core::import_export::CsvDelimiter>, notetype_id: Option<jade_core::ids::NotetypeId>, ) -> Result<jade_core::import_export::CsvMetadata, AppError>
+app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_csv_metadata( state: State<'_, AppState>, path: String, delimiter: Option<jade_core::import_export::CsvDelimiter>, notetype_id: Option<jade_core::ids::NotetypeId>, columns: Option<jade_core::import_export::CsvRoleColumns>, ) -> Result<jade_core::import_export::CsvMetadata, AppError>
 app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_csv( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, path: String, metadata: jade_core::import_export::CsvMetadata, job_id: u32, ) -> Result<jade_core::ops::OpOutput<jade_core::import_export::ImportLog>, AppError>
 app/src-tauri/src/commands/import.rs: #[tauri::command] #[specta::specta] pub async fn import_colpkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, path: String, job_id: u32, ) -> Result<u32, AppError>
 app/src-tauri/src/commands/jobs.rs: #[tauri::command] #[specta::specta] pub async fn jobs_new_id( window: tauri::Window, jobs: State<'_, JobRegistry>, ) -> Result<u32, AppError>
@@ -865,8 +868,10 @@ app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub asyn
 app/src-tauri/src/commands/tags.rs: #[tauri::command] #[specta::specta] pub async fn tags_set_collapsed( window: tauri::Window, state: State<'_, AppState>, tag: String, collapsed: bool, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/windows.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum WindowKind { Main, Add, Browse, NoteTypes, Settings, CardInfo, DeckOptions, Stats, About, }
 app/src-tauri/src/commands/windows.rs: pub const ALL: [WindowKind; 9] = [
-app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_open(app: tauri::AppHandle, window: WindowKind) -> Result<(), AppError>
+app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_open( app: tauri::AppHandle, window: WindowKind, deck: Option<DeckId>, ) -> Result<(), AppError>
 app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_close_sync_background( window: tauri::Window, background: bool, ) -> Result<bool, AppError>
+app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_cancel_quit(window: tauri::Window) -> Result<(), AppError>
+app/src-tauri/src/commands/windows.rs: #[tauri::command] #[specta::specta] pub async fn windows_target(window: tauri::Window) -> Result<Option<DeckId>, AppError>
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "progress")] pub struct ProgressEvent { pub job_id: u32, pub progress: jade_core::progress::Progress, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "op_changes")] pub struct OpChangesEvent { pub changes: jade_core::OpChanges, pub op: jade_core::Op, pub origin_window: String, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "day_rolled_over")] pub struct DayRolledOverEvent { pub days_elapsed: u32, }
@@ -877,4 +882,5 @@ app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)] #[serde(rename_all = "camelCase")] pub enum MenuAction { About, OpenSettings, OpenAdd, NewDeck, NewFilteredDeck, Import, Export, Sync, SwitchProfile, CreateBackup, CheckDatabase, CheckMedia, EmptyCards, Undo, Redo, Find, ToggleSidebar, ZoomIn, ZoomOut, ZoomReset, GoBack, GoForward, GoToday, GoDecks, CommandPalette, StudyNow, CustomStudy, ShowAnswer, AnswerAgain, AnswerHard, AnswerGood, AnswerEasy, EditNote, FlagRed, FlagOrange, FlagGreen, FlagBlue, FlagPink, FlagTurquoise, FlagPurple, ToggleMark, BuryCard, BuryNote, SuspendCard, SuspendNote, OpenCardInfo, ReplayAudio, RecordVoice, OpenDeckOptions, DeleteNote, OpenMain, OpenBrowse, OpenBrowseWindow, OpenNoteTypes, OpenStats, OpenHelp, ShowShortcuts, ShowOnboarding, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "profile_switched")] pub struct ProfileSwitchedEvent { pub profile: String, }
 app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "close_sync_reopened")] pub struct CloseSyncReopenedEvent;
+app/src-tauri/src/events.rs: #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)] #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "window_target_changed")] pub struct WindowTargetChangedEvent;
 app/src-tauri/src/events.rs: pub fn all() -> tauri_specta::Events

@@ -61,8 +61,8 @@ export const commands = {
 	 *  cancellation check).
 	 */
 	jobsCancel: (jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("jobs_cancel", { jobId }, options)),
-	/**  Undoes the last op (`Conflict` and no change when it is `refuse_op`); result carries changes and the op label. (core step P01.10) */
-	collectionUndo: (refuseOp: Op | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_undo", { refuseOp }, options)),
+	/**  Undoes the last op (`Conflict` and no change when it is `refuse_op`, or not the entry numbered `only_step`); result carries changes and the op label. (core step P01.10) */
+	collectionUndo: (refuseOp: Op | null, onlyStep: number | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_undo", { refuseOp, onlyStep }, options)),
 	/**  Redoes the last undone op (`Conflict` and no change when it is `refuse_op`). (core step P01.10) */
 	collectionRedo: (refuseOp: Op | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("collection_redo", { refuseOp }, options)),
 	/**  Labels for the Undo/Redo menu items. (core step P01.10) */
@@ -107,8 +107,8 @@ export const commands = {
 	configSetBool: (key: BoolKey, value: boolean, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("config_set_bool", { key, value }, options)),
 	/**  A raw JSON value (UI-only keys like savedSearches). (core step P01.03) */
 	configGetJson: (key: string, options?: InvokeOptions) => typedError<Value | null, AppError>(__TAURI_INVOKE("config_get_json", { key }, options)),
-	/**  Sets a raw JSON value. (core step P01.03) */
-	configSetJson: (key: string, value: Value, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("config_set_json", { key, value }, options)),
+	/**  Sets a raw JSON value; with `undoable` false there is no undo entry and Undo/Redo stay as they are. (core step P01.03) */
+	configSetJson: (key: string, value: Value, undoable: boolean, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("config_set_json", { key, value, undoable }, options)),
 	/**  All tags. (core step P01.08) */
 	tagsAll: (options?: InvokeOptions) => typedError<Tag[], AppError>(__TAURI_INVOKE("tags_all", undefined, options)),
 	/**  Tag hierarchy for the sidebar. (core step P01.08) */
@@ -344,7 +344,7 @@ export const commands = {
 	/**  Imports an .apkg. (core step P08.03) */
 	importApkg: (path: string, options: ImportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<OpOutput<ImportLog>, AppError>(__TAURI_INVOKE("import_apkg", { path, options, jobId }, _options)),
 	/**  CSV header, preview and proposed mapping. (core step P08.06) */
-	importCsvMetadata: (path: string, delimiter: CsvDelimiter | null, notetypeId: NotetypeId | null, options?: InvokeOptions) => typedError<CsvMetadata, AppError>(__TAURI_INVOKE("import_csv_metadata", { path, delimiter, notetypeId }, options)),
+	importCsvMetadata: (path: string, delimiter: CsvDelimiter | null, notetypeId: NotetypeId | null, columns: CsvRoleColumns | null, options?: InvokeOptions) => typedError<CsvMetadata, AppError>(__TAURI_INVOKE("import_csv_metadata", { path, delimiter, notetypeId, columns }, options)),
 	/**  Imports a CSV. (core step P08.06) */
 	importCsv: (path: string, metadata: CsvMetadata, jobId: number, options?: InvokeOptions) => typedError<OpOutput<ImportLog>, AppError>(__TAURI_INVOKE("import_csv", { path, metadata, jobId }, options)),
 	/**  Replaces the collection (platform closes/reopens it). (core step P08.05) */
@@ -948,6 +948,17 @@ export type CsvMetadata = {
 	 *  that doesn't exist yet).
 	 */
 	deckName: string | null,
+};
+
+/**
+ *  The special columns of a CSV import, counted from 1 (`None`: no such column). Given to
+ *  `get_csv_metadata` they replace the header's.
+ */
+export type CsvRoleColumns = {
+	tagsColumn: number | null,
+	deckColumn: number | null,
+	notetypeColumn: number | null,
+	guidColumn: number | null,
 };
 
 export type CustomStudyCram = {
@@ -1814,7 +1825,7 @@ export type OpChanges = {
 export type OpChangesEvent = {
 	changes: OpChanges,
 	op: Op,
-	/**  Label of the window that caused it (so it can skip its own echo). */
+	/**  Label of the window that caused it: it applies its own changes too, but skips what the caller already refreshed. */
 	originWindow: string,
 };
 
@@ -1826,6 +1837,11 @@ export type OpOutput<T> = {
 	changes: OpChanges,
 	/**  The op that ran (for undo toasts). */
 	op: Op,
+	/**
+	 *  The number of the undo entry this op left, or `None` when it left none of its own (nothing
+	 *  changed, not undoable, an undo, or part of an outer op). See `Collection::undo_refusing`.
+	 */
+	undoStep: number | null,
 };
 
 /**  `.apkg` package versions (ANALYSIS §20.1). */
@@ -2428,7 +2444,7 @@ export type MockCommandHandlers = {
     pluginsUninstall: (args: { id: string }) => null | Promise<null>,
     jobsNewId: () => number | Promise<number>,
     jobsCancel: (args: { jobId: number }) => null | Promise<null>,
-    collectionUndo: (args: { refuseOp: Op | null }) => OpOutput<null> | Promise<OpOutput<null>>,
+    collectionUndo: (args: { refuseOp: Op | null; onlyStep: number | null }) => OpOutput<null> | Promise<OpOutput<null>>,
     collectionRedo: (args: { refuseOp: Op | null }) => OpOutput<null> | Promise<OpOutput<null>>,
     collectionUndoStatus: () => UndoStatus | Promise<UndoStatus>,
     decksGet: (args: { id: DeckId }) => Deck | null | Promise<Deck | null>,
@@ -2451,7 +2467,7 @@ export type MockCommandHandlers = {
     configGetBool: (args: { key: BoolKey }) => boolean | Promise<boolean>,
     configSetBool: (args: { key: BoolKey; value: boolean }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetJson: (args: { key: string }) => Value | null | Promise<Value | null>,
-    configSetJson: (args: { key: string; value: Value }) => OpOutput<null> | Promise<OpOutput<null>>,
+    configSetJson: (args: { key: string; value: Value; undoable: boolean }) => OpOutput<null> | Promise<OpOutput<null>>,
     tagsAll: () => Tag[] | Promise<Tag[]>,
     tagsTree: () => TagTreeNode[] | Promise<TagTreeNode[]>,
     tagsRename: (args: { oldName: string; newName: string }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2555,7 +2571,7 @@ export type MockCommandHandlers = {
     statsCardInsights: (args: { cardId: CardId }) => CardInsights | Promise<CardInsights>,
     importInspectPackage: (args: { path: string }) => PackageVersion | Promise<PackageVersion>,
     importApkg: (args: { path: string; options: ImportAnkiPackageOptions; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
-    importCsvMetadata: (args: { path: string; delimiter: CsvDelimiter | null; notetypeId: NotetypeId | null }) => CsvMetadata | Promise<CsvMetadata>,
+    importCsvMetadata: (args: { path: string; delimiter: CsvDelimiter | null; notetypeId: NotetypeId | null; columns: CsvRoleColumns | null }) => CsvMetadata | Promise<CsvMetadata>,
     importCsv: (args: { path: string; metadata: CsvMetadata; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,

@@ -5,7 +5,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 ## Conventions
 
 - Commands are `async`, grouped by feature prefix, and return `Result<T, AppError>`. In TypeScript each returns `{ status: "ok", data: T } | { status: "error", error: AppError }` (tauri-specta `ErrorHandlingMode::Result`). Framework failures (unknown command, bad arguments) reject the promise instead.
-- Mutations return `OpOutput<T> { output, changes: OpChanges, op }`. The UI maps `changes` to query invalidations (P09.02 `invalidateFor`); the shell also emits `op_changes` to all windows.
+- Mutations return `OpOutput<T> { output, changes: OpChanges, op, undo_step: Option<u32> }` (`undoStep`: the op's own undo entry, null when it left none). The UI maps `changes` to query invalidations (P09.02 `invalidateFor`); the shell also emits `op_changes` to all windows.
 - **Long jobs** take a `jobId: number` issued by `jobs_new_id` (unique per process; ids below 2^20 are a legacy range accepted until JOBID-STRICT, CCR-JOBID-1; cancel scoping protects UI jobs once JOBID-UI switches the app to issued ids), emit `progress { jobId, progress }` while running, resolve with the final result and can be cancelled with `jobs_cancel(jobId)` (P09.03).
 - **Bodies** are thin adapters over `jade-core`, run on `spawn_blocking` with the collection lock (ADR-0007). The feature owner wires a body once both its core step and P09.02 (collection-access helper) are merged; anything merged earlier is wired by platform in P09.02.
 - i64 values (ids, timestamps) are TS `number` (OPEN_QUESTIONS Q6). Field names are camelCase. Paths are strings validated by the shell.
@@ -23,6 +23,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `deep_link` | `DeepLinkEvent { url }` | platform (P09.06) |
 | `media_changed` | `MediaChangedEvent { changed }` | sync media tracking (P07.03) |
 | `close_sync_reopened` | `CloseSyncReopenedEvent` (no payload: `null`) — to main only | platform `shell/close.rs`, when main is shown again (second launch, Dock, menu, a new main) while it is hidden for a background close sync; the page cancels the close and keeps the window (SYNC-CLOSE-BG-b-r1 D1, CCR-SYNC-CLOSE-BG-1) |
+| `window_target_changed` | no payload (`null`) — to that window only | platform `windows_open` on an open window (OPTIONS-WINDOW b) |
 | `menu_action` | `MenuActionEvent { action: MenuAction }` (57 actions, `app/src/platform/actions.json`) — to the focused window only | platform native menu (P09.05, CCR-1) |
 
 ## Commands
@@ -51,7 +52,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `collection_undo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1) | Undoes the last op; result carries changes and the op label. When the top entry is `refuse_op`, nothing changes and the result is `Conflict` with `details.reason = "refusedOp"` (secondary windows pass `answerCard`, the main window `null`). |
+| `collection_undo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required), only_step: Option<u32> (TS `onlyStep: number \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1); UNDO-STEP (CCR-UNDO-STEP) | Undoes the last op; result carries changes and the op label. When the top entry is `refuse_op`, nothing changes and the result is `Conflict` with `details.reason = "refusedOp"` (secondary windows pass `answerCard`, the main window `null`). With `only_step`, an entry of any other number (or an empty stack) is refused the same way with `"notLatest"`: a toast passes the `undoStep` of its own op, Edit > Undo passes `null`. `refuse_op` is checked first. |
 | `collection_redo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1) | Redoes the last undone op; `refuse_op` as for `collection_undo`. |
 | `collection_undo_status` | — | `UndoStatus` | P01.10 | Labels for the Undo/Redo menu items. |
 | `menu_set_undo_labels` | undo: String, redo: String | `()` | UNDO-MENU-LABEL | Main window only (cmds-main-shell); labels sanitized (≤ 120 chars), deduplicated; "" = catalogue title; no-op without a native menu bar. |
@@ -85,7 +86,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `config_get_bool` | key: BoolKey | `bool` | P01.03 | A boolean setting. |
 | `config_set_bool` | key: BoolKey, value: bool | `OpOutput<()>` | P01.03 | Sets a boolean setting. |
 | `config_get_json` | key: String | `Option<Json>` | P01.03 | A raw JSON value (UI-only keys like savedSearches). |
-| `config_set_json` | key: String, value: Json | `OpOutput<()>` | P01.03 | Sets a raw JSON value. |
+| `config_set_json` | key: String, value: Json, undoable: bool | `OpOutput<()>` | P01.03; UNDO-STEP (CCR-UNDO-STEP) | Sets a raw JSON value. `undoable = false` (the Add window's pins) leaves no undo entry and keeps the Undo and Redo stacks; other windows still get `op_changes`. |
 
 ### `tags_*` — `commands/tags.rs` — owner: core-storage
 
@@ -247,8 +248,8 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 |---|---|---|---|---|
 | `import_inspect_package` | path: String | `PackageVersion` | P08.01 | Detects package version. |
 | `import_apkg` | path: String, options: ImportAnkiPackageOptions, job_id: u32 | `OpOutput<ImportLog>` | P08.03 | Imports an .apkg. |
-| `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId> | `CsvMetadata` | P08.06 | CSV header, preview and proposed mapping. |
-| `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06 | Imports a CSV. |
+| `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns> | `CsvMetadata` | P08.06; IMPORT-SAFETY (CCR-CSV-COLUMNS) | CSV header, preview and proposed mapping. `columns` (tags, deck, note type, ID; from 1) replace the header's special columns, and the fields are mapped around them. |
+| `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06; IMPORT-SAFETY | Imports a CSV, after a backup made under the same hold of the collection; a failed backup stops the import. |
 | `import_colpkg` | path: String, job_id: u32 | `u32` | P08.05 | Replaces the collection (platform closes/reopens it). |
 
 ### `export_*` — `commands/export.rs` — owner: interop-parity
@@ -279,7 +280,9 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `windows_open` | window: WindowKind | `()` | P09.05 | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). |
+| `windows_open` | window: WindowKind, deck: Option<DeckId> | `()` | P09.05; OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | Opens or focuses main/add/browse/note-types/settings/card-info/deck-options/stats (`index.html?window=<label>`). `deck` is the deck Add and Deck Options open for; other windows ignore it, and it is forgotten when another collection opens. |
+| `windows_target` | — | `Option<DeckId>` | OPTIONS-WINDOW b (CCR-WINDOW-TARGET) | The deck this window was last opened for, or null. Listen for `window_target_changed` before the first call. |
+| `windows_cancel_quit` | — | `()` | ASK-BEFORE-LOSING (CCR-CANCEL-QUIT) | "Keep Editing": a quit that waits for this window's close is dropped. |
 | `windows_close_sync_background` | background: bool | `bool` | SYNC-CLOSE-BG-b (CCR-SYNC-CLOSE-BG-1) | Main window only (`cmds-main-shell`). `true`: hide main (window-level hide only) so its incremental close sync finishes in the background; returns `true` only when main is now hidden (false off main, on an OS that keeps the overlay, or if hiding failed). Main is destroyed 45 s later if still hidden (no job cancel). `false`: show main again (a full sync started, or destroy failed); returns `false`. |
 
 ### `plugins_*` — `protocols/plugin_commands.rs` — owner: platform (CCR-26)

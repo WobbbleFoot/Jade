@@ -2,7 +2,7 @@ import { expect, test } from "./impact";
 
 /**
  * P14.02b: the custom scheduling script runs in a Web Worker inside a
- * `sandbox="allow-scripts"` srcdoc frame (opaque origin, CSP connect-src 'none'). These run the
+ * `sandbox="allow-scripts"` frame (opaque origin, CSP connect-src 'none', sent as a header). These run the
  * real sandbox in Chromium and WebKit (the `webkit` project) through the app's own module (served
  * by the Vite dev server).
  */
@@ -131,7 +131,7 @@ test("the script cannot reach the app, IPC, the DOM or the network @security", a
     const m = await import(${JSON.stringify(RUNNER)});
     const sb = m.createIframeSandbox();
     await sb.run("", ${JSON.stringify(INPUT)}, 100);
-    const f = document.querySelector('iframe[sandbox="allow-scripts"][srcdoc]');
+    const f = document.querySelector('iframe[sandbox="allow-scripts"][src="/script-sandbox.html"]');
     let r; try { r = String(f.contentWindow.document); } catch (e) { r = "blocked:" + e.name; }
     sb.reset();
     return r + "|" + f.getAttribute("sandbox");
@@ -156,7 +156,7 @@ test("the script has no WebRTC in its worker @security", async ({ page }) => {
 
 test("an endless script is terminated at the time limit @security", async ({ page }) => {
   // The frame is warmed with an empty run first, so the bound times only the endless run, not
-  // the srcdoc frame load (FLAKE-CUSTOM-SCRIPT-WEBKIT). Worker start-up still counts, as each run
+  // the frame load (FLAKE-CUSTOM-SCRIPT-WEBKIT). Worker start-up still counts, as each run
   // starts its own worker.
   const { reply, ms } = await page.evaluate<{ reply: unknown; ms: number }>(
     `(async () => {

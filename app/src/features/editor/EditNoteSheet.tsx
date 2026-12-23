@@ -9,7 +9,7 @@
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
  */
-import { refuseOpFor } from "../../app-frame/undo-refusal";
+import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
@@ -18,6 +18,7 @@ import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import { commands, type Note, type NoteId, type Notetype } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
+import { useLeaveGuard, leaving } from "../../platform/leave";
 import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import { EDIT_STRINGS as S } from "./edit-strings";
@@ -145,18 +146,19 @@ function Form({
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
   const [status, setStatus] = useState<"idle" | "saving" | "failed" | "conflict">("idle");
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   const dirty =
     fields.some((f, i) => f !== initial.note.fields[i]) ||
     tags.join(" ") !== initial.note.tags.join(" ");
+  // One question for the sheet (Cancel, Esc) and for its window (close, Quit).
+  const leave = useLeaveGuard(dirty, { busy: status === "saving", onDiscard: onClose });
 
-  const undo = async () => {
-    const r = await api.collectionUndo(refuseOpFor(secondary));
+  const undo = async (step: number) => {
+    const r = await api.collectionUndo(refuseOpFor(secondary), step);
     if (r.status === "ok") {
       onSaved?.();
       toast.show({ title: S.undone, kind: "success" });
-    } else {
+    } else if (!showUndoRefused(r.error)) {
       toast.show({ title: S.undoFailed, kind: "error" });
     }
   };
@@ -168,12 +170,15 @@ function Form({
       return;
     }
     setStatus("saving");
-    const r = await api.notesUpdate(
-      { ...initial.note, fields, tags },
-      initial.notetype.fields.map((f) => f.name),
-    );
-    if (r.status === "error") {
-      setStatus(r.error.kind === "Conflict" ? "conflict" : "failed");
+    // A call that throws failed too: a close would wait for it for ever.
+    const r = await api
+      .notesUpdate(
+        { ...initial.note, fields, tags },
+        initial.notetype.fields.map((f) => f.name),
+      )
+      .catch(() => null);
+    if (r?.status !== "ok") {
+      setStatus(r?.error.kind === "Conflict" ? "conflict" : "failed");
       return;
     }
     onSaved?.();
@@ -182,17 +187,19 @@ function Form({
       S.saved,
       {
         label: S.undo,
-        onUndo: () => {
-          void undo();
+        onUndo: (step) => {
+          void undo(step);
         },
       },
       { id: "edit-note", kind: "success" },
     );
     onClose();
+    leave.saved();
   };
 
   const close = () => {
-    if (dirty) setConfirmDiscard(true);
+    // Discard closes the sheet (`onDiscard`); nothing else is asked for.
+    if (dirty) leaving(() => undefined);
     else onClose();
   };
   useEffect(() => {
@@ -275,14 +282,16 @@ function Form({
         </div>
       </div>
       <Alert
-        open={confirmDiscard}
-        onOpenChange={setConfirmDiscard}
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
         destructive
         title={S.discardTitle}
         message={S.discardBody}
         confirmLabel={S.discard}
         cancelLabel={S.keepEditing}
-        onConfirm={onClose}
+        onConfirm={leave.discard}
       />
     </div>
   );

@@ -225,29 +225,25 @@ function useCardProbe(
     const listening = new AbortController();
     const { signal } = listening;
     let frame = 0;
-    let started = false;
     let ended = false;
     const drawnNow = () => shown.current.active === active && shown.current.showing;
+    // The fade's length, for one that ran with no frame gap to time (`probeCard`).
+    const fadeMs = cap / FADE_CAP_FACTOR;
     const finish = (ran: boolean) => {
       if (running.current !== finish) return;
       running.current = null;
       listening.abort();
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-      stop(ran);
+      stop(ran, fadeMs);
     };
-    // The cap: a fade whose events never come must not keep the probe's frame loop going. A fade
-    // that started is timed (its frames were real, only slow); one that never started is not.
+    // The cap: a fade whose events never come must not keep the probe's frame loop going. It counts
+    // all the same: on a page that was never hidden, a fade this late is a stutter the user saw.
     const timer = setTimeout(() => {
-      finish(started && drawnNow());
+      finish(drawnNow());
     }, cap);
     const fadeEvent = (event: Event) =>
       event.target === slot && (event as TransitionEvent).propertyName === "opacity";
-    const onStart = (event: Event) => {
-      if (fadeEvent(event)) started = true;
-    };
-    slot.addEventListener("transitionrun", onStart, { signal });
-    slot.addEventListener("transitionstart", onStart, { signal });
     slot.addEventListener(
       "transitionend",
       (event) => {
@@ -370,9 +366,11 @@ function useFreshAnswer(answer: string | null): boolean {
 /**
  * The undo chip (§3 "Undo chip"): a secondary pill with its key hint. Its slot is always there so
  * nothing in the bar moves; when it goes it fades out in `dur.micro` (opacity only, so Reduce
- * Motion needs nothing else) and is inert and hidden from assistive tech.
+ * Motion needs nothing else) and is inert and hidden from assistive tech. The answer's name then
+ * takes its place as quiet text until the next answer, so the session bar's colour is never the only
+ * sign of it (WCAG 1.4.1); out of the flow, so it moves nothing.
  */
-function UndoChip({
+export function UndoChip({
   live,
   last,
   onUndo,
@@ -392,44 +390,59 @@ function UndoChip({
     if (!live && slot.current?.contains(document.activeElement)) focusAway();
   }, [live, focusAway]);
   return (
-    <div
-      ref={slot}
-      data-undo-chip=""
-      aria-hidden={live ? undefined : true}
-      inert={!live}
-      className={cx(
-        "shrink-0 transition-opacity duration-(--motion-dur-micro) ease-fade",
-        !live && "pointer-events-none opacity-0",
-      )}
-    >
-      <Button
-        size="sm"
-        variant="secondary"
-        onClick={() => {
-          // `inert` is the guard; this one also holds where inert is not supported.
-          if (live) onUndo();
-        }}
+    <div className="relative shrink-0">
+      <div
+        ref={slot}
+        data-undo-chip=""
+        aria-hidden={live ? undefined : true}
+        inert={!live}
+        className={cx(
+          "shrink-0 transition-opacity duration-(--motion-dur-micro) ease-fade",
+          !live && "pointer-events-none opacity-0",
+        )}
       >
-        {/* All four labels share one cell, so the chip is always as wide as the longest (no shift). */}
-        <span className="grid">
-          {RATINGS.map((rating) => {
-            const shown = rating === (last ?? "good");
-            return (
-              <span
-                key={rating}
-                data-undo-label=""
-                aria-hidden={shown ? undefined : true}
-                className={cx("col-start-1 row-start-1", !shown && "invisible")}
-              >
-                {STUDY_STRINGS.undoAnswer(STUDY_STRINGS.ratings[rating])}
-              </span>
-            );
-          })}
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            // `inert` is the guard; this one also holds where inert is not supported.
+            if (live) onUndo();
+          }}
+        >
+          {/* All four labels share one cell, so the chip is always as wide as the longest (no shift). */}
+          <span className="grid">
+            {RATINGS.map((rating) => {
+              const shown = rating === (last ?? "good");
+              return (
+                <span
+                  key={rating}
+                  data-undo-label=""
+                  aria-hidden={shown ? undefined : true}
+                  className={cx("col-start-1 row-start-1", !shown && "invisible")}
+                >
+                  {STUDY_STRINGS.undoAnswer(STUDY_STRINGS.ratings[rating])}
+                </span>
+              );
+            })}
+          </span>
+          <span aria-hidden="true" className="inline-flex">
+            <Kbd keys={[STUDY_STRINGS.keys.undo]} variant="subtle" />
+          </span>
+        </Button>
+      </div>
+      {last !== null && (
+        // Hidden from assistive tech: the status region says the rating with the next card.
+        <span
+          aria-hidden="true"
+          data-last-rating=""
+          className={cx(
+            "pointer-events-none absolute inset-y-0 start-0 flex items-center text-fine whitespace-nowrap text-label-2 transition-opacity duration-(--motion-dur-micro) ease-fade",
+            live && "opacity-0",
+          )}
+        >
+          {STUDY_STRINGS.ratings[last]}
         </span>
-        <span aria-hidden="true" className="inline-flex">
-          <Kbd keys={[STUDY_STRINGS.keys.undo]} variant="subtle" />
-        </span>
-      </Button>
+      )}
     </div>
   );
 }

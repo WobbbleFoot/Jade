@@ -188,7 +188,17 @@ describe("Settings window", () => {
     await user.click(screen.getByRole("tab", { name: "Backups" }));
     expect(
       await screen.findByRole("region", { name: "Recent backups" }),
-    ).toHaveAccessibleDescription("To restore a backup, use Switch Profile › Restore from Backup.");
+    ).toHaveAccessibleDescription(
+      "To restore a backup, choose Switch Profile… › Backups › Restore…",
+    );
+  });
+
+  // APP-WORDS: "home" opens the Today screen (next-launch.test.tsx), so the choice says Today.
+  it("names the screen that On launch, show opens", async () => {
+    renderThemed(<SettingsWindow initialTab="general" />);
+    expect(await screen.findByRole("combobox", { name: "On launch, show" })).toHaveTextContent(
+      "Today",
+    );
   });
 
   // AW-SETTINGS (owner: "Move into an info hover…", "Hover, focus or click"): no explanation
@@ -248,7 +258,11 @@ describe("Settings window", () => {
     renderThemed(<SettingsWindow api={withApi({ configSetJson: set })} initialTab="study" />);
     await userEvent.click(await screen.findByRole("switch", { name: "Show answer timer" }));
     await waitFor(() => {
-      expect(set).toHaveBeenCalledWith(UI_PREFS_KEY, expect.objectContaining({ showTimer: true }));
+      expect(set).toHaveBeenCalledWith(
+        UI_PREFS_KEY,
+        expect.objectContaining({ showTimer: true }),
+        true,
+      );
     });
   });
 
@@ -269,6 +283,7 @@ describe("Settings window", () => {
       expect(set).toHaveBeenCalledWith(
         UI_PREFS_KEY,
         expect.objectContaining({ studyFocus: false }),
+        true,
       );
     });
     expect(focus).not.toBeChecked();
