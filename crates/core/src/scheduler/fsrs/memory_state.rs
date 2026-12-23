@@ -226,12 +226,9 @@ pub(crate) fn single_card_revlog_to_item(
     }))
 }
 
-/// `ignore_revlogs_before_date` ("YYYY-MM-DD", local midnight) in ms; 0 when unset/invalid.
-pub(crate) fn ignore_revlogs_before_ms(col: &Collection, config: &DeckConfigInner) -> i64 {
-    let Ok(date) = config
-        .ignore_revlogs_before_date
-        .parse::<jiff::civil::Date>()
-    else {
+/// An "ignore reviews before" date ("YYYY-MM-DD", local midnight) in ms; 0 when unset/invalid.
+pub(crate) fn ignore_revlogs_before_ms(col: &Collection, date: &str) -> i64 {
+    let Ok(date) = date.parse::<jiff::civil::Date>() else {
         return 0;
     };
     let Ok(utc_midnight) = date.to_zoned_datetime(jiff::tz::TimeZone::UTC) else {
@@ -256,7 +253,7 @@ impl Collection {
     ) -> Result<Option<FsrsMemoryState>> {
         let entries = self.get_revlog_for_card(card.id)?;
         let next_day_at = self.timing_today()?.next_day_at;
-        let ignore_before = ignore_revlogs_before_ms(self, config);
+        let ignore_before = ignore_revlogs_before_ms(self, &config.ignore_revlogs_before_date);
         let item = single_card_revlog_to_item(
             fsrs,
             &entries,

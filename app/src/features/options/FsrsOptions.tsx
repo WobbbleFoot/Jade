@@ -15,7 +15,7 @@ import type {
   ComputeParamsResponse,
   DeckConfigInner,
   FsrsEvaluation,
-  FsrsScope,
+  FsrsTrainingRequest,
   WorkloadPoint,
 } from "../../ipc/bindings";
 import { useAsync } from "../maintenance/api";
@@ -324,9 +324,13 @@ export function FsrsOptions({
   const normal = c.deck ? normalOf(c.deck) : null;
   const retention = normal?.desiredRetention ?? inner.desiredRetention ?? DEFAULT_RETENTION;
 
-  const scope = (): FsrsScope =>
-    inner.paramSearch.trim() !== "" ? { search: inner.paramSearch.trim() } : { preset: presetId };
-  const ignoreBefore = inner.ignoreRevlogsBeforeDate === "" ? null : inner.ignoreRevlogsBeforeDate;
+  // What is on screen counts, saved or not. An empty date means every review.
+  const history: FsrsTrainingRequest = {
+    presetId,
+    search: inner.paramSearch.trim(),
+    ignoreBefore: inner.ignoreRevlogsBeforeDate,
+    relearnSteps: inner.relearnSteps,
+  };
   const dateOk = isValidDate(inner.ignoreRevlogsBeforeDate);
 
   const toggle = async (on: boolean) => {
@@ -343,20 +347,18 @@ export function FsrsOptions({
   const optimize = async () => {
     setOptimised(null);
     setEvaluation(null);
-    const response = await optimise.run((id) =>
-      api.schedulerFsrsComputeParams(scope(), ignoreBefore, id),
-    );
+    const response = await optimise.run((id) => api.schedulerFsrsComputeParams(history, id));
     if (!response) return;
     if (response.notEnoughData) {
       setOptimised({ response, before: null, after: null });
       return;
     }
     const before = await optimise.run((id) =>
-      api.schedulerFsrsEvaluate(scope(), inner.fsrsParams6, id),
+      api.schedulerFsrsEvaluate(history, inner.fsrsParams6, id),
     );
     if (before === null) return;
     const after = await optimise.run((id) =>
-      api.schedulerFsrsEvaluate(scope(), response.params, id),
+      api.schedulerFsrsEvaluate(history, response.params, id),
     );
     if (after === null) return;
     setOptimised({ response, before, after });
@@ -364,7 +366,7 @@ export function FsrsOptions({
 
   const evaluate = async () => {
     setOptimised(null);
-    const r = await optimise.run((id) => api.schedulerFsrsEvaluate(scope(), inner.fsrsParams6, id));
+    const r = await optimise.run((id) => api.schedulerFsrsEvaluate(history, inner.fsrsParams6, id));
     setEvaluation(r);
   };
 

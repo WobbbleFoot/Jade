@@ -245,10 +245,10 @@ export const commands = {
 	schedulerCustomStudyDefaults: (deckId: DeckId, options?: InvokeOptions) => typedError<CustomStudyDefaults, AppError>(__TAURI_INVOKE("scheduler_custom_study_defaults", { deckId }, options)),
 	/**  Applies Custom Study. (core step P12.01) */
 	schedulerCustomStudy: (deckId: DeckId, request: CustomStudyRequest, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("scheduler_custom_study", { deckId, request }, options)),
-	/**  Optimise FSRS parameters (not saved). (core step P04.03) */
-	schedulerFsrsComputeParams: (scope: FsrsScope, ignoreBefore: string | null, jobId: number, options?: InvokeOptions) => typedError<ComputeParamsResponse, AppError>(__TAURI_INVOKE("scheduler_fsrs_compute_params", { scope, ignoreBefore, jobId }, options)),
-	/**  Evaluate parameters. (core step P04.03) */
-	schedulerFsrsEvaluate: (scope: FsrsScope, params: (number | null)[], jobId: number, options?: InvokeOptions) => typedError<FsrsEvaluation, AppError>(__TAURI_INVOKE("scheduler_fsrs_evaluate", { scope, params, jobId }, options)),
+	/**  Optimise FSRS parameters from what the options screen shows (not saved). (core step P04.03) */
+	schedulerFsrsComputeParams: (request: FsrsTrainingRequest, jobId: number, options?: InvokeOptions) => typedError<ComputeParamsResponse, AppError>(__TAURI_INVOKE("scheduler_fsrs_compute_params", { request, jobId }, options)),
+	/**  Evaluate parameters on the same history. (core step P04.03) */
+	schedulerFsrsEvaluate: (request: FsrsTrainingRequest, params: (number | null)[], jobId: number, options?: InvokeOptions) => typedError<FsrsEvaluation, AppError>(__TAURI_INVOKE("scheduler_fsrs_evaluate", { request, params, jobId }, options)),
 	/**  Recompute memory states. (core step P04.02) */
 	schedulerFsrsRecompute: (scope: FsrsScope, jobId: number, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("scheduler_fsrs_recompute", { scope, jobId }, options)),
 	/**  Reschedule after a parameter change. (core step P04.04) */
@@ -1291,12 +1291,27 @@ export type FsrsMemoryState = {
 	difficulty: number | null,
 };
 
-/**  Which cards to train on / recompute. */
+/**  Which cards to recompute. */
 export type FsrsScope = 
 /**  Cards in decks using this preset. */
 ({ preset: DeckConfigId }) & { search?: never } | 
 /**  Cards matching a search. */
 ({ search: string }) & { preset?: never };
+
+/**
+ *  What Optimize and Evaluate read, as the options screen shows it, saved or not (Anki
+ *  ts/routes/deck-options/FsrsOptions.svelte:192-233, :283-300).
+ */
+export type FsrsTrainingRequest = {
+	/**  The preset on screen. */
+	presetId: DeckConfigId,
+	/**  Its custom search; empty = the preset's cards that aren't suspended. */
+	search: string,
+	/**  "YYYY-MM-DD": leave out cards learnt before it; empty = use every review. */
+	ignoreBefore: string,
+	/**  Its relearning steps, in minutes. */
+	relearnSteps: (number | null)[],
+};
 
 export type FullSyncDirection = "upload" | "download";
 
@@ -2496,8 +2511,8 @@ export type MockCommandHandlers = {
     schedulerFilteredEmpty: (args: { deckId: DeckId }) => OpOutput<null> | Promise<OpOutput<null>>,
     schedulerCustomStudyDefaults: (args: { deckId: DeckId }) => CustomStudyDefaults | Promise<CustomStudyDefaults>,
     schedulerCustomStudy: (args: { deckId: DeckId; request: CustomStudyRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
-    schedulerFsrsComputeParams: (args: { scope: FsrsScope; ignoreBefore: string | null; jobId: number }) => ComputeParamsResponse | Promise<ComputeParamsResponse>,
-    schedulerFsrsEvaluate: (args: { scope: FsrsScope; params: (number | null)[]; jobId: number }) => FsrsEvaluation | Promise<FsrsEvaluation>,
+    schedulerFsrsComputeParams: (args: { request: FsrsTrainingRequest; jobId: number }) => ComputeParamsResponse | Promise<ComputeParamsResponse>,
+    schedulerFsrsEvaluate: (args: { request: FsrsTrainingRequest; params: (number | null)[]; jobId: number }) => FsrsEvaluation | Promise<FsrsEvaluation>,
     schedulerFsrsRecompute: (args: { scope: FsrsScope; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
     schedulerFsrsReschedule: (args: { presetId: DeckConfigId; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
     schedulerFsrsSimulate: (args: { request: SimulateWorkloadRequest; jobId: number }) => WorkloadPoint[] | Promise<WorkloadPoint[]>,

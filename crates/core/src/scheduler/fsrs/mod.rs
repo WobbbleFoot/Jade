@@ -191,7 +191,7 @@ pub const DEFAULT_PARAMS: [f32; 21] = [
     0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
 ];
 
-/// Which cards to train on / recompute.
+/// Which cards to recompute.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -212,6 +212,22 @@ pub struct ComputeParamsResponse {
     pub fsrs_items: u32,
     /// True if defaults were returned for lack of data.
     pub not_enough_data: bool,
+}
+
+/// What Optimize and Evaluate read, as the options screen shows it, saved or not (Anki
+/// ts/routes/deck-options/FsrsOptions.svelte:192-233, :283-300).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct FsrsTrainingRequest {
+    /// The preset on screen.
+    pub preset_id: DeckConfigId,
+    /// Its custom search; empty = the preset's cards that aren't suspended.
+    pub search: String,
+    /// "YYYY-MM-DD": leave out cards learnt before it; empty = use every review.
+    pub ignore_before: String,
+    /// Its relearning steps, in minutes.
+    pub relearn_steps: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -279,36 +295,23 @@ impl Collection {
         })
     }
 
-    /// Trains parameters on the scope's revlog; does not save them.
+    /// Trains parameters on the revlog `request` selects; does not save them.
     pub fn compute_fsrs_params(
         &mut self,
-        scope: FsrsScope,
-        ignore_before: Option<String>,
+        request: &FsrsTrainingRequest,
         job: &JobContext,
     ) -> Result<ComputeParamsResponse> {
-        self.compute_fsrs_params_inner(&scope, ignore_before.as_deref(), job)
+        self.compute_fsrs_params_inner(request, job)
     }
 
-    /// Log loss and RMSE of `params` on the scope's history.
+    /// Log loss and RMSE of `params` on the history `request` selects.
     pub fn evaluate_fsrs_params(
         &mut self,
-        scope: FsrsScope,
-        params: Vec<f32>,
+        request: &FsrsTrainingRequest,
+        params: &[f32],
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
-        self.evaluate_fsrs_params_inner(&scope, &params, None, job)
-    }
-
-    /// Like [`Self::evaluate_fsrs_params`], with the request's `ignore_revlogs_before` date
-    /// ("YYYY-MM-DD") overriding the preset's, as in Anki's evaluate request.
-    pub fn evaluate_fsrs_params_with_cutoff(
-        &mut self,
-        scope: FsrsScope,
-        params: Vec<f32>,
-        ignore_before: Option<String>,
-        job: &JobContext,
-    ) -> Result<FsrsEvaluation> {
-        self.evaluate_fsrs_params_inner(&scope, &params, ignore_before.as_deref(), job)
+        self.evaluate_fsrs_params_inner(request, params, job)
     }
 
     /// Reschedules the preset's cards after a parameter/retention change (revlog kind 5).

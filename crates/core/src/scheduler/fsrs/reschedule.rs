@@ -140,7 +140,7 @@ impl Collection {
             // Only cards with a usable revlog item are rescheduled (parity: a review card with a
             // state but no history keeps its interval), counted from the last graded review.
             let entries = self.get_revlog_for_card(card.id)?;
-            let ignore_before = ignore_revlogs_before_ms(self, &config);
+            let ignore_before = ignore_revlogs_before_ms(self, &config.ignore_revlogs_before_date);
             if single_card_revlog_to_item(
                 &fsrs,
                 &entries,

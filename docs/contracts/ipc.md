@@ -181,8 +181,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `scheduler_filtered_empty` | deck_id: DeckId | `OpOutput<()>` | P12.01 | Empties a filtered deck. |
 | `scheduler_custom_study_defaults` | deck_id: DeckId | `CustomStudyDefaults` | P12.01 | Custom Study sheet defaults. |
 | `scheduler_custom_study` | deck_id: DeckId, request: CustomStudyRequest | `OpOutput<()>` | P12.01 | Applies Custom Study. |
-| `scheduler_fsrs_compute_params` | scope: FsrsScope, ignore_before: Option<String>, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters (not saved). |
-| `scheduler_fsrs_evaluate` | scope: FsrsScope, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters. |
+| `scheduler_fsrs_compute_params` | request: FsrsTrainingRequest, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters from what the options screen shows (not saved). |
+| `scheduler_fsrs_evaluate` | request: FsrsTrainingRequest, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters on the same history. |
 | `scheduler_fsrs_recompute` | scope: FsrsScope, job_id: u32 | `OpOutput<u32>` | P04.02 | Recompute memory states. |
 | `scheduler_fsrs_reschedule` | preset_id: DeckConfigId, job_id: u32 | `OpOutput<u32>` | P04.04 | Reschedule after a parameter change. |
 | `scheduler_fsrs_simulate` | request: SimulateWorkloadRequest, job_id: u32 | `Vec<WorkloadPoint>` | P04.04 | Workload simulation. |

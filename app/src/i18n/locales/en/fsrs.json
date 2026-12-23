@@ -65,7 +65,7 @@
   "fsrs.retentionValue": "{percent, number}%",
   "fsrs.search.info": "For example, deck:Medicine -is:suspended.",
   "fsrs.search.label": "Cards to learn from",
-  "fsrs.search.note": "Only cards matching this search are used. Empty uses every card in this preset.",
+  "fsrs.search.note": "Only cards matching this search are used. Empty uses the cards in this preset that aren’t suspended.",
   "fsrs.search.placeholder": "deck:…",
   "fsrs.section": "Smart scheduling (FSRS)",
   "fsrs.toggleFailed": "That setting couldn’t be changed.",

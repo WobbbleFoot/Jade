@@ -10,7 +10,8 @@ use jade_core::scheduler::filtered::{
     CustomStudyDefaults, CustomStudyRequest, FilteredDeckForUpdate,
 };
 use jade_core::scheduler::fsrs::{
-    ComputeParamsResponse, FsrsEvaluation, FsrsScope, SimulateWorkloadRequest, WorkloadPoint,
+    ComputeParamsResponse, FsrsEvaluation, FsrsScope, FsrsTrainingRequest, SimulateWorkloadRequest,
+    WorkloadPoint,
 };
 use jade_core::scheduler::manual::{
     BuryOrSuspendMode, ForgetOptions, RepositionOptions, UnburyDeckMode,
@@ -330,28 +331,26 @@ pub(crate) async fn fsrs_compute_params_impl(
     jobs: &JobRegistry,
     job_id: u32,
     send: impl Fn(&Progress) + Send + Sync + 'static,
-    scope: FsrsScope,
-    ignore_before: Option<String>,
+    request: FsrsTrainingRequest,
 ) -> Result<ComputeParamsResponse, AppError> {
     run_job(state, jobs, job_id, send, move |col, job| {
-        col.compute_fsrs_params(scope, ignore_before, job)
+        col.compute_fsrs_params(&request, job)
     })
     .await
 }
 
-/// Optimise FSRS parameters (not saved). (core step P04.03)
+/// Optimise FSRS parameters from what the options screen shows (not saved). (core step P04.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_compute_params(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    scope: FsrsScope,
-    ignore_before: Option<String>,
+    request: FsrsTrainingRequest,
     job_id: u32,
 ) -> Result<ComputeParamsResponse, AppError> {
     let send = progress_sender(&window, job_id);
-    fsrs_compute_params_impl(&state, &jobs, job_id, send, scope, ignore_before).await
+    fsrs_compute_params_impl(&state, &jobs, job_id, send, request).await
 }
 
 pub(crate) async fn fsrs_evaluate_impl(
@@ -359,28 +358,28 @@ pub(crate) async fn fsrs_evaluate_impl(
     jobs: &JobRegistry,
     job_id: u32,
     send: impl Fn(&Progress) + Send + Sync + 'static,
-    scope: FsrsScope,
+    request: FsrsTrainingRequest,
     params: Vec<f32>,
 ) -> Result<FsrsEvaluation, AppError> {
     run_job(state, jobs, job_id, send, move |col, job| {
-        col.evaluate_fsrs_params(scope, params, job)
+        col.evaluate_fsrs_params(&request, &params, job)
     })
     .await
 }
 
-/// Evaluate parameters. (core step P04.03)
+/// Evaluate parameters on the same history. (core step P04.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn scheduler_fsrs_evaluate(
     window: tauri::Window,
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
-    scope: FsrsScope,
+    request: FsrsTrainingRequest,
     params: Vec<f32>,
     job_id: u32,
 ) -> Result<FsrsEvaluation, AppError> {
     let send = progress_sender(&window, job_id);
-    fsrs_evaluate_impl(&state, &jobs, job_id, send, scope, params).await
+    fsrs_evaluate_impl(&state, &jobs, job_id, send, request, params).await
 }
 
 pub(crate) async fn fsrs_recompute_impl(
@@ -629,17 +628,22 @@ mod tests {
         let jobs = JobRegistry::new();
         let scope = FsrsScope::Search("deck:*".into());
         // Recompute on an empty scope succeeds and touches no cards.
-        let out = block(fsrs_recompute_impl(&st, &jobs, 7, |_| {}, scope.clone())).unwrap();
+        let out = block(fsrs_recompute_impl(&st, &jobs, 7, |_| {}, scope)).unwrap();
         assert_eq!(out.output, 0);
         assert!(!jobs.is_running(7), "job id released after completion");
         // Compute with no history returns the documented defaults (FSRS-6: 21 parameters).
+        let request = FsrsTrainingRequest {
+            preset_id: DeckConfigId::DEFAULT,
+            search: String::new(),
+            ignore_before: String::new(),
+            relearn_steps: vec![10.0],
+        };
         let computed = block(fsrs_compute_params_impl(
             &st,
             &jobs,
             8,
             |_| {},
-            scope.clone(),
-            None,
+            request.clone(),
         ))
         .unwrap();
         assert!(computed.not_enough_data);
@@ -652,7 +656,7 @@ mod tests {
             &jobs,
             9,
             |_| {},
-            scope,
+            request,
             computed.params,
         ))
         .unwrap_err();

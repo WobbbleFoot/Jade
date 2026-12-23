@@ -12,6 +12,7 @@ use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
 use crate::progress::CancellationToken;
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::scheduler::manual::BuryOrSuspendMode;
 use crate::time::FixedClock;
 
 /// 2024-03-10 15:30 UTC.
@@ -20,6 +21,16 @@ const DAY: i64 = 86_400;
 
 fn col() -> Collection {
     Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap()
+}
+
+/// What the options screen sends for a preset with the default steps and no date.
+fn request(preset_id: DeckConfigId, search: &str) -> FsrsTrainingRequest {
+    FsrsTrainingRequest {
+        preset_id,
+        search: search.into(),
+        ignore_before: String::new(),
+        relearn_steps: vec![10.0],
+    }
 }
 
 fn add_cards(col: &mut Collection, count: usize) -> Vec<CardId> {
@@ -146,9 +157,9 @@ fn trains_21_finite_params_on_synthetic_history() {
     let cards = add_cards(&mut col, 260);
     let reviews = synthetic_history(&mut col, &cards, 42);
     assert!((1_800..=2_700).contains(&reviews), "{reviews} reviews");
-    let scope = FsrsScope::Preset(DeckConfigId::DEFAULT);
+    let scope = request(DeckConfigId::DEFAULT, "");
     let out = col
-        .compute_fsrs_params(scope.clone(), None, &JobContext::none())
+        .compute_fsrs_params(&scope, &JobContext::none())
         .unwrap();
     assert_eq!(out.params.len(), 21);
     assert!(out.params.iter().all(|p| p.is_finite()), "{:?}", out.params);
@@ -156,10 +167,10 @@ fn trains_21_finite_params_on_synthetic_history() {
     assert!(out.fsrs_items > 1_000, "{} items", out.fsrs_items);
 
     let old = col
-        .evaluate_fsrs_params(scope.clone(), Vec::new(), &JobContext::none())
+        .evaluate_fsrs_params(&scope, &[], &JobContext::none())
         .unwrap();
     let new = col
-        .evaluate_fsrs_params(scope, out.params, &JobContext::none())
+        .evaluate_fsrs_params(&scope, &out.params, &JobContext::none())
         .unwrap();
     for e in [old, new] {
         assert!(e.log_loss.is_finite() && e.log_loss > 0.0, "{e:?}");
@@ -171,9 +182,9 @@ fn trains_21_finite_params_on_synthetic_history() {
 #[test]
 fn not_enough_data_returns_defaults() {
     let mut col = col();
-    let scope = FsrsScope::Preset(DeckConfigId::DEFAULT);
+    let scope = request(DeckConfigId::DEFAULT, "");
     let out = col
-        .compute_fsrs_params(scope.clone(), None, &JobContext::none())
+        .compute_fsrs_params(&scope, &JobContext::none())
         .unwrap();
     assert_eq!(out.params, DEFAULT_PARAMS.to_vec());
     assert!(out.not_enough_data);
@@ -182,7 +193,7 @@ fn not_enough_data_returns_defaults() {
     let cards = add_cards(&mut col, 2);
     synthetic_history(&mut col, &cards, 1);
     let out = col
-        .compute_fsrs_params(scope.clone(), None, &JobContext::none())
+        .compute_fsrs_params(&scope, &JobContext::none())
         .unwrap();
     assert!(out.fsrs_items > 0);
     assert_eq!(out.params, DEFAULT_PARAMS.to_vec());
@@ -190,8 +201,8 @@ fn not_enough_data_returns_defaults() {
 
     let err = col
         .evaluate_fsrs_params(
-            FsrsScope::Search("deck:none".into()),
-            Vec::new(),
+            &request(DeckConfigId::DEFAULT, "deck:none"),
+            &[],
             &JobContext::none(),
         )
         .unwrap_err();
@@ -205,15 +216,84 @@ fn ignore_before_drops_older_cards() {
     let mut col = col();
     let cards = add_cards(&mut col, 5);
     synthetic_history(&mut col, &cards, 3);
-    let scope = FsrsScope::Preset(DeckConfigId::DEFAULT);
+    let scope = request(DeckConfigId::DEFAULT, "");
     let all = col
-        .compute_fsrs_params(scope.clone(), None, &JobContext::none())
+        .compute_fsrs_params(&scope, &JobContext::none())
         .unwrap();
     assert!(all.fsrs_items > 0);
     let none = col
-        .compute_fsrs_params(scope, Some("2024-01-01".into()), &JobContext::none())
+        .compute_fsrs_params(
+            &FsrsTrainingRequest {
+                ignore_before: "2024-01-01".into(),
+                ..scope
+            },
+            &JobContext::none(),
+        )
         .unwrap();
     assert_eq!(none.fsrs_items, 0);
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): with a custom search, the settings are still those on screen, never
+/// the Default preset's (Anki FsrsOptions.svelte:226-233). Default ignores everything here; the
+/// open preset has no date, so every card counts.
+#[test]
+fn a_custom_search_uses_the_open_presets_settings() {
+    let mut col = col();
+    let cards = add_cards(&mut col, 5);
+    synthetic_history(&mut col, &cards, 3);
+    let open = col.add_deck_config("Medicine", None).unwrap().output;
+    let mut default = col.get_deck_config(DeckConfigId::DEFAULT).unwrap().unwrap();
+    default.inner.ignore_revlogs_before_date = "2024-01-01".into();
+    col.update_deck_config(default).unwrap();
+    let set = col
+        .fsrs_training_set(&request(open, "deck:Default"), &JobContext::none())
+        .unwrap();
+    assert!(!set.items.is_empty());
+    // The date on screen counts, saved or not, and an emptied one means "every review".
+    let cleared = col
+        .fsrs_training_set(&request(DeckConfigId::DEFAULT, ""), &JobContext::none())
+        .unwrap();
+    assert_eq!(cleared.items.len(), set.items.len());
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): with no custom search Anki trains on `preset:"…" -is:suspended`
+/// (FsrsOptions.svelte:81); a custom search is taken as written.
+#[test]
+fn suspended_cards_train_only_when_searched_for() {
+    let mut col = col();
+    let cards = add_cards(&mut col, 5);
+    synthetic_history(&mut col, &cards, 3);
+    col.bury_or_suspend_cards(&cards[..2], BuryOrSuspendMode::Suspend)
+        .unwrap();
+    let trained = |col: &mut Collection, search: &str| {
+        let request = request(DeckConfigId::DEFAULT, search);
+        let set = col
+            .fsrs_training_set(&request, &JobContext::none())
+            .unwrap();
+        set.card_ids
+            .into_iter()
+            .map(CardId)
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let expected: std::collections::BTreeSet<_> = cards[2..].iter().copied().collect();
+    assert_eq!(trained(&mut col, ""), expected);
+    assert_eq!(trained(&mut col, "deck:Default").len(), 5);
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): only the relearning steps that fit in one day count, adding them
+/// up (Anki FsrsOptions.svelte:216-224).
+#[test]
+fn relearning_steps_of_a_day_or_more_are_not_counted() {
+    for (steps, count) in [
+        (&[][..], 0),
+        (&[10.0], 1),
+        (&[10.0, 60.0, 1439.0], 2),
+        (&[1440.0], 0),
+        (&[10.0, 1430.0, 5.0], 1),
+        (&[10.0, 2880.0], 1),
+    ] {
+        assert_eq!(steps_within_a_day(steps), count, "{steps:?}");
+    }
 }
 
 /// Long jobs observe cancellation.
@@ -225,13 +305,9 @@ fn cancelled_job_is_interrupted() {
     let token = CancellationToken::new();
     token.cancel();
     let job = JobContext::new(token, |_| {});
-    let scope = FsrsScope::Preset(DeckConfigId::DEFAULT);
-    let err = col
-        .compute_fsrs_params(scope.clone(), None, &job)
-        .unwrap_err();
+    let scope = request(DeckConfigId::DEFAULT, "");
+    let err = col.compute_fsrs_params(&scope, &job).unwrap_err();
     assert_eq!(err.kind, AppErrorKind::Interrupted);
-    let err = col
-        .evaluate_fsrs_params(scope, Vec::new(), &job)
-        .unwrap_err();
+    let err = col.evaluate_fsrs_params(&scope, &[], &job).unwrap_err();
     assert_eq!(err.kind, AppErrorKind::Interrupted);
 }

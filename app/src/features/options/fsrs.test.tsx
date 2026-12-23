@@ -212,9 +212,41 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(compute).toHaveBeenCalled();
     });
-    const call = compute.mock.calls[0] as unknown as [unknown, unknown, number];
-    expect(call[0]).toEqual({ search: "deck:Med" });
-    expect(call[1]).toBeNull();
+    const call = compute.mock.calls[0] as unknown as [unknown, number];
+    expect(call[0]).toEqual({
+      presetId: 1,
+      search: "deck:Med",
+      ignoreBefore: "",
+      relearnSteps: [10],
+    });
+  });
+
+  it("tunes and checks on what the screen shows, before any Save (FSRS-MEMORY)", async () => {
+    const user = userEvent.setup();
+    const compute = vi.fn<OptionsApi["schedulerFsrsComputeParams"]>(
+      commands.schedulerFsrsComputeParams,
+    );
+    const evaluate = vi.fn<OptionsApi["schedulerFsrsEvaluate"]>(commands.schedulerFsrsEvaluate);
+    const api = withApi({
+      schedulerFsrsComputeParams: compute,
+      schedulerFsrsEvaluate: evaluate,
+    });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    await user.type(
+      await screen.findByRole("textbox", { name: "Ignore reviews before" }),
+      "2023-02-20",
+    );
+    await user.click(screen.getByRole("button", { name: "Tune to My Reviews" }));
+    expect(await screen.findByText("Result")).toBeVisible();
+    const shown: unknown = expect.objectContaining({
+      presetId: 1,
+      search: "",
+      ignoreBefore: "2023-02-20",
+    });
+    expect(compute).toHaveBeenCalledWith(shown, expect.any(Number));
+    // Both checks read the history the training read.
+    expect(evaluate).toHaveBeenCalledTimes(2);
+    for (const call of evaluate.mock.calls) expect(call[0]).toEqual(shown);
   });
 
   it("reschedules after Save only when the toggle is on and FSRS inputs changed", async () => {
@@ -492,7 +524,7 @@ describe("FSRS job ids come from the core (JOBID-UI)", { timeout: 20_000 }, () =
     await waitFor(() => {
       expect(compute).toHaveBeenCalledTimes(1);
     });
-    const id = compute.mock.calls[0]?.[2];
+    const id = compute.mock.calls[0]?.[1];
     expect([1_048_801, 1_048_802]).toContain(id);
     await user.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(cancel).toHaveBeenCalledWith(id);

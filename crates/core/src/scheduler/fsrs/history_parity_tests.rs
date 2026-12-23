@@ -10,7 +10,7 @@
 use serde_json::Value;
 
 use super::model::Fsrs;
-use super::{FsrsScope, SimulateWorkloadRequest};
+use super::{FsrsScope, FsrsTrainingRequest, SimulateWorkloadRequest};
 use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::config::BoolKey;
@@ -283,6 +283,26 @@ fn memory_states_match_anki() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// Moves the card into a new rescheduling filtered deck, as the generator does.
+fn into_filtered_deck(col: &mut Collection, id: CardId) {
+    col.add_or_update_filtered_deck(FilteredDeckForUpdate {
+        id: DeckId(0),
+        name: "Filtered".into(),
+        config: FilteredDeck {
+            reschedule: true,
+            search_terms: vec![FilteredSearchTerm {
+                search: format!("cid:{}", id.0),
+                limit: 100,
+                order: FilteredSearchOrder::Random,
+            }],
+            preview_again_secs: 60,
+            preview_hard_secs: 600,
+            preview_good_secs: 0,
+        },
+    })
+    .unwrap();
+}
+
 fn snapshot(col: &Collection, id: CardId) -> Value {
     let card = col.get_card(id).unwrap().unwrap();
     let today = i64::from(col.timing_today().unwrap().days_elapsed);
@@ -364,22 +384,7 @@ fn replay_reschedule(scenarios: &[Value], fuzz: FuzzMode) -> Vec<String> {
             craft(&mut col, ids[i], &c["card"]);
             insert_entries(&mut col, ids[i], i, &c["entries"]);
             if c["card"]["filtered"].as_bool() == Some(true) {
-                col.add_or_update_filtered_deck(FilteredDeckForUpdate {
-                    id: DeckId(0),
-                    name: "Filtered".into(),
-                    config: FilteredDeck {
-                        reschedule: true,
-                        search_terms: vec![FilteredSearchTerm {
-                            search: format!("cid:{}", ids[i].0),
-                            limit: 100,
-                            order: FilteredSearchOrder::Random,
-                        }],
-                        preview_again_secs: 60,
-                        preview_hard_secs: 600,
-                        preview_good_secs: 0,
-                    },
-                })
-                .unwrap();
+                into_filtered_deck(&mut col, ids[i]);
             }
         }
         let new_retention = input["newRetention"].as_f64().unwrap() as f32;
@@ -457,6 +462,16 @@ fn replay_reschedule(scenarios: &[Value], fuzz: FuzzMode) -> Vec<String> {
     failures
 }
 
+/// A training request for the Default preset, with one relearning step as the generator's.
+fn training(search: String, cutoff: Option<String>) -> FsrsTrainingRequest {
+    FsrsTrainingRequest {
+        preset_id: DeckConfigId::DEFAULT,
+        search,
+        ignore_before: cutoff.unwrap_or_default(),
+        relearn_steps: vec![10.0],
+    }
+}
+
 /// ANALYSIS §8.3 (optimizer): the training set holds Anki's number of items for every history
 /// and cutoff; the search scope takes its cutoff from the request.
 #[test]
@@ -470,17 +485,9 @@ fn training_item_counts_match_anki() {
         craft(&mut col, ids[i], &sc["input"]["card"]);
         insert_entries(&mut col, ids[i], i, &sc["input"]["entries"]);
     }
-    let config = col
-        .get_deck_config(DeckConfigId::DEFAULT)
-        .unwrap()
-        .unwrap()
-        .inner;
     let items_with = |col: &mut Collection, search: String, cutoff: Option<i64>| -> usize {
-        let mut config = config.clone();
-        if let Some(k) = cutoff {
-            config.ignore_revlogs_before_date = cutoff_date(col, k);
-        }
-        col.fsrs_training_set(&FsrsScope::Search(search), &config, &JobContext::none())
+        let request = training(search, cutoff.map(|k| cutoff_date(col, k)));
+        col.fsrs_training_set(&request, &JobContext::none())
             .unwrap()
             .items
             .len()
@@ -509,8 +516,8 @@ fn training_item_counts_match_anki() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// ANALYSIS §8.3 (optimizer, search scope): the cutoff passed with a search scope is applied
-/// (a cutoff after every review leaves no data) and the Default preset supplies the rest.
+/// ANALYSIS §8.3 (optimizer, custom search): the request's cutoff is applied (a cutoff after
+/// every review leaves no data).
 #[test]
 fn search_scope_cutoff_override_is_applied() {
     let doc = fixture(TRAINING);
@@ -525,8 +532,7 @@ fn search_scope_cutoff_override_is_applied() {
     // complete_basic: Anki finds 0 items once the cutoff (4 days ago) is after its learning.
     let r = col
         .compute_fsrs_params(
-            FsrsScope::Search(format!("cid:{}", ids[0].0)),
-            Some(date),
+            &training(format!("cid:{}", ids[0].0), Some(date)),
             &JobContext::none(),
         )
         .unwrap();
@@ -632,17 +638,13 @@ fn optimizer_params_match_anki() {
     for sc in doc["scenarios"].as_array().unwrap() {
         let name = sc["name"].as_str().unwrap();
         let mut col = optimizer_collection(sc);
-        edit_preset(&mut col, |c| {
-            c.relearn_steps =
-                vec![10.0; usize::try_from(int(&sc["input"], "relearnSteps")).unwrap()];
-        });
         let cutoff = cutoff_of(&col, &sc["input"]["cutoffDaysAgo"]);
+        let request = FsrsTrainingRequest {
+            relearn_steps: vec![10.0; usize::try_from(int(&sc["input"], "relearnSteps")).unwrap()],
+            ..training(String::new(), cutoff)
+        };
         let got = col
-            .compute_fsrs_params(
-                FsrsScope::Search(String::new()),
-                cutoff,
-                &JobContext::none(),
-            )
+            .compute_fsrs_params(&request, &JobContext::none())
             .unwrap();
         let expected = f32s(&sc["output"]["params"]);
         if i64::from(got.fsrs_items) != int(&sc["output"], "fsrsItems") {
@@ -691,10 +693,9 @@ fn evaluate_honours_cutoff_like_anki() {
             f32s(&sc["input"]["evaluateParams"]["preset"])
         };
         let cutoff = cut.parse::<i64>().ok().map(|k| cutoff_date(&col, k));
-        let got = col.evaluate_fsrs_params_with_cutoff(
-            FsrsScope::Search(String::new()),
-            params,
-            cutoff,
+        let got = col.evaluate_fsrs_params(
+            &training(String::new(), cutoff),
+            &params,
             &JobContext::none(),
         );
         match (got, expected.get("logLoss")) {

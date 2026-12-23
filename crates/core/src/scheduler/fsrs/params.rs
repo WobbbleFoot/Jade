@@ -2,6 +2,7 @@
 //! `compute_params` / `evaluate_params`: the scope's revlog → training items (P04.02 rules) →
 //! the crate's training / evaluation. Nothing is saved: the UI decides.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -10,11 +11,15 @@ use fsrs::{CombinedProgressState, ComputeParametersInput, FSRSError, FSRSItem};
 
 use super::memory_state::{ignore_revlogs_before_ms, reviews_for_fsrs};
 use super::model::Fsrs;
-use super::{ComputeParamsResponse, DEFAULT_PARAMS, FsrsEvaluation, FsrsScope, progress_label};
+use super::{
+    ComputeParamsResponse, DEFAULT_PARAMS, FsrsEvaluation, FsrsScope, FsrsTrainingRequest,
+    progress_label,
+};
 use crate::collection::Collection;
-use crate::deckconfig::DeckConfigInner;
 use crate::error::{AppError, Result};
+use crate::ids::CardId;
 use crate::progress::JobContext;
+use crate::search::SearchOrder;
 
 /// How often the training thread's progress is polled.
 /// Anki 26.09.4 trains for 8 epochs (the crate's default is 5): with 8 the parameters equal
@@ -35,38 +40,41 @@ fn map_fsrs_error(error: FSRSError) -> AppError {
     }
 }
 
-/// `ignore_before` ("YYYY-MM-DD") overrides the preset's date; empty/None → the preset's.
-fn cutoff_config(config: &DeckConfigInner, ignore_before: Option<&str>) -> DeckConfigInner {
-    let mut config = config.clone();
-    if let Some(date) = ignore_before.filter(|d| !d.is_empty()) {
-        config.ignore_revlogs_before_date = date.to_owned();
-    }
-    config
+/// How many relearning steps (minutes) are over within a day, which is what the trainer's
+/// short-term part is about (Anki FsrsOptions.svelte:216-224).
+fn steps_within_a_day(steps: &[f32]) -> usize {
+    let mut total = 0.0;
+    steps
+        .iter()
+        .take_while(|&step| {
+            total += step;
+            total < 24.0 * 60.0
+        })
+        .count()
 }
 
 impl Collection {
-    /// The preset that owns the scope: the preset itself, else the default preset.
-    fn scope_config(&self, scope: &FsrsScope) -> Result<DeckConfigInner> {
-        let id = match scope {
-            FsrsScope::Preset(id) => *id,
-            FsrsScope::Search(_) => crate::ids::DeckConfigId::DEFAULT,
-        };
-        Ok(self
-            .get_deck_config(id)?
-            .ok_or_else(|| AppError::not_found(format!("preset {id} not found")))?
-            .inner)
-    }
-
     /// Every card's training items (Anki `fsrs_items_for_training`).
     pub(crate) fn fsrs_training_set(
         &mut self,
-        scope: &FsrsScope,
-        config: &DeckConfigInner,
+        request: &FsrsTrainingRequest,
         job: &JobContext,
     ) -> Result<TrainingSet> {
-        let ids = self.fsrs_scope_card_ids(scope)?;
+        let ids = if request.search.trim().is_empty() {
+            // Anki's default search ends in `-is:suspended` (FsrsOptions.svelte:81). The recompute
+            // shares the preset scope and must keep them.
+            let mut ids = self.fsrs_scope_card_ids(&FsrsScope::Preset(request.preset_id))?;
+            let suspended: HashSet<CardId> = self
+                .search_cards("is:suspended", SearchOrder::None)?
+                .into_iter()
+                .collect();
+            ids.retain(|id| !suspended.contains(id));
+            ids
+        } else {
+            self.search_cards(&request.search, SearchOrder::None)?
+        };
         let next_day_at = self.timing_today()?.next_day_at;
-        let ignore_before = ignore_revlogs_before_ms(self, config);
+        let ignore_before = ignore_revlogs_before_ms(self, &request.ignore_before);
         let total = u32::try_from(ids.len()).unwrap_or(u32::MAX);
         let mut set = TrainingSet {
             items: Vec::new(),
@@ -101,16 +109,14 @@ impl Collection {
         Ok(set)
     }
 
-    /// Trains parameters on the scope's revlog (not saved). No usable reviews, or too few for
+    /// Trains parameters on the revlog `request` selects (not saved). No usable reviews, or too few for
     /// the crate (it then returns its defaults) → defaults with `not_enough_data`.
     pub(crate) fn compute_fsrs_params_inner(
         &mut self,
-        scope: &FsrsScope,
-        ignore_before: Option<&str>,
+        request: &FsrsTrainingRequest,
         job: &JobContext,
     ) -> Result<ComputeParamsResponse> {
-        let config = cutoff_config(&self.scope_config(scope)?, ignore_before);
-        let set = self.fsrs_training_set(scope, &config, job)?;
+        let set = self.fsrs_training_set(request, job)?;
         let fsrs_items = u32::try_from(set.items.len()).unwrap_or(u32::MAX);
         if set.items.is_empty() {
             return Ok(ComputeParamsResponse {
@@ -125,7 +131,7 @@ impl Collection {
             card_ids: Some(set.card_ids),
             progress: Some(Arc::clone(&progress)),
             enable_short_term: true,
-            num_relearning_steps: Some(config.relearn_steps.len()),
+            num_relearning_steps: Some(steps_within_a_day(&request.relearn_steps)),
             training_config: Some(fsrs::TrainingConfig {
                 num_epochs: ANKI_NUM_EPOCHS,
                 ..fsrs::TrainingConfig::default()
@@ -142,18 +148,16 @@ impl Collection {
         })
     }
 
-    /// Log loss and RMSE (bins) of `params` on the scope's history (Anki `evaluate_params`).
+    /// Log loss and RMSE (bins) of `params` on the history `request` selects (Anki
+    /// `evaluate_params_legacy`).
     pub(crate) fn evaluate_fsrs_params_inner(
         &mut self,
-        scope: &FsrsScope,
+        request: &FsrsTrainingRequest,
         params: &[f32],
-        ignore_before: Option<&str>,
         job: &JobContext,
     ) -> Result<FsrsEvaluation> {
         let fsrs = Fsrs::new(params)?;
-        // Anki's evaluate takes `ignore_revlogs_before_ms` from the request, like compute.
-        let config = cutoff_config(&self.scope_config(scope)?, ignore_before);
-        let set = self.fsrs_training_set(scope, &config, job)?;
+        let set = self.fsrs_training_set(request, job)?;
         if set.items.is_empty() {
             return Err(AppError::invalid_input(
                 "FSRS: not enough reviews to evaluate",
