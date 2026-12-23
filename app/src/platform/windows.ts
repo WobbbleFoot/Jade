@@ -2,7 +2,7 @@
  * Window helpers (P09.05). The Rust window manager owns open-or-focus and size/position
  * persistence; each window loads `index.html?window=<label>` (no parameter = main).
  */
-import { commands, type MenuAction, type WindowKind } from "../ipc/bindings";
+import { commands, type DeckId, type MenuAction, type WindowKind } from "../ipc/bindings";
 
 const LABELS: Readonly<Record<WindowKind, string>> = {
   main: "main",
@@ -40,8 +40,11 @@ export const WINDOW_ACTIONS: Readonly<Partial<Record<MenuAction, WindowKind>>> =
   about: "about",
 };
 
-/** Opens or focuses a window. Rejects with the `AppError` message on failure. */
-export async function openWindow(kind: WindowKind): Promise<void> {
-  const result = await commands.windowsOpen(kind);
+/**
+ * Opens or focuses a window, for `deck` if one is named (its page reads it: `windowsTarget`).
+ * Rejects with the `AppError` message on failure.
+ */
+export async function openWindow(kind: WindowKind, deck: DeckId | null = null): Promise<void> {
+  const result = await commands.windowsOpen(kind, deck);
   if (result.status === "error") throw new Error(result.error.message);
 }

@@ -12,7 +12,7 @@ import {
 import type { GallerySection } from "../dev-gallery/layout";
 import { Variant } from "../dev-gallery/layout";
 import type { EndData } from "./end-data";
-import { AnswerBar, Reviewer, StudyCounts } from "./Reviewer";
+import { AnswerBar, Reviewer, StudyCounts, UndoChip } from "./Reviewer";
 import { StudyEnd } from "./StudyEnd";
 import { type StudyApi, StudySession } from "./session";
 import { fakeCard } from "./test-fixtures";
@@ -232,12 +232,17 @@ export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
     id: "study-parts",
     title: "Reviewer parts",
     group: "Frame",
-    covers: ["AnswerBar", "StudyCounts"],
+    covers: ["AnswerBar", "StudyCounts", "UndoChip"],
     render: () => (
       <div className="flex w-full max-w-180 flex-col gap-6">
         <Variant label="Counts (learning underlined) · large counts">
           <StudyCounts counts={{ new: 20, learning: 3, review: 148 }} current="learning" />
           <StudyCounts counts={{ new: 9999, learning: 1204, review: 31_337 }} current="review" />
+        </Variant>
+        <Variant label="Undo chip live · gone, the last answer named (Again, Good)">
+          <UndoChip live last="good" onUndo={noop} focusAway={noop} />
+          <UndoChip live={false} last="again" onUndo={noop} focusAway={noop} />
+          <UndoChip live={false} last="good" onUndo={noop} focusAway={noop} />
         </Variant>
         <Variant label="Question">
           <AnswerBar phase="question" intervals={null} onReveal={noop} onAnswer={noop} />

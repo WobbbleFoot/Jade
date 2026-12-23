@@ -3,7 +3,10 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { commands } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { MockStore } from "../../ipc/mock/base";
+import { actionShortcut, MENU_ACTIONS } from "../../platform/catalogue";
+import { hasCommandModifier } from "../../platform/shortcuts";
 import {
+  FLAG_ACTIONS,
   flagOf,
   nextFlag,
   ipcReviewerActions,
@@ -74,10 +77,73 @@ describe("frame keys are least-privilege (A-P11.04, ADR-0006)", () => {
     }
   });
 
-  it("drops every modified chord from the frame", () => {
-    expect(frameActionForKey(key("1", { ctrl: true }), "linux")).toBeNull();
-    expect(frameActionForKey(key("7", { meta: true }), "mac")).toBeNull();
+  it("allows exactly the seven flag chords (KEYS-GUARD): no menu takes them any more", () => {
+    const flags = ["Red", "Orange", "Green", "Blue", "Pink", "Turquoise", "Purple"];
+    flags.forEach((name, i) => {
+      const digit = String(i + 1);
+      expect(frameActionForKey(key(digit, { ctrl: true }), "linux")).toBe(`flag${name}`);
+      expect(frameActionForKey(key(digit, { ctrl: true }), "win")).toBe(`flag${name}`);
+      expect(frameActionForKey(key(digit, { meta: true }), "mac")).toBe(`flag${name}`);
+      // Any other modifier with it is another chord.
+      expect(frameActionForKey(key(digit, { ctrl: true, shift: true }), "linux")).toBeNull();
+      expect(
+        frameActionForKey({ ...key(digit, { ctrl: true }), altKey: true }, "linux"),
+      ).toBeNull();
+      expect(frameActionForKey(key(digit, { ctrl: true }), "mac")).toBeNull();
+    });
+  });
+
+  it("allows Browse and Find too, which change nothing (KEYS-GUARD): exactly their own chord", () => {
+    for (const [letter, action] of [
+      ["b", "openBrowse"],
+      ["f", "find"],
+    ] as const) {
+      expect(frameActionForKey(key(letter, { ctrl: true }), "linux")).toBe(action);
+      expect(frameActionForKey(key(letter, { ctrl: true }), "win")).toBe(action);
+      expect(frameActionForKey(key(letter, { meta: true }), "mac")).toBe(action);
+      // On macOS Control+B and Control+F move the caret.
+      expect(frameActionForKey(key(letter, { ctrl: true }), "mac")).toBeNull();
+      for (const platform of ["linux", "win", "mac"] as const) {
+        const mod = platform === "mac" ? { meta: true } : { ctrl: true };
+        expect(frameActionForKey(key(letter, { ...mod, shift: true }), platform)).toBeNull();
+        expect(frameActionForKey({ ...key(letter, mod), altKey: true }, platform)).toBeNull();
+      }
+    }
+  });
+
+  it("matches the key's place where the layout types no 1-7 or Latin letter (KEYS-GUARD)", () => {
+    const ctrl = (typed: string, code: string) => ({ ...key(typed, { ctrl: true }), code });
+    // French AZERTY, then a Persian layout.
+    expect(frameActionForKey(ctrl("&", "Digit1"), "linux")).toBe("flagRed");
+    expect(frameActionForKey(ctrl("۷", "Digit7"), "linux")).toBe("flagPurple");
+    expect(frameActionForKey(ctrl("и", "KeyB"), "linux")).toBe("openBrowse");
+    // The code opens nothing the typed key may not do: undo, redo, answers, delete.
+    expect(frameActionForKey(ctrl("я", "KeyZ"), "linux")).toBeNull();
+    expect(frameActionForKey(ctrl("н", "KeyY"), "linux")).toBeNull();
+    expect(frameActionForKey(ctrl("Backspace", "Backspace"), "linux")).toBeNull();
+    for (const code of ["Digit1", "Digit2", "Digit3", "Digit4", "Space"])
+      expect(frameActionForKey({ ...key("&"), code }, "linux")).toBeNull();
+  });
+
+  it("drops every other modified chord from the frame", () => {
+    for (const platform of ["mac", "win", "linux"] as const) {
+      const seen = MENU_ACTIONS.flatMap((action) => {
+        const s = actionShortcut(action, platform);
+        if (!s || !hasCommandModifier(s)) return [];
+        const pressed = {
+          key: s.key,
+          ctrlKey: s.ctrl || (platform !== "mac" && s.primary),
+          metaKey: platform === "mac" && s.primary,
+          altKey: s.alt,
+          shiftKey: s.shift,
+        };
+        const got = frameActionForKey(pressed, platform);
+        return got === null ? [] : [got];
+      });
+      expect(seen).toEqual(["find", ...Object.keys(FLAG_ACTIONS), "openBrowse"]);
+    }
     expect(frameActionForKey({ ...key("e"), altKey: true }, "linux")).toBeNull();
+    expect(frameActionForKey(key("e", { ctrl: true }), "linux")).toBeNull();
   });
 });
 

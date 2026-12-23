@@ -4,8 +4,9 @@
  * for it (rules R1-R7 in docs/orchestration/notes/BROWSE-EDIT-build-brief.md, "RE-PLAN").
  */
 import { QueryClientProvider } from "@tanstack/react-query";
-import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { undo } from "@tiptap/pm/history";
 import { ToastViewport } from "../../design/primitives";
@@ -22,7 +23,8 @@ import {
   type OpOutput,
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
-import { applyChanges, createQueryClient } from "../../ipc/queries";
+import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
+import { STRINGS } from "../editor/strings";
 import { saveOpenEditors } from "../editor/useAutosave";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
@@ -211,7 +213,14 @@ function holdNextSave(w: World) {
   };
 }
 
-async function mount(w: World, opts: { mode?: BrowserMode; client?: boolean } = {}) {
+async function mount(
+  w: World,
+  opts: {
+    mode?: BrowserMode;
+    client?: boolean;
+    /** The provider with its op_changes bridge. */ bridge?: boolean;
+  } = {},
+) {
   const client = createQueryClient();
   const browser = (
     <>
@@ -220,7 +229,13 @@ async function mount(w: World, opts: { mode?: BrowserMode; client?: boolean } = 
     </>
   );
   renderThemed(
-    opts.client ? <QueryClientProvider client={client}>{browser}</QueryClientProvider> : browser,
+    opts.bridge ? (
+      <IpcQueryProvider client={client}>{browser}</IpcQueryProvider>
+    ) : opts.client ? (
+      <QueryClientProvider client={client}>{browser}</QueryClientProvider>
+    ) : (
+      browser
+    ),
   );
   const grid = await screen.findByRole("grid", { name: opts.mode === "notes" ? "Notes" : "Cards" });
   await within(grid).findAllByText("front 1");
@@ -610,6 +625,43 @@ describe(
       expect(field(front()).box).toHaveTextContent("saved once and more");
     });
 
+    it("typing goes on through its own saves' op_changes (FRESH-SCREENS a)", async () => {
+      // As in the app: core tells every window of each save, the one that made it included.
+      mockWindows("main");
+      const w = world();
+      const save = w.notesUpdate.getMockImplementation();
+      if (!save) throw new Error("notesUpdate has no implementation");
+      let told = 0;
+      w.notesUpdate.mockImplementation(async (...args) => {
+        const out = await save(...args);
+        told += 1;
+        await emit("op_changes", { changes: NOTE_CHANGES, op: "updateNote", originWindow: "main" });
+        return out;
+      });
+      const { client } = await mount(w, { client: true, bridge: true });
+      const refreshed = vi.spyOn(client, "invalidateQueries");
+      const box = field(front()).box;
+      box.focus();
+      typeInto(front(), "saved once");
+      await tick(600);
+      await settle();
+      typeInto(front(), "saved once and more");
+      await tick(600);
+      await settle();
+      typeInto(front(), "saved once and more, unsaved");
+      await tick(200);
+      expect(told).toBe(2);
+      // The window did hear of its saves; the editor alone is left out.
+      expect(refreshed).toHaveBeenCalled();
+      expect(w.order.filter((e) => e.startsWith("get"))).toEqual([]);
+      expect(field(front()).box).toBe(box);
+      expect(box).toHaveTextContent("saved once and more, unsaved");
+      expect(box).toHaveFocus();
+      // The bridge unsubscribes while the mocked events are still there.
+      cleanup();
+      await settle();
+    });
+
     it("a change from elsewhere saves the waiting edit first, then reloads", async () => {
       const w = world();
       const { client } = await mount(w, { client: true });
@@ -704,6 +756,67 @@ describe("Escape in the inspector (P15.04f)", { timeout: 30_000 }, () => {
     // WebKit on macOS sends it after compositionend: isComposing is false, the key code is 229.
     fireEvent.keyDown(box, { key: "Escape", keyCode: 229 });
     expect(box).toHaveFocus();
+  });
+});
+
+describe("bulk keys from the inspector's editor (KEYS-GUARD)", { timeout: 30_000 }, () => {
+  // jsdom has no `isContentEditable`. This is the browser's rule (an editing host and everything
+  // in it; checked in Chrome on a focused `contenteditable="true"` element), so these tests prove
+  // that the guard asks the real field, not that a webview answers.
+  const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "isContentEditable");
+  beforeEach(() => {
+    Object.defineProperty(HTMLElement.prototype, "isContentEditable", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.closest('[contenteditable="true"]') !== null;
+      },
+    });
+  });
+  afterEach(() => {
+    if (own) Object.defineProperty(HTMLElement.prototype, "isContentEditable", own);
+    else Reflect.deleteProperty(HTMLElement.prototype, "isContentEditable");
+  });
+  const DELETE = { key: "Backspace", code: "Backspace", ctrlKey: true };
+  const MARK = { key: "K", code: "KeyK", ctrlKey: true, shiftKey: true };
+
+  it("Ctrl+Backspace and Ctrl+Shift+K in the rich field open and mark nothing", async () => {
+    const w = world();
+    const { grid } = await mount(w);
+    const { box } = field(front());
+    act(() => {
+      box.focus();
+    });
+    fireEvent.keyDown(box, DELETE);
+    fireEvent.keyDown(box, MARK);
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(w.browserToggleMark).not.toHaveBeenCalled();
+    // The same keys on the list.
+    fireEvent.keyDown(grid, MARK);
+    await settle();
+    expect(w.browserToggleMark).toHaveBeenCalledOnce();
+    fireEvent.keyDown(grid, DELETE);
+    await settle();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("nor from the format bar's colour popover, which is not a sheet", async () => {
+    const w = world();
+    await mount(w);
+    const { box } = field(front());
+    act(() => {
+      box.focus();
+    });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: STRINGS.format.color }));
+    await settle();
+    const popover = screen.getByRole("dialog", { name: STRINGS.format.color });
+    const swatch = within(popover).getByRole("button", { name: STRINGS.format.none });
+    fireEvent.keyDown(swatch, DELETE);
+    fireEvent.keyDown(swatch, MARK);
+    await settle();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(w.browserToggleMark).not.toHaveBeenCalled();
   });
 });
 
@@ -1192,6 +1305,20 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
   it("a: an open Math dialog keeps its draft through an unlock (failed reload read)", async () => {
     const w = world();
     const { grid } = await mount(w);
+    // The op starts before the dialog opens and lands under it: with the dialog open no key
+    // reaches the list any more (KEYS-GUARD).
+    const mark = w.browserToggleMark.getMockImplementation();
+    let land: () => void = () => undefined;
+    w.browserToggleMark.mockImplementationOnce(async () => {
+      await new Promise<void>((r) => {
+        land = r;
+      });
+      if (!mark) throw new Error("no fake");
+      return mark();
+    });
+    fireEvent.keyDown(grid, { key: "K", ctrlKey: true, shiftKey: true });
+    await settle();
+    expect(w.browserToggleMark).toHaveBeenCalledTimes(1);
     act(() => {
       field(front()).box.focus();
     });
@@ -1201,10 +1328,12 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
     fireEvent.change(within(dialog).getByRole("textbox", { name: "LaTeX" }), {
       target: { value: "x^2" },
     });
-    w.notesGet.mockResolvedValue(FAILED as never);
-    fireEvent.keyDown(grid, { key: "K", ctrlKey: true, shiftKey: true });
+    const release = failReadsLater(w);
+    land();
     await settle();
-    expect(w.browserToggleMark).toHaveBeenCalledTimes(1);
+    expect(formLocked()).toBe(true);
+    release();
+    await settle();
     expect(formLocked()).toBe(false);
     const still = screen.getByRole("dialog", { name: "MathJax" });
     expect(within(still).getByRole("textbox", { name: "LaTeX" })).toHaveValue("x^2");

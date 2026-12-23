@@ -22,7 +22,7 @@ pub struct ProgressEvent {
 pub struct OpChangesEvent {
     pub changes: jade_core::OpChanges,
     pub op: jade_core::Op,
-    /// Label of the window that caused it (so it can skip its own echo).
+    /// Label of the window that caused it: it applies its own changes too, but skips what the caller already refreshed.
     pub origin_window: String,
 }
 
@@ -160,6 +160,13 @@ pub struct ProfileSwitchedEvent {
 #[tauri_specta(event_name = "close_sync_reopened")]
 pub struct CloseSyncReopenedEvent;
 
+/// An open window was opened again and should read what to show (`windows_target`), OPTIONS-WINDOW
+/// b. Sent to that window only.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "window_target_changed")]
+pub struct WindowTargetChangedEvent;
+
 /// Every event, for the tauri-specta builder.
 pub fn all() -> tauri_specta::Events {
     tauri_specta::collect_events![
@@ -171,6 +178,7 @@ pub fn all() -> tauri_specta::Events {
         MediaChangedEvent,
         MenuActionEvent,
         ProfileSwitchedEvent,
-        CloseSyncReopenedEvent
+        CloseSyncReopenedEvent,
+        WindowTargetChangedEvent
     ]
 }

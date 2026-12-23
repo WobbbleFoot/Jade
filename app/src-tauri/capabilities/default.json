@@ -8,6 +8,7 @@
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
+    "core:window:allow-close",
     "core:window:allow-destroy",
     "core:webview:allow-set-webview-zoom",
     "dialog:allow-open",
@@ -16,6 +17,8 @@
     "window-state:default",
     "cmds-base",
     "cmds-main-shell",
+    "cmds-quit",
+    "cmds-window-target",
     "cmds-undo",
     "cmds-catalog-read",
     "cmds-config-write",

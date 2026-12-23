@@ -52,7 +52,7 @@ import {
   type ViewStorage,
 } from "./view-prefs";
 import { AppWindow, SlidersHorizontal } from "lucide-react";
-import { commandBus, currentWindowKind } from "../../platform";
+import { commandBus, currentWindowKind, modalOpen } from "../../platform";
 
 /** Flag colour classes (static strings so the CSS build sees them). */
 const FLAG_DOT: Readonly<Record<string, string>> = {
@@ -424,7 +424,8 @@ export function Browser({
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (bulk.onKeyDown(e)) return;
-    const mod = e.metaKey || e.ctrlKey;
+    // Not behind a dialog: its keys bubble here through React's tree (KEYS-GUARD).
+    const mod = (e.metaKey || e.ctrlKey) && !modalOpen();
     if (mod && !e.altKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       searchInput.current?.focus();

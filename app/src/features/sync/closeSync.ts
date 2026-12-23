@@ -27,6 +27,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Progress } from "../../ipc/bindings";
 import { noop } from "./api";
+import { leaving } from "../../platform/leave";
 import { type CloseWindowApi, loadCloseWindow, MAIN_WINDOW } from "./closeWindow";
 import type { CloseSyncOutcome, SyncController } from "./useSync";
 
@@ -309,22 +310,26 @@ export function useSyncOnClose(
           return;
         }
         event.preventDefault();
-        const s = latest.current;
-        const next = runCloseSync({
-          closeSync: s.closeSync,
-          cancel: s.cancel,
-          isFullRunning: s.isFullRunning,
-          destroy: () => win.destroy(),
-          background: (on) => win.background(on),
-          closeCancelled: s.closeCancelled,
-          timers,
-          onPhase: setPhase,
-        });
-        session.current = next;
-        void next.done.then((result) => {
-          if (result !== "destroyFailed") return;
-          session.current = null;
-          setBroken(true);
+        // Unsaved work is asked about first (platform/leave.ts); if it may go, the sync starts.
+        leaving(() => {
+          if (session.current) return;
+          const s = latest.current;
+          const next = runCloseSync({
+            closeSync: s.closeSync,
+            cancel: s.cancel,
+            isFullRunning: s.isFullRunning,
+            destroy: () => win.destroy(),
+            background: (on) => win.background(on),
+            closeCancelled: s.closeCancelled,
+            timers,
+            onPhase: setPhase,
+          });
+          session.current = next;
+          void next.done.then((result) => {
+            if (result !== "destroyFailed") return;
+            session.current = null;
+            setBroken(true);
+          });
         });
       });
       // D1: the shell showed the window again while it was hidden for its close sync (second

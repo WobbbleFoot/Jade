@@ -23,6 +23,7 @@ import {
 } from "./BulkDialogs";
 import { ACTIONS } from "./actions-strings";
 import { selectionIds, tagList, validDueDays } from "./bulk";
+import { BROWSER_VIEW_KEY } from "./view-prefs";
 
 // The build's feature switches (V1-HIDE-c): the shipped values unless a test turns sync on.
 const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
@@ -106,6 +107,8 @@ afterEach(() => {
     toast.dismiss();
   });
   clearMocks();
+  // Browse remembers cards or notes: the next test starts on cards again.
+  localStorage.removeItem(BROWSER_VIEW_KEY);
 });
 
 // A-V1-HIDE-SCOPE: the Change Note Type dialog names a full sync only when the build has sync.
@@ -391,6 +394,81 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     });
   });
 
+  // KEYS-GUARD (#63): the keys bubble to the window's root from everywhere in it, and from its
+  // dialogs through React's tree.
+  it.each([
+    ["Backspace", { key: "Backspace", ctrlKey: true }],
+    ["J", { key: "j", code: "KeyJ", ctrlKey: true }],
+    ["1", { key: "1", code: "Digit1", ctrlKey: true }],
+    ["Shift+K", { key: "K", code: "KeyK", ctrlKey: true, shiftKey: true }],
+  ] as const)("Ctrl+%s in a text field or a dialog leaves the cards alone", async (_, press) => {
+    const { s, api } = spies();
+    const grid = await withSelection(api);
+    const nothingRan = () => {
+      for (const command of Object.values(s)) expect(command).not.toHaveBeenCalled();
+    };
+    // `false` from fireEvent means the key was taken.
+    expect(fireEvent.keyDown(screen.getByRole("combobox", { name: "Search cards" }), press)).toBe(
+      true,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    nothingRan();
+    fireEvent.keyDown(grid, { key: "A", ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Add Tags" });
+    expect(fireEvent.keyDown(within(dialog).getByRole("textbox", { name: /Tags/ }), press)).toBe(
+      true,
+    );
+    expect(fireEvent.keyDown(within(dialog).getByRole("button", { name: "Add Tags" }), press)).toBe(
+      true,
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    nothingRan();
+  });
+
+  it("Ctrl+F and Ctrl+Alt+T in a dialog do nothing to the list behind it (KEYS-GUARD)", async () => {
+    const { s, api } = spies();
+    const grid = await withSelection(api);
+    fireEvent.keyDown(grid, { key: "A", ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Add Tags" });
+    const box = within(dialog).getByRole("textbox", { name: /Tags/ });
+    await userEvent.type(box, "verb");
+    expect(fireEvent.keyDown(box, { key: "f", code: "KeyF", ctrlKey: true })).toBe(true);
+    expect(box).toHaveFocus();
+    expect(fireEvent.keyDown(box, { key: "t", code: "KeyT", ctrlKey: true, altKey: true })).toBe(
+      true,
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add Tags" }));
+    await waitFor(() => {
+      expect(s.browserAddTags).toHaveBeenCalledWith(expect.any(Array), "verb");
+    });
+    // From the list they still work.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    fireEvent.keyDown(grid, { key: "f", code: "KeyF", ctrlKey: true });
+    expect(screen.getByRole("combobox", { name: "Search cards" })).toHaveFocus();
+    fireEvent.keyDown(grid, { key: "t", code: "KeyT", ctrlKey: true, altKey: true });
+    expect(await screen.findByRole("grid", { name: "Notes" })).toBeInTheDocument();
+  });
+
+  it("a key something in the window already took is not a bulk action too (KEYS-GUARD)", async () => {
+    const { s, api } = spies();
+    const grid = await withSelection(api);
+    const take = (e: Event) => {
+      e.preventDefault();
+    };
+    grid.addEventListener("keydown", take);
+    fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
+    grid.removeEventListener("keydown", take);
+    expect(s.schedulerSetFlag).not.toHaveBeenCalled();
+    fireEvent.keyDown(grid, { key: "1", code: "Digit1", ctrlKey: true });
+    await waitFor(() => {
+      expect(s.schedulerSetFlag).toHaveBeenCalled();
+    });
+  });
+
   it("reports failures and leaves the selection", async () => {
     const api: BrowserApi = {
       ...commands,
@@ -456,6 +534,11 @@ describe("bulk dialogs in the new look (AW-WORK-b2)", () => {
     expectNewLook(dialog, 0);
     expect(within(dialog).getByText(ACTIONS.tagsDialog.help)).toHaveClass("text-fine");
     expect(within(dialog).getByText(ACTIONS.tagsDialog.label)).toHaveClass("text-ui");
+  });
+
+  it("Set Due Date: the help explains a plain number before the ! form", async () => {
+    renderThemed(<DueDialog {...base} onConfirm={noop} />);
+    expect(await screen.findByText(/^0 = today, 1 = tomorrow, 1! = /)).toBeInTheDocument();
   });
 
   it("Set Due Date: the error is ui", async () => {

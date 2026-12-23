@@ -2,6 +2,14 @@
 # Shared helpers for gate scripts (P00.06). Sourced, not executed. Master-owned.
 set -euo pipefail
 
+# `just bindings` sets this to make the bindings drift test write app/src/ipc/bindings.ts. Set during
+# a check, the test would repair the file it must judge, so no gate (nor check-fast) runs with it.
+# The test itself refuses too when CI or GATE_ID is set. Self-test: tests/gate_id.sh.
+if [ -n "${JADE_WRITE_BINDINGS:-}" ]; then
+  echo "JADE_WRITE_BINDINGS is set: a check must never write bindings.ts. Unset it (only \`just bindings\` sets it)." >&2
+  exit 2
+fi
+
 ROOT="$(git rev-parse --show-toplevel)"
 METRICS="$ROOT/docs/orchestration/metrics.json"
 PROGRESS="$ROOT/docs/PROGRESS.md"

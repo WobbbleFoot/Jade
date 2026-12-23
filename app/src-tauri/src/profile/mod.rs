@@ -13,6 +13,8 @@ pub mod lock;
 // BRAND-JADE-b1: the engine is complete and tested but nothing calls it until b2 wires startup.
 #[allow(dead_code)]
 pub mod migrate;
+#[cfg(test)]
+mod op_changes_fixture;
 pub mod ops;
 pub mod periodic;
 pub mod state;

@@ -6,7 +6,9 @@
     "note-types"
   ],
   "permissions": [
+    "core:window:allow-close",
     "cmds-base",
+    "cmds-quit",
     "cmds-catalog-read",
     "cmds-notetype-admin",
     "cmds-render",

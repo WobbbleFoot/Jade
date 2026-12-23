@@ -271,6 +271,63 @@ pub(crate) mod tests {
         assert_eq!(holders, Set::from(["main".to_owned()]));
     }
 
+    /// ASK-BEFORE-LOSING: a page with unsaved work holds its window's close, and asks again to
+    /// close once the user agreed (`app/src/platform/leave.ts`). Exactly the windows whose page
+    /// does that may. Closing is only a request: another window's own guard still sees it, and
+    /// destroying stays main's alone (above).
+    #[test]
+    fn window_close_is_granted_to_the_windows_that_ask_before_losing_work() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut holders = Set::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let cap: Value =
+                serde_json::from_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap())
+                    .unwrap();
+            let grants = cap["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p.as_str() == Some("core:window:allow-close"));
+            if grants {
+                for w in cap["windows"].as_array().unwrap() {
+                    holders.insert(w.as_str().unwrap().to_owned());
+                }
+            }
+        }
+        let expected = ["main", "add", "note-types"].map(str::to_owned);
+        assert_eq!(holders, Set::from(expected));
+    }
+
+    /// OPTIONS-WINDOW b: only main and the windows Quit asks may drop a quit.
+    #[test]
+    fn only_the_windows_quit_asks_may_cancel_it() {
+        let mut expected: Set = crate::shell::close::ASKED
+            .map(|k| label(k).to_owned())
+            .into();
+        expected.insert("main".to_owned());
+        let holders: Set = per_window()
+            .into_iter()
+            .filter(|(_, cmds)| cmds.contains("windows_cancel_quit"))
+            .map(|(w, _)| w)
+            .collect();
+        assert_eq!(holders, expected);
+    }
+
+    /// OPTIONS-WINDOW b: only the windows opened for a deck read their target, and only Deck
+    /// Options asks for the scheduler's day.
+    #[test]
+    fn window_targets_and_today_reach_only_the_windows_that_use_them() {
+        let holders = |cmd: &str| -> Vec<String> {
+            per_window()
+                .into_iter()
+                .filter(|(_, cmds)| cmds.contains(cmd))
+                .map(|(w, _)| w)
+                .collect()
+        };
+        assert_eq!(holders("windows_target"), ["add", "deck-options", "main"]);
+        assert_eq!(holders("scheduler_today"), ["deck-options", "main"]);
+    }
+
     /// MENU-ZOOM: View > Zoom sets the zoom of the window's own webview, so every window (main
     /// and each secondary one) holds `core:webview:allow-set-webview-zoom`, and that is the ONLY
     /// `core:webview:` permission any capability grants (no webview creation, no reparenting, no

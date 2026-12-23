@@ -177,7 +177,7 @@ export interface CardFrameProps {
   /** Already scheme-checked; the app must still confirm before opening (ADR-0006). */
   onLinkOpen?: (url: string) => void;
   onAudio?: (event: Extract<FrameToHost, { type: `audio:${string}` }>) => void;
-  /** A key pressed inside the frame outside text fields (the host handles shortcuts). */
+  /** A key pressed inside the frame (see the protocol's `key`); the host handles shortcuts. */
   onKey?: (key: FrameKey) => void;
   /**
    * Speaks `{{tts}}` items on the host (P12.05) and answers `ttsDone`. Default: the Web Speech

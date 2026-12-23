@@ -8,6 +8,7 @@ import type { Editor } from "@tiptap/core";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
+import { Alert } from "../../design/primitives/Dialog";
 import { Combobox } from "../../design/primitives/Combobox";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Menu, MenuItem } from "../../design/primitives/Menu";
@@ -18,12 +19,13 @@ import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings
 import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { currentWindowKind } from "../../platform";
+import { leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
 import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
-import { type AddApi, defaultApi, useAddNote } from "./api";
+import { type AddApi, defaultApi, typed, useAddNote } from "./api";
 import { STRINGS } from "./strings";
 
 const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
@@ -160,6 +162,41 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   }, [a.layoutRevision]);
 
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
+  // Closing the window (or quitting) with a note that isn't added yet asks first.
+  const [occlusionEdited, setOcclusionEdited] = useState(false);
+  const [occlusionSaving, setOcclusionSaving] = useState(false);
+  const leave = useLeaveGuard(
+    (occlusion && occlusionEdited) ||
+      // With an error the draft on hand is one that was added: only the note after it is missing.
+      (a.draft !== null && a.draftError === null && typed(a.draft)),
+    { busy: a.adding || occlusionSaving },
+  );
+  // In every view: whatever is on screen, a close that is held must be able to ask.
+  const question = (
+    <Alert
+      open={leave.open}
+      onOpenChange={(open) => {
+        if (!open) leave.keep();
+      }}
+      destructive
+      title={STRINGS.leave.title}
+      message={STRINGS.leave.body}
+      confirmLabel={STRINGS.leave.discard}
+      cancelLabel={STRINGS.leave.keep}
+      onConfirm={leave.discard}
+    />
+  );
+
+  const pickNotetype = (id: number) => {
+    const pick = () => {
+      a.pickNotetype(id, () => {
+        toast.show({ title: STRINGS.notetypeFailed, kind: "error" });
+      });
+    };
+    // Typed text goes along to the other note type; an image and its shapes can't.
+    if (occlusion && occlusionEdited && id !== a.draft?.notetype.id) leaving(pick);
+    else pick();
+  };
 
   const add = async () => {
     if (occlusion) return;
@@ -208,6 +245,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    // The question about leaving is up: its keys bubble here through React's tree.
+    if (leave.open) return;
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key === "Enter" && occlusion) return;
     if (mod && e.key === "Enter") {
@@ -234,6 +273,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             </Button>
           }
         />
+        {question}
       </div>
     );
   }
@@ -241,6 +281,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     return (
       <div className="flex h-full w-full flex-1 flex-col bg-window">
         <Loading label={STRINGS.loading} />
+        {question}
       </div>
     );
   }
@@ -265,7 +306,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
               options={base.notetypes.map((n) => ({ value: String(n.id), label: n.name }))}
               value={String(d.notetype.id)}
               onValueChange={(v) => {
-                if (v !== null) a.pickNotetype(Number(v));
+                if (v !== null) pickNotetype(Number(v));
               }}
             />
           </div>
@@ -344,6 +385,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                     },
                   }}
                   onImage={(file) => storeOcclusionImage(file, api)}
+                  onDirtyChange={setOcclusionEdited}
+                  onSavingChange={setOcclusionSaving}
                   onSaved={() => {
                     toast.show({ title: STRINGS.added, kind: "success" });
                     setGeneration((g) => g + 1);
@@ -424,6 +467,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           />
         </aside>
       )}
+      {question}
     </div>
   );
 }

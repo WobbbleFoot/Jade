@@ -28,6 +28,10 @@ pub struct ActionSpec {
     /// Non-mac override (e.g. ⌘⌃S has no Ctrl+Ctrl equivalent).
     #[serde(default)]
     pub shortcut_other: Option<String>,
+    /// A screen uses this key too (⌘B is Bold in an editor), so the page gets it first and the
+    /// native item has no accelerator, like a bare key (KEYS-GUARD).
+    #[serde(default)]
+    pub page_key: bool,
 }
 
 impl ActionSpec {
@@ -94,6 +98,15 @@ impl Catalogue {
         Shortcut::parse(text)
             .ok()
             .filter(|shortcut| shortcut.is_valid_on(os))
+    }
+
+    /// The accelerator of an action's native menu item on `os`: none for a bare key and none for a
+    /// `page_key`, which the frontend's keyboard layer handles (`app/src/platform/bus.ts`).
+    pub fn accelerator(&self, action: MenuAction, os: Os) -> Option<String> {
+        if self.actions.get(&action)?.page_key {
+            return None;
+        }
+        self.shortcut(action, os)?.accelerator()
     }
 }
 
@@ -378,6 +391,44 @@ mod tests {
                 .is_valid_on(Os::Other)
         );
         assert!(!Shortcut::parse("Mod+*").unwrap().is_valid_on(Os::Mac));
+    }
+
+    /// KEYS-GUARD: a native accelerator takes the key before the page sees it, so a key a screen
+    /// also uses has none; every other command shortcut keeps its own. Read from the shipped
+    /// table, which `bus.test.ts` reads too: a key has one owner, never two and never none.
+    #[test]
+    fn keys_the_page_owns_have_no_accelerator_and_the_rest_do() {
+        let cat = catalogue().unwrap();
+        for os in [Os::Mac, Os::Other] {
+            let mut page = Vec::new();
+            for action in all_actions() {
+                let Some(shortcut) = cat.shortcut(action, os) else {
+                    continue;
+                };
+                if cat.actions[&action].page_key {
+                    assert_eq!(cat.accelerator(action, os), None, "{action:?} on {os:?}");
+                    page.push(action_id(action));
+                } else {
+                    assert_eq!(cat.accelerator(action, os), shortcut.accelerator());
+                }
+            }
+            assert_eq!(
+                page,
+                [
+                    "deleteNote",
+                    "find",
+                    "flagBlue",
+                    "flagGreen",
+                    "flagOrange",
+                    "flagPink",
+                    "flagPurple",
+                    "flagRed",
+                    "flagTurquoise",
+                    "openBrowse",
+                ],
+                "{os:?}"
+            );
+        }
     }
 
     #[test]

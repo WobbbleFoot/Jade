@@ -204,6 +204,8 @@ export function InfoHover({
         >
           <BasePopover.Popup
             ref={popup}
+            // Not a sheet, so it stops no keys (`modalOpen`, platform/bus.ts).
+            data-popover=""
             initialFocus={false}
             aria-label={label}
             className={INFO_HOVER_POPUP}

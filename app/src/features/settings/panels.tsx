@@ -404,7 +404,7 @@ export function SyncPanel({ data, setUi }: PanelProps) {
   );
 }
 
-export function AdvancedPanel({ data, setPrefs, setUi }: PanelProps) {
+export function AdvancedPanel({ data, setPrefs }: PanelProps) {
   const s = STRINGS.advanced;
   return (
     <PanelBody name="advanced">
@@ -440,15 +440,6 @@ export function AdvancedPanel({ data, setPrefs, setUi }: PanelProps) {
           checked={data.prefs.applyAllParentLimits}
           onChange={(applyAllParentLimits) => {
             setPrefs({ applyAllParentLimits });
-          }}
-        />
-      </FormSection>
-      <FormSection headerStyle="title" header={s.sectionDev}>
-        <ToggleRow
-          label={s.devTools}
-          checked={data.ui.developerTools}
-          onChange={(developerTools) => {
-            setUi({ developerTools });
           }}
         />
       </FormSection>

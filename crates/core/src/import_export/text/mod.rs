@@ -16,8 +16,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::{
-    CsvDelimiter, CsvDupeResolution, CsvMetadata, ExportNoteCsvOptions, ExportScope, ImportLog,
-    LogNote,
+    CsvDelimiter, CsvDupeResolution, CsvMetadata, CsvRoleColumns, ExportNoteCsvOptions,
+    ExportScope, ImportLog, LogNote,
 };
 use crate::collection::Collection;
 use crate::decks::Deck;
@@ -209,6 +209,7 @@ impl Collection {
         path: &Path,
         delimiter: Option<CsvDelimiter>,
         notetype_id: Option<NotetypeId>,
+        columns: Option<CsvRoleColumns>,
     ) -> Result<CsvMetadata> {
         let ParsedFile {
             header,
@@ -239,9 +240,20 @@ impl Collection {
                 .flatten()
                 .any(|field| HTML_TAG.is_match(field))
         });
+        let mut columns = columns.unwrap_or(CsvRoleColumns {
+            tags_column: header.tags_column,
+            deck_column: header.deck_column,
+            notetype_column: header.notetype_column,
+            guid_column: header.guid_column,
+        });
+        // A picked note type is for every row: it replaces the header's column, as in Anki
+        // (`csv/metadata.rs:223-227`), so that column is a plain data column.
+        if notetype_id.is_some() {
+            columns.notetype_column = None;
+        }
         let notetype_id = match notetype_id {
             Some(id) => Some(id),
-            None if header.notetype_column.is_some() => None,
+            None if columns.notetype_column.is_some() => None,
             None => match header.notetype.as_deref() {
                 Some(value) => match self.notetype_by_name_or_id(value)? {
                     Some(nt) => Some(nt.id),
@@ -261,11 +273,11 @@ impl Collection {
             column_labels,
             preview,
             notetype_id,
-            notetype_column: header.notetype_column,
+            notetype_column: columns.notetype_column,
             deck_id,
-            deck_column: header.deck_column,
-            tags_column: header.tags_column,
-            guid_column: header.guid_column,
+            deck_column: columns.deck_column,
+            tags_column: columns.tags_column,
+            guid_column: columns.guid_column,
             field_columns: Vec::new(),
             global_tags: header.tags.clone(),
             dupe_resolution: header.dupe_resolution.unwrap_or(CsvDupeResolution::Update),

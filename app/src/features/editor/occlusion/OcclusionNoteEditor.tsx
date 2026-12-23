@@ -3,7 +3,7 @@
  * (P12.03b). The core owns the occlusion text format (P12.03a); this component only sends
  * `ImageOcclusionNote`. Default export so `OcclusionNoteEditorLazy` can `React.lazy` it.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { commands, type ImageOcclusionNote, type NoteId, type DeckId } from "../../../ipc/bindings";
 import { editorMediaUrl } from "../media";
 import { Button } from "../../../design/primitives/Button";
@@ -29,6 +29,10 @@ export interface OcclusionNoteEditorProps {
   /** Pasted/dropped/chosen file: the host stores it as media and returns its filename. */
   onImage?: (file: File) => Promise<string | null>;
   onSaved?: () => void;
+  /** Whether the note differs from what it opened with. Pass a stable function (a state setter). */
+  onDirtyChange?: (dirty: boolean) => void;
+  /** Whether a save is on its way. Pass a stable function. */
+  onSavingChange?: (saving: boolean) => void;
 }
 
 export function OcclusionNoteEditor({
@@ -37,6 +41,8 @@ export function OcclusionNoteEditor({
   imageUrl = editorMediaUrl,
   onImage,
   onSaved,
+  onDirtyChange,
+  onSavingChange,
 }: OcclusionNoteEditorProps) {
   const key = target.kind === "edit" ? `e${String(target.noteId)}` : "add";
   const loaded = useLoad<ImageOcclusionNote>(key, async () =>
@@ -68,6 +74,8 @@ export function OcclusionNoteEditor({
       imageUrl={imageUrl}
       onImage={onImage}
       onSaved={onSaved}
+      onDirtyChange={onDirtyChange}
+      onSavingChange={onSavingChange}
     />
   );
 }
@@ -79,6 +87,8 @@ function Form({
   imageUrl,
   onImage,
   onSaved,
+  onDirtyChange,
+  onSavingChange,
 }: {
   note: ImageOcclusionNote;
   target: OcclusionTarget;
@@ -86,10 +96,22 @@ function Form({
   imageUrl: (f: string) => string;
   onImage: ((file: File) => Promise<string | null>) | undefined;
   onSaved: (() => void) | undefined;
+  onDirtyChange: ((dirty: boolean) => void) | undefined;
+  onSavingChange: ((saving: boolean) => void) | undefined;
 }) {
   const [note, setNote] = useState(initial);
   const [busy, setBusy] = useState<"idle" | "saving" | "error" | "saved">("idle");
   const [imageError, setImageError] = useState(false);
+  const dirty = JSON.stringify(note) !== JSON.stringify(initial);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+  const saving = busy === "saving";
+  useEffect(() => {
+    onSavingChange?.(saving);
+    return () => onSavingChange?.(false);
+  }, [saving, onSavingChange]);
 
   const save = async () => {
     setBusy("saving");
@@ -119,7 +141,8 @@ function Form({
         }}
         onChange={(occlusions) => {
           setNote((n) => ({ ...n, occlusions }));
-          setBusy("idle");
+          // Drawing on during a save doesn't end the save.
+          setBusy((b) => (b === "saving" ? b : "idle"));
         }}
         onImage={(file) => {
           void (async () => {

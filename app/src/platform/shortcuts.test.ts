@@ -72,6 +72,43 @@ describe("matchesShortcut", () => {
     expect(matchesShortcut(shortcut, event, "mac")).toBe(true);
   });
 
+  it("goes by the letter typed, and by the key's place only when no Latin letter came (KEYS-GUARD)", () => {
+    const modB = parseShortcut("Mod+B");
+    const ctrl = (typed: string, code: string, more: Partial<KeyLike> = {}) =>
+      matchesShortcut(modB, key({ key: typed, code, ctrlKey: true, ...more }), "linux");
+    // Dvorak: the B key types x (Cut), the N key types b.
+    expect(ctrl("x", "KeyB")).toBe(false);
+    expect(ctrl("b", "KeyN")).toBe(true);
+    // Cyrillic, Greek, Arabic: no Latin letter, so the key's place counts.
+    for (const typed of ["и", "β", "لا"]) expect(ctrl(typed, "KeyB")).toBe(true);
+    // Caps Lock, and Shift: the case never matters, Shift itself does.
+    expect(ctrl("B", "KeyB")).toBe(true);
+    expect(ctrl("B", "KeyB", { shiftKey: true })).toBe(false);
+    expect(
+      matchesShortcut(
+        parseShortcut("Mod+Shift+N"),
+        key({ key: "N", code: "KeyL", ctrlKey: true, shiftKey: true }),
+        "linux",
+      ),
+    ).toBe(true);
+  });
+
+  it("goes by the key's place under Alt, and for the digit row (KEYS-GUARD)", () => {
+    // Option types another character; on some layouts that is a Latin letter.
+    const optionN = key({ key: "b", code: "KeyN", metaKey: true, altKey: true });
+    expect(matchesShortcut(parseShortcut("Mod+Alt+N"), optionN, "mac")).toBe(true);
+    expect(matchesShortcut(parseShortcut("Mod+Alt+B"), optionN, "mac")).toBe(false);
+    // French AZERTY and a Persian layout.
+    for (const typed of ["&", "۱"])
+      expect(
+        matchesShortcut(
+          parseShortcut("Mod+1"),
+          key({ key: typed, code: "Digit1", ctrlKey: true }),
+          "linux",
+        ),
+      ).toBe(true);
+  });
+
   it("requires exact Shift for letters and digits but not punctuation", () => {
     expect(matchesShortcut(parseShortcut("1"), key({ key: "1", code: "Digit1" }), "mac")).toBe(
       true,

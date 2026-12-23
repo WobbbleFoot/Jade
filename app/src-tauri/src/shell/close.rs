@@ -1,4 +1,4 @@
-//! Closing and quitting the main window (SYNC-ON-CLOSE-P).
+//! Closing windows and quitting the app (SYNC-ON-CLOSE-P, OPTIONS-WINDOW b).
 //!
 //! The main window's page holds every close request while it syncs, then destroys the window
 //! itself (`features/sync/closeSync.ts`). The shell adds two things around that:
@@ -7,7 +7,12 @@
 //!   instead of ending the app, so the page can sync first; once main is destroyed the app exits.
 //!   The exit then closes the collection, waiting for any sync job still holding it
 //!   (`AppState::close`), so a sync is never cut off under the collection.
-//! * **A frozen page cannot keep the window open** (P3). Tauri prevents a close whenever the page
+//! * **Quit asks the windows that can hold unsaved work first** ([`ASKED`], OPTIONS-WINDOW b), one
+//!   at a time: it closes the first one open like its close button, so its page can ask
+//!   (`platform/leave.ts`), and goes on once that window is destroyed, main last. "Keep Editing"
+//!   drops the quit (`windows_cancel_quit`). Main destroyed on its own while a quit waits (its
+//!   close sync ended) doesn't end the app under a window that still has to be asked.
+//! * **A frozen page cannot keep the window open** (P3; main and the [`ASKED`] windows). Tauri prevents a close whenever the page
 //!   listens for it, so a hung page would make the window unclosable. A close request that comes
 //!   [`PING_AFTER`] or more after the first held one asks the page for a token; if neither that
 //!   ping nor a newer one is answered within [`ANSWER_WITHIN`], the window is destroyed. A live
@@ -33,6 +38,7 @@
 //! the window is hidden, so a second launch where single-instance cannot reach the first (a
 //! sandbox without D-Bus) gets "profile already open" for that long.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -64,30 +70,30 @@ pub fn background_close_sync() -> bool {
     background_close_sync_on(std::env::consts::OS)
 }
 
-/// The close and quit state of the main window. Pure: time is passed in.
+/// The windows besides main whose page can hold unsaved work, in the order Quit asks them. Each
+/// may call `windows_cancel_quit` (capability_lock.rs).
+pub const ASKED: [WindowKind; 3] = [
+    WindowKind::DeckOptions,
+    WindowKind::Add,
+    WindowKind::NoteTypes,
+];
+
+/// The close requests one window's page is holding, and the pings sent to it. Pure: time is
+/// passed in.
 #[derive(Debug, Default)]
-pub struct CloseWatch {
+pub struct Held {
     /// When the first close request still held by the page arrived.
     pending_since: Option<Instant>,
     /// The last ping token handed out (tokens start at 1).
     last_ping: u64,
     /// Every ping up to this token is answered or no longer matters.
     answered: u64,
-    /// Quit was asked for: exit once main is destroyed.
-    quitting: bool,
-    /// Main is hidden for a background close sync: (watchdog token, since when).
-    background: Option<(u64, Instant)>,
-    /// The last background watchdog token handed out (tokens start at 1).
-    bg_gen: u64,
-    /// How many times main was destroyed: a hide asked for before a destroy must not start a
-    /// background stay after it.
-    destroys: u64,
 }
 
-impl CloseWatch {
-    /// A close request reached the main window. Returns a ping token to send to the page when
-    /// this request comes [`PING_AFTER`] or more after the first one the page still holds.
-    pub fn close_requested(&mut self, now: Instant) -> Option<u64> {
+impl Held {
+    /// A close request reached the window. Returns a ping token to send to the page when this
+    /// request comes [`PING_AFTER`] or more after the first one the page still holds.
+    pub fn requested(&mut self, now: Instant) -> Option<u64> {
         let since = *self.pending_since.get_or_insert(now);
         if now.duration_since(since) < PING_AFTER {
             return None;
@@ -109,6 +115,73 @@ impl CloseWatch {
     /// neither it nor a newer ping was answered (pings to a destroyed window count as answered).
     pub fn deadline(&self, token: u64) -> bool {
         token > self.answered
+    }
+
+    /// The next close request is a first one again (no ping at once), and no ping sent so far
+    /// can destroy the window any more.
+    fn over(&mut self) {
+        self.pending_since = None;
+        self.answered = self.last_ping;
+    }
+}
+
+/// The close state of every watched window, and the quit. Pure: time is passed in.
+#[derive(Debug, Default)]
+pub struct CloseWatch {
+    /// Main's held close.
+    main: Held,
+    /// The held closes of the [`ASKED`] windows.
+    asked: HashMap<WindowKind, Held>,
+    /// Quit was asked for: exit once the asked windows and main are destroyed.
+    quitting: bool,
+    /// Main is hidden for a background close sync: (watchdog token, since when).
+    background: Option<(u64, Instant)>,
+    /// The last background watchdog token handed out (tokens start at 1).
+    bg_gen: u64,
+    /// How many times main was destroyed: a hide asked for before a destroy must not start a
+    /// background stay after it.
+    destroys: u64,
+}
+
+impl CloseWatch {
+    /// The held close of `kind` (main, or one of the [`ASKED`] windows).
+    pub fn held(&mut self, kind: WindowKind) -> &mut Held {
+        if kind == WindowKind::Main {
+            &mut self.main
+        } else {
+            self.asked.entry(kind).or_default()
+        }
+    }
+
+    /// [`Held::requested`] for main.
+    #[cfg(test)]
+    pub fn close_requested(&mut self, now: Instant) -> Option<u64> {
+        self.main.requested(now)
+    }
+
+    /// [`Held::answered`] for main.
+    #[cfg(test)]
+    pub fn answered(&mut self, token: u64, reply: &str) {
+        self.main.answered(token, reply);
+    }
+
+    /// [`Held::deadline`] for main.
+    #[cfg(test)]
+    pub fn deadline(&self, token: u64) -> bool {
+        self.main.deadline(token)
+    }
+
+    /// The user kept `kind` open when it asked about unsaved work: that close is over, and so is
+    /// a quit that was waiting for it.
+    pub fn cancel_quit(&mut self, kind: WindowKind) {
+        self.quitting = false;
+        self.held(kind).over();
+    }
+
+    /// An [`ASKED`] window is gone. Returns whether a quit goes on now (it stays marked).
+    pub fn asked_destroyed(&mut self, kind: WindowKind) -> bool {
+        self.held(kind).over();
+        self.quitting
     }
 
     /// Quit was asked for. Returns whether to close main now: false while it is hidden for a
@@ -168,8 +241,7 @@ impl CloseWatch {
     /// is hidden (T3). In the T3 case the close goes on under the overlay; the P3 backstop starts
     /// again from the next close request.
     fn close_over(&mut self) {
-        self.pending_since = None;
-        self.answered = self.last_ping;
+        self.main.over();
     }
 
     /// Whether a quit waits for main to be destroyed.
@@ -230,22 +302,46 @@ fn main_window<R: Runtime>(app: &AppHandle<R>) -> Option<tauri::WebviewWindow<R>
 /// What [`request_quit`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quit {
-    /// No main window: the app exits now.
+    /// No window is left to ask or close: the app exits now.
     Exits,
+    /// This window was asked to close first; the quit goes on once it is destroyed.
+    Asks(WindowKind),
     /// Main is hidden for a background close sync: the quit is marked and main is left alone.
     WaitsForBackground,
     /// Main was asked to close like its close button.
     ClosesMain,
 }
 
-/// Quit (menu item, Cmd/Ctrl+Q): closes the main window like its close button, so its page can
-/// sync first, and exits once it is destroyed. With no main window there is nothing to sync.
+/// Quit (menu item, Cmd/Ctrl+Q): closes the [`ASKED`] windows one at a time, then the main window,
+/// each like its close button, so its page can ask or sync first, and exits once main is
+/// destroyed. With no window to close there is nothing to wait for.
 pub fn request_quit<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Quit> {
-    let Some(main) = main_window(app) else {
+    next_quit_step(app, None)
+}
+
+/// Marks the quit and closes the next window. `gone` is being destroyed right now: Tauri still
+/// lists it while its event runs.
+fn next_quit_step<R: Runtime>(app: &AppHandle<R>, gone: Option<WindowKind>) -> tauri::Result<Quit> {
+    let close_main = with_watch(app, CloseWatch::quit);
+    let open = |kind: WindowKind| {
+        (gone != Some(kind))
+            .then(|| app.get_webview_window(label(kind)))
+            .flatten()
+    };
+    for kind in ASKED {
+        if let Some(window) = open(kind) {
+            // Bring it forward so its question is seen.
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            window.close()?;
+            return Ok(Quit::Asks(kind));
+        }
+    }
+    let Some(main) = open(WindowKind::Main) else {
         app.exit(0);
         return Ok(Quit::Exits);
     };
-    if with_watch(app, CloseWatch::quit) == Some(false) {
+    if close_main == Some(false) {
         // Hidden for a background close sync: its end (or the watchdog) destroys main, then exits.
         return Ok(Quit::WaitsForBackground);
     }
@@ -256,51 +352,78 @@ pub fn request_quit<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Quit> {
     Ok(Quit::ClosesMain)
 }
 
-/// `on_window_event` hook for the main window: watches held closes and exits after a quit.
-pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
-    if window.label() != label(WindowKind::Main) {
-        return;
+/// "Keep Editing" in window `caller` (`windows_cancel_quit`): a quit waiting for it is dropped,
+/// so closing main later doesn't end the app.
+pub fn cancel_quit<R: Runtime>(app: &AppHandle<R>, caller: &str) {
+    if let Some(kind) = watched(caller) {
+        with_watch(app, |w| w.cancel_quit(kind));
     }
+}
+
+/// The watched window with this label: main or one of [`ASKED`].
+fn watched(window: &str) -> Option<WindowKind> {
+    std::iter::once(WindowKind::Main)
+        .chain(ASKED)
+        .find(|kind| label(*kind) == window)
+}
+
+/// `on_window_event` hook of every window: watches the held closes of main and the [`ASKED`]
+/// windows, and takes a quit to its next step.
+pub fn on_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    let Some(kind) = watched(window.label()) else {
+        return;
+    };
     let app = window.app_handle();
     match event {
         WindowEvent::CloseRequested { .. } => {
-            if let Some(Some(token)) = with_watch(app, |w| w.close_requested(Instant::now())) {
-                ping(app, token);
+            let token = with_watch(app, |w| w.held(kind).requested(Instant::now()));
+            if let Some(Some(token)) = token {
+                ping(app, kind, token);
             }
         }
         WindowEvent::Destroyed => {
-            // Always reset the watch, then exit if a quit was waiting for this.
-            let quitting = with_watch(app, CloseWatch::destroyed) == Some(true);
-            if quitting {
-                app.exit(0);
+            if let Some(Err(err)) = window_destroyed(app, kind) {
+                eprintln!("could not go on quitting after {kind:?} closed: {err}");
             }
         }
         _ => {}
     }
 }
 
-/// Asks the main page for `token` and destroys the window if no answer covers it in time.
+/// Window `kind` is gone: resets its watch and, when a quit waits, takes the next step.
+pub(crate) fn window_destroyed<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: WindowKind,
+) -> Option<tauri::Result<Quit>> {
+    let quitting = with_watch(app, |w| match kind {
+        WindowKind::Main => w.destroyed(),
+        _ => w.asked_destroyed(kind),
+    });
+    (quitting == Some(true)).then(|| next_quit_step(app, Some(kind)))
+}
+
+/// Asks the page of `kind` for `token` and destroys the window if no answer covers it in time.
 /// `eval_with_callback` only queues the script (wry's `tracing` feature is off), so this never
 /// waits on the page.
-fn ping<R: Runtime>(app: &AppHandle<R>, token: u64) {
-    if let Some(main) = main_window(app) {
+fn ping<R: Runtime>(app: &AppHandle<R>, kind: WindowKind, token: u64) {
+    if let Some(window) = app.get_webview_window(label(kind)) {
         let answers = app.clone();
-        let sent = main.eval_with_callback(ping_script(token), move |reply| {
-            with_watch(&answers, |w| w.answered(token, &reply));
+        let sent = window.eval_with_callback(ping_script(token), move |reply| {
+            with_watch(&answers, |w| w.held(kind).answered(token, &reply));
         });
         if let Err(err) = sent {
-            eprintln!("could not ask the main window's page to answer: {err}");
+            eprintln!("could not ask the {kind:?} window's page to answer: {err}");
         }
     }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(ANSWER_WITHIN);
-        if with_watch(&app, |w| w.deadline(token)) == Some(true)
-            && let Some(main) = main_window(&app)
+        if with_watch(&app, |w| w.held(kind).deadline(token)) == Some(true)
+            && let Some(window) = app.get_webview_window(label(kind))
         {
-            eprintln!("the main window's page did not answer a close; closing it");
-            if let Err(err) = main.destroy() {
-                eprintln!("could not close the main window: {err}");
+            eprintln!("the {kind:?} window's page did not answer a close; closing it");
+            if let Err(err) = window.destroy() {
+                eprintln!("could not close the {kind:?} window: {err}");
             }
         }
     });
@@ -572,6 +695,78 @@ mod tests {
     fn the_ping_script_evaluates_to_its_token() {
         assert_eq!(ping_script(3), "'close-ping-3'");
         assert_eq!(reply(3), "\"close-ping-3\"");
+    }
+
+    // ── quitting past unsaved work (OPTIONS-WINDOW b) ──
+
+    /// Each window has its own hold: a hung Add page is pinged and destroyed, main is not.
+    #[test]
+    fn every_asked_window_is_pinged_on_its_own() {
+        for kind in ASKED {
+            let t0 = Instant::now();
+            let mut w = CloseWatch::default();
+            assert_eq!(w.held(kind).requested(t0), None);
+            assert_eq!(w.held(kind).requested(at(t0, 4_999)), None);
+            let token = w.held(kind).requested(at(t0, 5_000)).expect("pinged");
+            assert!(w.held(kind).deadline(token), "{kind:?}: no answer destroys");
+            assert_eq!(w.close_requested(at(t0, 5_000)), None, "main's first close");
+            w.held(kind).answered(token, &reply(token));
+            assert!(!w.held(kind).deadline(token), "{kind:?}: a live page stays");
+        }
+    }
+
+    /// A busy page answers late, but inside its five seconds: it stays. When the user then keeps
+    /// editing, the hold starts over: the next close is a first one, and only one held five
+    /// seconds after that is pinged again.
+    #[test]
+    fn a_late_answer_keeps_the_window_and_keep_editing_starts_a_fresh_hold() {
+        for kind in ASKED {
+            let t0 = Instant::now();
+            let mut w = CloseWatch::default();
+            w.held(kind).requested(t0);
+            let token = w.held(kind).requested(at(t0, 6_000)).expect("pinged");
+            // Pinged at 6.0 s, answered at 10.9 s, judged at 11.0 s.
+            w.held(kind).answered(token, &reply(token));
+            assert!(
+                !w.held(kind).deadline(token),
+                "{kind:?}: destroyed a live page"
+            );
+            w.cancel_quit(kind);
+            assert_eq!(w.held(kind).requested(at(t0, 30_000)), None, "{kind:?}");
+            assert_eq!(w.held(kind).requested(at(t0, 34_999)), None, "{kind:?}");
+            let next = w
+                .held(kind)
+                .requested(at(t0, 35_000))
+                .expect("pinged again");
+            assert!(next > token && w.held(kind).deadline(next), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_quit_goes_on_when_an_asked_window_is_gone() {
+        let mut w = CloseWatch::default();
+        assert!(!w.asked_destroyed(WindowKind::Add), "a plain close");
+        w.quit();
+        assert!(w.asked_destroyed(WindowKind::DeckOptions));
+        assert!(w.asked_destroyed(WindowKind::Add), "the mark stays");
+        assert!(w.destroyed());
+    }
+
+    /// "Keep Editing", in any window: no quit any more, and the next close is a first one.
+    #[test]
+    fn keeping_a_window_drops_the_quit_and_its_pings() {
+        for kind in ASKED.into_iter().chain([WindowKind::Main]) {
+            let t0 = Instant::now();
+            let mut w = CloseWatch::default();
+            w.quit();
+            w.held(kind).requested(t0);
+            let token = w.held(kind).requested(at(t0, 5_000)).expect("pinged");
+            w.cancel_quit(kind);
+            assert!(!w.quit_pending(), "{kind:?}");
+            assert!(!w.held(kind).deadline(token), "{kind:?}: a stale ping");
+            assert_eq!(w.held(kind).requested(at(t0, 20_000)), None, "{kind:?}");
+            assert!(!w.destroyed(), "closing main later does not quit");
+        }
     }
 
     // ── background close sync (SYNC-CLOSE-BG-b) ──

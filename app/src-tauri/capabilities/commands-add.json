@@ -6,7 +6,10 @@
     "add"
   ],
   "permissions": [
+    "core:window:allow-close",
     "cmds-base",
+    "cmds-quit",
+    "cmds-window-target",
     "cmds-undo",
     "cmds-catalog-read",
     "cmds-config-write",

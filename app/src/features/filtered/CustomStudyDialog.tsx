@@ -229,7 +229,7 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
           </DialogClose>
           {form !== null && load.state === "ok" && (
             <Button variant="primary" disabled={!valid || busy} onClick={() => void apply()}>
-              {busy ? S.applying : S.apply}
+              {busy ? S.applying : buildsDeck(form.kind) ? S.applyBuild : S.applyLimit}
             </Button>
           )}
         </>

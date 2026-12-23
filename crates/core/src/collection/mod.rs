@@ -158,6 +158,8 @@ pub(crate) struct CollectionState {
     pub(crate) card_queues: Option<crate::scheduler::queue::CardQueues>,
     /// Insights aggregate cache (P18.01); keyed on revlog state, so undo/answers miss.
     pub(crate) insights_cache: crate::stats::insights_tree::InsightsCache,
+    /// The last backup made in this session: "nothing changed since" compares with it.
+    pub(crate) last_backup: Option<crate::backup::LastBackup>,
 }
 
 impl Collection {

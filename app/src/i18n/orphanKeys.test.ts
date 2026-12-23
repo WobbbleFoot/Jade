@@ -10,7 +10,13 @@ const en: Record<string, string> = Object.fromEntries(
   Object.values(files).flatMap((messages) => Object.entries(messages)),
 );
 
-const REMOVED = ["fsrs.rescheduling", "fsrs.workload.loading", "profiles.backups.showNamed"];
+const REMOVED = [
+  "fsrs.rescheduling",
+  "fsrs.workload.loading",
+  "profiles.backups.showNamed",
+  "settings.advanced.devTools",
+  "settings.advanced.sectionDev",
+];
 
 describe("removed orphan keys", () => {
   it.each(REMOVED)("%s is not in the English catalogue", (key) => {

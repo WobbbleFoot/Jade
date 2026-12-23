@@ -1,7 +1,7 @@
 {
   "editor.edit.cancel": "Cancel",
-  "editor.edit.conflictBody": "Another window or a sync updated it while you were editing.",
-  "editor.edit.conflictTitle": "This note changed elsewhere",
+  "editor.edit.conflictBody": "The fields of its note type changed while you were editing.",
+  "editor.edit.conflictTitle": "This note couldn’t be saved",
   "editor.edit.discard": "Discard Changes",
   "editor.edit.discardBody": "The edits to this note haven’t been saved.",
   "editor.edit.discardTitle": "Discard your changes?",

@@ -61,7 +61,7 @@
   "browser.actions.done.unflag": "Removed the flag from {n, plural, one{# card} other{# cards}}",
   "browser.actions.done.unsuspend": "Unsuspended {n, plural, one{# card} other{# cards}}",
   "browser.actions.dueDialog.confirm": "Set Due Date",
-  "browser.actions.dueDialog.help": "0 = today, 1! = tomorrow and reset the interval, 3-7 = random between 3 and 7 days.",
+  "browser.actions.dueDialog.help": "0 = today, 1 = tomorrow, 1! = tomorrow and reset the interval, 3-7 = random between 3 and 7 days.",
   "browser.actions.dueDialog.invalid": "Use a number, a range like 3-7, and an optional ! (e.g. 1!).",
   "browser.actions.dueDialog.label": "Due in (days)",
   "browser.actions.dueDialog.title": "Set Due Date",

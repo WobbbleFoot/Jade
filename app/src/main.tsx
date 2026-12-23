@@ -8,7 +8,8 @@ import { IpcQueryProvider } from "./ipc/queries";
 import { preloadScreen } from "./app-frame/screens";
 import { markStartup } from "./app-frame/startup-marks";
 import { afterPaint } from "./design/primitives/lazy-popup";
-import { currentWindowKind, installCommandBus } from "./platform";
+import { announceUnavailable } from "./app-frame/unavailable";
+import { commandBus, currentWindowKind, installCommandBus } from "./platform";
 
 markStartup("boot");
 const MAIN_WINDOW = currentWindowKind() === "main";
@@ -25,7 +26,7 @@ async function start() {
     const { installMockIpc } = await import("./ipc/mock/install");
     installMockIpc();
   }
-  installCommandBus();
+  installCommandBus(commandBus, { onUnavailable: announceUnavailable });
   const rootElement = document.getElementById("root");
   if (!rootElement) {
     throw new Error("Root element #root is missing from index.html");

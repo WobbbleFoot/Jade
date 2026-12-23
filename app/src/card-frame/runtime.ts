@@ -409,6 +409,22 @@ export function createFrameRuntime({
     if (isSafeExternalUrl(link.href)) post({ v: 1, type: "link:open", url: link.href });
   }
 
+  /**
+   * Which of the app's two chords that work even in the type-answer box this is: Mod+B (Browse) or
+   * Mod+F (Find). Letters as in the app's `eventKey` (platform/shortcuts.ts), which the frame may
+   * not import. The host decides again what a key may do (`frameActionForKey`).
+   */
+  function appChord(event: KeyboardEvent): "B" | "F" | null {
+    const mac = current?.platform === "mac";
+    const mod = mac ? event.metaKey : event.ctrlKey;
+    const other = mac ? event.ctrlKey : event.metaKey;
+    if (!mod || other || event.altKey || event.shiftKey || event.isComposing) return null;
+    const letter = /^[a-z]$/i.test(event.key)
+      ? event.key.toUpperCase()
+      : /^Key([A-Z])$/.exec(event.code)?.[1];
+    return letter === "B" || letter === "F" ? letter : null;
+  }
+
   function onKey(event: KeyboardEvent): void {
     const t = event.target;
     const editable =
@@ -416,13 +432,18 @@ export function createFrameRuntime({
       t instanceof HTMLTextAreaElement ||
       t instanceof HTMLSelectElement ||
       (t instanceof HTMLElement && t.isContentEditable);
-    if (!editable) {
+    const typeBox = t instanceof HTMLInputElement && t.id === "typeans";
+    const chord = appChord(event);
+    if (!editable || (typeBox && chord)) {
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
+      // WebView2 opens its own Find bar on Ctrl+F unless the page takes the key (KEYS-GUARD).
+      if (chord === "F") event.preventDefault();
       postKey({
         v: 1,
         type: "key",
         key: event.key,
+        code: event.code,
         ctrlKey: event.ctrlKey,
         metaKey: event.metaKey,
         altKey: event.altKey,
@@ -431,7 +452,7 @@ export function createFrameRuntime({
       });
       return;
     }
-    if (!(t instanceof HTMLInputElement) || t.id !== "typeans") return;
+    if (!typeBox) return;
     if (event.key === "Enter") {
       event.preventDefault();
       post({ v: 1, type: "typeAnswer", value: t.value, submit: true });
