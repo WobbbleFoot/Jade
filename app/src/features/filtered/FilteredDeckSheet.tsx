@@ -17,6 +17,7 @@ import { Toggle } from "../../design/primitives/Toggle";
 import type { AppError, DeckId, FilteredDeck, FilteredSearchTerm } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
 import {
+  isEmptyBuild,
   MAX_DELAY_MINUTES,
   MAX_LIMIT,
   minutesToSecs,
@@ -124,7 +125,11 @@ function SheetBody({
       if (r.status === "error") {
         toast.show({
           title: STRINGS.sheet.saveFailed,
-          description: errorSentence(r.error.kind),
+          description: !isEmptyBuild(r.error)
+            ? errorSentence(r.error.kind)
+            : deckId === 0
+              ? STRINGS.custom.emptyResult
+              : STRINGS.sheet.emptyEdit,
           kind: "error",
         });
         return;

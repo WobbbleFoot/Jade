@@ -1,11 +1,18 @@
 import { errorSentence } from "../../i18n/errors";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { configure, screen, waitFor, within } from "@testing-library/react";
+import core from "../../../../crates/testkit/fixtures/browse/core_answers.json";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastViewport } from "../../design/primitives";
+import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
-import { commands, type CustomStudyRequest, type FilteredDeckForUpdate } from "../../ipc/bindings";
+import {
+  type AppError,
+  commands,
+  type CustomStudyRequest,
+  type FilteredDeckForUpdate,
+} from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FilteredApi } from "./api";
 import { CustomStudyDialog } from "./CustomStudyDialog";
@@ -336,5 +343,84 @@ describe("CustomStudyDialog", () => {
       const { dialog } = await openCram();
       expect(dialog.querySelectorAll('[data-variant="primary"]')).toHaveLength(1);
     });
+  });
+});
+
+// BROWSE-WIRE #80. Core's replies, recorded from a real collection by
+// crates/core/tests/it/browse_core_answers.rs.
+describe("a filtered deck that would be empty", () => {
+  // Toasts live outside React, so one test's message would still show in the next.
+  afterEach(() => {
+    act(() => {
+      toast.dismiss();
+    });
+  });
+  const refuse = (error: unknown) => () =>
+    Promise.resolve({ status: "error" as const, error: error as AppError });
+  const viewport = <ToastViewport label="Notifications" closeLabel="Close" />;
+  const NO_DECK = "No cards matched, so no deck was built.";
+  const NOT_SAVED = "No cards matched, so nothing was saved.";
+
+  const customStudy = async (error: unknown) => {
+    const onOpenChange = vi.fn();
+    const api: FilteredApi = { ...commands, schedulerCustomStudy: refuse(error) };
+    renderThemed(
+      <>
+        <CustomStudyDialog open onOpenChange={onOpenChange} deckId={1} api={api} />
+        {viewport}
+      </>,
+    );
+    const user = userEvent.setup();
+    const forgot = await screen.findByRole("radio", { name: STRINGS.custom.kinds.forgot });
+    await user.click(forgot);
+    await user.click(screen.getByRole("button", { name: STRINGS.custom.apply }));
+    return { onOpenChange, forgot };
+  };
+  const save = async (deckId: number, error: unknown) => {
+    const onOpenChange = vi.fn();
+    const got = await commands.schedulerFilteredGet(0);
+    if (got.status !== "ok") throw new Error("no filtered deck defaults in the mock");
+    const deck = { ...got.data, id: deckId };
+    const first = deck.config.searchTerms[0];
+    if (first) first.search = "is:suspended";
+    const api: FilteredApi = {
+      ...commands,
+      schedulerFilteredGet: () => ok(deck),
+      schedulerFilteredSave: refuse(error),
+    };
+    renderThemed(
+      <>
+        <FilteredDeckSheet open onOpenChange={onOpenChange} deckId={deckId} api={api} />
+        {viewport}
+      </>,
+    );
+    const label = deckId === 0 ? STRINGS.sheet.save : STRINGS.sheet.saveEdit;
+    await userEvent.click(await screen.findByRole("button", { name: label }));
+    return { onOpenChange };
+  };
+
+  it("Custom Study says no card matched and keeps the user's choice", async () => {
+    const { onOpenChange, forgot } = await customStudy(core.emptyCustomStudy.error);
+    expect((await screen.findAllByText(NO_DECK)).length).toBeGreaterThan(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(forgot).toBeChecked();
+  });
+
+  it("Custom Study keeps the general sentence for another refusal", async () => {
+    await customStudy(core.customStudyNameTaken.error);
+    expect((await screen.findAllByText(errorSentence("InvalidInput"))).length).toBeGreaterThan(0);
+    expect(screen.queryByText(NO_DECK)).toBeNull();
+  });
+
+  it("a new filtered deck: no deck was built", async () => {
+    const { onOpenChange } = await save(0, core.emptyFilteredSave.error);
+    expect((await screen.findAllByText(NO_DECK)).length).toBeGreaterThan(0);
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("an existing filtered deck: nothing was saved", async () => {
+    await save(5, core.emptyFilteredSave.error);
+    expect((await screen.findAllByText(NOT_SAVED)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(NO_DECK)).toBeNull();
   });
 });

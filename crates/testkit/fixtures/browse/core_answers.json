@@ -1,0 +1,287 @@
+{
+  "badSearches": [
+    {
+      "reply": {
+        "error": {
+          "details": {
+            "position": 0,
+            "reason": "unclosedGroup"
+          },
+          "kind": "SearchError",
+          "message": "Unclosed parenthesis at position 0"
+        }
+      },
+      "search": "(dog"
+    },
+    {
+      "reply": {
+        "error": {
+          "details": {
+            "position": 0,
+            "reason": "unclosedQuote"
+          },
+          "kind": "SearchError",
+          "message": "Unclosed quote at position 0"
+        }
+      },
+      "search": "\"dog"
+    },
+    {
+      "reply": {
+        "error": {
+          "details": {
+            "position": 3,
+            "provided": "wrong",
+            "reason": "invalidState"
+          },
+          "kind": "SearchError",
+          "message": "Unknown state `is:wrong` at position 3; use new, learn, review, due, suspended, buried, buried-manually or buried-sibling"
+        }
+      },
+      "search": "is:wrong"
+    },
+    {
+      "reply": {
+        "error": {
+          "details": {
+            "position": 4,
+            "reason": "misplacedAnd"
+          },
+          "kind": "SearchError",
+          "message": "`and` at position 4 is not between two search terms; use \"and\" to search for the word"
+        }
+      },
+      "search": "dog and"
+    }
+  ],
+  "customStudyNameTaken": {
+    "error": {
+      "kind": "InvalidInput",
+      "message": "a normal deck is called 'Custom Study Session'; rename it first"
+    }
+  },
+  "decksTree": {
+    "children": [
+      {
+        "children": [],
+        "collapsed": false,
+        "deckId": 1790000000030,
+        "filtered": true,
+        "level": 0,
+        "name": "Cram"
+      },
+      {
+        "children": [],
+        "collapsed": false,
+        "deckId": 1790000000002,
+        "filtered": false,
+        "level": 0,
+        "name": "Custom Study Session"
+      },
+      {
+        "children": [],
+        "collapsed": false,
+        "deckId": 1,
+        "filtered": false,
+        "level": 0,
+        "name": "Default"
+      }
+    ],
+    "collapsed": false,
+    "deckId": 0,
+    "filtered": false,
+    "level": 0,
+    "name": ""
+  },
+  "emptyCustomStudy": {
+    "error": {
+      "details": {
+        "field": "search"
+      },
+      "kind": "InvalidInput",
+      "message": "no cards matched the search"
+    }
+  },
+  "emptyFilteredSave": {
+    "error": {
+      "details": {
+        "field": "search"
+      },
+      "kind": "InvalidInput",
+      "message": "no cards matched the search"
+    }
+  },
+  "goneRow": {
+    "card": {
+      "notSuspended": 0,
+      "rowState": null,
+      "suspended": 0
+    },
+    "note": {
+      "notSuspended": 0,
+      "rowState": null,
+      "suspended": 0
+    }
+  },
+  "notetypeChanges": [
+    {
+      "cardOrds": [
+        0
+      ],
+      "from": "basic",
+      "newTemplates": [
+        0
+      ],
+      "reply": {
+        "error": {
+          "kind": "InvalidInput",
+          "message": "template mapping doesn't match the note types"
+        }
+      },
+      "to": "cloze"
+    },
+    {
+      "cardOrds": [
+        0
+      ],
+      "from": "basic",
+      "newTemplates": null,
+      "reply": {
+        "ok": null
+      },
+      "to": "cloze"
+    },
+    {
+      "cardOrds": [
+        0,
+        1,
+        2
+      ],
+      "from": "cloze",
+      "newTemplates": [
+        0
+      ],
+      "reply": {
+        "error": {
+          "kind": "InvalidInput",
+          "message": "template mapping doesn't match the note types"
+        }
+      },
+      "to": "basic"
+    },
+    {
+      "cardOrds": [
+        0
+      ],
+      "from": "cloze",
+      "newTemplates": null,
+      "reply": {
+        "ok": null
+      },
+      "to": "basic"
+    },
+    {
+      "cardOrds": [
+        0,
+        1
+      ],
+      "from": "cloze",
+      "newTemplates": null,
+      "reply": {
+        "ok": null
+      },
+      "to": "basicAndReversed"
+    },
+    {
+      "cardOrds": [
+        0,
+        1
+      ],
+      "from": "basic",
+      "newTemplates": [
+        0,
+        null
+      ],
+      "reply": {
+        "ok": null
+      },
+      "to": "basicAndReversed"
+    }
+  ],
+  "oddDeckSearch": {
+    "deck": "A_b*::\"C\"",
+    "search": "deck:A\\_b\\*::\\\"C\\\""
+  },
+  "setFilteredDeck": {
+    "error": {
+      "kind": "InvalidInput",
+      "message": "cards can't be moved into a filtered deck"
+    }
+  },
+  "suspendRows": [
+    {
+      "card": {
+        "notSuspended": 0,
+        "rowState": {
+          "flagged": "red"
+        },
+        "suspended": 1
+      },
+      "flagged": true,
+      "marked": false,
+      "note": {
+        "notSuspended": 0,
+        "rowState": "suspended",
+        "suspended": 1
+      },
+      "suspended": true
+    },
+    {
+      "card": {
+        "notSuspended": 1,
+        "rowState": {
+          "flagged": "red"
+        },
+        "suspended": 0
+      },
+      "flagged": true,
+      "marked": false,
+      "note": {
+        "notSuspended": 1,
+        "rowState": "default",
+        "suspended": 0
+      },
+      "suspended": false
+    },
+    {
+      "card": {
+        "notSuspended": 0,
+        "rowState": "marked",
+        "suspended": 1
+      },
+      "flagged": false,
+      "marked": true,
+      "note": {
+        "notSuspended": 0,
+        "rowState": "marked",
+        "suspended": 1
+      },
+      "suspended": true
+    },
+    {
+      "card": {
+        "notSuspended": 1,
+        "rowState": "marked",
+        "suspended": 0
+      },
+      "flagged": false,
+      "marked": true,
+      "note": {
+        "notSuspended": 1,
+        "rowState": "marked",
+        "suspended": 0
+      },
+      "suspended": false
+    }
+  ]
+}

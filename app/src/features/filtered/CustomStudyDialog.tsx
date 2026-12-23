@@ -19,7 +19,14 @@ import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import type { AppError, CramKind, CustomStudyDefaults, DeckId } from "../../ipc/bindings";
 import { defaultApi, type FilteredApi } from "./api";
-import { amountRange, buildsDeck, requestOf, type CustomForm, type StudyKind } from "./model";
+import {
+  amountRange,
+  buildsDeck,
+  isEmptyBuild,
+  requestOf,
+  type CustomForm,
+  type StudyKind,
+} from "./model";
 import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS } from "./strings";
@@ -103,7 +110,11 @@ function Body({ onOpenChange, deckId, api = defaultApi, onApplied }: CustomStudy
     try {
       const r = await api.schedulerCustomStudy(deckId, requestOf(form));
       if (r.status === "error") {
-        toast.show({ title: S.failed, description: errorSentence(r.error.kind), kind: "error" });
+        toast.show({
+          title: S.failed,
+          description: isEmptyBuild(r.error) ? S.emptyResult : errorSentence(r.error.kind),
+          kind: "error",
+        });
         return;
       }
       onOpenChange(false);

@@ -20,6 +20,7 @@ import {
 import { toastOp } from "../../ipc/undo-offer";
 import type { Result } from "../maintenance/api";
 import { ACTIONS } from "./actions-strings";
+import type { Stale } from "./pages";
 
 export type BulkApi = Pick<
   typeof commands,
@@ -85,12 +86,13 @@ export function tagList(text: string): string {
 }
 
 type OpResult = Promise<
-  { status: "ok"; data: OpOutput<unknown> } | { status: "error"; error: AppError }
+  { status: "ok"; data: OpOutput<unknown> } | { status: "error"; error: AppError } | Stale
 >;
 
 /**
  * Runs one bulk op: busy flag, error state, undo toast (`toastOp`), then `onDone` so the
- * Browser can re-run its search. Returns true on success.
+ * Browser can re-run its search. Returns true on success. An op that finds its rows gone answers
+ * `stale` and changes nothing.
  */
 export function useBulkOp(api: BulkApi, onDone: () => void) {
   const [busy, setBusy] = useState(false);
@@ -106,6 +108,10 @@ export function useBulkOp(api: BulkApi, onDone: () => void) {
       r = { status: "error", error: { kind: "Internal", message: String(e) } };
     }
     setBusy(false);
+    if (r.status === "stale") {
+      toast.show({ title: ACTIONS.stale, kind: "error" });
+      return false;
+    }
     if (r.status === "error") {
       setError(r.error);
       toast.show({ title: ACTIONS.failed, kind: "error" });

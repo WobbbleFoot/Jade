@@ -348,7 +348,7 @@ export function Browser({
     selectedCount,
     generation: t.generation,
     resolve: resolveSelection,
-    activeState: active.row?.state ?? null,
+    activeId: active.id,
     // The active card's cells failed to load: its state is unknown, so Toggle Suspend is off.
     activeUnknown: active.failed,
     onChanged: () => {

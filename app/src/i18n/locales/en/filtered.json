@@ -66,6 +66,7 @@
   "filtered.sheet.decrement": "Decrease",
   "filtered.sheet.description": "A filtered deck borrows the cards that match a search and gives them back to their decks when you empty or delete it.",
   "filtered.sheet.editTitle": "Edit Filtered Deck",
+  "filtered.sheet.emptyEdit": "No cards matched, so nothing was saved.",
   "filtered.sheet.errors.limit": "Enter a limit between 1 and 99,999.",
   "filtered.sheet.errors.limit2": "Enter a limit between 1 and 99,999.",
   "filtered.sheet.errors.name": "Enter a name for the deck.",

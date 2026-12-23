@@ -6,7 +6,7 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Alert } from "../../design/primitives/Dialog";
 import { MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
-import type { Flag, NoteId, Notetype, RowState } from "../../ipc/bindings";
+import type { Flag, NoteId, Notetype } from "../../ipc/bindings";
 import { isEditableTarget, modalOpen } from "../../platform/bus";
 import { ACTIONS } from "./actions-strings";
 import {
@@ -50,8 +50,8 @@ export interface BulkActionsProps {
    * moved since (the action must then do nothing).
    */
   resolve: (generation: number, want: "cards" | "notes") => Promise<Result<number[]> | Stale>;
-  /** State of the active row, for Toggle Suspend. */
-  activeState: RowState | null;
+  /** The active row's card or note (by `mode`): Toggle Suspend follows whether it is suspended. */
+  activeId: number | null;
   /**
    * The active row's state is unknown (its cells failed to load): Toggle Suspend is disabled and
    * its shortcut does nothing, rather than guessing a direction.
@@ -70,7 +70,7 @@ export function useBulkActions({
   selectedCount,
   generation,
   resolve,
-  activeState,
+  activeId,
   activeUnknown = false,
   onChanged,
   onSearch,
@@ -136,16 +136,32 @@ export function useBulkActions({
       flag === "none" ? ACTIONS.done.unflag : ACTIONS.done.flag,
     );
   };
+  /**
+   * The active row decides the direction, and core says whether it is suspended: the row's tint
+   * can't, since a flag or a mark hides it. A note is suspended when all its cards are. A row that
+   * another window deleted has no cards either way, so it is stale and nothing changes.
+   */
   const toggleSuspend = () => {
-    if (activeState === "suspended") {
-      void withIds("cards", (ids) => api.schedulerUnsuspend(ids), ACTIONS.done.unsuspend);
-    } else {
-      void withIds(
-        "cards",
-        (ids) => api.schedulerBuryOrSuspend(ids, "suspend"),
-        ACTIONS.done.suspend,
-      );
-    }
+    let suspended = false;
+    void withIds(
+      "cards",
+      async (ids) => {
+        if (activeId !== null) {
+          const key = mode === "cards" ? "cid" : "nid";
+          const row = `${key}:${String(activeId)}`;
+          const live = await api.searchCards(`${row} -is:suspended`, "none");
+          if (live.status === "error") return live;
+          if (live.data.length === 0) {
+            const held = await api.searchCards(`${row} is:suspended`, "none");
+            if (held.status === "error") return held;
+            if (held.data.length === 0) return { status: "stale" };
+            suspended = true;
+          }
+        }
+        return suspended ? api.schedulerUnsuspend(ids) : api.schedulerBuryOrSuspend(ids, "suspend");
+      },
+      (n) => (suspended ? ACTIONS.done.unsuspend(n) : ACTIONS.done.suspend(n)),
+    );
   };
   const toggleMark = () => {
     void withIds("notes", (ids) => api.browserToggleMark(ids), ACTIONS.done.mark);

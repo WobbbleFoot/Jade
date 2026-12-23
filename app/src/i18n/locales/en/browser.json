@@ -88,6 +88,7 @@
   "browser.actions.forgetDialog.title": "Reset to New",
   "browser.actions.menu": "Actions",
   "browser.actions.noSelection": "Select cards or notes first.",
+  "browser.actions.notetypeDialog.clozeAbove": "{n, plural, one{Cards for cloze numbers above # will be deleted.} other{Cards for cloze numbers above # will be deleted.}}",
   "browser.actions.notetypeDialog.confirm": "Change Note Type",
   "browser.actions.notetypeDialog.fieldLost": "Content of {names} will be lost.",
   "browser.actions.notetypeDialog.fields": "Fields",

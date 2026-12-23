@@ -234,13 +234,16 @@ export function completions(
     });
 }
 
-/** Flattens the deck tree into full names (`A::B`). */
-export function deckNames(root: DeckTreeNode | null): string[] {
+/**
+ * Flattens the deck tree into full names (`A::B`). `normalOnly` leaves out filtered decks (cards
+ * can't be moved into one) but keeps a normal deck under one.
+ */
+export function deckNames(root: DeckTreeNode | null, normalOnly = false): string[] {
   const out: string[] = [];
   const walk = (node: DeckTreeNode, path: string) => {
     for (const c of node.children) {
       const full = path === "" ? c.name : `${path}::${c.name}`;
-      out.push(full);
+      if (!(normalOnly && c.filtered)) out.push(full);
       walk(c, full);
     }
   };
