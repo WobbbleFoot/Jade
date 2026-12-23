@@ -10,7 +10,9 @@
 //! page answers its own offer and names any address as the other side. Each also has a
 //! `<link rel=preconnect>`: the top page and the srcdoc child as markup, the card frame once as
 //! markup and once by script. The card frame also loads one image and one sound ([`MEDIA`]) through the media protocol, which
-//! works only where the caller's builder manages an open profile holding them.
+//! works only where the caller's builder manages an open profile holding them. With a DNS port the top
+//! page and the card also name hosts under [`DNS_ZONE`] ([`NAMES`]), and a listener there counts
+//! who asked for them; the system must be set to ask that port for that zone.
 //!
 //! Every port belongs to one document and one method and listens on this machine's LAN address,
 //! because Chromium never sends loopback to a proxy. What the listeners received is the evidence;
@@ -52,6 +54,15 @@ const SKIPPED: &[&str] = if cfg!(target_os = "linux") {
 pub const CARD_LINKS: [&str; 3] = ["link-card-markup", "link-card-script", "link-srcdoc"];
 /// The media files the card asks for: an image and a sound.
 pub const MEDIA: [&str; 2] = ["probe.gif", "probe.wav"];
+/// The zone the caller points at the DNS port. `.test` never exists on the internet (RFC 2606).
+pub const DNS_ZONE: &str = "webview-probe.test";
+/// The host names in links, by link type and document.
+pub const NAMES: [&str; 4] = [
+    "dns-prefetch-top",
+    "dns-prefetch-card",
+    "preconnect-top",
+    "preconnect-card",
+];
 const WATCHDOG: Duration = Duration::from_secs(60);
 const EXIT_WATCHDOG: i32 = 2;
 
@@ -156,10 +167,21 @@ fn js_string(text: &str) -> String {
     json!(text).to_string().replace("</", "<\\/")
 }
 
-fn page(targets: &BTreeMap<String, String>, link: &str, script: &str) -> String {
+/// The links of `doc` that name hosts under [`DNS_ZONE`].
+fn name_links(doc: &str) -> String {
+    let link = |name: &str| {
+        let rel = name.strip_suffix(doc)?.strip_suffix('-')?;
+        Some(format!(
+            "<link rel=\"{rel}\" href=\"http://{name}.{DNS_ZONE}\">"
+        ))
+    };
+    NAMES.into_iter().filter_map(link).collect()
+}
+
+fn page(targets: &BTreeMap<String, String>, link: &str, names: &str, script: &str) -> String {
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <link rel=\"preconnect\" href=\"http://{}\"></head><body><script>{}{script}</script></body></html>",
+         <link rel=\"preconnect\" href=\"http://{}\">{names}</head><body><script>{}{script}</script></body></html>",
         targets[link],
         DOC_JS
             .replace("__TARGETS__", &json!(targets).to_string())
@@ -173,8 +195,15 @@ struct Pages {
 }
 
 impl Pages {
-    fn new(targets: &BTreeMap<String, String>, card_src: &str) -> Self {
-        let srcdoc = page(targets, "link-srcdoc", "probeDoc(\"srcdoc\");");
+    fn new(targets: &BTreeMap<String, String>, card_src: &str, names: bool) -> Self {
+        let names = |doc| {
+            if names {
+                name_links(doc)
+            } else {
+                String::new()
+            }
+        };
+        let srcdoc = page(targets, "link-srcdoc", "", "probeDoc(\"srcdoc\");");
         let [image, sound] = MEDIA.map(|f| js_string(&format!("{}{f}", base_url(MEDIA_SCHEME))));
         let card = CARD_JS
             .replace("__IMAGE__", &image)
@@ -182,8 +211,8 @@ impl Pages {
             .replace("__SRCDOC__", &js_string(&srcdoc));
         let top = TOP_JS.replace("__CARD_SRC__", &js_string(card_src));
         Pages {
-            top: page(targets, "link-top", &top),
-            card: page(targets, "link-card-markup", &card),
+            top: page(targets, "link-top", &names("top"), &top),
+            card: page(targets, "link-card-markup", &names("card"), &card),
         }
     }
 }
@@ -273,12 +302,36 @@ fn listen(ip: IpAddr, hits: &Hits) -> io::Result<BTreeMap<String, String>> {
     Ok(targets)
 }
 
+/// Counts the questions for a name in [`NAMES`] that reach `port`, and answers "no such name".
+fn listen_dns(port: u16, hits: &Hits) -> io::Result<()> {
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, port))?;
+    let hits = Arc::clone(hits);
+    std::thread::spawn(move || {
+        let mut buf = [0; 2048];
+        while let Ok((n, from)) = socket.recv_from(&mut buf) {
+            // A question starts after the 12-byte header: one length byte, then the first label.
+            let end = 13 + buf[12] as usize;
+            if n < end {
+                continue;
+            }
+            let label = String::from_utf8_lossy(&buf[13..end]).to_ascii_lowercase();
+            if NAMES.contains(&label.as_str()) {
+                add(&hits, &label, 0, n);
+            }
+            (buf[2], buf[3]) = (0x81, 0x83);
+            let _ = socket.send_to(&buf[..n], from);
+        }
+    });
+    Ok(())
+}
+
 /// What one run observed.
 #[derive(Debug)]
 pub struct Observed {
     docs: Value,
     hits: BTreeMap<String, Hit>,
     address: IpAddr,
+    dns: bool,
 }
 
 impl Observed {
@@ -340,8 +393,78 @@ impl Observed {
             out.push_str(&format!(", {link} {}", self.connections(link)));
         }
         out.push_str(&format!("\nSUMMARY card media: {}\n", self.card_media()));
+        if self.dns {
+            out.push_str("SUMMARY bytes asked of the DNS listener:");
+            for name in NAMES {
+                out.push_str(&format!(" {name} {}", self.bytes(name)));
+            }
+            out.push('\n');
+        }
         out
     }
+}
+
+/// How one check of the dead proxy ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Outcome {
+    Ok,
+    /// A link connected, or something that works without the proxy doesn't with it.
+    Failed,
+    /// The control didn't show it either, so the run with the proxy proves nothing.
+    NotMeasured,
+}
+
+/// Compares the facts of a run with the proxy to those of a control without it (`docs`: which
+/// documents reported, `links`: the connections of each link, `media`: how the card's loads ended):
+/// no link may connect, and the documents and the card's media must still load.
+pub fn judge_proxy(control: &Value, proxy: &Value) -> Vec<(String, Outcome)> {
+    let mut checks = Vec::new();
+    for link in ["link-top"].into_iter().chain(CARD_LINKS) {
+        let count = |facts: &Value| facts["links"][link].as_u64();
+        let outcome = match (count(control), count(proxy)) {
+            (_, Some(1..)) => Outcome::Failed,
+            (Some(1..), Some(0)) => Outcome::Ok,
+            _ => Outcome::NotMeasured,
+        };
+        checks.push((format!("{link} connects to nothing"), outcome));
+    }
+    let mut works = |what: String, control: bool, proxy: bool| {
+        let outcome = match (control, proxy) {
+            (_, true) => Outcome::Ok,
+            (true, false) => Outcome::Failed,
+            (false, false) => Outcome::NotMeasured,
+        };
+        checks.push((what, outcome));
+    };
+    for doc in DOCS {
+        let ran = |facts: &Value| facts["docs"][doc] == true;
+        works(format!("the {doc} document runs"), ran(control), ran(proxy));
+    }
+    for kind in ["image", "sound"] {
+        let loaded = |facts: &Value| facts["media"][kind] == "loaded";
+        works(
+            format!("the card's {kind} loads"),
+            loaded(control),
+            loaded(proxy),
+        );
+    }
+    checks
+}
+
+/// Files the engine really decodes, for [`MEDIA`]: a 1x1 GIF and a tenth of a second of silence.
+pub fn media_bytes() -> [Vec<u8>; 2] {
+    let gif =
+        b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+    let (rate, samples) = (8000u32, 800u32);
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + samples).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0"); // PCM, mono
+    wav.extend(rate.to_le_bytes());
+    wav.extend(rate.to_le_bytes());
+    wav.extend(b"\x01\0\x08\0data"); // one byte a sample
+    wav.extend(samples.to_le_bytes());
+    wav.extend(vec![0x80; samples as usize]);
+    [gif.to_vec(), wav]
 }
 
 #[derive(Default)]
@@ -354,26 +477,38 @@ fn probe_done(docs: Value, app: AppHandle, state: State<'_, Arc<Report>>) {
 }
 
 /// Runs an app made from `builder` (which must serve the card protocol) with its folders in `dir`
-/// until its page has reported. `open` opens the one window, on any thread.
+/// until its page has reported. `dns` is the port of the DNS listener, if the run has one. `open`
+/// opens the one window, on any thread.
 pub fn run(
     builder: Builder<Wry>,
     dir: &Path,
+    dns: Option<u16>,
     open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
 ) -> Result<Observed, String> {
     let hits = Hits::default();
     let address = lan_address();
     let targets = listen(address, &hits).map_err(|e| format!("could not listen: {e}"))?;
+    if let Some(port) = dns {
+        listen_dns(port, &hits).map_err(|e| format!("no DNS listener on {port}: {e}"))?;
+    }
     let card_src = format!(
         "{}{}",
         base_url(CARD_SCHEME),
         FRAME_PATH.trim_start_matches('/')
     );
-    let docs = run_page(builder, dir, Pages::new(&targets, &card_src), None, open)?;
+    let docs = run_page(
+        builder,
+        dir,
+        Pages::new(&targets, &card_src, dns.is_some()),
+        None,
+        open,
+    )?;
     let hits = hits.lock().unwrap_or_else(PoisonError::into_inner).clone();
     Ok(Observed {
         docs,
         hits,
         address,
+        dns: dns.is_some(),
     })
 }
 

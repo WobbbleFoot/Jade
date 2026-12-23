@@ -56,6 +56,9 @@ dirs = "7"
 # native store; Linux uses the Secret Service over D-Bus (pure-Rust crypto, no OpenSSL). Where
 # there is no keychain (headless Linux, CI) `sync_auth` falls back to the owner-only file store.
 [target.'cfg(target_os = "macos")'.dependencies]
+# `proxy_url` on macOS (MAC-PROXY, shell/webrtc.rs): a feature of the same tauri, no new crate. Its
+# calls exist from macOS 14, see `bundle.macOS.minimumSystemVersion` in tauri.macos.conf.json.
+tauri = { version = "=2.12.7", features = ["macos-proxy"] }
 keyring = { version = "=3.6.3", default-features = false, features = ["apple-native"] }
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "=3.6.3", default-features = false, features = ["windows-native"] }

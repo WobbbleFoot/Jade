@@ -22,18 +22,22 @@
 //!   host, and put data in its name. Loopback goes to the proxy too, except `localhost` in dev
 //!   builds (the Vite server). Our custom schemes never use the network. Nothing else in the
 //!   app's pages needs it: their CSP allows no other host.
-//! - WKWebView (macOS): nothing yet. WebRTC is on, and nothing here stops preconnect links
-//!   either (SEC-CARD-NET-b; preconnect is an accepted residual for v1).
+//! - WKWebView (macOS): [`dead_proxy`] on every window, through Tauri's `proxy_url` and its Cargo
+//!   feature `macos-proxy` (without the feature the URL is ignored in silence). Not in dev builds,
+//!   whose page comes from the Vite server over http. It needs macOS 14
+//!   (`bundle.macOS.minimumSystemVersion`). The WebRTC constructor stays; what its traffic does
+//!   with the proxy on is recorded, not promised (`examples/webrtc_probe.rs --dead-proxy`).
 
-use tauri::Runtime;
 use tauri::plugin::{Builder, TauriPlugin};
+use tauri::utils::config::Config;
+use tauri::{Runtime, Url};
 
 /// The WebView2 browser arguments of every Jade window. A custom value replaces wry's defaults
 /// (`wry-0.57.3/src/webview2/mod.rs:334-361`), so they are repeated first: wry's
 /// `--disable-features` list and `--autoplay-policy=no-user-gesture-required`, which wry adds
 /// because `autoplay` defaults to true (`src/lib.rs:881`); without it a card's sound can't play
-/// until the user clicks inside the card. wry's proxy flag needs `proxy_url`, which Jade doesn't
-/// set. Every window must use the same string:
+/// until the user clicks inside the card. wry adds a proxy flag of its own for `proxy_url`, but not
+/// next to custom arguments, so the proxy is named here and [`dead_proxy`] is for macOS only. Every window must use the same string:
 /// WebView2 refuses webviews with different arguments on one data directory (Tauri
 /// `additionalBrowserArgs` docs). `tauri.windows.conf.json` (main) and `windows::chrome` (every
 /// other window) use it; tests pin both, and the Playwright fixture
@@ -46,15 +50,38 @@ pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,
 --autoplay-policy=no-user-gesture-required \
 --webrtc-ip-handling-policy=disable_non_proxied_udp --proxy-server=http://127.0.0.1:9";
 
-/// WebKitGTK's proxy for every web request: nothing answers there (the discard port), as in
-/// [`WEBVIEW2_BROWSER_ARGS`].
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+/// The proxy for every web request in WebKitGTK and WKWebView: nothing answers there (the discard
+/// port), as in [`WEBVIEW2_BROWSER_ARGS`].
 const DEAD_PROXY: &str = "http://127.0.0.1:9";
 
 /// The hosts WebKitGTK may reach without the proxy: the Vite server, in dev builds only.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn direct_hosts(is_dev: bool) -> &'static [&'static str] {
     if is_dev { &["localhost"] } else { &[] }
+}
+
+/// The `proxy_url` of every window of this build: set on macOS, whose engine has no other switch
+/// Jade can reach without unsafe code. The other systems set theirs elsewhere (module docs).
+pub fn dead_proxy() -> Option<Url> {
+    proxy_for(cfg!(target_os = "macos"), tauri::is_dev())
+}
+
+/// [`dead_proxy`] for any system and build. A dev build's page is on the http dev server, so it
+/// gets none.
+pub fn proxy_for(macos: bool, is_dev: bool) -> Option<Url> {
+    // A constant that parses (tested). Going on without the proxy would hide the mistake.
+    #[allow(clippy::expect_used)]
+    (macos && !is_dev).then(|| Url::parse(DEAD_PROXY).expect("DEAD_PROXY is a URL"))
+}
+
+/// Gives the windows Tauri itself builds from the config (main) the proxy `windows::chrome` gives
+/// all others. Not in `tauri.macos.conf.json`: dev builds read that file too.
+pub fn proxy_config_windows(config: &mut Config, proxy: Option<&Url>) {
+    if let Some(proxy) = proxy {
+        for window in &mut config.app.windows {
+            window.proxy_url = Some(proxy.clone());
+        }
+    }
 }
 
 const PLUGIN_NAME: &str = "jade-webrtc-off";
@@ -106,7 +133,7 @@ fn disable<R: Runtime>(webview: &tauri::Webview<R>) {
     }
 }
 
-/// Windows uses [`WEBVIEW2_BROWSER_ARGS`] at creation; macOS follows in SEC-CARD-NET-b.
+/// Windows uses [`WEBVIEW2_BROWSER_ARGS`] at creation, macOS [`dead_proxy`].
 #[cfg(not(target_os = "linux"))]
 fn disable<R: Runtime>(_webview: &tauri::Webview<R>) {}
 
@@ -137,6 +164,33 @@ mod tests {
         let dev = tauri::Url::parse(conf["build"]["devUrl"].as_str().unwrap()).unwrap();
         assert_eq!(direct_hosts(true), [dev.host_str().unwrap()]);
         assert!(WEBVIEW2_BROWSER_ARGS.ends_with(DEAD_PROXY));
+    }
+
+    /// macOS builds with the page inside them send every window's traffic to the dead proxy; a dev
+    /// build can't, and the other systems have their own switch.
+    #[test]
+    fn only_macos_builds_with_their_own_page_get_the_proxy_url() {
+        // `Url` drops nothing: wry needs the host and the port.
+        let proxy = proxy_for(true, false).unwrap();
+        assert_eq!(proxy.scheme(), "http");
+        assert_eq!(proxy.host_str(), Some("127.0.0.1"));
+        assert_eq!(proxy.port(), Some(9));
+        assert_eq!(proxy_for(true, true), None);
+        assert_eq!(proxy_for(false, false), None);
+        assert_eq!(dead_proxy(), None, "tests are dev builds");
+    }
+
+    #[test]
+    fn every_window_in_the_config_gets_the_proxy() {
+        let mut context = crate::app_context::<tauri::test::MockRuntime>();
+        let config = context.config_mut();
+        config.app.windows.push(Default::default());
+        assert!(config.app.windows.len() > 1);
+        proxy_config_windows(config, None);
+        assert!(config.app.windows.iter().all(|w| w.proxy_url.is_none()));
+        let proxy = proxy_for(true, false);
+        proxy_config_windows(config, proxy.as_ref());
+        assert!(config.app.windows.iter().all(|w| w.proxy_url == proxy));
     }
 
     /// The Playwright WebRTC probe launches Chromium with exactly the shipped arguments.
@@ -184,5 +238,23 @@ mod tests {
             .and_then(|s| s.split("\n}\n").next())
             .unwrap();
         assert!(shell.contains("shell::webrtc::plugin()"), "{shell}");
+        // macOS: both ways a window is built, and the feature without which the URL does nothing.
+        assert!(windows.contains("match super::webrtc::dead_proxy()"));
+        let context = lib.split("\nfn app_context").nth(1).unwrap();
+        let context = context.split("\n}\n").next().unwrap();
+        assert!(
+            context.contains("proxy_config_windows(") && context.contains("dead_proxy()"),
+            "{context}"
+        );
+        let manifest = include_str!("../../Cargo.toml");
+        let macos = manifest
+            .split("[target.'cfg(target_os = \"macos\")'.dependencies]")
+            .nth(1)
+            .and_then(|s| s.split("\n[").next())
+            .unwrap();
+        assert!(
+            macos.contains("tauri = ") && macos.contains("\"macos-proxy\""),
+            "{macos}"
+        );
     }
 }
