@@ -6,6 +6,8 @@ import { startTransition, useLayoutEffect, useRef, useSyncExternalStore } from "
 import { flushSync } from "react-dom";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
+import { changes } from "../../ipc/mock/base";
+import type { ReviewerActionsApi } from "./actions";
 import {
   ANSWER_MARK,
   ANSWER_TO_NEXT_MEASURE,
@@ -27,12 +29,13 @@ async function mount(
   count = 3,
   kinds?: Parameters<typeof fakeApi>[1],
   options?: Parameters<typeof renderThemed>[1],
+  props?: Partial<Parameters<typeof Reviewer>[0]>,
 ) {
   const f = fakeApi(count, kinds);
   const session = new StudySession(f.api);
   const onExit = vi.fn();
   const utils = renderThemed(
-    <Reviewer session={session} deckName="Spanish::Verbs" onExit={onExit} />,
+    <Reviewer session={session} deckName="Spanish::Verbs" onExit={onExit} {...props} />,
     options,
   );
   await act(() => session.start());
@@ -916,5 +919,108 @@ describe("reviewer accessibility (P15.04g)", () => {
     const counts = within(screen.getByRole("group", { name: "Cards left" }));
     for (const name of ["1 new, current card", "0 learning", "2 to review"])
       expect(counts.getByRole("img", { name })).toHaveAttribute("tabindex", "0");
+  });
+});
+
+// Once the undo chip has gone, only the session bar's cap says what the last answer was, by colour.
+// The chip's slot then names it in words until the next answer (WCAG 1.4.1).
+describe("the last answer's name in the undo chip's slot (PROGRESS-LAST-RATING-TEXT)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // Testing Library drains on the fake clock only when it sees Jest's timers (FLAKE-UNDER-LOAD).
+    vi.stubGlobal("jest", { advanceTimersByTime: (ms: number) => vi.advanceTimersByTime(ms) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const wait = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const answer = async (session: StudySession, rating: "again" | "good") => {
+    act(() => {
+      session.reveal();
+      session.answer(rating);
+    });
+    await wait(0);
+  };
+  const chip = () => document.querySelector<HTMLElement>("[data-undo-chip]");
+  const name = () => document.querySelector<HTMLElement>("[data-last-rating]");
+  /** The name on screen: null when there is none, or it is faded out. */
+  const shownName = () => {
+    const el = name();
+    return el && !el.classList.contains("opacity-0") ? el.textContent : null;
+  };
+  const cap = () => document.querySelector("[data-session-cap]");
+
+  it("shows nothing while the chip is live, and the answer's name once it has gone", async () => {
+    const t = await mount();
+    await answer(t.session, "good");
+    await wait(4999);
+    expect(chip()).not.toHaveAttribute("inert");
+    expect(shownName()).toBeNull();
+    await wait(1);
+    expect(shownName()).toBe("Good");
+    // The chip itself is as before: hidden, inert and unclickable, and the name is not inside it.
+    expect(chip()).toHaveAttribute("inert");
+    expect(chip()).toHaveAttribute("aria-hidden", "true");
+    expect(chip()).toHaveClass("opacity-0", "pointer-events-none");
+    expect(chip()?.contains(name())).toBe(false);
+  });
+
+  it("gives way to the next answer's chip, then names that answer", async () => {
+    const t = await mount();
+    await answer(t.session, "good");
+    await wait(5000);
+    expect(shownName()).toBe("Good");
+    await answer(t.session, "again");
+    expect(shownName()).toBeNull();
+    await wait(5000);
+    expect(shownName()).toBe("Again");
+    expect(cap()).toHaveClass("bg-again");
+  });
+
+  it("is not there before any answer, nor after an undo, like the session bar's cap", async () => {
+    const undo: Partial<ReviewerActionsApi> = {
+      collectionUndo: () =>
+        Promise.resolve({
+          status: "ok",
+          data: { output: null, op: "answerCard", changes: changes("cards") },
+        }),
+    };
+    const t = await mount(3, undefined, undefined, { actionsApi: undo as ReviewerActionsApi });
+    await wait(5000);
+    expect(name()).toBeNull();
+    expect(cap()).toBeNull();
+    await answer(t.session, "good");
+    await wait(5000);
+    expect(shownName()).toBe("Good");
+    expect(cap()).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: "z", code: "KeyZ" });
+    await wait(0);
+    await wait(0);
+    expect(name()).toBeNull();
+    expect(cap()).toBeNull();
+  });
+
+  it("is hidden from screen readers, which the status region already told", async () => {
+    const t = await mount();
+    await answer(t.session, "good");
+    expect(screen.getByRole("status")).toHaveTextContent("Good. Next card");
+    await wait(5000);
+    expect(name()).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("is out of the flow at the slot's inline start and only fades, as the chip does", async () => {
+    const t = await mount();
+    await answer(t.session, "good");
+    // There before it shows, so it can fade in.
+    expect(name()).toHaveTextContent("Good");
+    expect(name()).toHaveClass("absolute", "inset-y-0", "start-0", "pointer-events-none");
+    expect(name()).toHaveClass("transition-opacity", "duration-(--motion-dur-micro)", "ease-fade");
+    expect(name()?.parentElement).toBe(chip()?.parentElement);
+    expect(name()?.parentElement).toHaveClass("relative");
   });
 });
