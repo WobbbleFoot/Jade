@@ -165,7 +165,7 @@ async fn add_file(state: &AppState, path: PathBuf) -> Result<String, AppError> {
             read_file(&path)
         })
         .await?;
-    with_col(state, move |col| col.add_media_file(&name, &data)).await
+    with_col(state, move |col| col.add_user_media_file(&name, &data)).await
 }
 
 #[cfg(test)]
@@ -233,6 +233,18 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+    }
+
+    /// A dropped sound's tag reads back as its name, as for a picked file (MEDIA-NAMES).
+    #[test]
+    fn a_dropped_sound_gets_a_name_its_tag_can_carry() {
+        let (home, desk) = (TempDir::new("drop-home5"), TempDir::new("drop-desk5"));
+        let state = profile(&home);
+        let dropped = DroppedFiles::default();
+        let paths = [file(&desk, "song[1].mp3", b"song")];
+        let id = dropped.offer("add", &paths, 0, 0).unwrap().drop_id;
+        let stored = add(&state, &dropped, "add", id, &[0]).unwrap();
+        assert_eq!(stored, [Some("song1.mp3".to_owned())]);
     }
 
     /// A file over the limit is refused by its size, and the files after it are still added.
