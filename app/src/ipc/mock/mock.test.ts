@@ -28,6 +28,32 @@ describe("mock backend", () => {
     expect(tree.data.reviewCount + tree.data.newCount).toBeGreaterThan(0);
   });
 
+  it("fills the type-in placeholder like core's render_typed_answer", async () => {
+    installMockIpc();
+    const box = (html: string) =>
+      `<hr id=answer>\n<div style="font-family: 'Arial'; font-size: 20px"><code id=typeans>${html}</code></div>`;
+    const answer =
+      'F<hr id=answer><code id="typeans" data-expected="a &lt; b" data-nc data-font="Arial" data-size="20"></code>';
+    expect(await commands.renderTypedAnswer(answer, "a < b")).toEqual({
+      status: "ok",
+      data: {
+        html: `F${box("<span class=typeGood>a &lt; b</span>")}`,
+        tokens: [{ good: "a < b" }],
+      },
+    });
+    expect(await commands.renderTypedAnswer(answer, "<i>")).toEqual({
+      status: "ok",
+      data: {
+        html: `F${box("<span class=typeBad>&lt;i&gt;</span><br><span id=typearrow>&darr;</span><br><span class=typeMissed>a &lt; b</span>")}`,
+        tokens: [{ bad: "<i>" }, { missed: "a < b" }],
+      },
+    });
+    expect(await commands.renderTypedAnswer("F<hr id=answer>B", "x")).toEqual({
+      status: "ok",
+      data: { html: "F<hr id=answer>B", tokens: [] },
+    });
+  });
+
   it("supports the empty dataset", async () => {
     installMockIpc("?dataset=empty");
     const tree = await commands.studyDeckTree();

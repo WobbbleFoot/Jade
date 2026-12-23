@@ -15,7 +15,8 @@ export const ipcStudyApi: StudyApi = {
       typeof output === "object" && output !== null && "leeched" in output
         ? output.leeched === true
         : false;
-    return { leeched };
+    return { leeched, undoStep: out.undoStep };
   },
+  typedAnswer: (answerHtml, typed) => call("renderTypedAnswer", answerHtml, typed),
   customScript: () => call("schedulerCustomScriptGet"),
 };

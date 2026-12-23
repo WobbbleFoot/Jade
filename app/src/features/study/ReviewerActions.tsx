@@ -53,7 +53,10 @@ const CARD_ACTIONS: readonly MenuAction[] = [
   ...(Object.keys(FLAG_ACTIONS) as MenuAction[]),
 ];
 
-/** Registers the reviewer's bus handlers; returns a key → action dispatcher for frame keys. */
+/**
+ * Registers the reviewer's bus handlers; returns a key → action dispatcher for frame keys (`run`),
+ * the undo chip's action and the record dialog.
+ */
 export function useReviewerActions(o: ReviewerActionOptions) {
   const bus = useCommandBus();
   const busy = useRef(false);
@@ -113,6 +116,16 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       busy.current = false;
     }
   };
+
+  /** The undo chip: undoes the answer it names, or nothing when something newer was done (T3). */
+  const undoAnswer = () =>
+    o.session.whileReverting(async () => {
+      // The answer may still be on its way to the backend, which numbers it.
+      await o.session.idle();
+      const step = o.session.lastAnswerStep();
+      if (step === null) fail(STUDY_STRINGS.actions.nothingToUndo);
+      else await undo("undo", step);
+    });
 
   const cardAction = async (action: MenuAction) => {
     const card = current();
@@ -179,7 +192,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       : reviewerActionForKey(key, platform, aliasesOnly);
     return action ? bus.dispatch(action, "keyboard") : false;
   };
-  return Object.assign(run, { voiceDialog: voice.dialog });
+  return { run, voiceDialog: voice.dialog, undoAnswer };
 }
 
 // ───────────────────────────────── ••• menu ─────────────────────────────────

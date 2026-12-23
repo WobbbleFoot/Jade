@@ -206,6 +206,23 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Unit-proving "nothing awaits X": give the fake `finished`/`ready` getters that count reads.
 - Bash guard refused `python3 - <<EOF` and chained commands again: use Edit.
 
+## STUDY-WIRE A2 (type in the answer)
+- `session.type(text)` keeps the box's text outside the snapshot (typing redraws nothing); `reveal()` is synchronous unless the question has a box and the answer has a `data-expected` place. `snapshot.typedAnswer` = `{html, tokens, typed}`; the card object never changes, `CardFrame` takes `answerHtml` beside it.
+- The frame never focuses the box by itself: host `focusTypeBox()` focuses the iframe, then sends `focus`. A frame redraw of the same question carries `keepTyped`; otherwise the box empties and the frame posts `typeAnswer ""`.
+- Focus waits for an open layer (`OPEN_LAYER`, `:not([data-closed])`): the palette that ran Study Now still holds the focus when the first card is drawn.
+- The comparison has 2 s (`COMPARE_LIMIT_MS`), then the reveal goes on without it.
+- Known gap (after v1): text a card's script writes into the box without an `input` event is not seen (Anki reads the value at reveal).
+- Mock: `?typeAnswer=1` (deck "Typing"), `mockTypedAnswer` in `ipc/mock/scenarios/study.ts`. `Reviewer.typed.test.tsx` has a `wire()` helper that plays the frame (records messages, acks renders).
+- `.sr-only` is `position: absolute`: inside a scroller it needs a positioned parent there, or it stretches the page (`study/status-region.spec.ts`).
+- `card-frames.spec.ts` in WebKit loses a probe line under load on main too (4 of 6 runs, 2026-12-22).
+- Playwright's `evaluate` is a user gesture in WebKit, and `postMessage` passes it on: never prove focus or autoplay in WebKit by driving it from `evaluate`. Use the app's own flow.
+- After navigation the focus is on the screen's `h1[tabindex=-1]`, not on body.
+- T1: anything from the card that reveals or moves focus must come on the private key port (`postKey`, trusted events only). Window messages are forgeable: data only. Tests: `connectKeyPort(el).submit(text)`.
+- The undo chip uses `session.lastAnswerStep()` as `onlyStep`; the fixture's n-th answer has step 100 + n.
+- Anything in the frame between a real event and `postKey` is read through `card-frame/native.ts`; card scripts can replace every built-in. Test attacks with real keys (`page.keyboard`), `trace: "off"` (the recorder runs inside the frame).
+- A card can move focus to the app with `parent.focus()` or a forged second `ready`; on type-in cards `useCardKeepsKeys` sends the keys back.
+- jsdom ignores `iframe.blur()`.
+
 ## TEST-FLAKES
 
 - `type-ahead.ts` is a document-level key recorder: whoever closes the palette must disarm it (AppFrame's layout effect does). A swallowed Escape in one test can come from the test before.

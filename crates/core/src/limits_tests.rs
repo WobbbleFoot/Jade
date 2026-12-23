@@ -820,10 +820,13 @@ fn a_repeated_typed_answer_shows_the_template_error() {
     let mut col = col();
     let note = add_note(&mut col, DeckId::DEFAULT, &"x".repeat(MIB), &[]);
     let repeats = MAX_RENDERED_BYTES / MIB + 2;
-    store_basic(&mut col, "{{Front}}", &"{{type:Front}}".repeat(repeats));
+    // The question's type field decides what is typed (ANALYSIS §12), so it needs one as well.
+    let back = "{{type:Front}}".repeat(repeats);
+    store_basic(&mut col, "{{Front}}{{type:Front}}", &back);
     let card = col.get_cards_of_note(note).unwrap()[0].id;
     let card = col.render_card(card, RenderOptions::default()).unwrap();
-    assert_eq!(card.question_html.len(), MIB);
+    assert!(card.question_html.starts_with(&"x".repeat(MIB)));
+    assert!(card.question_html.len() < 2 * MIB, "the box has no answer");
     assert!(
         card.answer_html.contains(TOO_LARGE),
         "{} bytes",

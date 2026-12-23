@@ -146,6 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           # Without Rust changes G0 runs only the rename check here, which needs no Rust.
           tauri-deps: ${{ needs.plan.outputs.rust }}
@@ -169,6 +170,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           tauri-deps: "true"
           rust: "true"
@@ -268,6 +270,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           node: "true"
       - name: G0 app half, G1 Vitest, G7
@@ -291,6 +294,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           node: "true"
           playwright: "true"
@@ -349,6 +353,7 @@ jobs:
         with:
           fetch-depth: 0 # the shadow report diffs against an earlier map's commit
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           node: "true"
       - uses: actions/download-artifact@v8
@@ -423,6 +428,7 @@ jobs:
         with:
           fetch-depth: 0 # gitleaks scans the whole history
       - uses: ./.github/actions/linux-setup
+        timeout-minutes: 12 # it once hung for 30 minutes before any test ran
         with:
           rust: "true"
           cargo-tools: cargo-deny
