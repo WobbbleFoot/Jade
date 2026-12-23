@@ -1,9 +1,10 @@
 //! Automatic backups as `.colpkg` with Anki's thinning policy (ADR-0008, ANALYSIS §21).
 //!
 //! Files are named `backup-YYYY-MM-DD-HH.MM.SS.colpkg` (Anki's pattern; the stamp is UTC here,
-//! so listing needs no time zone). A backup is made when forced, or when at least
-//! [`MINIMUM_BACKUP_INTERVAL_SECS`] have passed since the newest one *and* the collection
-//! changed after it. Old backups are then thinned to [`BackupLimits`]. Restoring a backup is
+//! so listing needs no time zone). A backup is made when forced, or when at least the saved
+//! minimum interval has passed since the newest one *and* the collection changed after it. Old
+//! backups are then thinned to the saved counts ([`BackupLimits`], Settings › Backups; Anki reads
+//! the same `backups` config key, rslib/src/collection/backup.rs:36). Restoring a backup is
 //! [`crate::import_export::import_colpkg`].
 //!
 //! [`Collection::maybe_backup`] is synchronous. The periodic backup uses
@@ -17,6 +18,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
+pub use crate::config::BackupLimits;
 use crate::error::Result;
 #[cfg(test)]
 use crate::progress::JobContext;
@@ -34,8 +36,9 @@ mod restore_tests;
 #[cfg(test)]
 mod tests;
 
-/// Anki's minimum time between periodic backups (30 minutes).
-pub const MINIMUM_BACKUP_INTERVAL_SECS: i64 = 30 * 60;
+/// The default minimum time between periodic backups (30 minutes, as Anki's).
+#[cfg(test)]
+const MINIMUM_BACKUP_INTERVAL_SECS: i64 = 30 * 60;
 
 const DAY: i64 = 86_400;
 
@@ -48,29 +51,13 @@ pub struct BackupInfo {
     pub size_bytes: u64,
 }
 
-/// How many backups survive thinning (Anki's defaults: 12 daily, 10 weekly, 9 monthly).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BackupLimits {
-    pub daily: u32,
-    pub weekly: u32,
-    pub monthly: u32,
-}
-
-impl Default for BackupLimits {
-    fn default() -> Self {
-        Self {
-            daily: 12,
-            weekly: 10,
-            monthly: 9,
-        }
-    }
-}
-
 impl Collection {
     /// Creates a backup in `backup_folder` if forced or ≥ the minimum interval has passed since
-    /// the last one and the collection changed; then thins old backups. Returns the new file.
+    /// the last one and the collection changed; then thins old backups, both by the saved
+    /// settings. Returns the new file.
     pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>> {
-        self.maybe_backup_with(backup_folder, force, BackupLimits::default())
+        let limits = self.backup_limits()?;
+        self.maybe_backup_with(backup_folder, force, limits)
     }
 
     /// [`Collection::maybe_backup`] with custom limits. Media is not included (ADR-0008).
@@ -169,16 +156,16 @@ pub(crate) fn parse_backup_name(name: &str) -> Option<TimestampSecs> {
     ))
 }
 
-/// Anki's thinning: every backup from today is kept; then, going back in time, the newest
-/// backup of each earlier day (up to `daily`), then of each week (up to `weekly`), then of each
-/// month (up to `monthly`). A period already represented by a kept backup is not counted again.
-/// `backups` must be newest first. Returns the backups to delete.
+/// Anki's thinning: every backup from today and yesterday is kept; then, going back in time, the
+/// newest backup of each earlier day (up to `daily`), then of each week (up to `weekly`), then of
+/// each month (up to `monthly`). A period already represented by a kept backup is not counted
+/// again. `backups` must be newest first. Returns the backups to delete.
 pub(crate) fn backups_to_delete(
     backups: &[BackupInfo],
     now: TimestampSecs,
     limits: BackupLimits,
 ) -> Vec<BackupInfo> {
-    let today = now.0.div_euclid(DAY);
+    let yesterday = now.0.div_euclid(DAY) - 1;
     // Weeks start on Monday; 1970-01-01 was a Thursday.
     let week_of = |day: i64| (day + 3).div_euclid(7);
     let month_of = |day: i64| {
@@ -192,7 +179,7 @@ pub(crate) fn backups_to_delete(
     for backup in backups {
         let day = backup.created.0.div_euclid(DAY);
         let (week, month) = (week_of(day), month_of(day));
-        let keep = if day >= today {
+        let keep = if day >= yesterday {
             true
         } else if days.len() < limits.daily as usize {
             let new_day = !days.contains(&day);

@@ -48,7 +48,7 @@ fn synthetic() -> Vec<BackupInfo> {
 }
 
 #[test]
-fn thinning_keeps_today_then_12_daily_10_weekly_9_monthly() {
+fn thinning_keeps_today_and_yesterday_then_12_daily_10_weekly_9_monthly() {
     let all = synthetic();
     let now = TimestampSecs(NOW);
     let deleted = backups_to_delete(&all, now, BackupLimits::default());
@@ -59,14 +59,14 @@ fn thinning_keeps_today_then_12_daily_10_weekly_9_monthly() {
         .filter(|c| !deleted.contains(c))
         .collect();
     let today = NOW.div_euclid(DAY);
-    let (today_kept, older): (Vec<i64>, Vec<i64>) =
-        kept.iter().partition(|c| c.div_euclid(DAY) >= today);
-    // 12:00, 06:00 and 00:00 today.
-    assert_eq!(today_kept.len(), 3);
+    let (recent, older): (Vec<i64>, Vec<i64>) =
+        kept.iter().partition(|c| c.div_euclid(DAY) >= today - 1);
+    // 12:00, 06:00 and 00:00 today, and yesterday's four.
+    assert_eq!(recent.len(), 3 + 4);
     assert_eq!(older.len(), 12 + 10 + 9);
-    // The 12 daily backups are the newest of each of the 12 previous days.
+    // The 12 daily backups are the newest of each of the 12 days before those.
     for (i, c) in older.iter().take(12).enumerate() {
-        assert_eq!(c.div_euclid(DAY), today - 1 - i as i64);
+        assert_eq!(c.div_euclid(DAY), today - 2 - i as i64);
         assert_eq!(c.rem_euclid(DAY), 18 * 3600, "newest of the day");
     }
     // Weekly ones are in distinct weeks; monthly ones in distinct months.
@@ -96,10 +96,56 @@ fn thinning_with_few_backups_deletes_nothing() {
         daily: 1,
         weekly: 0,
         monthly: 0,
+        ..BackupLimits::default()
     };
     let deleted = backups_to_delete(&all, TimestampSecs(NOW), tight);
-    // Today's and yesterday's stay.
-    assert_eq!(deleted.len(), 3);
+    // Today's and yesterday's stay, and the day before as the one daily backup.
+    assert_eq!(deleted.len(), 2);
+}
+
+/// Anki's own table, `thinning_manual` (rslib/src/collection/backup.rs:293-343), as it is.
+#[test]
+fn thinning_matches_ankis_manual_table() {
+    let at = |y: i64, m: u32, d: u32, hour: i64| days_from_civil(y, m, d) * DAY + hour * 3600;
+    // Newest first; true: thinned.
+    let table = [
+        // Grace period: today and yesterday.
+        (at(2022, 2, 22, 0), false),
+        (at(2022, 2, 22, 0), false),
+        (at(2022, 2, 21, 0), false),
+        // Daily.
+        (at(2022, 2, 20, 18), false),
+        (at(2022, 2, 20, 6), true),
+        (at(2022, 2, 10, 0), false),
+        (at(2022, 2, 9, 0), false),
+        // Weekly.
+        (at(2022, 2, 7, 0), true), // Monday, week already backed up
+        (at(2022, 2, 6, 2), false),
+        (at(2022, 2, 6, 1), true),
+        (at(2022, 1, 6, 0), false),
+        // Monthly.
+        (at(2022, 1, 5, 0), true),
+        (at(2021, 12, 24, 0), false),
+        (at(2021, 12, 1, 0), true),
+        (at(2021, 11, 1, 0), true),
+    ];
+    let limits = BackupLimits {
+        daily: 3,
+        weekly: 2,
+        monthly: 1,
+        ..BackupLimits::default()
+    };
+    let all: Vec<BackupInfo> = table.iter().map(|(created, _)| info(*created)).collect();
+    let deleted: Vec<i64> = backups_to_delete(&all, TimestampSecs(at(2022, 2, 22, 0)), limits)
+        .iter()
+        .map(|b| b.created.0)
+        .collect();
+    let expected: Vec<i64> = table
+        .iter()
+        .filter(|(_, gone)| *gone)
+        .map(|b| b.0)
+        .collect();
+    assert_eq!(deleted, expected);
 }
 
 fn col_at(dir: &TestDir, clock: Arc<FixedClock>) -> Collection {
@@ -112,6 +158,123 @@ fn col_at(dir: &TestDir, clock: Arc<FixedClock>) -> Collection {
 fn fixture() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../testkit/fixtures/parity/packages/latest.apkg")
+}
+
+/// Saves `backups` the way Settings does.
+fn save_limits(col: &mut Collection, backups: BackupLimits) {
+    let prefs = crate::config::Preferences {
+        backups,
+        ..col.get_preferences().unwrap()
+    };
+    col.set_preferences(prefs).unwrap();
+}
+
+// BACKUP-SETTINGS: Settings › Backups › "Minimum time between backups" decides when one is due,
+// for the synchronous backup and for the periodic one.
+#[test]
+fn the_saved_interval_decides_when_a_backup_is_due() {
+    for (mins, too_early) in [(60, 59), (5, 4)] {
+        let dir = TestDir::new();
+        let folder = dir.file("backups");
+        let clock = Arc::new(FixedClock::at_secs(NOW));
+        let mut col = col_at(&dir, clock.clone());
+        save_limits(
+            &mut col,
+            BackupLimits {
+                minimum_interval_mins: mins,
+                ..BackupLimits::default()
+            },
+        );
+        col.maybe_backup(&folder, false).unwrap().unwrap();
+        clock.advance_secs(too_early * 60);
+        col.add_deck("Changed").unwrap();
+        assert!(
+            col.start_backup(&folder, false).unwrap().is_none(),
+            "{mins}"
+        );
+        assert!(
+            col.maybe_backup(&folder, false).unwrap().is_none(),
+            "{mins}"
+        );
+        clock.advance_secs(60);
+        assert!(
+            col.start_backup(&folder, false).unwrap().is_some(),
+            "{mins}"
+        );
+        assert!(
+            col.maybe_backup(&folder, false).unwrap().is_some(),
+            "{mins}"
+        );
+    }
+}
+
+/// One forced backup a day for `days` days up to today, kept whole by generous counts.
+fn daily_backups(col: &mut Collection, clock: &FixedClock, folder: &Path, days: i64) {
+    let all = BackupLimits {
+        daily: 100,
+        ..BackupLimits::default()
+    };
+    for ago in (0..days).rev() {
+        clock.set(TimestampSecs(NOW - ago * DAY).as_millis());
+        col.maybe_backup_with(folder, true, all).unwrap().unwrap();
+    }
+    assert_eq!(list_backups(folder).unwrap().len(), days as usize);
+}
+
+// BACKUP-SETTINGS: the counts under Settings › Backups › Keep decide what is thinned; a forced
+// backup ignores the interval, not the counts, and never thins the file it made.
+#[test]
+fn the_saved_counts_decide_what_is_thinned() {
+    for periodic in [false, true] {
+        for (daily, kept_days) in [(1, 3), (0, 2)] {
+            let dir = TestDir::new();
+            let folder = dir.file("backups");
+            let clock = Arc::new(FixedClock::at_secs(NOW));
+            let mut col = col_at(&dir, clock.clone());
+            daily_backups(&mut col, &clock, &folder, 10);
+            save_limits(
+                &mut col,
+                BackupLimits {
+                    daily,
+                    weekly: 0,
+                    monthly: 0,
+                    ..BackupLimits::default()
+                },
+            );
+            let made = if periodic {
+                let job = col.start_backup(&folder, true).unwrap().unwrap();
+                job.run(&JobContext::none()).unwrap()
+            } else {
+                col.maybe_backup(&folder, true).unwrap().unwrap()
+            };
+            assert!(made.exists());
+            let kept: Vec<i64> = list_backups(&folder)
+                .unwrap()
+                .iter()
+                .map(|b| b.created.0)
+                .collect();
+            let mut expected = vec![NOW + 1];
+            expected.extend((0..kept_days).map(|ago| NOW - ago * DAY));
+            assert_eq!(kept, expected, "daily {daily}, periodic {periodic}");
+        }
+    }
+}
+
+// A value that can't be read never stops a backup: the defaults apply.
+#[test]
+fn a_damaged_backup_setting_reads_as_the_defaults() {
+    let dir = TestDir::new();
+    let folder = dir.file("backups");
+    let clock = Arc::new(FixedClock::at_secs(NOW));
+    let mut col = col_at(&dir, clock.clone());
+    col.set_config_json("backups", serde_json::json!({ "daily": "many" }))
+        .unwrap();
+    col.maybe_backup(&folder, false).unwrap().unwrap();
+    clock.advance_secs(MINIMUM_BACKUP_INTERVAL_SECS - 1);
+    col.add_deck("Changed").unwrap();
+    assert!(col.maybe_backup(&folder, false).unwrap().is_none());
+    clock.advance_secs(1);
+    assert!(col.maybe_backup(&folder, false).unwrap().is_some());
 }
 
 #[test]

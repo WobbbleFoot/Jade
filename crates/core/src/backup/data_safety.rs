@@ -239,6 +239,7 @@ fn data_safety_job_names_and_thins_like_the_synchronous_backup() {
         daily: 1,
         weekly: 0,
         monthly: 0,
+        ..BackupLimits::default()
     };
 
     // Four old backups, one per day, written by the synchronous path itself.
@@ -271,8 +272,9 @@ fn data_safety_job_names_and_thins_like_the_synchronous_backup() {
         .iter()
         .map(|b| b.created.0)
         .collect();
-    // Today's two stay, yesterday's is the one daily slot; the three older are thinned.
-    assert_eq!(kept, [NOW + 1, NOW, NOW - 86_400]);
+    // Today's two and yesterday's stay, the day before is the one daily slot; the two older are
+    // thinned.
+    assert_eq!(kept, [NOW + 1, NOW, NOW - 86_400, NOW - 2 * 86_400]);
     assert!(
         list_backups(&folder)
             .unwrap()
@@ -433,11 +435,12 @@ fn make_stale(path: &Path) {
 #[test]
 fn data_safety_crash_at_every_stage_leaves_no_partial_backup() {
     let clock = Arc::new(FixedClock::at_secs(NOW));
-    // Thinning that would delete everything older than today, so "nothing deleted" is visible.
+    // Thinning that would delete everything older than yesterday, so "nothing deleted" is visible.
     let ruthless = BackupLimits {
         daily: 0,
         weekly: 0,
         monthly: 0,
+        ..BackupLimits::default()
     };
     for stage in [
         Stage::Snapshot,

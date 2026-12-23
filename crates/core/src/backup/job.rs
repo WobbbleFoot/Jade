@@ -21,9 +21,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
-use super::{
-    BackupLimits, MINIMUM_BACKUP_INTERVAL_SECS, backup_file_name, backups_to_delete, list_backups,
-};
+use super::{BackupLimits, backup_file_name, backups_to_delete, list_backups};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::error::{AppError, Result};
 use crate::import_export::package::PackageReader;
@@ -289,7 +287,8 @@ impl Collection {
     /// `Conflict` (`details.reason`: `transactionOpen`, `checkpointBusy`) when no consistent
     /// snapshot can be taken now (try again later); `InvalidInput` for an in-memory collection.
     pub fn start_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<BackupJob>> {
-        self.start_backup_with(backup_folder, force, BackupLimits::default())
+        let limits = self.backup_limits()?;
+        self.start_backup_with(backup_folder, force, limits)
     }
 
     /// [`Collection::start_backup`] with custom limits.
@@ -380,7 +379,8 @@ impl Collection {
         let existing = list_backups(folder)?;
         if !force && let Some(newest) = existing.first() {
             let modified_secs = self.storage.modified()?.0.div_euclid(1000);
-            let too_soon = now.0 - newest.created.0 < MINIMUM_BACKUP_INTERVAL_SECS;
+            let interval = i64::from(limits.minimum_interval_mins) * 60;
+            let too_soon = now.0 - newest.created.0 < interval;
             let unchanged = modified_secs < newest.created.0;
             if too_soon || unchanged {
                 return Ok(None);
