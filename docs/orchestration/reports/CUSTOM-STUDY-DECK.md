@@ -18,43 +18,43 @@ Callers: Study = the deck being studied; a deck's page = that deck; Today and el
 first" toast. These stay. No contract signature changes.
 
 ## What changed
-- Core `scheduler/filtered/mod.rs`: saving and building a filtered deck makes it current, in the same
-  undo step. This is Anki's shared path, so New Filtered Deck and Edit do it too, not only Custom Study.
-- Core `custom_study.rs`: `custom_study_defaults` refuses a filtered deck (`InvalidInput`,
-  `details.reason = "normalDeckRequired"`); before it returned zeros.
-- `commands/scheduler.rs`: `custom_study_impl` split out so a test can call it. No IPC change.
-- `DeckOverview.tsx`: after a build, reads core's current deck and calls `onStudy(id)`.
-- `CustomStudyDialog.tsx`: says "Custom Study doesn't work in a filtered deck", without Retry (2 i18n keys).
-- `StudyEnd.tsx`: no Custom Study link when the studied deck is filtered.
-- Mock `base.ts`: Custom Study and filtered saves mirror core (session deck, current deck, refusal).
-- `ANKI_ANALYSIS.md` §18: the rule, with the Anki lines.
+- Core: saving and building a filtered deck (Custom Study, New, Edit) makes it current in the same undo
+  step; `custom_study_defaults` refuses a filtered deck (`details.reason = "normalDeckRequired"`).
+- `commands/scheduler.rs`: `custom_study_impl` split out for a test. No IPC change.
+- UI: the deck page hands `onStudy` the built deck; the sheet says Custom Study doesn't work in a
+  filtered deck (2 i18n keys); the end screen hides the link there. Mock and ANKI_ANALYSIS §18 match.
 
-## Evidence
-- Red, core and command (3 of 3 failed before the fix): current deck stayed "Other"
-  (`left == right`, filtered/tests.rs:556); `custom_study_hands_study_the_session_deck` (real
-  collection: `curDeck` and the queue Study reads) got the old deck; the defaults did not refuse.
-- Red, UI: 3 failed, 148 passed (`onStudy` called 0 times; link shown; sentence missing).
-- Green: jade-core, testkit (parity) and jade-app: 2368 of 2369 passed; the one failure was the setup
-  assumption listed below. After that fix, jade-core `--lib`: 1930 of 1930 passed.
-- UI: 663 tests in 65 files passed (deck, StudyEnd, filtered, ipc, app-frame). A wider run (111 files,
-  with home, study, dev-gallery, i18n): 1323 passed, 1 failed, not from this step (last section).
-- tsc, eslint, prettier, `cargo fmt --check` clean; clippy too (before the last test-setup line).
+## Evidence (first round)
+- Red: core and command 3 of 3 (current deck stayed "Other", filtered/tests.rs:556); UI 3 of 151.
+- Green: jade-core, testkit, jade-app 2368 of 2369, then jade-core `--lib` 1930 of 1930 after the
+  test-setup fix below; UI 663 tests in 65 files; tsc, eslint, prettier, fmt, clippy.
 
 ## Existing tests changed
-- `deck.test.tsx` "when it built a deck, dispatches studyNow (not onStudy)": it pinned this bug. It now
+- `deck.test.tsx` "when it built a deck, dispatches studyNow (not onStudy)" pinned this bug; it now
   expects `onStudy(<session deck>)` and no `studyNow`.
-- `queue/session_tests.rs` `kept_missing_ids_do_not_cross_into_a_filtered_deck`: setup only. It selects
-  deck S again after building the filtered deck. Assertions unchanged.
+- `queue/session_tests.rs` `kept_missing_ids_do_not_cross_into_a_filtered_deck`: setup only.
 
 ## Not run
-Playwright, the real app, the gates, Windows and macOS. The fix was not reverted for a second red run.
+Playwright, the real app, the gates, Windows, macOS. The first fix was not reverted for a second red.
 
 ## Known limits and other findings (not fixed)
-- `qt/aqt/customstudy.py` and the overview page are not in anki-ref, so "acts on the current deck" is
-  checked against the backend and CongratsPage only.
-- During a session on the session deck, Custom Study in the menu shows the new sentence, as Anki
-  refuses it; the user opens the home deck first.
-- Already red on lane/base-core: `home/decks.test.tsx:302` (UNDO-STEP) looks for "Delete deck"; the
-  label is "Delete Deck".
-- A CSV import without a deck defaults to the current deck even if it is filtered
-  (import_export/text/mod.rs:256). Read, not tested; more likely now that sessions become current.
+- `qt/aqt/customstudy.py` and overview are not in anki-ref: checked against the backend and CongratsPage.
+- In the session deck, Custom Study shows the new sentence; the user opens the home deck first.
+- Already red on lane/base-core: `home/decks.test.tsx:302` looks for "Delete deck" (now "Delete Deck").
+
+## Fix round (review of eb4be783; branch agent/queues-search/CUSTOM-STUDY-DECK-fix1)
+All four findings were right. Each has a test that failed without the fix and passes with it.
+1. Add window (`add/api.ts`): with a filtered or missing current deck it takes core's
+   `notesDefaultsForAdding(null)`, not the first deck by name. Red: got "Arabic", expected Default.
+2. Undo or redo that changes the current deck replaces the Study entry (`StudyScreen.tsx`,
+   `AppFrame.tsx` `restudy`). Red: heading "Custom Study Session", expected "Spanish".
+3. New Filtered Deck from Study: the deck's page takes Study's place in the history. Red: Back showed
+   Study "Spanish".
+4. CSV metadata (core): no deck in the file means `defaults_for_adding(None)`. Red: the filtered id.
+New `study-current-deck.test.tsx` runs the real frame, Study and sheets on the mock; 4 is on real core.
+Mock `base.ts`: undo restores the current deck, and undoes a filtered build. ANKI_ANALYSIS §18 updated.
+Green: jade-core `--lib` 1931, testkit csv parity 2, clippy, fmt; UI 1222 tests in 100 files (app-frame,
+study, add, filtered, deck, ipc); tsc, eslint, prettier. No existing test changed. jade-app not rerun.
+Limits: the Add window can't know the reviewed card (passing it needs an IPC change), so during a session
+it presets Default where Anki presets the card's home deck. A Study entry further back in the history
+(Study, Browse, New Filtered Deck, Back twice) still resumes on the current deck under its old name.

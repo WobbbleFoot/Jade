@@ -836,6 +836,8 @@ export interface ReviewerProps {
   onCardInfo?: (cardId: CardId) => void;
   /** Opens the deck's options (O). */
   onDeckOptions?: () => void;
+  /** An undo or redo ran: it may have changed the current deck. */
+  onReverted?: () => void;
   /** Show the time spent on the current card (deck option "show answer timer"). */
   showTimer?: boolean;
   /** P11.05b: the deck preset's auto-advance settings (off when seconds are null/0). */
@@ -879,6 +881,7 @@ export function Reviewer({
   onEditNote,
   onCardInfo,
   onDeckOptions,
+  onReverted,
   showTimer = false,
   autoAdvance,
   twoButton = false,
@@ -929,6 +932,7 @@ export function Reviewer({
         onCardInfo(id);
       }),
     onDeckOptions,
+    onReverted,
   });
   // The Study menu's Show Answer and Again–Easy items, and the same entries in the command
   // palette. Menu and palette only: Space and 1–4 stay on this component's own key path (above),

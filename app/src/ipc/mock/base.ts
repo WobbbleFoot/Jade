@@ -57,7 +57,7 @@ export interface MockStore extends Dataset {
 }
 
 /** The store data an undo puts back (the ops run through `undoing`). */
-type UndoData = Pick<MockStore, "decks" | "cards" | "notes" | "tags" | "config">;
+type UndoData = Pick<MockStore, "decks" | "cards" | "notes" | "tags" | "config" | "currentDeckId">;
 
 interface UndoEntry {
   changes: OpChanges;
@@ -69,12 +69,13 @@ interface UndoEntry {
 
 let lastUndoStep = 0;
 
-const undoData = ({ decks, cards, notes, tags, config }: MockStore): UndoData => ({
+const undoData = ({ decks, cards, notes, tags, config, currentDeckId }: MockStore): UndoData => ({
   decks,
   cards,
   notes,
   tags,
   config,
+  currentDeckId,
 });
 
 export function createStore(dataset: DatasetName): MockStore {
@@ -949,16 +950,18 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       },
     }),
     schedulerFilteredSave: ({ deck }) => {
-      const id = deck.id || newId();
-      if (!deck.id)
-        store.decks.push({
-          ...structuredClone(requireDeck(store, 1)),
-          id,
-          name: deck.name,
-          kind: { filtered: deck.config },
-        });
-      store.currentDeckId = id;
-      return op(store, "buildFilteredDeck", id, "decks", "cards", "config", "studyQueues");
+      return undoing(store, () => {
+        const id = deck.id || newId();
+        if (!deck.id)
+          store.decks.push({
+            ...structuredClone(requireDeck(store, 1)),
+            id,
+            name: deck.name,
+            kind: { filtered: deck.config },
+          });
+        store.currentDeckId = id;
+        return op(store, "buildFilteredDeck", id, "decks", "cards", "config", "studyQueues");
+      });
     },
     schedulerFilteredRebuild: () => op(store, "buildFilteredDeck", 0, "cards", "studyQueues"),
     schedulerFilteredEmpty: ({ deckId }) =>
@@ -985,30 +988,32 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       const home = requireDeck(store, deckId);
       const cards = dueCards(store, childIds(store, deckId));
       if (cards.length === 0) fail("InvalidInput", "no cards matched the search");
-      let session = store.decks.find((d) => d.name === name);
-      if (!session) {
-        session = {
-          ...structuredClone(home),
-          id: newId(),
-          name,
-          kind: {
-            filtered: {
-              reschedule: true,
-              searchTerms: [{ search: `deck:"${home.name}"`, limit: 99_999, order: "random" }],
-              previewAgainSecs: 60,
-              previewHardSecs: 600,
-              previewGoodSecs: 0,
+      return undoing(store, () => {
+        let session = store.decks.find((d) => d.name === name);
+        if (!session) {
+          session = {
+            ...structuredClone(home),
+            id: newId(),
+            name,
+            kind: {
+              filtered: {
+                reschedule: true,
+                searchTerms: [{ search: `deck:"${home.name}"`, limit: 99_999, order: "random" }],
+                previewAgainSecs: 60,
+                previewHardSecs: 600,
+                previewGoodSecs: 0,
+              },
             },
-          },
-        };
-        store.decks.push(session);
-      }
-      for (const card of cards) {
-        card.originalDeckId = card.deckId;
-        card.deckId = session.id;
-      }
-      store.currentDeckId = session.id;
-      return op(store, "buildFilteredDeck", null, "decks", "cards", "config", "studyQueues");
+          };
+          store.decks.push(session);
+        }
+        for (const card of cards) {
+          card.originalDeckId = card.deckId;
+          card.deckId = session.id;
+        }
+        store.currentDeckId = session.id;
+        return op(store, "buildFilteredDeck", null, "decks", "cards", "config", "studyQueues");
+      });
     },
     schedulerFsrsComputeParams: () => ({ params: [], fsrsItems: 0, notEnoughData: true }),
     schedulerFsrsEvaluate: () => ({ logLoss: 0.31, rmseBins: 0.042 }),

@@ -1288,6 +1288,17 @@ fn filtered_deck_id_in_a_row_is_missing_and_its_name_makes_a_new_normal_deck() {
     assert!(col.get_deck(f).unwrap().unwrap().is_filtered());
 }
 
+#[test]
+fn a_file_without_a_deck_defaults_to_a_normal_deck_while_a_filtered_deck_is_current() {
+    let mut col = col();
+    let f = with_filtered_deck(&mut col);
+    assert_eq!(col.current_deck_id().unwrap(), f); // saving made it current
+    let csv = file("q\ta\n");
+    // csv/metadata.rs:222-229 `defaults_for_adding(DeckId(0))`: never the filtered deck.
+    let meta = col.get_csv_metadata(&csv.0, None, None).unwrap();
+    assert_eq!(meta.deck_id, Some(DeckId::DEFAULT));
+}
+
 // --- CSV-UPDATE-KEEP-UNMAPPED: an update overwrites only the cells the row has ---
 // Anki: `gather_note_fields` (csv/import.rs:172-186) gives None for an unmapped field or a
 // cell past the row's end; `ForeignNote::into_native` (text/import.rs:587-594) overwrites only

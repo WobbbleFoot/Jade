@@ -39,6 +39,8 @@ export interface ReviewerActionOptions {
   onEditNote?: ((noteId: NoteId) => void) | undefined;
   onCardInfo?: ((cardId: CardId) => void) | undefined;
   onDeckOptions?: (() => void) | undefined;
+  /** An undo or redo ran: it may have changed the current deck. */
+  onReverted?: (() => void) | undefined;
 }
 
 const CARD_ACTIONS: readonly MenuAction[] = [
@@ -103,6 +105,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
         return result;
       });
       settle(outcome);
+      o.onReverted?.();
     } catch (e) {
       if (e instanceof Error && showUndoRefused(e.cause, "reviewer-action")) return;
       fail(which === "undo" ? STUDY_STRINGS.actions.nothingToUndo : undefined);

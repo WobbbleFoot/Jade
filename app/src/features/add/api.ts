@@ -25,6 +25,7 @@ export type AddApi = Pick<
   | "notetypesGet"
   | "decksGetAll"
   | "notesNew"
+  | "notesDefaultsForAdding"
   | "notesAdd"
   | "notesFieldsCheck"
   | "renderNotePreview"
@@ -75,6 +76,7 @@ interface Base {
   decks: Deck[];
   tags: string[];
   addToCurrent: boolean;
+  /** The deck for new notes: the current one, or core's choice while that one is filtered. */
   curDeck: DeckId | null;
   /** The note type the window opens with (with add-to-current on, the deck's last one). */
   curNotetype: NotetypeId | null;
@@ -151,6 +153,12 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
     lastDecks: last.status === "ok" ? record(last.data) : {},
     stickyMemory: stickyCfg.status === "ok" ? stickyRecord(stickyCfg.data) : {},
   };
+  // A filtered current deck (a Custom Study session) takes no notes: core picks the deck. No home
+  // deck to pass: this window doesn't know the card being studied, so that is usually Default.
+  if (!data.decks.some((d) => d.id === data.curDeck)) {
+    const r = await api.notesDefaultsForAdding(null);
+    if (r.status === "ok") data.curDeck = r.data.deckId;
+  }
   // With add-to-current on, the note type is the one last added to the opening deck, else the
   // current one (reference: rslib/src/adding.rs defaults_for_adding, default_notetype_for_deck).
   const deck = data.addToCurrent ? pickDeck(data, data.curNotetype ?? 0) : null;
