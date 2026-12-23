@@ -45,6 +45,10 @@ EXTERNAL_INPUTS = [
     ("packaging/sync-server/Dockerfile", "jade-sync-server", QUICK_AND_MERGE),  # deploy_kit.rs (SYNC-SIGTERM)
     ("app/src/", "jade-app", MERGE),  # CSP test scans the sources; actions.json; ipc/bindings.ts
     ("app/index.html", "jade-app", MERGE),  # CSP test
+    # The card security spec's fixtures, pinned to the shipped rules by Rust tests (SEC-CARD-NET).
+    ("app/e2e/fixtures/card-frame-csp.txt", "jade-app", QUICK_AND_MERGE),  # protocols/csp.rs
+    ("app/e2e/fixtures/media-cors.txt", "jade-app", QUICK_AND_MERGE),  # protocols/media.rs
+    ("app/e2e/fixtures/webview2-browser-args.txt", "jade-app", QUICK_AND_MERGE),  # shell/webrtc.rs
     ("packaging/legal/THIRD_PARTY_NOTICES.md", "jade-app", QUICK_AND_MERGE),  # legal.rs include_str!
     ("LICENSE", "jade-app", QUICK_AND_MERGE),  # legal.rs include_str!
     ("Cargo.lock", "jade-app", QUICK_AND_MERGE),  # frame_ipc.rs reads it (also selects --workspace)
