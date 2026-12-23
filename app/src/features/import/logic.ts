@@ -191,3 +191,9 @@ export const EXPORT_EXTENSION: Readonly<Record<ExportFormat, string>> = {
 export function exportFileName(base: string, format: ExportFormat): string {
   return `${sanitizeFileName(base)}.${EXPORT_EXTENSION[format]}`;
 }
+
+/** `path` ending in the format's extension: kept when it does (any case), appended when not. */
+export function withExportExtension(path: string, format: ExportFormat): string {
+  const extension = `.${EXPORT_EXTENSION[format]}`;
+  return path.toLowerCase().endsWith(extension) ? path : `${path}${extension}`;
+}

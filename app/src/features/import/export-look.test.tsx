@@ -41,6 +41,18 @@ describe("Export look (AW-WORK-e4)", () => {
     expect(primaries()).toBe(1);
   });
 
+  // Moved from the removed ExportDeckDialog's tests (DEAD-EXPORT-DECK-DIALOG).
+  it("options: every switch sits in one sheet tile, and no tile is nested", async () => {
+    sheet(commands);
+    await screen.findByRole("button", { name: "Export…" });
+    const switches = screen.getAllByRole("switch");
+    const tile = switches[0]?.closest<HTMLElement>("[data-tile]");
+    expect(tile).not.toBeNull();
+    expect(tile).toHaveClass("bg-fill-3");
+    for (const s of switches) expect(tile).toContainElement(s);
+    expect(document.querySelectorAll("[data-tile] [data-tile]")).toHaveLength(0);
+  });
+
   it("result: reading semibold heading, reading count, fine path in one sheet tile, one primary", async () => {
     sheet(commands);
     await userEvent.click(await screen.findByRole("button", { name: "Export…" }));

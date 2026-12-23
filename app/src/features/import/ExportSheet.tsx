@@ -4,7 +4,7 @@
  * background job with progress and cancel, and "Show in Folder" when done.
  */
 import { CircleCheck } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Sheet } from "../../design/primitives/Dialog";
 import { useDelayedFlag } from "../../design/primitives/Skeleton";
@@ -17,9 +17,16 @@ import type {
   ExportScope,
   NoteId,
 } from "../../ipc/bindings";
-import { defaultApi, type FileBridge, type Result, type TransferApi, tauriFiles } from "./api";
+import {
+  defaultApi,
+  type FileBridge,
+  pickExportPath,
+  type Result,
+  type TransferApi,
+  tauriFiles,
+} from "./api";
 import { Group, ToggleRow } from "./controls";
-import { EXPORT_EXTENSION, type ExportFormat, exportFileName, formatsFor } from "./logic";
+import { type ExportFormat, exportFileName, formatsFor } from "./logic";
 import { Loading } from "../maintenance/shared";
 import { useJob } from "../maintenance/useJob";
 import { Footer, JobProgress, Problem, useLoad } from "./shared";
@@ -41,6 +48,8 @@ export interface ExportProps {
   api?: TransferApi;
   files?: FileBridge;
   onClose?: () => void;
+  /** False while the sheet closes: it stays mounted until its exit animation ends. */
+  open?: boolean;
 }
 
 type ScopeChoice = "collection" | "target";
@@ -80,6 +89,7 @@ export function ExportSheet({
     <Sheet open={open} onOpenChange={onOpenChange} title={E.title} size="md">
       <ExportFlow
         {...props}
+        open={open}
         onClose={() => {
           onOpenChange(false);
         }}
@@ -114,6 +124,7 @@ function ExportForm({
   api = defaultApi,
   files = tauriFiles,
   onClose,
+  open = true,
 }: ExportProps) {
   const [choice, setChoice] = useState<ScopeChoice>(
     target.kind === "collection" ? "collection" : "target",
@@ -135,12 +146,20 @@ function ExportForm({
         ? target.name
         : E.scopeNotes(target.kind === "notes" ? target.noteIds.length : 0);
 
+  // From the click on Export… until the path is settled. Closing or unmounting drops the path.
+  const picking = useRef<AbortController | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => () => picking.current?.abort(), [open]);
+
   const run = async () => {
-    const path = await files.pickSave(
-      E.saveTitle,
-      exportFileName(baseName, format),
-      EXPORT_EXTENSION[format],
-    );
+    if (picking.current) return;
+    const { signal } = (picking.current = new AbortController());
+    setBusy(true);
+    const name = exportFileName(baseName, format);
+    const path = await pickExportPath(files, api, E.saveTitle, name, format, signal).finally(() => {
+      picking.current = null;
+      setBusy(false);
+    });
     if (!path) return;
     setCancellable(format !== "csv");
     void runJob(async (jobId): Promise<Result<Done>> => {
@@ -226,7 +245,7 @@ function ExportForm({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" aria-busy={busy || undefined}>
       {target.kind !== "collection" && (
         <Group title={E.scope}>
           <RadioGroup<ScopeChoice>
@@ -314,7 +333,7 @@ function ExportForm({
       </Group>
       <Footer>
         {onClose && <Button onClick={onClose}>{C.cancel}</Button>}
-        <Button variant="primary" onClick={() => void run()}>
+        <Button variant="primary" loading={busy} onClick={() => void run()}>
           {E.start}
         </Button>
       </Footer>

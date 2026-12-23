@@ -7,7 +7,13 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { commands } from "../../ipc/bindings";
 import { newJobId } from "../maintenance/api";
-import { IMPORT_EXTENSIONS, type ImportKind } from "./logic";
+import {
+  EXPORT_EXTENSION,
+  type ExportFormat,
+  IMPORT_EXTENSIONS,
+  type ImportKind,
+  withExportExtension,
+} from "./logic";
 
 export type TransferApi = Pick<
   typeof commands,
@@ -56,6 +62,42 @@ export const tauriFiles: FileBridge = {
     save({ title, defaultPath, filters: [{ name: extension, extensions: [extension] }] }),
   reveal: (path) => revealItemInDir(path),
 };
+
+/** Whether core finds no file at `path`. Any other answer, or none, counts as "there is one". */
+async function isFree(api: Pick<TransferApi, "importInspectPackage">, path: string) {
+  try {
+    const r = await api.importInspectPackage(path);
+    return r.status === "error" && r.error.kind === "NotFound";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Asks where to save an export and gives the path the format's extension; `null` on cancel. The
+ * dialog asked about replacing the name as typed, so when adding the extension would hit another
+ * file, it opens again with the full name and asks about that one. Once `signal` is aborted the
+ * answer is `null` and no dialog opens.
+ */
+export async function pickExportPath(
+  files: FileBridge,
+  api: Pick<TransferApi, "importInspectPackage">,
+  title: string,
+  suggested: string,
+  format: ExportFormat,
+  signal: AbortSignal,
+): Promise<string | null> {
+  let name = suggested;
+  for (;;) {
+    const picked = await files.pickSave(title, name, EXPORT_EXTENSION[format]);
+    if (!picked) return null;
+    const path = withExportExtension(picked, format);
+    const settled = path === picked || (await isFree(api, path));
+    if (signal.aborted) return null;
+    if (settled) return path;
+    name = path;
+  }
+}
 
 /** Job ids come from the core (see `maintenance/api.ts`). */
 export { newJobId };

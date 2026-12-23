@@ -14,6 +14,7 @@ import {
   mapRole,
   sanitizeFileName,
   summarize,
+  withExportExtension,
 } from "./logic";
 
 const META: CsvMetadata = {
@@ -134,6 +135,29 @@ describe("file names", () => {
   it("adds the format extension", () => {
     expect(exportFileName("Spanish::Verbs", "apkg")).toBe("Spanish - Verbs.apkg");
     expect(exportFileName("All", "csv")).toBe("All.txt");
+  });
+
+  it.each([
+    ["/out/deck", "apkg", "/out/deck.apkg"],
+    ["/out/deck", "colpkg", "/out/deck.colpkg"],
+    ["/out/deck", "csv", "/out/deck.txt"],
+    ["/out/my.deck", "apkg", "/out/my.deck.apkg"],
+    ["/out.apkg/deck", "apkg", "/out.apkg/deck.apkg"],
+    ["C:\\Users\\me\\my.deck", "apkg", "C:\\Users\\me\\my.deck.apkg"],
+    ["C:\\out.apkg\\deck", "apkg", "C:\\out.apkg\\deck.apkg"],
+    ["/out/deck.apkg", "colpkg", "/out/deck.apkg.colpkg"],
+    ["/out/deckapkg", "apkg", "/out/deckapkg.apkg"],
+  ] as const)("withExportExtension adds a missing extension: %s as %s", (path, format, want) => {
+    expect(withExportExtension(path, format)).toBe(want);
+  });
+
+  it.each([
+    ["/out/deck.apkg", "apkg"],
+    ["C:\\out\\Deck.APKG", "apkg"],
+    ["/out/All.ColPkg", "colpkg"],
+    ["/out/notes.TXT", "csv"],
+  ] as const)("withExportExtension keeps %s as it is", (path, format) => {
+    expect(withExportExtension(path, format)).toBe(path);
   });
 });
 

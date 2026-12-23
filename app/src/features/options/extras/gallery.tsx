@@ -1,7 +1,7 @@
 /**
  * Gallery entries for the deck description editor (P12.08), registered through
- * `OPTIONS_SECTIONS` (`options/gallery.tsx`). The other extras components are retired and stay
- * out of the gallery (A-RETIRED-TESTS).
+ * `OPTIONS_SECTIONS` (`options/gallery.tsx`). `TemplateDeckOverride` is retired and stays out
+ * of the gallery (A-RETIRED-TESTS).
  */
 import type { ReactNode } from "react";
 import { commands } from "../../../ipc/bindings";

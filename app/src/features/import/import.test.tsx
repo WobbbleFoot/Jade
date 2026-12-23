@@ -1,6 +1,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { renderThemed } from "../../design/testing";
 import { commands, type ExportScope } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
@@ -419,5 +420,237 @@ describe("Export", () => {
     renderThemed(<ExportFlow files={fakeFiles(null, "/out/broken.apkg")} />);
     await userEvent.click(screen.getByRole("button", { name: "Export…" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be written");
+  });
+
+  // The save dialog asks about replacing the name the user typed, not the one with the extension.
+  describe("a chosen name without the extension", () => {
+    const missing: TransferApi["importInspectPackage"] = () =>
+      Promise.resolve({ status: "error", error: { kind: "NotFound", message: "no such file" } });
+    const run = async (
+      picks: (string | null)[],
+      importInspectPackage: TransferApi["importInspectPackage"],
+    ) => {
+      const exportApkg = vi.fn(commands.exportApkg);
+      const inspect = vi.fn(importInspectPackage);
+      const files = fakeFiles();
+      const left = [...picks];
+      files.pickSave.mockImplementation(() => Promise.resolve(left.shift() ?? null));
+      renderThemed(
+        <ExportFlow api={withApi({ exportApkg, importInspectPackage: inspect })} files={files} />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+      return { exportApkg, inspect, files };
+    };
+
+    it("gets it, and the file shown is the one written", async () => {
+      const { exportApkg, inspect, files } = await run(["/out/my.deck"], missing);
+      expect(await screen.findByTitle("/out/my.deck.apkg")).toBeInTheDocument();
+      expect(inspect).toHaveBeenCalledWith("/out/my.deck.apkg");
+      expect(files.pickSave).toHaveBeenCalledTimes(1);
+      expect(exportApkg.mock.calls.map((c) => c[0])).toEqual(["/out/my.deck.apkg"]);
+    });
+
+    it.each<[string, TransferApi["importInspectPackage"]]>([
+      ["exists", () => Promise.resolve({ status: "ok", data: "latest" })],
+      [
+        "exists and is no package",
+        () => Promise.resolve({ status: "error", error: { kind: "ImportFailed", message: "x" } }),
+      ],
+      ["cannot be checked", () => Promise.reject(new Error("ipc"))],
+    ])("asks again with the full name when that file %s", async (_, inspect) => {
+      const { exportApkg, files } = await run(["/out/deck", null], inspect);
+      await waitFor(() => {
+        expect(files.pickSave).toHaveBeenCalledTimes(2);
+      });
+      expect(files.pickSave).toHaveBeenLastCalledWith("Export to", "/out/deck.apkg", "apkg");
+      // Cancelled there: nothing is written.
+      await act(() => Promise.resolve());
+      expect(exportApkg).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "Export…" })).toBeInTheDocument();
+    });
+
+    it("exports to a full name confirmed in the second dialog", async () => {
+      const { exportApkg } = await run(["/out/deck", "/out/deck.apkg"], () =>
+        Promise.resolve({ status: "ok", data: "latest" }),
+      );
+      expect(await screen.findByText("Export complete")).toBeInTheDocument();
+      expect(exportApkg.mock.calls.map((c) => c[0])).toEqual(["/out/deck.apkg"]);
+    });
+
+    it("a name that already has it is not checked: the dialog asked about that name", async () => {
+      const { exportApkg, inspect } = await run(["/out/Deck.APKG"], missing);
+      expect(await screen.findByText("Export complete")).toBeInTheDocument();
+      expect(inspect).not.toHaveBeenCalled();
+      expect(exportApkg.mock.calls.map((c) => c[0])).toEqual(["/out/Deck.APKG"]);
+    });
+  });
+
+  describe("while the save dialog or the file check is pending", () => {
+    type Inspected = Awaited<ReturnType<TransferApi["importInspectPackage"]>>;
+    const FREE: Inspected = { status: "error", error: { kind: "NotFound", message: "x" } };
+    const TAKEN: Inspected = { status: "ok", data: "latest" };
+
+    /** The sheet as an app hosts it, with the file check held until `answer`. */
+    async function heldCheck() {
+      let answer: (r: Inspected) => void = () => undefined;
+      const inspect = vi.fn(
+        () =>
+          new Promise<Inspected>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const exportApkg = vi.fn(commands.exportApkg);
+      const files = fakeFiles(null, "/out/deck");
+      const api = withApi({ exportApkg, importInspectPackage: inspect });
+      function Host() {
+        const [open, setOpen] = useState(true);
+        return <ExportSheet open={open} onOpenChange={setOpen} api={api} files={files} />;
+      }
+      const { unmount } = renderThemed(<Host />);
+      await userEvent.click(await screen.findByRole("button", { name: "Export…" }));
+      await waitFor(() => {
+        expect(inspect).toHaveBeenCalledTimes(1);
+      });
+      const settle = (r: Inspected) =>
+        act(async () => {
+          answer(r);
+          await new Promise((done) => setTimeout(done, 20));
+        });
+      return { exportApkg, files, unmount, settle };
+    }
+    const closed = () =>
+      waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+
+    it("Export… is busy and a second press opens no second dialog", async () => {
+      let pick: (path: string | null) => void = () => undefined;
+      const files = fakeFiles();
+      files.pickSave.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            pick = resolve;
+          }),
+      );
+      renderThemed(<ExportFlow api={withApi({})} files={files} />);
+      const button = screen.getByRole("button", { name: "Export…" });
+      // Both in one tick, before the busy state can render.
+      act(() => {
+        button.click();
+        button.click();
+      });
+      expect(files.pickSave).toHaveBeenCalledTimes(1);
+      expect(button).toHaveAttribute("aria-busy", "true");
+      await userEvent.click(button);
+      expect(files.pickSave).toHaveBeenCalledTimes(1);
+      // Cancelled: the form is usable again.
+      await act(() => {
+        pick(null);
+        return Promise.resolve();
+      });
+      expect(button).not.toHaveAttribute("aria-busy");
+      await userEvent.click(button);
+      expect(files.pickSave).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ["Cancel", "free", FREE],
+      ["Cancel", "taken", TAKEN],
+      ["Escape", "free", FREE],
+      ["Escape", "taken", TAKEN],
+      ["unmount", "free", FREE],
+      ["unmount", "taken", TAKEN],
+    ] as const)("%s during the check drops a %s name", async (how, _, result) => {
+      const { exportApkg, files, unmount, settle } = await heldCheck();
+      if (how === "Cancel") await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      else if (how === "Escape") await userEvent.keyboard("{Escape}");
+      else unmount();
+      await closed();
+      await settle(result);
+      expect(exportApkg).not.toHaveBeenCalled();
+      expect(files.pickSave).toHaveBeenCalledTimes(1);
+    });
+
+    it("a closed sheet that is still animating out drops the result too", async () => {
+      // Base UI keeps the popup mounted until its animations finish; this one never does.
+      const playing = { finished: new Promise(() => undefined) } as unknown as Animation;
+      const own = Object.getOwnPropertyDescriptor(Element.prototype, "getAnimations");
+      Object.defineProperty(Element.prototype, "getAnimations", {
+        configurable: true,
+        value: () => [playing],
+      });
+      try {
+        const { exportApkg, files, settle } = await heldCheck();
+        const cancel = screen.getByRole("button", { name: "Cancel" });
+        await userEvent.click(cancel);
+        expect(cancel).toBeInTheDocument();
+        await settle(FREE);
+        expect(exportApkg).not.toHaveBeenCalled();
+        expect(files.pickSave).toHaveBeenCalledTimes(1);
+      } finally {
+        if (own) Object.defineProperty(Element.prototype, "getAnimations", own);
+        else Reflect.deleteProperty(Element.prototype, "getAnimations");
+      }
+    });
+
+    it("a full name picked after the sheet has gone is dropped", async () => {
+      let pick: (path: string) => void = () => undefined;
+      const files = fakeFiles();
+      files.pickSave.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            pick = resolve;
+          }),
+      );
+      const exportApkg = vi.fn(commands.exportApkg);
+      const { unmount } = renderThemed(<ExportFlow api={withApi({ exportApkg })} files={files} />);
+      await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+      unmount();
+      pick("/out/x.apkg");
+      await new Promise((done) => setTimeout(done, 20));
+      expect(exportApkg).not.toHaveBeenCalled();
+    });
+
+    it("left open, the held check still ends in an export", async () => {
+      const { exportApkg, settle } = await heldCheck();
+      await settle(FREE);
+      expect(await screen.findByText("Export complete")).toBeInTheDocument();
+      expect(exportApkg.mock.calls.map((c) => c[0])).toEqual(["/out/deck.apkg"]);
+    });
+  });
+
+  // The next two moved from the removed ExportDeckDialog's tests (DEAD-EXPORT-DECK-DIALOG).
+  it("every export runs under the id the core issued, in order (T7)", async () => {
+    const exportApkg = vi.fn(commands.exportApkg);
+    const jobsNewId = vi.fn(commands.jobsNewId);
+    for (let i = 0; i < 2; i++) {
+      const { unmount } = renderThemed(
+        <ExportFlow api={withApi({ exportApkg, jobsNewId })} files={fakeFiles()} />,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+      expect(await screen.findByText("Export complete")).toBeInTheDocument();
+      unmount();
+    }
+    const issued = await Promise.all(
+      jobsNewId.mock.results.map((r) => r.value as ReturnType<typeof commands.jobsNewId>),
+    );
+    const sent = exportApkg.mock.calls.map((c) => c[2]);
+    expect(sent).toHaveLength(2);
+    expect(sent).toEqual(issued.map((r) => (r.status === "ok" ? r.data : -1)));
+    expect(sent[0]).toBeGreaterThanOrEqual(2 ** 20);
+    expect(sent[1]).toBeGreaterThan(sent[0] ?? Infinity);
+  });
+
+  it("a failed id request is shown as an error and nothing is exported (T3)", async () => {
+    const exportApkg = vi.fn(commands.exportApkg);
+    const jobsNewId = () =>
+      Promise.resolve({
+        status: "error" as const,
+        error: { kind: "Internal" as const, message: "x" },
+      });
+    renderThemed(<ExportFlow api={withApi({ exportApkg, jobsNewId })} files={fakeFiles()} />);
+    await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+    expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "Internal");
+    expect(exportApkg).not.toHaveBeenCalled();
   });
 });
