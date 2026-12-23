@@ -79,8 +79,9 @@ type Load =
 const CARD = "flex min-w-0 flex-col gap-3";
 /** Two columns from ~46rem; charts measure their own width. Tiles 12 px apart (§5.8). */
 export const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-3";
-/** Today's counters in one row that wraps on narrow windows. */
-const TODAY_STATS = "grid grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-x-4 gap-y-3";
+/** Today's counters in one row that wraps on narrow windows; numbers line up under any label. */
+const TODAY_STATS =
+  "grid items-end grid-cols-[repeat(auto-fit,minmax(7.5rem,1fr))] gap-x-4 gap-y-3";
 
 const REVIEW_SERIES: SeriesDef[] = REVIEW_KINDS.map((k) => ({
   key: k,
@@ -288,21 +289,20 @@ export function StatsScreen({
         </Card>
 
         <Card wide>
-          <div className="flex justify-end">
-            <SegmentedControl
-              size="sm"
-              aria-label={STRINGS.reviews.metric}
-              value={metric}
-              onValueChange={setMetric}
-              options={[
-                { value: "count", label: STRINGS.reviews.count },
-                { value: "time", label: STRINGS.reviews.time },
-              ]}
-              className="ms-auto"
-            />
-          </div>
           <BarChart
             title={STRINGS.reviews.title}
+            titleAction={
+              <SegmentedControl
+                size="sm"
+                aria-label={STRINGS.reviews.metric}
+                value={metric}
+                onValueChange={setMetric}
+                options={[
+                  { value: "count", label: STRINGS.reviews.count },
+                  { value: "time", label: STRINGS.reviews.time },
+                ]}
+              />
+            }
             xLabel={STRINGS.reviews.xLabel}
             data={binDays(reviewData(g.reviews, reviewsFrom, 0, dayLabel, metric))}
             series={REVIEW_SERIES}
