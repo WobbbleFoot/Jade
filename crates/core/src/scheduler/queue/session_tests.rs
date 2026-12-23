@@ -2155,3 +2155,54 @@ fn a_queued_sibling_buried_by_an_answer_leaves_the_queues_in_place() {
     f.col.undo().unwrap();
     assert_eq!(f.counts(), (2, 0, 0));
 }
+
+/// One preset is enough for a queued sibling to be buried: with `bury_reviews` on and `bury_new`
+/// off, a due review and its new sibling are both queued (the gatherer checks the flag for the
+/// later card's own kind, Anki queue/builder/gathering.rs:134-170). Answering the new card again
+/// from learning buries the review (Anki bury_and_suspend.rs:132-165 excludes nothing there), and
+/// it leaves the queues in place, the rest keeping its order. Nothing is said about the first
+/// answer, from new: Anki leaves the review alone there.
+#[test]
+fn a_queued_review_buried_from_learning_leaves_the_queues_with_one_preset() {
+    let mut f = Fx::new(0, 3);
+    let deck = f.deck;
+    let today = i32::try_from(f.col.timing_today().unwrap().days_elapsed).unwrap();
+    let mut config = f.col.config_for_deck(deck).unwrap();
+    config.inner.bury_new = false;
+    config.inner.bury_reviews = true;
+    config.inner.new_mix = crate::deckconfig::ReviewMix::BeforeReviews;
+    f.col.update_deck_config(config).unwrap();
+    let ids = add_siblings(
+        &mut f,
+        &[(deck, CardQueue::Review, today), (deck, CardQueue::New, 1)],
+    );
+    let (review, new) = (ids[0], ids[1]);
+    let queued = |f: &mut Fx| -> Vec<CardId> {
+        let queued = f.col.get_queued_cards(100, false).unwrap();
+        queued.cards.iter().map(|c| c.card.id).collect()
+    };
+    let before = queued(&mut f);
+    assert_eq!(before.len(), 5);
+    assert_eq!(before[0], new);
+    assert!(before.contains(&review));
+
+    let c = f.next().unwrap();
+    f.answer(&c, Rating::Again);
+    // Past the 1-minute step; the next answer moves the learning cutoff.
+    f.clock.advance_secs(120);
+    let other = f.next().unwrap();
+    assert_eq!(other.card.id, before[1]);
+    assert_ne!(other.card.id, review);
+    f.answer(&other, Rating::Easy);
+    let c = f.next().unwrap();
+    assert_eq!((c.card.id, c.kind), (new, QueueEntryKind::Learning));
+    f.answer(&c, Rating::Again);
+
+    let sibling = f.col.get_card(review).unwrap().unwrap();
+    assert_eq!(sibling.queue, CardQueue::SchedBuried);
+    let mut left: Vec<CardId> = before[2..].to_vec();
+    left.retain(|&id| id != review);
+    left.push(new);
+    assert_eq!(queued(&mut f), left);
+    assert_eq!(f.counts(), (0, 1, 2));
+}

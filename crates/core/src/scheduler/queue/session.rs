@@ -375,10 +375,13 @@ impl Collection {
     /// `Ok`). An answer made inside an enclosing op is only committed with it, so the answer path
     /// never runs nested. Nothing is recorded when there are no queues.
     ///
-    /// `buried`: the siblings the answer buried. The gatherer already left out the siblings the
-    /// earlier card's preset buries, so one is still queued only when the siblings' presets
-    /// differ; it is taken out in place, never by a rebuild (QUEUE-ORDER). Anki leaves it queued
-    /// and its next fetch fails (queue/mod.rs:113-118).
+    /// `buried`: the siblings the answer buried. One can still be queued, because the gatherer
+    /// leaves out a later sibling only when an earlier one's preset buries that sibling's own
+    /// kind. One preset is enough: with `bury_reviews` on and `bury_new` off, a due review and its
+    /// new sibling are both queued, and answering the new card (in learning again) buries the
+    /// review. Different presets do it too. So this removal is needed in ordinary set-ups. It is
+    /// done in place, never by a rebuild (QUEUE-ORDER); Anki leaves the card queued and fails
+    /// when it fetches it (queue/mod.rs:113-118).
     pub(crate) fn record_committed_answer(
         &mut self,
         id: CardId,
