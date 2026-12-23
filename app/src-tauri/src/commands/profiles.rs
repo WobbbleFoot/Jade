@@ -17,6 +17,38 @@ pub struct ProfileInfo {
     pub last_opened: Option<i64>,
 }
 
+/// Why a profile's collection can't be opened (`details.reason` of the error).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenFailure {
+    /// The collection file or the whole folder is gone, or the file is empty.
+    Missing,
+    /// It is there and can't be read as a collection.
+    Damaged,
+    /// Another process or program is using it.
+    InUse,
+    /// A newer version of the app wrote it.
+    Newer,
+    /// The disk or the folder can't be used now.
+    Unreadable,
+}
+
+impl OpenFailure {
+    /// The reason an open error carries. `None`: there is no such profile.
+    pub(crate) fn of(err: &AppError) -> Option<Self> {
+        let reason = err.details.as_ref()?.get("reason")?;
+        // A reason without a name here is the disk's: damage is always called that.
+        reason
+            .is_string()
+            .then(|| serde_json::from_value(reason.clone()).unwrap_or(Self::Unreadable))
+    }
+
+    /// Whether putting a backup in its place helps. Otherwise the collection may be fine.
+    pub(crate) fn needs_a_backup(self) -> bool {
+        matches!(self, Self::Missing | Self::Damaged)
+    }
+}
+
 /// All profiles, last used first. (core step P09.01)
 #[tauri::command]
 #[specta::specta]

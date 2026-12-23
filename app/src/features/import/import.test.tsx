@@ -272,11 +272,75 @@ describe("Import", () => {
     expect(alert).not.toHaveTextContent("damaged");
   });
 
-  it("warns before replacing the collection with a .colpkg", async () => {
-    renderThemed(<ImportFlow initialPath="/x/all.colpkg" files={fakeFiles()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");
-    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+  /** Once the sheet knows which profile it asks about. */
+  const replaceButton = async () => {
+    await screen.findByText("Replace your whole collection?");
+    return screen.getByRole("button", { name: "Replace Collection" });
+  };
+
+  it("warns before replacing a profile's collection with a .colpkg, and names the profile", async () => {
+    const importColpkg = vi.fn(commands.importColpkg);
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    const button = await replaceButton();
+    expect(screen.getByRole("alert")).toHaveTextContent("in the profile “User 1”");
+    await userEvent.click(button);
     expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
+    expect(screen.getByText(/in “User 1” now come from this file/)).toBeInTheDocument();
+    expect(importColpkg).toHaveBeenCalledWith("/x/all.colpkg", "User 1", expect.any(Number));
+  });
+
+  it("replaces nothing without a profile to name", async () => {
+    const profilesCurrent = () => Promise.resolve({ status: "ok" as const, data: null });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ profilesCurrent })}
+        files={fakeFiles()}
+      />,
+    );
+    expect(await screen.findByText(/nothing to replace/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace Collection" })).toBeDisabled();
+  });
+
+  // The old collection is gone then: "nothing was imported" would be false.
+  it("says so when the replaced collection doesn't open, and where the copy is", async () => {
+    const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
+    const error: AppError = {
+      kind: "Io",
+      message: "x",
+      details: { reason: "replacedNotOpened", rawCopyPath },
+    };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    const files = fakeFiles();
+    renderThemed(
+      <ImportFlow initialPath="/x/all.colpkg" api={withApi({ importColpkg })} files={files} />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(
+      await screen.findByText(/“User 1” now comes from this file, but it can’t be opened yet/),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
+    expect(files.reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("says that nothing was replaced when another profile is open by now", async () => {
+    const error: AppError = { kind: "Conflict", message: "x", details: { reason: "otherProfile" } };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText(/^Another profile is open now/)).toBeInTheDocument();
   });
 
   // DAMAGED-WAY-OUT: the newest backup is then not of the collection that was replaced.
@@ -288,7 +352,7 @@ describe("Import", () => {
     renderThemed(
       <ImportFlow initialPath="/x/all.colpkg" api={withApi({ importColpkg })} files={files} />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+    await userEvent.click(await replaceButton());
     expect(
       await screen.findByText(/a copy of the old collection file was kept/),
     ).toBeInTheDocument();
@@ -307,7 +371,7 @@ describe("Import", () => {
         files={fakeFiles()}
       />,
     );
-    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+    await userEvent.click(await replaceButton());
     const alert = await screen.findByText(/couldn’t back up your collection/);
     expect(alert).toBeInTheDocument();
   });

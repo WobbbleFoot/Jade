@@ -58,11 +58,17 @@ export const STRINGS = {
     restore: t("profiles.backups.restore"),
     restoreNamed: (d: string) => t("profiles.backups.restoreNamed", { d }),
     restoreTitle: (d: string) => t("profiles.backups.restoreTitle", { d }),
-    restoreMessage: (d: string) => t("profiles.backups.restoreMessage", { d }),
+    restoreMessage: (profile: string, d: string) =>
+      t("profiles.backups.restoreMessage", { profile, d }),
     restoreConfirm: t("profiles.backups.restoreConfirm"),
     restored: t("profiles.backups.restored"),
+    restoredInto: (profile: string, d: string) =>
+      t("profiles.backups.restoredInto", { profile, d }),
+    notOpened: (profile: string) => t("profiles.backups.notOpened", { profile }),
+    restoredAnyway: (d: string) => t("profiles.backups.restoredAnyway", { d }),
     restoreFailed: t("profiles.backups.restoreFailed"),
     safetyFailed: t("profiles.backups.safetyFailed"),
+    otherProfile: t("profiles.backups.otherProfile"),
     rawCopyKept: t("profiles.backups.rawCopyKept"),
   },
 } as const;

@@ -54,13 +54,19 @@ export function ImportResults({
   return (
     <div className="flex max-h-[70vh] min-h-0 flex-col gap-4" aria-live="polite">
       <h3 className="flex items-center gap-2 text-reading font-semibold text-label">
-        <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
+        {outcome.kind === "log" || outcome.opened ? (
+          <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
+        ) : (
+          <TriangleAlert aria-hidden="true" className="size-5 text-warning-text" />
+        )}
         {outcome.kind === "log" ? S.resultTitle : S.replacedTitle}
       </h3>
       {outcome.kind === "log" ? (
         <LogView log={outcome.log} />
       ) : (
-        <p className="text-reading text-label-2">{S.replacedBody}</p>
+        <p className="text-reading text-label-2">
+          {outcome.opened ? S.replacedBody(outcome.profile) : S.replacedNotOpened(outcome.profile)}
+        </p>
       )}
       {outcome.kind === "replaced" && outcome.rawCopyPath !== null ? (
         <KeptFile text={S.rawCopyKept} path={outcome.rawCopyPath} files={files} />

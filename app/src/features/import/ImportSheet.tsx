@@ -7,6 +7,7 @@ import { FileUp, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
+import { Skeleton } from "../../design/primitives/Skeleton";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -21,6 +22,7 @@ import type {
 import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch";
 import { interrupted } from "../maintenance/api";
 import { useJob } from "../maintenance/useJob";
+import { isOtherProfile, type Replaced, restoreOutcome } from "../profiles/restore";
 import { defaultApi, type FileBridge, type Result, type TransferApi, tauriFiles } from "./api";
 import { CsvOptions } from "./CsvOptions";
 import { Group, SelectRow, ToggleRow } from "./controls";
@@ -63,7 +65,7 @@ export type ImportOutcome =
       log: ImportLog;
       /** The collection it went into (`collectionEpoch`). */ into: number;
     }
-  | { kind: "replaced"; rawCopyPath: string | null };
+  | ({ kind: "replaced"; profile: string } & Replaced);
 
 export function ImportSheet({
   open,
@@ -265,11 +267,11 @@ export function ImportFlow({
     <ColpkgStep
       key={epoch}
       {...common}
-      onImport={() => {
+      onImport={(profile) => {
         start(async (jobId) => {
-          const r = await api.importColpkg(path, jobId);
+          const r = restoreOutcome(await api.importColpkg(path, profile, jobId));
           return r.status === "ok"
-            ? { status: "ok", data: { kind: "replaced", rawCopyPath: r.data.rawCopyPath } }
+            ? { status: "ok", data: { kind: "replaced", profile, ...r.data } }
             : r;
         });
       }}
@@ -279,6 +281,7 @@ export function ImportFlow({
 
 function errorBody(error: AppError): string {
   if (isBackupFailure(error)) return S.backupFailed;
+  if (isOtherProfile(error)) return S.otherProfile;
   if (isNotUtf8(error)) return S.notUtf8;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
@@ -456,23 +459,48 @@ function CsvStep({
   );
 }
 
-function ColpkgStep({ header, choose, onClose, onImport }: StepProps & { onImport: () => void }) {
+function ColpkgStep({
+  api,
+  header,
+  choose,
+  onClose,
+  onImport,
+}: StepProps & { onImport: (profile: string) => void }) {
+  // What is replaced is one profile's collection, so the question names it.
+  const current = useLoad("profile", () => api.profilesCurrent());
+  const profile = current?.state === "ok" ? current.data : null;
   return (
     <div className="flex flex-col gap-4">
       {header}
-      <div role="alert" data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col gap-1 p-4")}>
-        <p className="flex items-center gap-2 text-reading font-semibold text-label">
-          <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
-          {S.replaceWarningTitle}
-        </p>
-        <p className="text-reading text-label-2">{S.replaceWarning}</p>
-      </div>
+      {current?.state === "loading" ? (
+        <Skeleton className="h-24 w-full" />
+      ) : (
+        <div role="alert" data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col gap-1 p-4")}>
+          {profile === null ? (
+            <p className="text-reading text-label-2">{S.noProfile}</p>
+          ) : (
+            <>
+              <p className="flex items-center gap-2 text-reading font-semibold text-label">
+                <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
+                {S.replaceWarningTitle}
+              </p>
+              <p className="text-reading text-label-2">{S.replaceWarning(profile)}</p>
+            </>
+          )}
+        </div>
+      )}
       <BackupNotice />
       <StepFooter
         choose={choose}
         onClose={onClose}
         primary={
-          <Button variant="destructive" onClick={onImport}>
+          <Button
+            variant="destructive"
+            disabled={profile === null}
+            onClick={() => {
+              if (profile !== null) onImport(profile);
+            }}
+          >
             {S.replace}
           </Button>
         }

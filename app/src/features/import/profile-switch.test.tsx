@@ -187,6 +187,7 @@ describe("the Import sheet when another collection opens", { timeout: 20_000 }, 
     renderThemed(
       <ImportFlow initialPath="/x/all.colpkg" api={{ ...commands, importColpkg }} files={files} />,
     );
+    await screen.findByText("Replace your whole collection?");
     await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
     expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
     switchProfile();

@@ -22,6 +22,7 @@ export type TransferApi = Pick<
   | "importCsvMetadata"
   | "importCsv"
   | "importColpkg"
+  | "profilesCurrent"
   | "exportApkg"
   | "exportColpkg"
   | "exportNoteCsv"

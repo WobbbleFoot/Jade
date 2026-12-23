@@ -1,6 +1,6 @@
 /** IPC surface for the Profiles and Backups window; injectable for tests and the gallery. */
 import { commands } from "../../ipc/bindings";
-export { newJobId, useAsync } from "../maintenance/api";
+export { newJobId, type Result, useAsync } from "../maintenance/api";
 
 export type ProfilesApi = Pick<
   typeof commands,

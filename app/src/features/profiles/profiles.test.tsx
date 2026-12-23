@@ -8,7 +8,6 @@ import { installMockIpc } from "../../ipc/mock/install";
 import { type ProfilesApi } from "./api";
 import { validateName } from "./logic";
 import { ProfilesWindow } from "./ProfilesWindow";
-import { STRINGS } from "./strings";
 
 const ERR: AppError = { kind: "Db", message: "boom" };
 const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
@@ -176,8 +175,8 @@ describe("Backups", () => {
         calls.push("backup");
         return ok<string | null>("/backups/x.colpkg");
       },
-      importColpkg: (path: string) => {
-        calls.push(`restore:${path}`);
+      importColpkg: (path, profile) => {
+        calls.push(`restore:${path} into ${profile}`);
         return ok(RESTORED);
       },
     });
@@ -185,14 +184,14 @@ describe("Backups", () => {
     renderThemed(<ProfilesWindow api={api} initialTab="backups" onRestored={onRestored} />);
     await userEvent.click(await firstRestore());
     expect(
-      await screen.findByText(/backup of the current state is made first/),
+      await screen.findByText(/^Everything in “User 1” is replaced .* made first/),
     ).toBeInTheDocument();
     expect(calls).toEqual([]);
     await userEvent.click(screen.getByRole("button", { name: "Replace My Cards" }));
     await waitFor(() => {
       expect(onRestored).toHaveBeenCalled();
     });
-    expect(calls).toEqual(["restore:/backups/backup-2026-11-18.colpkg"]);
+    expect(calls).toEqual(["restore:/backups/backup-2026-11-18.colpkg into User 1"]);
   });
 
   it("says that nothing was restored when no safety copy could be made", async () => {
@@ -220,9 +219,54 @@ describe("Backups", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     const toasts = screen.getByRole("region", { name: "Notifications" });
     expect(await within(toasts).findByText("Backup restored.")).toBeInTheDocument();
-    expect(within(toasts).getByText(STRINGS.backups.rawCopyKept)).toBeInTheDocument();
+    expect(
+      within(toasts).getByText(
+        /^“User 1” is now as it was on .* a copy of the old collection file/,
+      ),
+    ).toBeInTheDocument();
     await userEvent.click(within(toasts).getByRole("button", { name: "Show in Folder" }));
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  // The old cards are gone from the profile then: "left as they were" would be false.
+  it("says so when the restored profile doesn't open, and where the copy is", async () => {
+    const reveal = vi.fn(() => Promise.resolve());
+    const onRestored = vi.fn();
+    const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
+    const error: AppError = {
+      kind: "Io",
+      message: "x",
+      details: { reason: "replacedNotOpened", rawCopyPath },
+    };
+    const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
+    renderThemed(
+      <>
+        <ProfilesWindow api={api} reveal={reveal} initialTab="backups" onRestored={onRestored} />
+        <ToastViewport label="Notifications" closeLabel="Dismiss" />
+      </>,
+    );
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    const toasts = screen.getByRole("region", { name: "Notifications" });
+    expect(await within(toasts).findByText("“User 1” can’t be opened yet.")).toBeInTheDocument();
+    expect(within(toasts).getByText(/^The backup from .* was restored\. /)).toBeInTheDocument();
+    expect(screen.queryByText(/left as they were/)).toBeNull();
+    expect(onRestored).toHaveBeenCalled();
+    await userEvent.click(within(toasts).getByRole("button", { name: "Show in Folder" }));
+    expect(reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("says that nothing was restored when another profile is open by now", async () => {
+    const error: AppError = {
+      kind: "Conflict",
+      message: "x",
+      details: { reason: "otherProfile", profile: "User 1" },
+    };
+    const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    expect(await screen.findByText(/^Another profile is open now/)).toBeInTheDocument();
   });
 
   it("reports a failed restore", async () => {
@@ -245,7 +289,11 @@ describe("Backups", () => {
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     await waitFor(() => {
-      expect(restore).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg", 1_048_900);
+      expect(restore).toHaveBeenCalledWith(
+        "/backups/backup-2026-11-18.colpkg",
+        "User 1",
+        1_048_900,
+      );
     });
   });
 

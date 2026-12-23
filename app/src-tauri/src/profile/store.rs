@@ -24,6 +24,8 @@ const REMOVED_PREFIX: &str = ".removed-";
 /// Start of the second name a backup has while it is being restored (not `.athena-*`: the next
 /// backup deletes such files by their age).
 pub(crate) const PINNED_PREFIX: &str = ".restoring-";
+/// Start of the name of a copy that is to become one. Never complete, so never put back.
+pub(crate) const PINNING_PREFIX: &str = ".pinning-";
 /// Longest accepted profile name, in characters.
 const MAX_NAME_CHARS: usize = 64;
 
@@ -303,29 +305,29 @@ impl ProfileStore {
         Ok(hidden)
     }
 
-    /// Finishes what an earlier run was stopped in: removed profiles are deleted, and a backup that
-    /// was being restored has only its own name again.
+    /// Deletes what an earlier run left of removed profiles. Can take long, and needs no lock:
+    /// nothing uses a hidden folder.
     pub fn clean_up(&self) {
         delete_folders(&self.profiles_dir(), REMOVED_PREFIX);
-        for name in self.names().unwrap_or_default() {
-            let backups = self.profiles_dir().join(name).join(BACKUP_DIR);
-            for entry in fs::read_dir(&backups).into_iter().flatten().flatten() {
-                if let Some(own) = entry
-                    .file_name()
-                    .to_string_lossy()
-                    .strip_prefix(PINNED_PREFIX)
-                {
-                    unpin(&entry.path(), &backups.join(own));
-                }
-            }
-        }
     }
 
-    /// Deletes the copies core makes to try a file with a `-journal` on
-    /// (`storage/sqlite.rs`, `try_on_a_copy`), left by a start that was killed. Only under the
-    /// profile's lock: nobody else is using one then.
-    pub fn delete_trial_copies(&self, name: &str) -> Result<(), AppError> {
+    /// Clears what a killed run left in a profile. Only under the profile's lock: nobody else is
+    /// using any of it then.
+    ///
+    /// These are the copies core makes to try a file with a `-journal` on (`storage/sqlite.rs`,
+    /// `try_on_a_copy`), and the second names of backups that were being restored.
+    pub fn tidy(&self, name: &str) -> Result<(), AppError> {
         delete_folders(&self.dir(name)?, &format!("{COLLECTION_FILE}.check-"));
+        let backups = self.backup_dir(name)?;
+        for entry in fs::read_dir(&backups).into_iter().flatten().flatten() {
+            let file = entry.file_name();
+            let file = file.to_string_lossy();
+            if let Some(own) = file.strip_prefix(PINNED_PREFIX) {
+                unpin(&entry.path(), &backups.join(own));
+            } else if file.starts_with(PINNING_PREFIX) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
         Ok(())
     }
 

@@ -191,7 +191,7 @@ describe("job ids come from the core", () => {
   it("flags a literal, arithmetic or called id passed to a job command", () => {
     expect(check("api.schedulerFsrsSimulate(req, 0);")).toHaveLength(1);
     expect(check("commands.mediaCheck(base + 1);")).toHaveLength(1);
-    expect(check("api.importColpkg(path, newJobId());")).toHaveLength(1);
+    expect(check("api.importColpkg(path, profile, newJobId());")).toHaveLength(1);
     expect(check("api.syncMedia(Date.now());")).toHaveLength(1);
     expect(check("api.jobsCancel(-1);")).toHaveLength(1);
   });
@@ -229,7 +229,7 @@ describe("job ids come from the core", () => {
   const FLAGGED: readonly (readonly [string, string])[] = [
     ["api.schedulerFsrsSimulate(req, 0);", "x.ts"],
     ["commands.mediaCheck(base + 1);", "x.ts"],
-    ["api.importColpkg(path, newJobId());", "x.ts"],
+    ["api.importColpkg(path, profile, newJobId());", "x.ts"],
     ["api.syncMedia(Date.now());", "x.ts"],
     ["api.jobsCancel(-1);", "x.ts"],
     ["let nextJob = 1_000;", "x.ts"],
