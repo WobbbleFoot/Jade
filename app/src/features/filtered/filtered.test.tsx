@@ -253,6 +253,26 @@ describe("CustomStudyDialog", () => {
     ]);
   });
 
+  it("on a filtered deck it says to open a normal one, with nothing to retry", async () => {
+    setup({
+      schedulerCustomStudyDefaults: () =>
+        Promise.resolve({
+          status: "error",
+          error: {
+            kind: "InvalidInput",
+            message: "custom study needs a normal deck",
+            details: { reason: "normalDeckRequired" },
+          },
+        }),
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
+    expect(
+      await within(dialog).findByText("Custom Study doesn’t work in a filtered deck"),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: STRINGS.common.retry })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "OK" })).toBeNull();
+  });
+
   it("keeps the dialog usable when core refuses", async () => {
     const { user, onApplied } = setup({
       schedulerCustomStudy: () =>

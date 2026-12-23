@@ -44,6 +44,8 @@ export interface StudyScreenProps {
    * or once Study goes.
    */
   onStudyDeck?: ((deck: Promise<number | null>) => void) | undefined;
+  /** An undo or redo made another deck current (it undid a Custom Study build): study that one. */
+  onCurrentDeckChanged?: (() => void) | undefined;
 }
 
 /** The deck a card belongs to: its original deck while a filtered deck borrows it. */
@@ -68,6 +70,7 @@ export function StudyScreen({
   makeSandbox,
   endApi = commands,
   onStudyDeck,
+  onCurrentDeckChanged,
 }: StudyScreenProps) {
   const [{ session, customizer, scope: firstScope, setScope, reread, editApi }] = useState(() => {
     let scope = peekStudyScope();
@@ -166,6 +169,11 @@ export function StudyScreen({
     },
     [onStudyDeck],
   );
+  const followCurrentDeck = async () => {
+    if (scope === "collection") return;
+    const [studied, now] = await Promise.all([deckRead.current, readCurrentDeck(endApi)]);
+    if (now !== null && now !== studied) onCurrentDeckChanged?.();
+  };
   useEffect(() => {
     resetStudyScope();
     void session.start();
@@ -240,6 +248,7 @@ export function StudyScreen({
           setInfo({ cardId, open: true });
         }}
         onDeckOptions={openDeckOptions}
+        onReverted={() => void followCurrentDeck()}
         {...(onExit ? { onExit } : {})}
         twoButton={ui.twoButtonMode}
         showTimer={ui.showTimer}

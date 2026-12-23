@@ -33,7 +33,8 @@ impl Collection {
         let deck = self.require_deck_row(deck_id)?;
         let (extend_new, extend_review) = match &deck.kind {
             DeckKind::Normal(normal) => (normal.extend_new, normal.extend_review),
-            DeckKind::Filtered(_) => (0, 0),
+            // Anki: `deck.normal()?`.
+            DeckKind::Filtered(_) => return Err(needs_normal_deck()),
         };
         let today = self.timing_today()?.days_elapsed;
         let dids = self.deck_and_child_ids(deck_id)?;
@@ -94,7 +95,7 @@ impl Collection {
             }
             other => {
                 if deck.is_filtered() {
-                    return Err(AppError::invalid_input("custom study needs a normal deck"));
+                    return Err(needs_normal_deck());
                 }
                 let config = session_config(&deck.name, other)?;
                 let name = NativeDeckName::from_human_name(CUSTOM_STUDY_DECK)?;
@@ -166,6 +167,11 @@ impl Collection {
         }
         Ok(())
     }
+}
+
+fn needs_normal_deck() -> AppError {
+    AppError::invalid_input("custom study needs a normal deck")
+        .with_details(serde_json::json!({ "reason": "normalDeckRequired" }))
 }
 
 /// `a b` / `a OR b`, in parentheses when there are two or more terms.
