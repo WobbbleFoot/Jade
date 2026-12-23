@@ -17,8 +17,8 @@ pub const FSRS_RECOMPUTE_JOB_ID: u32 = u32::MAX - 1;
 /// Runs the pending FSRS recompute (if any) as a cancellable job. A cancelled run commits
 /// nothing and leaves the marker for the next run/open; an already running job is left alone.
 /// The triggering op is already committed, so cancel and "already running" are not errors.
-pub(crate) async fn run_pending_fsrs_job(
-    window: &tauri::Window,
+pub(crate) async fn run_pending_fsrs_job<R: tauri::Runtime>(
+    window: &tauri::Window<R>,
     state: &AppState,
     jobs: &JobRegistry,
 ) -> Result<(), AppError> {
@@ -75,15 +75,33 @@ pub async fn config_get_preferences(
     with_col(&state, move |col| col.get_preferences()).await
 }
 
-/// Saves settings window values. (core step P01.03)
+/// Saves the settings window values that differ from `base`, what the window showed. (core step P01.03)
 #[tauri::command]
 #[specta::specta]
 pub async fn config_set_preferences(
     window: tauri::Window,
     state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
     prefs: jade_core::config::Preferences,
+    base: jade_core::config::Preferences,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
-    mutate(&window, &state, move |col| col.set_preferences(prefs)).await
+    save_preferences(&window, &state, &jobs, prefs, base).await
+}
+
+/// The body of `config_set_preferences` for any runtime, so a test can run it in a mock window.
+pub(super) async fn save_preferences<R: tauri::Runtime>(
+    window: &tauri::Window<R>,
+    state: &AppState,
+    jobs: &JobRegistry,
+    prefs: jade_core::config::Preferences,
+    base: jade_core::config::Preferences,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
+    let out = mutate(window, state, move |col| {
+        col.save_preferences_edits(prefs, &base)
+    })
+    .await?;
+    run_pending_fsrs_job(window, state, jobs).await?;
+    Ok(out)
 }
 
 /// A boolean setting. (core step P01.03)
@@ -322,6 +340,35 @@ mod fsrs_job_tests {
                 *n += 1;
             }
         })
+    }
+
+    /// #68: the Settings switch goes through whole preferences; it must run the recompute too.
+    #[test]
+    fn saving_the_fsrs_switch_in_preferences_runs_the_recompute() {
+        let dir = TempDir::new("fsrs-prefs");
+        let st = open_state(&dir);
+        let jobs = JobRegistry::new();
+        seed_pending(&st);
+        block(run_pending_fsrs(&st, &jobs, |_| {})).expect("settle");
+        let app = tauri::test::mock_builder()
+            .build(crate::app_context())
+            .expect("app");
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(crate::events::all())
+            .mount_events(&app);
+        let main = crate::shell::frame_ipc::window(&app, "main");
+        let window = AsRef::<tauri::Webview<_>>::as_ref(&main).window();
+        let base = block(with_col(&st, |c| c.get_preferences())).expect("prefs");
+        let mut prefs = base.clone();
+        prefs.fsrs = !base.fsrs;
+        let turned = prefs.fsrs;
+        block(save_preferences(&window, &st, &jobs, prefs, base)).expect("save");
+        assert!(!pending(&st), "the job ran");
+        // Its own undo step, on top of the switch's: undoing it leaves the switch and the marker.
+        let undone = block(with_col(&st, |c| c.undo())).expect("undo");
+        assert!(pending(&st), "{:?} was not the recompute", undone.op);
+        let now = block(with_col(&st, |c| c.get_bool(BoolKey::Fsrs))).expect("fsrs");
+        assert_eq!(now, turned);
     }
 
     #[test]

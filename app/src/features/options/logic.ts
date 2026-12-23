@@ -71,20 +71,23 @@ export function limitedOn(deck: Deck, day: number | null): boolean {
 }
 
 /**
- * `deck` with the today-only limits that hold on `from` moved to the day `to`; limits of other
- * days stay as they are. With `saved`, a limit that `saved` has too stays on its day.
+ * The today-only limits of `limits` that hold on `from`, moved to the day `to`; limits of other
+ * days are left out. With `saved`, so is a limit that `saved` has too: it stays on its day.
  */
-export function moveDayLimits(deck: Deck, from: number, to: number, saved?: Deck): Deck {
-  const normal = normalOf(deck);
-  const old = saved && normalOf(saved);
-  const patch: Partial<NormalDeck> = {};
+export function moveDayLimits(
+  limits: Partial<NormalDeck> | null,
+  from: number,
+  to: number,
+  saved: NormalDeck | null = null,
+): Partial<NormalDeck> {
+  const moved: Partial<NormalDeck> = {};
   for (const k of DAY_LIMITS) {
-    const limit = normal?.[k];
+    const limit = limits?.[k];
     if (limit?.today !== from) continue;
-    if (old?.[k]?.today === from && old[k].limit === limit.limit) continue;
-    patch[k] = { ...limit, today: to };
+    if (saved?.[k]?.today === from && saved[k].limit === limit.limit) continue;
+    moved[k] = { ...limit, today: to };
   }
-  return withNormal(deck, patch);
+  return moved;
 }
 
 /** Normal decks strictly below `deck` (by `A::B` name). */

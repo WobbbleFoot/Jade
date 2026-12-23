@@ -92,7 +92,8 @@ export function useSettings(api: SettingsApi) {
   const setPrefs = (patch: PreferencesPatch) => {
     if (!data) return;
     const prefs = patchPreferences(data.prefs, patch);
-    commit(data, { ...data, prefs }, () => api.configSetPreferences(prefs));
+    // Core saves what differs from the values on screen, so another window's change stays.
+    commit(data, { ...data, prefs }, () => api.configSetPreferences(prefs, data.prefs));
   };
 
   const setUi = (patch: Partial<UiPrefs>) => {

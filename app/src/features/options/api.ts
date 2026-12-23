@@ -11,6 +11,7 @@ import {
   type DeckConfigId,
   type DeckConfigInner,
   type DeckConfigWithUse,
+  type DeckFsrsInputs,
   type DeckId,
   events,
   type Progress,
@@ -42,6 +43,7 @@ export type OptionsApi = Pick<
   | "jobsNewId"
   | "schedulerFsrsComputeParams"
   | "schedulerFsrsEvaluate"
+  | "schedulerFsrsInputs"
   | "schedulerFsrsRecompute"
   | "schedulerFsrsReschedule"
   | "schedulerFsrsSimulate"
@@ -58,6 +60,8 @@ export const defaultApi: OptionsApi = commands;
  */
 export type TodaySource = () => Promise<number | null>;
 export const UNKNOWN_TODAY: TodaySource = () => Promise.resolve(null);
+
+type DeckPatch = Parameters<typeof withNormal>[1];
 
 export interface Loaded {
   deck: Deck;
@@ -194,7 +198,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const [state, reload, setState, refresh] = useAsync(() => load(api, deckId, today), true);
   /** Edited presets by id (only those the user touched). */
   const [drafts, setDrafts] = useState<ReadonlyMap<DeckConfigId, DeckConfig>>(new Map());
-  const [deckDraft, setDeckDraft] = useState<Deck | null>(null);
+  /** The edited deck settings only, so a re-read never leaves an older copy of the rest here. */
+  const [deckDraft, setDeckDraft] = useState<DeckPatch | null>(null);
   const { busy, setBusy, error, report, run } = useAction<NonNullable<Busy>>();
   /**
    * A write landed but the re-read after it failed: the screen shows what was written, not what
@@ -202,7 +207,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
    * the actions that change it (Add, Clone, Delete, Save to All Subdecks) wait.
    */
   const [stale, setStale] = useState(false);
-  /** After Save, re-derive due dates of the preset's cards when FSRS inputs changed. */
+  /** After Save, re-derive the due dates of the decks whose FSRS inputs changed. */
   const [rescheduleOnSave, setRescheduleOnSave] = useState(false);
   /** The running reschedule's latest progress from the core (FSRS-JOBBAR-SIM-RESCHED). */
   const [rescheduleProgress, setRescheduleProgress] = useState<Progress | null>(null);
@@ -228,7 +233,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const [scriptRejected, setScriptRejected] = useState(false);
 
   const loaded = state.state === "ok" ? state.data : null;
-  const deck = deckDraft ?? loaded?.deck ?? null;
+  const deck =
+    loaded === null ? null : deckDraft ? withNormal(loaded.deck, deckDraft) : loaded.deck;
   const selectedId = deck ? (normalOf(deck)?.configId ?? 1) : 1;
   const server = loaded?.presets.find((p) => p.config.id === selectedId) ?? loaded?.presets[0];
   const preset = server ? (drafts.get(server.config.id) ?? server.config) : null;
@@ -241,9 +247,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       })
     : [];
   const deckDirty =
-    loaded !== null &&
-    deckDraft !== null &&
-    JSON.stringify(deckDraft) !== JSON.stringify(loaded.deck);
+    loaded !== null && deckDraft !== null && JSON.stringify(deck) !== JSON.stringify(loaded.deck);
   const savedScript = script.state === "ok" ? script.saved : "";
   const scriptText = scriptDraft?.text ?? savedScript;
   // Only a script that loaded can be dirty, so one that failed to load is never written. A draft
@@ -293,8 +297,11 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       return fn();
     };
 
-  /** Re-derives the due dates of one preset's cards, with progress. Returns its error. */
-  const rescheduleOne = (presetId: DeckConfigId) =>
+  /**
+   * Re-derives the due dates of the decks whose FSRS inputs are no longer `before` (core
+   * compares), with progress. Returns its error.
+   */
+  const rescheduleChanged = (before: DeckFsrsInputs[]) =>
     attempt(async () => {
       const id = await newJobId(api);
       if (id.status === "error") return id.error;
@@ -308,7 +315,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         // No event bridge (tests, gallery): the bar stays indeterminate.
       }
       try {
-        const r = await api.schedulerFsrsReschedule(presetId, id.data);
+        const r = await api.schedulerFsrsReschedule(before, id.data);
         return r.status === "error" ? r.error : null;
       } finally {
         try {
@@ -330,7 +337,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       if (day === null || !loaded) return;
       const { deck: saved, today: before } = loaded;
       setState((s) => (s.state === "ok" ? { state: "ok", data: { ...s.data, today: day } } : s));
-      if (before !== null) setDeckDraft((d) => d && moveDayLimits(d, before, day, saved));
+      if (before !== null) {
+        setDeckDraft((d) => d && { ...d, ...moveDayLimits(d, before, day, normalOf(saved)) });
+      }
     };
   });
   useEffect(() => {
@@ -354,8 +363,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     setDrafts((m) => new Map(m).set(preset.id, { ...preset, name }));
   };
 
-  const editDeck = (patch: Parameters<typeof withNormal>[1]) => {
-    if (deck) setDeckDraft(withNormal(deck, patch));
+  const editDeck = (patch: DeckPatch) => {
+    setDeckDraft((d) => ({ ...d, ...patch }));
   };
 
   const select = (id: DeckConfigId) => {
@@ -385,6 +394,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     const writtenDecks: Deck[] = [];
     let sentDeck = deck;
     const out = {
+      /** What FSRS read for each deck before the first write; null when due dates stay. */
+      before: null as DeckFsrsInputs[] | null,
       writeError: null as AppError | null,
       scriptError: null as AppError | null,
       /** The stored script, when it was no longer the one the draft started from. */
@@ -404,7 +415,12 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           if (deckDirty && loaded.today !== null && limitedOn(deck, loaded.today)) {
             const day = await today();
             if (day === null) return { kind: "Internal", message: "today is unknown" };
-            sentDeck = moveDayLimits(deck, loaded.today, day);
+            sentDeck = withNormal(deck, moveDayLimits(normalOf(deck), loaded.today, day));
+          }
+          if (rescheduleOnSave && (sentPresets.length > 0 || deckDirty || subdecks)) {
+            const r = await api.schedulerFsrsInputs();
+            if (r.status === "error") return r.error;
+            out.before = r.data;
           }
           for (const p of sentPresets) {
             if (closed()) return CLOSED;
@@ -414,7 +430,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           }
           if (closed()) return CLOSED;
           if (deckDirty) {
-            const r = await api.decksUpdate(sentDeck);
+            const r = await api.decksUpdate(sentDeck, loaded.deck);
             if (r.status === "error") return r.error;
             writtenDecks.push(sentDeck);
           }
@@ -423,7 +439,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
               if (normalOf(d)?.configId === selectedId) continue;
               if (closed()) return CLOSED;
               const linked = withNormal(d, { configId: selectedId });
-              const r = await api.decksUpdate(linked);
+              const r = await api.decksUpdate(linked, d);
               if (r.status === "error") return r.error;
               writtenDecks.push(linked);
             }
@@ -452,30 +468,16 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       }),
       async () => {
         const wroteOther = writtenPresets.length > 0 || writtenDecks.length > 0;
-        // Re-derive the due dates of every preset written with new FSRS inputs, also when a
-        // later write failed: the next Save no longer sees those presets as changed.
-        const rescheduled = rescheduleOnSave
-          ? writtenPresets.filter((d) => {
-              const old = loaded.presets.find((p) => p.config.id === d.id)?.config.inner;
-              return (
-                old !== undefined &&
-                (old.desiredRetention !== d.inner.desiredRetention ||
-                  JSON.stringify(old.fsrsParams6) !== JSON.stringify(d.inner.fsrsParams6))
-              );
-            })
-          : [];
+        // Core picks the decks by what changed, also when a later write failed: the next Save no
+        // longer sees the ones that landed as changed.
         let rescheduleFailed = false;
-        if (rescheduled.length > 0) {
+        if (out.before !== null && wroteOther && !closed()) {
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
-          for (const p of rescheduled) {
-            if (closed()) break;
-            const e = await rescheduleOne(p.id);
-            if (e) {
-              report(e);
-              rescheduleFailed = true;
-              break;
-            }
+          const e = await rescheduleChanged(out.before);
+          if (e) {
+            report(e);
+            rescheduleFailed = true;
           }
           setBusy("saving");
         }
@@ -610,7 +612,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           // The new preset can only be selected once the list that contains it has landed.
           // Functional, so deck edits made while the Add ran are kept.
           const id = created.id;
-          if (id !== null) setDeckDraft((d) => withNormal(d ?? r.data.deck, { configId: id }));
+          if (id !== null) setDeckDraft((d) => ({ ...d, configId: id }));
         });
       },
     );

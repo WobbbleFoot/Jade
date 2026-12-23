@@ -248,9 +248,28 @@ describe("Settings window", () => {
     const before = fsrs.getAttribute("aria-checked") === "true";
     await userEvent.click(fsrs);
     await waitFor(() => {
-      expect(set).toHaveBeenCalledWith(expect.objectContaining({ fsrs: !before }));
+      expect(set).toHaveBeenCalledWith(
+        expect.objectContaining({ fsrs: !before }),
+        expect.objectContaining({ fsrs: before }),
+      );
     });
     expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  // DECK-SAVE-KEEPS (#59): the switch is saved, not the rest of what this window once read.
+  it("keeps a setting changed in another window meanwhile", async () => {
+    renderThemed(<SettingsWindow api={withApi({})} initialTab="advanced" />);
+    const fsrs = await screen.findByRole("switch", { name: "FSRS" });
+    const before = fsrs.getAttribute("aria-checked") === "true";
+    const read = await commands.configGetPreferences();
+    if (read.status !== "ok") throw new Error("mock");
+    await commands.configSetPreferences({ ...read.data, rollover: 7 }, read.data);
+    await userEvent.click(fsrs);
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(await commands.configGetPreferences()).toMatchObject({
+      status: "ok",
+      data: { rollover: 7, fsrs: !before },
+    });
   });
 
   it("stores UI prefs as JSON config", async () => {

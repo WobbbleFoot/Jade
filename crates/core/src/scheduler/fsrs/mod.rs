@@ -4,6 +4,7 @@
 
 #[cfg(test)]
 mod history_parity_tests;
+pub(crate) mod inputs;
 pub(crate) mod memory_state;
 pub(crate) mod model;
 pub(crate) mod params;
@@ -28,7 +29,7 @@ use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
 use crate::decks::DeckKind;
 use crate::error::Result;
-use crate::ids::{CardId, DeckConfigId};
+use crate::ids::{CardId, DeckConfigId, DeckId};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
 use crate::revlog::RevlogReviewKind;
@@ -70,16 +71,16 @@ impl Collection {
         match scope {
             FsrsScope::Search(search) => self.search_cards(search, SearchOrder::None),
             FsrsScope::Preset(preset) => {
-                let ids: Vec<String> = self
+                let ids: Vec<DeckId> = self
                     .get_all_decks()?
                     .into_iter()
                     .filter(|d| matches!(&d.kind, DeckKind::Normal(n) if n.config_id == *preset))
-                    .map(|d| d.id.0.to_string())
+                    .map(|d| d.id)
                     .collect();
                 if ids.is_empty() {
                     return Ok(Vec::new());
                 }
-                self.search_cards(&format!("did:{}", ids.join(",")), SearchOrder::None)
+                self.fsrs_scope_card_ids(&FsrsScope::of_decks(&ids))
             }
         }
     }
@@ -202,6 +203,30 @@ pub enum FsrsScope {
     Search(String),
 }
 
+impl FsrsScope {
+    /// The cards of these decks, not of their subdecks, wherever a filtered deck holds them now
+    /// (Anki `DeckIdsWithoutChildren`, rslib/src/deckconfig/update.rs:305-307).
+    pub(crate) fn of_decks(ids: &[DeckId]) -> Self {
+        let ids: Vec<String> = ids.iter().map(|id| id.0.to_string()).collect();
+        Self::Search(format!("did:{}", ids.join(",")))
+    }
+}
+
+/// What FSRS reads for a normal deck's cards: Anki compares these before and after a Deck
+/// Options save (rslib/src/deckconfig/update.rs:235-240, 254-262).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct DeckFsrsInputs {
+    pub deck_id: DeckId,
+    /// The preset's parameters (its newest non-empty set).
+    pub params: Vec<f32>,
+    /// The deck's own desired retention, else its preset's.
+    pub desired_retention: f32,
+    /// The preset's Easy Days.
+    pub easy_days_percentages: Vec<f32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -320,6 +345,24 @@ impl Collection {
         self.transact(Op::RescheduleCards, |col| {
             col.reschedule_cards_on_change_inner(preset_id, job)
         })
+    }
+
+    /// What FSRS reads now for every normal deck, to hand to
+    /// [`Self::reschedule_changed_decks`] after a save.
+    pub fn deck_fsrs_inputs(&self) -> Result<Vec<DeckFsrsInputs>> {
+        self.deck_fsrs_inputs_inner()
+    }
+
+    /// Reschedules the cards of the decks whose inputs are no longer as in `before` (subdecks
+    /// only if their own changed), after finishing any pending recompute so the new parameters
+    /// count (Anki rslib/src/deckconfig/update.rs:254-316). One op; no changed deck or FSRS off
+    /// writes nothing. Returns the number of cards rescheduled.
+    pub fn reschedule_changed_decks(
+        &mut self,
+        before: &[DeckFsrsInputs],
+        job: &JobContext,
+    ) -> Result<OpOutput<u32>> {
+        self.reschedule_changed_decks_inner(before, job)
     }
 
     /// Workload simulation for the options screen.

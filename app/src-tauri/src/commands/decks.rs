@@ -47,15 +47,19 @@ pub async fn decks_add(
     mutate(&window, &state, move |col| col.add_deck(&name)).await
 }
 
-/// Saves deck settings. (core step P01.04)
+/// Saves the deck settings that differ from `base`, the deck as the screen read it. (core step P01.04)
 #[tauri::command]
 #[specta::specta]
 pub async fn decks_update(
     window: tauri::Window,
     state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
     deck: jade_core::decks::Deck,
+    base: jade_core::decks::Deck,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
-    mutate(&window, &state, move |col| col.update_deck(deck)).await
+    let out = mutate(&window, &state, move |col| col.save_deck_edits(deck, &base)).await?;
+    super::config::run_pending_fsrs_job(&window, &state, &jobs).await?;
+    Ok(out)
 }
 
 /// Renames a deck (children move). (core step P01.04)
@@ -174,9 +178,12 @@ pub async fn decks_config_update(
 pub async fn decks_config_remove(
     window: tauri::Window,
     state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
     id: jade_core::ids::DeckConfigId,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
-    mutate(&window, &state, move |col| col.remove_deck_config(id)).await
+    let out = mutate(&window, &state, move |col| col.remove_deck_config(id)).await?;
+    super::config::run_pending_fsrs_job(&window, &state, &jobs).await?;
+    Ok(out)
 }
 
 #[cfg(test)]
