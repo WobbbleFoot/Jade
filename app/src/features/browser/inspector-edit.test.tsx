@@ -648,6 +648,25 @@ describe(
       expect(w.notesUpdate).toHaveBeenCalledTimes(1);
     });
 
+    it("another window's change keeps a tag still being typed: it is saved with the note", async () => {
+      const w = world();
+      const { client, inspector } = await mount(w, { client: true });
+      const tags = within(inspector).getByRole("combobox", { name: "Tags" });
+      act(() => {
+        tags.focus();
+      });
+      fireEvent.change(tags, { target: { value: "zzver" } });
+      await settle();
+      expect(w.notesUpdate).not.toHaveBeenCalled();
+      await act(async () => {
+        await applyChanges(client, NOTE_CHANGES);
+      });
+      await settle();
+      expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+      expect(w.notesUpdate.mock.lastCall?.[0].tags).toContain("zzver");
+      expect(w.notes.get(1)?.tags).toContain("zzver");
+    });
+
     it("the editor's own saves never reload it, so typing is not clobbered", async () => {
       const w = world();
       await mount(w, { client: true });
