@@ -373,7 +373,7 @@ fn field_font_is_escaped() {
     let html = "<code id=\"typeans\" data-expected=\"x\" data-font=\"&quot;&gt;&lt;b\" data-size=\"9\"></code>";
     assert_eq!(
         render_typed_answer(html, "x").html,
-        "\n<div style=\"font-family: '&quot;&gt;&lt;b'; font-size: 9px\">\
+        "\n<div style=\"font-family: '\\22 \\3E \\3C b'; font-size: 9px\">\
          <code id=typeans><span class=typeGood>x</span></code></div>"
     );
 }
@@ -396,10 +396,10 @@ fn missing_field_size_and_font_stay_visible() {
     assert_eq!(style("Arial", "1"), "font-family: 'Arial'; font-size: 1px");
 }
 
-/// `n` characters repeating a 100-letter alphabet (CJK letters, which no normalisation touches).
-fn cycle(n: u32) -> String {
+/// `n` characters repeating `letters` CJK letters, which no normalisation touches.
+fn cycle(letters: u32, n: u32) -> String {
     (0..n)
-        .map(|i| char::from_u32(0x4e00 + i % 100).unwrap())
+        .map(|i| char::from_u32(0x4e00 + i % letters).unwrap())
         .collect()
 }
 
@@ -407,7 +407,7 @@ fn cycle(n: u32) -> String {
 /// forge the typed one.
 #[test]
 fn huge_texts_are_shown_without_a_diff_and_quickly() {
-    let expected = cycle(50_000);
+    let expected = cycle(100, 50_000);
     let typed: String = expected.chars().rev().collect();
     let (tx, rx) = std::sync::mpsc::channel();
     let (e, t) = (expected.clone(), typed.clone());
@@ -425,15 +425,16 @@ fn huge_texts_are_shown_without_a_diff_and_quickly() {
     assert_eq!(got.tokens, [Bad(typed), Missed(expected)]);
 }
 
-/// The limit is 2,000 characters on either side; up to it the result is Anki's.
+/// The limit is 2,000 characters on either side; up to it the result is Anki's (checked with the
+/// real 26.09.4 backend on these texts; with 90 letters every one is popular, so all are matched).
 #[test]
 fn texts_are_compared_letter_by_letter_up_to_the_limit() {
     let without_1000th =
         |s: &str| -> String { s.chars().take(1000).chain(s.chars().skip(1001)).collect() };
     let options = TypeAnswerOptions::default();
-    let full = cycle(2000);
+    let full = cycle(90, 2000);
     let cut = without_1000th(&full);
-    let (head, tail) = (cycle(1000), full.chars().skip(1001).collect::<String>());
+    let (head, tail) = (cycle(90, 1000), full.chars().skip(1001).collect::<String>());
     let missed = full.chars().nth(1000).unwrap().to_string();
     let got = compare(&full, &cut, options);
     assert_eq!(
@@ -451,7 +452,7 @@ fn texts_are_compared_letter_by_letter_up_to_the_limit() {
     );
 
     // One character more on either side: no diff.
-    let long = cycle(2001);
+    let long = cycle(90, 2001);
     for (expected, typed) in [(long.as_str(), "x"), ("x", long.as_str())] {
         assert_eq!(
             compare(expected, typed, options).tokens,
@@ -530,6 +531,196 @@ fn one_huge_expected_answer_still_shows() {
             "\n<div style=\"font-size: 20px\"><code id=typeans>{expected}</code></div>{placeholder}"
         )
     );
+}
+
+/// The question's box has the type field's font and size and is centred (reviewer.py:743-750).
+#[test]
+fn question_box_has_the_fields_font_and_size() {
+    let r = basic("F", "B", "{{Front}}{{type:Back}}", "{{type:Back}}");
+    assert_eq!(
+        r.question_html,
+        "F<center><input type=\"text\" id=\"typeans\" autocomplete=\"off\" \
+         autocapitalize=\"off\" spellcheck=\"false\" \
+         style=\"font-family: 'Font1'; font-size: 21px;\"></center>"
+    );
+}
+
+/// A font name comes from the user or a stranger's package: it stays one CSS string inside one
+/// attribute, on the question and on the answer.
+#[test]
+fn hostile_font_names_stay_a_font_name() {
+    let cases = [
+        ("Noto Sans CJK JP", "Noto Sans CJK JP"),
+        ("ＭＳ 明朝", "ＭＳ 明朝"),
+        (
+            "x'; background: url(http://a/b); '",
+            r"x\27 \3B  background\3A  url\28 http\3A \2F \2F a\2F b\29 \3B  \27 ",
+        ),
+        (
+            "\"><img src=x onerror=alert(1)>",
+            r"\22 \3E \3C img src\3D x onerror\3D alert\28 1\29 \3E ",
+        ),
+        ("a\\", r"a\5C "),
+        ("a\n}b{", r"a\A \7D b\7B "),
+        ("&quot;/*", r"\26 quot\3B \2F \2A "),
+        ("[anki:play:q:0]", r"\5B anki\3A play\3A q\3A 0\5D "),
+    ];
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(1_710_000_000)).unwrap();
+    for (name, css) in cases {
+        let mut fields = ["Front", "Back"].map(|name| NoteField {
+            name: name.into(),
+            ..NoteField::default()
+        });
+        fields[1].config.font_name = name.into();
+        fields[1].config.font_size = 9;
+        let nt = Notetype {
+            fields: fields.into(),
+            templates: vec![CardTemplate {
+                config: CardTemplateConfig {
+                    q_format: "{{Front}}{{type:Back}}".into(),
+                    a_format: "{{type:Back}}".into(),
+                    ..CardTemplateConfig::default()
+                },
+                ..CardTemplate::default()
+            }],
+            ..Notetype::default()
+        };
+        let note = Note {
+            fields: vec!["F".into(), "B".into()],
+            ..Note::default()
+        };
+        let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+        assert_eq!(
+            r.question_html,
+            format!(
+                "F<center><input type=\"text\" id=\"typeans\" autocomplete=\"off\" \
+                 autocapitalize=\"off\" spellcheck=\"false\" \
+                 style=\"font-family: '{css}'; font-size: 9px;\"></center>"
+            )
+        );
+        assert_eq!(
+            render_typed_answer(&r.answer_html, "B").html,
+            format!(
+                "\n<div style=\"font-family: '{css}'; font-size: 9px\">\
+                 <code id=typeans><span class=typeGood>B</span></code></div>"
+            )
+        );
+    }
+}
+
+/// The text a box carries, times the number of type fields, is bounded before anything is built.
+/// On the question that text is the font (at most 256 characters) or an unknown field's name.
+#[test]
+fn many_boxes_with_a_long_text_show_the_template_error() {
+    let name = "n".repeat(1024 * 1024);
+    let q = format!("{{{{Front}}}}[[type:{name}]]{}", "[[type:x]]".repeat(40));
+    let r = basic("F", "B", &q, "{{Back}}");
+    assert!(
+        r.question_html.contains("data-code=\"outputTooLarge\""),
+        "{} bytes",
+        r.question_html.len()
+    );
+    assert!(r.question_html.contains("Front template"));
+    assert_eq!(r.answer_html, "B");
+}
+
+/// A font name over 256 characters counts as none, in the box and in the comparison.
+#[test]
+fn an_overlong_font_name_counts_as_none() {
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(1_710_000_000)).unwrap();
+    let mut render = |font: &str| {
+        let mut back = NoteField {
+            name: "Back".into(),
+            ..NoteField::default()
+        };
+        back.config.font_name = font.into();
+        back.config.font_size = 9;
+        let nt = Notetype {
+            fields: vec![back],
+            templates: vec![CardTemplate {
+                config: CardTemplateConfig {
+                    q_format: "{{type:Back}}".repeat(40),
+                    a_format: "{{type:Back}}".into(),
+                    ..CardTemplateConfig::default()
+                },
+                ..CardTemplate::default()
+            }],
+            ..Notetype::default()
+        };
+        let note = Note {
+            fields: vec!["B".into()],
+            ..Note::default()
+        };
+        let r = col.render_notetype_preview(&nt, &note, 0, FULL).unwrap();
+        assert_eq!(nt.fields[0].config.font_name, font);
+        let answer = render_typed_answer(&r.answer_html, "B").html;
+        (r.question_html, answer)
+    };
+    // Counted in characters, not bytes.
+    let longest = "明".repeat(256);
+    let (question, answer) = render(&longest);
+    let style = format!("style=\"font-family: '{longest}'; font-size: 9px");
+    assert_eq!(question.matches(&style).count(), 40);
+    assert!(answer.contains(&style));
+
+    for font in ["明".repeat(257), "x".repeat(1024 * 1024)] {
+        let (question, answer) = render(&font);
+        assert_eq!(
+            question.matches("style=\"font-size: 9px;\"").count(),
+            40,
+            "{}",
+            question.chars().take(300).collect::<String>()
+        );
+        assert!(question.len() < 10_000);
+        assert!(answer.starts_with("\n<div style=\"font-size: 9px\">"));
+    }
+}
+
+/// From 200 expected characters on, Anki's matcher (the `difflib` crate 0.4.0) looks up popular
+/// characters only, the opposite of Python's difflib. `typed_answer_anki.tsv` was written by
+/// `Collection.compare_answer` of the real Anki 26.09.4: mode, expected, typed, HTML.
+#[test]
+fn long_answers_match_real_anki() {
+    let mut long = 0;
+    for line in include_str!("typed_answer_anki.tsv").lines() {
+        let [mode, expected, typed, html] = line.split('\t').collect::<Vec<_>>()[..] else {
+            panic!("bad line: {line}");
+        };
+        long += usize::from(expected.chars().count() >= 200);
+        let options = TypeAnswerOptions {
+            ignore_combining: mode == "nc",
+            case_insensitive: false,
+        };
+        assert_eq!(
+            compare(expected, typed, options).html,
+            html,
+            "{expected:?} vs {typed:?}"
+        );
+    }
+    assert!(long >= 15, "{long}");
+}
+
+/// Popular characters are looked up, so repetitive text costs the most: it must stay quick up to
+/// the limit, and beyond it (10,000 typed characters against a very long field).
+#[test]
+fn repetitive_texts_stay_quick() {
+    let start = std::time::Instant::now();
+    for letters in [1, 2, 3, 4, 7, 20, 90] {
+        let expected = cycle(letters, 2000);
+        let typed: String = cycle(letters + 1, 2000).chars().rev().collect();
+        let got = compare(&expected, &typed, TypeAnswerOptions::default());
+        if letters < 7 {
+            // Past the work limit: both texts whole.
+            assert_eq!(got.tokens, [Bad(typed), Missed(expected)]);
+        }
+    }
+    compare(
+        &cycle(3, 1_000_000),
+        &cycle(4, 10_000),
+        TypeAnswerOptions::default(),
+    );
+    let took = start.elapsed();
+    assert!(took < std::time::Duration::from_secs(20), "{took:?}");
 }
 
 /// Anki's own unit tests (`rslib/src/typeanswer.rs:264-440`), as (expected, typed, nc, HTML).

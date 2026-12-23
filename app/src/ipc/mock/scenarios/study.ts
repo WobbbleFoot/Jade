@@ -194,7 +194,7 @@ function addLongQueue(store: MockStore): void {
 const TYPE_DECK = 1008;
 const TYPE_NOTE = 1_790_000_950_000;
 const TYPE_INPUT =
-  '<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">';
+  '<center><input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-family: \'Arial\'; font-size: 20px;"></center>';
 /**
  * `?typeAnswer=1`: front, expected answer and the back template's shape. `stock` is the built-in
  * "Basic (type in the answer)"; `imported` is the usual shared-deck back, `{{FrontSide}}`, a rule
