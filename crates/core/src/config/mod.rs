@@ -365,6 +365,15 @@ impl Collection {
         base: &Preferences,
     ) -> Result<OpOutput<()>> {
         let mut current = self.get_preferences()?;
+        // Each backup limit is a setting of its own on the screen.
+        apply_edits!(
+            BackupLimits { daily, weekly, monthly, minimum_interval_mins },
+            prefs.backups, base.backups => current.backups
+        );
+        let prefs = Preferences {
+            backups: base.backups,
+            ..prefs
+        };
         apply_edits!(
             Preferences {
                 rollover,

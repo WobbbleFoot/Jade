@@ -374,7 +374,12 @@ describe("text that can't be read", { timeout: 30_000 }, () => {
     expect(await screen.findByText(/A field below has text that can’t be read/)).toBeVisible();
     expect(update).toHaveBeenCalledOnce();
     expect(await steps()).toHaveValue("1m 10m h");
-    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    // Only the text is left: Save has nothing to write, but closing still asks.
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    });
+    await close();
+    expect(await question()).toBeInTheDocument();
   });
 
   it("FSRS parameters: opening another deck asks", async () => {

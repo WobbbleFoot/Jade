@@ -259,6 +259,7 @@
   "options.window.retry": "Try Again",
   "options.window.saveFailed": "Your changes couldn’t be saved. They’re still here, so you can try again.",
   "options.window.savePartial": "Some of your changes were saved, but others couldn’t be saved. They’re still here, so you can try again.",
+  "options.window.savePresetGone": "A preset was deleted somewhere else, so changes to it couldn’t be saved.",
   "options.window.saveScriptChanged": "The saved script was changed somewhere else, so your edit wasn’t saved. Your text is still here. Saving again replaces the newer script.",
   "options.window.saveScriptFailed": "Your other changes were saved, but the script wasn’t. Your script is still here, so you can try again.",
   "options.window.saveScriptSkipped": "Your other changes were saved, but the script wasn’t because it is too long. The limit is {limit} KB. Your script is still here.",
