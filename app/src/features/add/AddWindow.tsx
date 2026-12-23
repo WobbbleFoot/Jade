@@ -18,14 +18,15 @@ import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
-import { currentWindowKind } from "../../platform";
+import { currentWindowKind, openBrowseOn } from "../../platform";
 import { leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
+import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
 import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
-import { type AddApi, defaultApi, typed, useAddNote } from "./api";
+import { type AddApi, defaultApi, duplicatesSearch, typed, useAddNote } from "./api";
 import { STRINGS } from "./strings";
 
 const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
@@ -120,14 +121,25 @@ function focusFieldBox(root: HTMLElement, index: number) {
 
 export interface AddWindowProps {
   api?: AddApi;
-  /** Open a note in the editor (toast Edit, History). */
+  /** Open a note in the editor (toast Edit, History). Default: History opens the Edit sheet here. */
   onEdit?: (noteId: NoteId) => void;
-  /** Open the Browser with a search (Show Duplicates). */
+  /** Open the Browser with a search (Show Duplicates). Default: the Browse window. */
   onShowDuplicates?: (search: string) => void;
 }
 
-export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWindowProps) {
+const showInBrowse = (search: string) => {
+  openBrowseOn(search).catch(() => {
+    toast.show({ title: STRINGS.browseFailed, kind: "error" });
+  });
+};
+
+export function AddWindow({
+  api = defaultApi,
+  onEdit,
+  onShowDuplicates = showInBrowse,
+}: AddWindowProps) {
   const a = useAddNote(api);
+  const edit = useEditNoteSheet({ api, secondary: currentWindowKind() !== "main" });
   const [preview, setPreview] = useState(false);
   const [focusField, setFocusField] = useState<number | undefined>(0);
   const [generation, setGeneration] = useState(0);
@@ -248,6 +260,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     // The question about leaving is up: its keys bubble here through React's tree.
     if (leave.open) return;
     const mod = e.metaKey || e.ctrlKey;
+    // The Edit sheet's keys bubble here through React's tree.
+    if (edit.noteId !== null) return;
     if (mod && e.key === "Enter" && occlusion) return;
     if (mod && e.key === "Enter") {
       e.preventDefault();
@@ -338,7 +352,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                   <MenuItem
                     key={h.id}
                     onSelect={() => {
-                      onEdit?.(h.id);
+                      (onEdit ?? edit.open)(h.id);
                     }}
                   >
                     {h.label === "" ? `#${String(h.id)}` : h.label}
@@ -424,12 +438,12 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 className="flex flex-wrap items-center justify-between gap-2 text-ui text-warning-text"
               >
                 <span>{STRINGS.warnings[warningKey]}</span>
-                {a.check === "duplicate" && onShowDuplicates && (
+                {a.check === "duplicate" && (
                   <Button
                     variant="plain"
                     size="sm"
                     onClick={() => {
-                      onShowDuplicates(`dupe:${String(d.notetype.id)},${d.note.fields[0] ?? ""}`);
+                      onShowDuplicates(duplicatesSearch(d.notetype.id, d.note.fields[0] ?? ""));
                     }}
                   >
                     {STRINGS.warnings.showDuplicates}
@@ -468,6 +482,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
         </aside>
       )}
       {question}
+      {edit.sheet}
     </div>
   );
 }

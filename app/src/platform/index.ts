@@ -8,6 +8,7 @@ import { type CommandBus, createCommandBus, installKeyboardShortcuts } from "./b
 import { WINDOW_ACTIONS, openWindow } from "./windows";
 import { registerZoomHandlers } from "./zoom";
 
+export * from "./browse-search";
 export * from "./bus";
 export * from "./catalogue";
 export * from "./features";

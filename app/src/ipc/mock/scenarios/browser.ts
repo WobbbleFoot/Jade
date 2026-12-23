@@ -57,6 +57,17 @@ function allMatches(store: MockStore, search: string, mode: "cards" | "notes"): 
       ? store.notes.filter((n) => nids.includes(n.id)).map((n) => n.id)
       : store.cards.filter((c) => nids.includes(c.noteId)).map((c) => c.id);
   }
+  // `"dupe:<note type>,<first field>"` (Add's Show Duplicates), escaped as core reads it.
+  const dupe = /^"dupe:(\d+),(.*)"$/s.exec(search);
+  if (dupe) {
+    const first = (dupe[2] ?? "").replaceAll('\\"', '"').replaceAll("\\\\", "\\");
+    const ids = store.notes
+      .filter((n) => String(n.notetypeId) === dupe[1] && n.fields[0] === first)
+      .map((n) => n.id);
+    return mode === "notes"
+      ? ids
+      : store.cards.filter((c) => ids.includes(c.noteId)).map((c) => c.id);
+  }
   const q = search
     .toLowerCase()
     .replace(/deck:\S+/g, "")

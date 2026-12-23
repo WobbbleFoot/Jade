@@ -21,7 +21,7 @@ import { Sidebar } from "../../design/primitives/Sidebar";
 import { SplitView } from "../../design/primitives/SplitView";
 import { useAppearance } from "../../design/theme";
 import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
-import type { BrowserColumn, BrowserMode, BrowserRow, RowState } from "../../ipc/bindings";
+import type { BrowserColumn, BrowserMode, BrowserRow, NoteId, RowState } from "../../ipc/bindings";
 import { type Result, useAsync } from "../maintenance/api";
 import { selectionIds } from "./bulk";
 import type { ResultPages, Stale } from "./pages";
@@ -123,6 +123,7 @@ export function Browser({
   initialSearch = "",
   initialMode,
   onExport,
+  searches,
   storage,
 }: {
   api?: BrowserApi;
@@ -131,8 +132,10 @@ export function Browser({
   initialMode?: BrowserMode;
   /** Where the view (density, mode, sort, columns) is remembered. Default localStorage. */
   storage?: ViewStorage | null;
-  /** Export the selection (P11.16 wires this); the menu item is hidden without it. */
-  onExport?: (mode: BrowserMode, ids: readonly number[]) => void;
+  /** Export the selected notes; hidden without it (Browse's own window may not write files). */
+  onExport?: ((noteIds: NoteId[]) => void) | undefined;
+  /** Subscribes to searches asked for from outside; each one runs as if typed. */
+  searches?: ((run: (search: string) => void) => () => void) | undefined;
 }) {
   const { resolved } = useAppearance();
   // The view as the user left it, on this device (view-prefs.ts).
@@ -342,7 +345,6 @@ export function Browser({
 
   const bulk = useBulkActions({
     api: bulkApi,
-    mode: t.query.mode,
     selectedCount,
     generation: t.generation,
     resolve: resolveSelection,
@@ -365,6 +367,17 @@ export function Browser({
     if (next.trim() !== "") setRecents((r) => [next, ...r.filter((x) => x !== next)].slice(0, 10));
     t.apply({ ...t.query, text: next });
   };
+  const latestRun = useRef(runText);
+  useEffect(() => {
+    latestRun.current = runText;
+  });
+  useEffect(
+    () =>
+      searches?.((search) => {
+        latestRun.current(search);
+      }),
+    [searches],
+  );
 
   const onSidebarSelect = async (id: string) => {
     const term = termOf(id);

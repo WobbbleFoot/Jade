@@ -69,12 +69,14 @@ fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
 /// (SEC-S01b, `shell/ipc_bootstrap.rs`). Generic over the runtime so a test can build the same
 /// composition on the mock runtime. Only the protocols of shipped features are registered
 /// (V1-HIDE-a: no `jade-plugin://` while plugins are off). WebRTC is turned off in every webview
-/// (SEC-CARD-NET, `shell/webrtc.rs`).
+/// (SEC-CARD-NET, `shell/webrtc.rs`); the recorder's windows may use the microphone (P12.06,
+/// `shell/media_permission.rs`).
 pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     protocols::register_only(
         builder
             .plugin(shell::navigation::guard())
-            .plugin(shell::webrtc::plugin()),
+            .plugin(shell::webrtc::plugin())
+            .plugin(shell::media_permission::plugin()),
         &features::shipped().schemes(),
     )
     .invoke_system(shell::ipc_bootstrap::script())
@@ -170,8 +172,6 @@ pub fn run() {
             // The deck each window was opened for (OPTIONS-WINDOW b).
             app.manage(shell::windows::Targets::default());
             commands::config::resume_pending_fsrs_on_open(app.handle());
-            // Linux: let the main window's recorder use the microphone (P12.06).
-            shell::media_permission::install(app.handle());
             // Day rollover + automatic backups (P09.07).
             profile::periodic::spawn(app.handle().clone());
             Ok(())

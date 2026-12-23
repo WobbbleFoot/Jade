@@ -289,7 +289,7 @@ describe("Add window", { timeout: 30_000 }, () => {
       await screen.findByText("A note with this first field already exists."),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show Duplicates" }));
-    expect(onShowDuplicates).toHaveBeenCalledWith(expect.stringMatching(/^dupe:\d+,el perro$/));
+    expect(onShowDuplicates).toHaveBeenCalledWith(expect.stringMatching(/^"dupe:\d+,el perro"$/));
   });
 
   it("shows the preview with ⌘P, one card per template", async () => {
