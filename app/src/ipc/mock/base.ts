@@ -454,6 +454,15 @@ function graphs(store: MockStore, days: number): GraphsData {
   };
 }
 
+/** `now` with the fields of `edited` that differ from `base` (the core's `apply_edits!`). */
+function withEdits<T extends object>(edited: T, base: T, now: T): T {
+  const next = { ...now };
+  for (const key of Object.keys(edited) as (keyof T)[]) {
+    if (JSON.stringify(edited[key]) !== JSON.stringify(base[key])) next[key] = edited[key];
+  }
+  return next;
+}
+
 /** Where the mock keeps what Settings saved (the real core stores each field in the collection). */
 const SAVED_PREFERENCES = "mock:preferences";
 
@@ -620,9 +629,15 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       store.decks.push({ ...structuredClone(template), id, name: trimmed });
       return op(store, "addDeck", id, "decks", "studyQueues");
     },
-    decksUpdate: ({ deck }) => {
-      requireDeck(store, deck.id);
-      store.decks = store.decks.map((d) => (d.id === deck.id ? deck : d));
+    decksUpdate: ({ deck, base }) => {
+      const now = requireDeck(store, deck.id);
+      // As in the core: only what the screen changed is written, never the day's counts.
+      const kind =
+        "normal" in deck.kind && "normal" in base.kind && "normal" in now.kind
+          ? { normal: withEdits(deck.kind.normal, base.kind.normal, now.kind.normal) }
+          : deck.kind;
+      const name = deck.name === base.name ? now.name : deck.name;
+      store.decks = store.decks.map((d) => (d.id === deck.id ? { ...now, name, kind } : d));
       return op(store, "updateDeck", null, "decks", "studyQueues");
     },
     decksRename: ({ id, newName }) => {
@@ -684,8 +699,17 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       });
       return op(store, "addDeckConfig", id, "deckConfig");
     },
-    decksConfigUpdate: ({ config }) => {
-      store.deckConfigs = store.deckConfigs.map((c) => (c.id === config.id ? config : c));
+    decksConfigUpdate: ({ config, base }) => {
+      // As in the core: only what the screen changed is written.
+      store.deckConfigs = store.deckConfigs.map((c) =>
+        c.id === config.id
+          ? {
+              ...c,
+              name: config.name === base.name ? c.name : config.name,
+              inner: withEdits(config.inner, base.inner, c.inner),
+            }
+          : c,
+      );
       return op(store, "updateDeckConfig", null, "deckConfig", "studyQueues");
     },
     decksConfigRemove: ({ id }) => {
@@ -696,7 +720,12 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
     // Config
     configGetPreferences: () => preferences(store),
-    configSetPreferences: ({ prefs }) => {
+    configSetPreferences: ({ prefs: edited, base }) => {
+      const now = preferences(store);
+      const prefs = {
+        ...withEdits(edited, base, now),
+        backups: withEdits(edited.backups, base.backups, now.backups),
+      };
       store.bools.set("fsrs", prefs.fsrs);
       // Every field is kept, as in the core: a saved setting reads back the same.
       store.config.set(SAVED_PREFERENCES, prefs);
@@ -738,6 +767,8 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
 
     // Media & maintenance
     mediaAddFile: ({ desiredName }) => desiredName,
+    // A browser has no native file drops (DROP-MEDIA), so nothing is ever waiting.
+    editorAddDroppedMedia: ({ indexes }) => indexes.map(() => null),
     // The carrier ledger knows nothing here; the editor scenario keeps one (SEC-UNSAFE-ATTR-b1).
     editorCarriersRemember: () => null,
     editorCarriersKnown: ({ carriers }) => carriers.map(() => false),
@@ -1013,6 +1044,22 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     schedulerFsrsComputeParams: () => ({ params: [], fsrsItems: 0, notEnoughData: true }),
     schedulerFsrsEvaluate: () => ({ logLoss: 0.31, rmseBins: 0.042 }),
     schedulerFsrsRecompute: () => op(store, "updateMemoryStates", store.cards.length, "cards"),
+    schedulerFsrsInputs: () =>
+      store.decks.flatMap((d) => {
+        if (!("normal" in d.kind)) return [];
+        const { configId, desiredRetention } = d.kind.normal;
+        const inner = store.deckConfigs.find((c) => c.id === configId)?.inner;
+        return inner
+          ? [
+              {
+                deckId: d.id,
+                params: inner.fsrsParams6,
+                desiredRetention: desiredRetention ?? inner.desiredRetention,
+                easyDaysPercentages: inner.easyDaysPercentages,
+              },
+            ]
+          : [];
+      }),
     schedulerFsrsReschedule: () => op(store, "rescheduleCards", 0, "cards", "studyQueues"),
     schedulerFsrsSimulate: ({ request }) =>
       request.desiredRetentions.map((r) => {

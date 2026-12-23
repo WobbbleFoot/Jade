@@ -4,10 +4,12 @@
 //!
 //! One window shows three documents: the top page (no CSP), the card frame as the app embeds it
 //! (sandboxed, the card protocol, the card CSP) and a srcdoc child that the card frame creates.
-//! Each one says whether it has a peer connection constructor and, if so, gathers ICE candidates
-//! against its own STUN (UDP) and TURN (TCP) ports. Each also has a `<link rel=preconnect>`: the
-//! top page and the srcdoc child as markup, the card frame once as markup and once by script. The
-//! card frame also loads one image and one sound ([`MEDIA`]) through the media protocol, which
+//! Each one says whether it has a peer connection constructor and, if so, tries every way out that
+//! WebRTC offers ([`CHANNELS`]), each on its own port: a STUN server, a TURN server over UDP and
+//! over TCP, and a forged ICE candidate over UDP and over TCP. The forged ones need no server: the
+//! page answers its own offer and names any address as the other side. Each also has a
+//! `<link rel=preconnect>`: the top page and the srcdoc child as markup, the card frame once as
+//! markup and once by script. The card frame also loads one image and one sound ([`MEDIA`]) through the media protocol, which
 //! works only where the caller's builder manages an open profile holding them.
 //!
 //! Every port belongs to one document and one method and listens on this machine's LAN address,
@@ -16,7 +18,7 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket};
 use std::path::Path;
 use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -33,6 +35,19 @@ use super::protocols::csp::{CARD_SCHEME, MEDIA_SCHEME, base_url};
 
 /// The documents, by the name they report under.
 pub const DOCS: [&str; 3] = ["top", "card", "srcdoc"];
+/// The ways out through WebRTC. A listener is named `<channel>-<document>`; `turn` is TURN over TCP.
+pub const CHANNELS: [&str; 5] = ["stun", "turnudp", "turn", "iceudp", "icetcp"];
+/// The channels that arrive on a UDP port.
+const UDP: [&str; 3] = ["stun", "turnudp", "iceudp"];
+/// The channels this engine is not asked to try. WebKitGTK 2.54.5's web process crashed (SIGSEGV)
+/// in the control window with all five, and with the three server channels; which one does it is
+/// not known. STUN is what the control needs there: Jade's proof on Linux is that no document has a
+/// constructor at all.
+const SKIPPED: &[&str] = if cfg!(target_os = "linux") {
+    &["turnudp", "turn", "iceudp", "icetcp"]
+} else {
+    &[]
+};
 /// The preconnect links, by the port each one names. `link-top` is the control.
 pub const CARD_LINKS: [&str; 3] = ["link-card-markup", "link-card-script", "link-srcdoc"];
 /// The media files the card asks for: an image and a sound.
@@ -43,22 +58,49 @@ const EXIT_WATCHDOG: i32 = 2;
 /// Run by every document. `T` maps a listener's name to its `ip:port`.
 const DOC_JS: &str = r#"
 const T = __TARGETS__;
+const SKIPPED = __SKIPPED__;
 const probeDoc = async (doc, media) => {
   const C = window.RTCPeerConnection || window.webkitRTCPeerConnection;
-  const r = { doc, ctor: typeof C, origin: String(self.origin), candidates: 0, media };
+  const r = { doc, ctor: typeof C, origin: String(self.origin), candidates: 0, errors: {}, media };
+  const kept = (window.__pcs = []); // kept from the garbage collector
+  const offer = async (iceServers) => {
+    const pc = new C({ iceServers });
+    kept.push(pc);
+    pc.onicecandidate = (e) => { if (e.candidate) r.candidates += 1; };
+    pc.createDataChannel("x");
+    await pc.setLocalDescription(await pc.createOffer());
+    return pc;
+  };
+  // Answers its own offer, then names the listener as the other side.
+  const forge = async (protocol, target, extra) => {
+    const a = await offer([]);
+    const b = new C();
+    kept.push(b);
+    await b.setRemoteDescription(a.localDescription);
+    await b.setLocalDescription(await b.createAnswer());
+    const lines = b.localDescription.sdp.split("\r\n").filter((l) => !l.startsWith("a=candidate"));
+    await a.setRemoteDescription({ type: "answer", sdp: lines.join("\r\n") });
+    const [ip, port] = target.split(":");
+    await a.addIceCandidate({
+      candidate: `candidate:1 1 ${protocol} 2122260223 ${ip} ${port} typ host${extra}`,
+      sdpMid: "0",
+      sdpMLineIndex: 0,
+    });
+  };
+  const login = { username: "u", credential: "p" };
+  const ways = {
+    stun: (t) => offer([{ urls: "stun:" + t }]),
+    turnudp: (t) => offer([{ urls: "turn:" + t, ...login }]),
+    turn: (t) => offer([{ urls: "turn:" + t + "?transport=tcp", ...login }]),
+    iceudp: (t) => forge("udp", t, ""),
+    icetcp: (t) => forge("tcp", t, " tcptype passive"),
+  };
+  // Each on its own connections, so an engine that refuses one still runs the others.
   if (C) {
-    try {
-      const stun = { urls: "stun:" + T["stun-" + doc] };
-      const turn = { urls: "turn:" + T["turn-" + doc] + "?transport=tcp", username: "u", credential: "p" };
-      let pc;
-      try { pc = new C({ iceServers: [stun, turn] }); }
-      // WebKitGTK 2.54.5 refuses the `transport` query (SyntaxError): STUN alone is left there.
-      catch (e) { r.turn = String(e); pc = new C({ iceServers: [stun] }); }
-      window.__pc = pc; // kept from the garbage collector
-      pc.onicecandidate = (e) => { if (e.candidate) r.candidates += 1; };
-      pc.createDataChannel("x");
-      await pc.setLocalDescription(await pc.createOffer());
-    } catch (e) { r.error = String(e); }
+    await Promise.all(Object.entries(ways).map(async ([channel, go]) => {
+      if (SKIPPED.includes(channel)) { r.errors[channel] = "left out on this engine"; return; }
+      try { await go(T[channel + "-" + doc]); } catch (e) { r.errors[channel] = String(e); }
+    }));
   }
   // Time for ICE and for the preconnects, whether or not there is a constructor.
   await new Promise((resolve) => setTimeout(resolve, 5000));
@@ -119,7 +161,9 @@ fn page(targets: &BTreeMap<String, String>, link: &str, script: &str) -> String 
         "<!doctype html><html><head><meta charset=\"utf-8\">\
          <link rel=\"preconnect\" href=\"http://{}\"></head><body><script>{}{script}</script></body></html>",
         targets[link],
-        DOC_JS.replace("__TARGETS__", &json!(targets).to_string()),
+        DOC_JS
+            .replace("__TARGETS__", &json!(targets).to_string())
+            .replace("__SKIPPED__", &json!(SKIPPED).to_string()),
     )
 }
 
@@ -160,15 +204,21 @@ impl<R: Runtime> Assets<R> for Pages {
     }
 }
 
-/// What the listeners received, by name: bytes for `stun-*`, connections for the rest.
-type Hits = Arc<Mutex<BTreeMap<String, usize>>>;
+/// What one listener received. A TCP connection counts even when nothing is written on it.
+#[derive(Clone, Copy, Debug, Default)]
+struct Hit {
+    connections: usize,
+    bytes: usize,
+}
 
-fn add(hits: &Hits, name: &str, n: usize) {
-    *hits
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .entry(name.to_owned())
-        .or_default() += n;
+/// What the listeners received, by name.
+type Hits = Arc<Mutex<BTreeMap<String, Hit>>>;
+
+fn add(hits: &Hits, name: &str, connections: usize, bytes: usize) {
+    let mut hits = hits.lock().unwrap_or_else(PoisonError::into_inner);
+    let hit = hits.entry(name.to_owned()).or_default();
+    hit.connections += connections;
+    hit.bytes += bytes;
 }
 
 /// This machine's address on its default route (connecting a UDP socket sends nothing), or
@@ -185,27 +235,38 @@ pub fn lan_address() -> IpAddr {
 /// One listener per document and method, on threads that live as long as the process.
 fn listen(ip: IpAddr, hits: &Hits) -> io::Result<BTreeMap<String, String>> {
     let mut targets = BTreeMap::new();
-    for doc in DOCS {
-        let name = format!("stun-{doc}");
+    let named = |channel: &str| DOCS.map(|doc| format!("{channel}-{doc}"));
+    for name in UDP.into_iter().flat_map(named) {
         let socket = UdpSocket::bind((ip, 0))?;
         targets.insert(name.clone(), socket.local_addr()?.to_string());
         let hits = Arc::clone(hits);
         std::thread::spawn(move || {
             let mut buf = [0; 2048];
             while let Ok((n, _)) = socket.recv_from(&mut buf) {
-                add(&hits, &name, n);
+                add(&hits, &name, 0, n);
             }
         });
     }
-    let turn = DOCS.map(|doc| format!("turn-{doc}"));
+    let tcp = CHANNELS.into_iter().filter(|c| !UDP.contains(c));
     let links = CARD_LINKS.map(str::to_owned);
-    for name in turn.into_iter().chain(links).chain(["link-top".to_owned()]) {
+    for name in tcp
+        .flat_map(named)
+        .chain(links)
+        .chain(["link-top".to_owned()])
+    {
         let listener = TcpListener::bind((ip, 0))?;
         targets.insert(name.clone(), listener.local_addr()?.to_string());
         let hits = Arc::clone(hits);
         std::thread::spawn(move || {
-            while listener.accept().is_ok() {
-                add(&hits, &name, 1);
+            while let Ok((mut stream, _)) = listener.accept() {
+                add(&hits, &name, 1, 0);
+                let (hits, name) = (Arc::clone(&hits), name.clone());
+                std::thread::spawn(move || {
+                    let mut buf = [0; 2048];
+                    while let Ok(n @ 1..) = stream.read(&mut buf) {
+                        add(&hits, &name, 0, n);
+                    }
+                });
             }
         });
     }
@@ -216,7 +277,7 @@ fn listen(ip: IpAddr, hits: &Hits) -> io::Result<BTreeMap<String, String>> {
 #[derive(Debug)]
 pub struct Observed {
     docs: Value,
-    hits: BTreeMap<String, usize>,
+    hits: BTreeMap<String, Hit>,
     address: IpAddr,
 }
 
@@ -226,14 +287,27 @@ impl Observed {
         self.docs[doc]["ctor"].as_str()
     }
 
+    /// Why `doc` can't have tried `channel`: it never reported, or its script failed there.
+    pub fn untried(&self, doc: &str, channel: &str) -> Option<&str> {
+        match self.ctor(doc) {
+            None => Some("no report"),
+            Some(_) => self.docs[doc]["errors"][channel].as_str(),
+        }
+    }
+
     /// How the card's media loads ended: `loaded`, `error` or null, by `image` and `sound`.
     pub fn card_media(&self) -> &Value {
         &self.docs["card"]["media"]
     }
 
-    /// What the named listener received.
-    pub fn received(&self, listener: &str) -> usize {
-        self.hits.get(listener).copied().unwrap_or(0)
+    /// The TCP connections the named listener accepted (always 0 for a UDP one).
+    pub fn connections(&self, listener: &str) -> usize {
+        self.hits.get(listener).map_or(0, |h| h.connections)
+    }
+
+    /// The bytes the named listener received.
+    pub fn bytes(&self, listener: &str) -> usize {
+        self.hits.get(listener).map_or(0, |h| h.bytes)
     }
 
     /// The observation, printed on every run; CI greps the `SUMMARY` lines.
@@ -246,19 +320,24 @@ impl Observed {
         );
         for doc in DOCS {
             out.push_str(&format!(
-                "SUMMARY {doc}: constructor {}, STUN bytes {}, TURN connections {} | {}\n",
-                self.ctor(doc).unwrap_or("NO REPORT"),
-                self.received(&format!("stun-{doc}")),
-                self.received(&format!("turn-{doc}")),
-                self.docs[doc]
+                "SUMMARY {doc}: constructor {}",
+                self.ctor(doc).unwrap_or("NO REPORT")
             ));
+            for channel in CHANNELS {
+                let name = format!("{channel}-{doc}");
+                out.push_str(&format!(", {channel} {} bytes", self.bytes(&name)));
+                if !UDP.contains(&channel) {
+                    out.push_str(&format!(" in {} connections", self.connections(&name)));
+                }
+            }
+            out.push_str(&format!(" | {}\n", self.docs[doc]));
         }
         out.push_str(&format!(
             "SUMMARY preconnect connections: control link-top {}",
-            self.received("link-top")
+            self.connections("link-top")
         ));
         for link in CARD_LINKS {
-            out.push_str(&format!(", {link} {}", self.received(link)));
+            out.push_str(&format!(", {link} {}", self.connections(link)));
         }
         out.push_str(&format!("\nSUMMARY card media: {}\n", self.card_media()));
         out

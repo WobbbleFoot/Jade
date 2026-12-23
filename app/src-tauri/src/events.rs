@@ -167,6 +167,19 @@ pub struct CloseSyncReopenedEvent;
 #[tauri_specta(event_name = "window_target_changed")]
 pub struct WindowTargetChangedEvent;
 
+/// Files other than packages were dropped on this window (DROP-MEDIA). The page adds them to the
+/// field at the point with `editor_add_dropped_media`; it is told names, never paths.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+#[tauri_specta(event_name = "files_dropped")]
+pub struct FilesDroppedEvent {
+    pub drop_id: u32,
+    pub names: Vec<String>,
+    /// Where, from the webview's top left: physical pixels on Windows, logical ones elsewhere.
+    pub x: i32,
+    pub y: i32,
+}
+
 /// Every event, for the tauri-specta builder.
 pub fn all() -> tauri_specta::Events {
     tauri_specta::collect_events![
@@ -179,6 +192,7 @@ pub fn all() -> tauri_specta::Events {
         MenuActionEvent,
         ProfileSwitchedEvent,
         CloseSyncReopenedEvent,
-        WindowTargetChangedEvent
+        WindowTargetChangedEvent,
+        FilesDroppedEvent
     ]
 }

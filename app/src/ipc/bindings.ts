@@ -75,8 +75,8 @@ export const commands = {
 	decksTree: (options?: InvokeOptions) => typedError<DeckTreeNode, AppError>(__TAURI_INVOKE("decks_tree", undefined, options)),
 	/**  Adds a deck (parents created). (core step P01.04) */
 	decksAdd: (name: string, options?: InvokeOptions) => typedError<OpOutput<DeckId>, AppError>(__TAURI_INVOKE("decks_add", { name }, options)),
-	/**  Saves deck settings. (core step P01.04) */
-	decksUpdate: (deck: Deck, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_update", { deck }, options)),
+	/**  Saves the deck settings that differ from `base`, the deck as the screen read it. (core step P01.04) */
+	decksUpdate: (deck: Deck, base: Deck, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_update", { deck, base }, options)),
 	/**  Renames a deck (children move). (core step P01.04) */
 	decksRename: (id: DeckId, newName: string, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_rename", { id, newName }, options)),
 	/**  Drag & drop in the deck list. (core step P01.04) */
@@ -93,14 +93,14 @@ export const commands = {
 	decksConfigForDeck: (deckId: DeckId, options?: InvokeOptions) => typedError<DeckConfig, AppError>(__TAURI_INVOKE("decks_config_for_deck", { deckId }, options)),
 	/**  Adds a preset with defaults. (core step P01.05) */
 	decksConfigAdd: (name: string, options?: InvokeOptions) => typedError<OpOutput<DeckConfigId>, AppError>(__TAURI_INVOKE("decks_config_add", { name }, options)),
-	/**  Saves a preset. (core step P01.05) */
-	decksConfigUpdate: (config: DeckConfig, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_update", { config }, options)),
+	/**  Saves the preset options that differ from `base`, the preset as the screen read it. (core step P01.05) */
+	decksConfigUpdate: (config: DeckConfig, base: DeckConfig, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_update", { config, base }, options)),
 	/**  Removes a preset (decks fall back to Default). (core step P01.05) */
 	decksConfigRemove: (id: DeckConfigId, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_remove", { id }, options)),
 	/**  Settings window values. (core step P01.03) */
 	configGetPreferences: (options?: InvokeOptions) => typedError<Preferences, AppError>(__TAURI_INVOKE("config_get_preferences", undefined, options)),
-	/**  Saves settings window values. (core step P01.03) */
-	configSetPreferences: (prefs: Preferences, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("config_set_preferences", { prefs }, options)),
+	/**  Saves the settings window values that differ from `base`, what the window showed. (core step P01.03) */
+	configSetPreferences: (prefs: Preferences, base: Preferences, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("config_set_preferences", { prefs, base }, options)),
 	/**  A boolean setting. (core step P01.03) */
 	configGetBool: (key: BoolKey, options?: InvokeOptions) => typedError<boolean, AppError>(__TAURI_INVOKE("config_get_bool", { key }, options)),
 	/**  Sets a boolean setting. (core step P01.03) */
@@ -142,6 +142,11 @@ export const commands = {
 	editorCarriersRemember: (carriers: string[], options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("editor_carriers_remember", { carriers }, options)),
 	/**  For each pasted carrier, whether a field editor of this process put it on the clipboard. */
 	editorCarriersKnown: (carriers: string[], options?: InvokeOptions) => typedError<boolean[], AppError>(__TAURI_INVOKE("editor_carriers_known", { carriers }, options)),
+	/**
+	 *  Adds files of the calling window's last drop to the media folder: the ones at `indexes` of
+	 *  `files_dropped`'s names. One stored name per index, `null` for a file that could not be added.
+	 */
+	editorAddDroppedMedia: (dropId: number, indexes: number[], options?: InvokeOptions) => typedError<(string | null)[], AppError>(__TAURI_INVOKE("editor_add_dropped_media", { dropId, indexes }, options)),
 	/**  Check Database. (core step P12.07a) */
 	maintenanceCheckDatabase: (jobId: number, options?: InvokeOptions) => typedError<OpOutput<CheckDatabaseOutput>, AppError>(__TAURI_INVOKE("maintenance_check_database", { jobId }, options)),
 	/**  Cards whose question is now empty. (core step P12.07a) */
@@ -249,10 +254,15 @@ export const commands = {
 	schedulerFsrsComputeParams: (scope: FsrsScope, ignoreBefore: string | null, jobId: number, options?: InvokeOptions) => typedError<ComputeParamsResponse, AppError>(__TAURI_INVOKE("scheduler_fsrs_compute_params", { scope, ignoreBefore, jobId }, options)),
 	/**  Evaluate parameters. (core step P04.03) */
 	schedulerFsrsEvaluate: (scope: FsrsScope, params: (number | null)[], jobId: number, options?: InvokeOptions) => typedError<FsrsEvaluation, AppError>(__TAURI_INVOKE("scheduler_fsrs_evaluate", { scope, params, jobId }, options)),
+	/**
+	 *  What FSRS reads for each normal deck; read it before a save and hand it to
+	 *  `scheduler_fsrs_reschedule` after. (OPTIONS-WINDOW C4)
+	 */
+	schedulerFsrsInputs: (options?: InvokeOptions) => typedError<DeckFsrsInputs[], AppError>(__TAURI_INVOKE("scheduler_fsrs_inputs", undefined, options)),
 	/**  Recompute memory states. (core step P04.02) */
 	schedulerFsrsRecompute: (scope: FsrsScope, jobId: number, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("scheduler_fsrs_recompute", { scope, jobId }, options)),
-	/**  Reschedule after a parameter change. (core step P04.04) */
-	schedulerFsrsReschedule: (presetId: DeckConfigId, jobId: number, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("scheduler_fsrs_reschedule", { presetId, jobId }, options)),
+	/**  Reschedule the decks whose FSRS inputs are no longer `before`. (core step P04.04) */
+	schedulerFsrsReschedule: (before: DeckFsrsInputs[], jobId: number, options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("scheduler_fsrs_reschedule", { before, jobId }, options)),
 	/**  Workload simulation. (core step P04.04) */
 	schedulerFsrsSimulate: (request: SimulateWorkloadRequest, jobId: number, options?: InvokeOptions) => typedError<WorkloadPoint[], AppError>(__TAURI_INVOKE("scheduler_fsrs_simulate", { request, jobId }, options)),
 	/**  Custom scheduling script. (core step P14.02) */
@@ -379,10 +389,10 @@ export const commands = {
 	syncFullSyncSummary: (options?: InvokeOptions) => typedError<FullSyncSummary, AppError>(__TAURI_INVOKE("sync_full_sync_summary", undefined, options)),
 	/**
 	 *  Opens the window, or focuses it (unminimising and showing it) if it is already open. `deck` is
-	 *  the deck it is opened for (Add, Deck Options), if one was named: its page reads it with
-	 *  `windows_target`, again at each `window_target_changed` event.
+	 *  the deck it is opened for (Add, Deck Options), if one was named, or only `suggested`: its page
+	 *  reads both with `windows_target`, again at each `window_target_changed` event.
 	 */
-	windowsOpen: (window: WindowKind, deck: DeckId | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window, deck }, options)),
+	windowsOpen: (window: WindowKind, deck: DeckId | null, suggested: boolean, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window, deck, suggested }, options)),
 	/**
 	 *  Sync on close (SYNC-CLOSE-BG-b): the main page asks to run its incremental close sync behind a
 	 *  hidden window (`background`), or to be shown again (a full sync started, or destroying failed).
@@ -400,7 +410,7 @@ export const commands = {
 	 *  The deck this window was last opened for (`windows_open`), or null when none was named. Listen
 	 *  for `window_target_changed` before the first call, so no change is missed.
 	 */
-	windowsTarget: (options?: InvokeOptions) => typedError<DeckId | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
+	windowsTarget: (options?: InvokeOptions) => typedError<WindowTarget | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
 };
 
 /** Events */
@@ -408,6 +418,7 @@ export const events = {
 	closeSyncReopened: makeEvent<CloseSyncReopenedEvent, CloseSyncReopenedEvent>("close_sync_reopened"),
 	dayRolledOver: makeEvent<DayRolledOverEvent, DayRolledOverEvent>("day_rolled_over"),
 	deepLink: makeEvent<DeepLinkEvent, DeepLinkEvent>("deep_link"),
+	filesDropped: makeEvent<FilesDroppedEvent, FilesDroppedEvent>("files_dropped"),
 	mediaChanged: makeEvent<MediaChangedEvent, MediaChangedEvent>("media_changed"),
 	menuAction: makeEvent<MenuActionEvent, MenuActionEvent>("menu_action"),
 	opChanges: makeEvent<OpChangesEvent, OpChangesEvent>("op_changes"),
@@ -1121,6 +1132,20 @@ export type DeckConfigWithUse = {
 	useCount: number,
 };
 
+/**
+ *  What FSRS reads for a normal deck's cards: Anki compares these before and after a Deck
+ *  Options save (rslib/src/deckconfig/update.rs:235-240, 254-262).
+ */
+export type DeckFsrsInputs = {
+	deckId: DeckId,
+	/**  The preset's parameters (its newest non-empty set). */
+	params: (number | null)[],
+	/**  The deck's own desired retention, else its preset's. */
+	desiredRetention: number | null,
+	/**  The preset's Easy Days. */
+	easyDaysPercentages: (number | null)[],
+};
+
 /**  `decks.id`. Id `1` is the Default deck. */
 export type DeckId = number;
 
@@ -1247,6 +1272,18 @@ export type ExportNoteCsvOptions = {
 export type ExportScope = "wholeCollection" | 
 /**  A deck and its children. */
 ({ deck: DeckId }) & { notes?: never } | ({ notes: NoteId[] }) & { deck?: never };
+
+/**
+ *  Files other than packages were dropped on this window (DROP-MEDIA). The page adds them to the
+ *  field at the point with `editor_add_dropped_media`; it is told names, never paths.
+ */
+export type FilesDroppedEvent = {
+	dropId: number,
+	names: string[],
+	/**  Where, from the webview's top left: physical pixels on Windows, logical ones elsewhere. */
+	x: number,
+	y: number,
+};
 
 /**  Settings of a filtered deck (ANALYSIS §18). */
 export type FilteredDeck = {
@@ -2377,6 +2414,16 @@ export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | 
 /**  The About window: version, licence, source offer, credits, notices (P16.01). */
 "about";
 
+/**  The deck a window was opened for (CCR-WINDOW-TARGET-2). */
+export type WindowTarget = {
+	deck: DeckId,
+	/**
+	 *  Only the deck the user was looking at (a plain Add on a deck's page), not one they asked
+	 *  for: it stands in for the current deck, and nothing typed moves to it.
+	 */
+	suggested: boolean,
+};
+
 /**
  *  An open window was opened again and should read what to show (`windows_target`), OPTIONS-WINDOW
  *  b. Sent to that window only.
@@ -2457,7 +2504,7 @@ export type MockCommandHandlers = {
     decksGetAll: () => Deck[] | Promise<Deck[]>,
     decksTree: () => DeckTreeNode | Promise<DeckTreeNode>,
     decksAdd: (args: { name: string }) => OpOutput<DeckId> | Promise<OpOutput<DeckId>>,
-    decksUpdate: (args: { deck: Deck }) => OpOutput<null> | Promise<OpOutput<null>>,
+    decksUpdate: (args: { deck: Deck; base: Deck }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksRename: (args: { id: DeckId; newName: string }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksReparent: (args: { ids: DeckId[]; newParent: DeckId | null }) => OpOutput<number> | Promise<OpOutput<number>>,
     decksRemove: (args: { ids: DeckId[]; cards: RemoveDeckCards }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2466,10 +2513,10 @@ export type MockCommandHandlers = {
     decksConfigAll: () => DeckConfigWithUse[] | Promise<DeckConfigWithUse[]>,
     decksConfigForDeck: (args: { deckId: DeckId }) => DeckConfig | Promise<DeckConfig>,
     decksConfigAdd: (args: { name: string }) => OpOutput<DeckConfigId> | Promise<OpOutput<DeckConfigId>>,
-    decksConfigUpdate: (args: { config: DeckConfig }) => OpOutput<null> | Promise<OpOutput<null>>,
+    decksConfigUpdate: (args: { config: DeckConfig; base: DeckConfig }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksConfigRemove: (args: { id: DeckConfigId }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetPreferences: () => Preferences | Promise<Preferences>,
-    configSetPreferences: (args: { prefs: Preferences }) => OpOutput<null> | Promise<OpOutput<null>>,
+    configSetPreferences: (args: { prefs: Preferences; base: Preferences }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetBool: (args: { key: BoolKey }) => boolean | Promise<boolean>,
     configSetBool: (args: { key: BoolKey; value: boolean }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetJson: (args: { key: string }) => Value | null | Promise<Value | null>,
@@ -2489,6 +2536,7 @@ export type MockCommandHandlers = {
     mediaTagMissing: (args: { output: MediaCheckOutput }) => OpOutput<number> | Promise<OpOutput<number>>,
     editorCarriersRemember: (args: { carriers: string[] }) => null | Promise<null>,
     editorCarriersKnown: (args: { carriers: string[] }) => boolean[] | Promise<boolean[]>,
+    editorAddDroppedMedia: (args: { dropId: number; indexes: number[] }) => (string | null)[] | Promise<(string | null)[]>,
     maintenanceCheckDatabase: (args: { jobId: number }) => OpOutput<CheckDatabaseOutput> | Promise<OpOutput<CheckDatabaseOutput>>,
     maintenanceEmptyCardsReport: () => EmptyCardsNote[] | Promise<EmptyCardsNote[]>,
     maintenanceRemoveEmptyCards: (args: { cardIds: CardId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2538,8 +2586,9 @@ export type MockCommandHandlers = {
     schedulerCustomStudy: (args: { deckId: DeckId; request: CustomStudyRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
     schedulerFsrsComputeParams: (args: { scope: FsrsScope; ignoreBefore: string | null; jobId: number }) => ComputeParamsResponse | Promise<ComputeParamsResponse>,
     schedulerFsrsEvaluate: (args: { scope: FsrsScope; params: (number | null)[]; jobId: number }) => FsrsEvaluation | Promise<FsrsEvaluation>,
+    schedulerFsrsInputs: () => DeckFsrsInputs[] | Promise<DeckFsrsInputs[]>,
     schedulerFsrsRecompute: (args: { scope: FsrsScope; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
-    schedulerFsrsReschedule: (args: { presetId: DeckConfigId; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
+    schedulerFsrsReschedule: (args: { before: DeckFsrsInputs[]; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
     schedulerFsrsSimulate: (args: { request: SimulateWorkloadRequest; jobId: number }) => WorkloadPoint[] | Promise<WorkloadPoint[]>,
     schedulerCustomScriptGet: () => string | Promise<string>,
     schedulerCustomScriptSet: (args: { script: string }) => OpOutput<null> | Promise<OpOutput<null>>,
@@ -2594,10 +2643,10 @@ export type MockCommandHandlers = {
     syncRegister: (args: { serverUrl: string; username: string; password: string }) => null | Promise<null>,
     syncWhoami: () => SyncIdentity | null | Promise<SyncIdentity | null>,
     syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
-    windowsOpen: (args: { window: WindowKind; deck: DeckId | null }) => null | Promise<null>,
+    windowsOpen: (args: { window: WindowKind; deck: DeckId | null; suggested: boolean }) => null | Promise<null>,
     windowsCloseSyncBackground: (args: { background: boolean }) => boolean | Promise<boolean>,
     windowsCancelQuit: () => null | Promise<null>,
-    windowsTarget: () => DeckId | null | Promise<DeckId | null>,
+    windowsTarget: () => WindowTarget | null | Promise<WindowTarget | null>,
 };
 
 /**
@@ -2681,6 +2730,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "media_tag_missing": return mockCommandHandler(mockHandlers.mediaTagMissing, "media_tag_missing", args);
             case "editor_carriers_remember": return mockCommandHandler(mockHandlers.editorCarriersRemember, "editor_carriers_remember", args);
             case "editor_carriers_known": return mockCommandHandler(mockHandlers.editorCarriersKnown, "editor_carriers_known", args);
+            case "editor_add_dropped_media": return mockCommandHandler(mockHandlers.editorAddDroppedMedia, "editor_add_dropped_media", args);
             case "maintenance_check_database": return mockCommandHandler(mockHandlers.maintenanceCheckDatabase, "maintenance_check_database", args);
             case "maintenance_empty_cards_report": return mockCommandHandler(mockHandlers.maintenanceEmptyCardsReport, "maintenance_empty_cards_report", args);
             case "maintenance_remove_empty_cards": return mockCommandHandler(mockHandlers.maintenanceRemoveEmptyCards, "maintenance_remove_empty_cards", args);
@@ -2730,6 +2780,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "scheduler_custom_study": return mockCommandHandler(mockHandlers.schedulerCustomStudy, "scheduler_custom_study", args);
             case "scheduler_fsrs_compute_params": return mockCommandHandler(mockHandlers.schedulerFsrsComputeParams, "scheduler_fsrs_compute_params", args);
             case "scheduler_fsrs_evaluate": return mockCommandHandler(mockHandlers.schedulerFsrsEvaluate, "scheduler_fsrs_evaluate", args);
+            case "scheduler_fsrs_inputs": return mockCommandHandler(mockHandlers.schedulerFsrsInputs, "scheduler_fsrs_inputs", args);
             case "scheduler_fsrs_recompute": return mockCommandHandler(mockHandlers.schedulerFsrsRecompute, "scheduler_fsrs_recompute", args);
             case "scheduler_fsrs_reschedule": return mockCommandHandler(mockHandlers.schedulerFsrsReschedule, "scheduler_fsrs_reschedule", args);
             case "scheduler_fsrs_simulate": return mockCommandHandler(mockHandlers.schedulerFsrsSimulate, "scheduler_fsrs_simulate", args);

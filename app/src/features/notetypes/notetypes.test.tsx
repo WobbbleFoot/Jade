@@ -46,6 +46,34 @@ afterEach(() => {
   clearMocks();
 });
 
+it("a field's options have no size, which nothing reads; saving keeps the stored one (HOST-WIRE)", async () => {
+  const update = vi.fn(commands.notetypesUpdate);
+  const stored = await commands.notetypesGet(1_700_000_000_001);
+  if (stored.status !== "ok" || !stored.data) throw new Error("no Basic note type in the mock");
+  const nt = structuredClone(stored.data);
+  for (const f of nt.fields) f.config.fontSize = 33;
+  renderThemed(
+    <NotetypesManager
+      api={withApi({
+        notetypesUpdate: update,
+        notetypesGet: () => Promise.resolve({ status: "ok", data: nt }),
+      })}
+    />,
+  );
+  const font = await screen.findByRole("textbox", { name: "Editor font" }, { timeout: 10_000 });
+  expect(screen.queryByText("Font size")).not.toBeInTheDocument();
+  expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  await userEvent.clear(font);
+  await userEvent.type(font, "Georgia");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(update).toHaveBeenCalled();
+  });
+  const first = savedArg(update).fields[0]?.config;
+  expect(first?.fontName).toBe("Georgia");
+  expect(first?.fontSize).toBe(33);
+});
+
 /** The note type passed to the first `notetypesUpdate` call. */
 function savedArg(fn: { mock: { calls: unknown[][] } }): Notetype {
   const arg = fn.mock.calls[0]?.[0];

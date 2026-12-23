@@ -5,7 +5,7 @@
  * Undo / Edit toast, and a History menu of the last 30 notes added.
  */
 import type { Editor } from "@tiptap/core";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
@@ -18,14 +18,16 @@ import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
-import { currentWindowKind } from "../../platform";
+import { useActionHandlers } from "../../app-frame/useActionHandlers";
+import { currentWindowKind, openBrowseOn } from "../../platform";
 import { leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
+import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
 import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
-import { type AddApi, defaultApi, typed, useAddNote } from "./api";
+import { type AddApi, defaultApi, duplicatesSearch, typed, useAddNote } from "./api";
 import { STRINGS } from "./strings";
 
 const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
@@ -120,27 +122,52 @@ function focusFieldBox(root: HTMLElement, index: number) {
 
 export interface AddWindowProps {
   api?: AddApi;
-  /** Open a note in the editor (toast Edit, History). */
+  /** Open a note in the editor (toast Edit, History). Default: History opens the Edit sheet here. */
   onEdit?: (noteId: NoteId) => void;
-  /** Open the Browser with a search (Show Duplicates). */
+  /** Open the Browser with a search (Show Duplicates). Default: the Browse window. */
   onShowDuplicates?: (search: string) => void;
 }
 
-export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWindowProps) {
+const showInBrowse = (search: string) => {
+  openBrowseOn(search).catch(() => {
+    toast.show({ title: STRINGS.browseFailed, kind: "error" });
+  });
+};
+
+export function AddWindow({
+  api = defaultApi,
+  onEdit,
+  onShowDuplicates = showInBrowse,
+}: AddWindowProps) {
   const a = useAddNote(api);
+  const edit = useEditNoteSheet({ api, secondary: currentWindowKind() !== "main" });
+  // Already here. The current deck needn't be the one on show, so a blank note stays where it is.
+  useActionHandlers({ openAdd: () => undefined });
   const [preview, setPreview] = useState(false);
   const [focusField, setFocusField] = useState<number | undefined>(0);
   const [generation, setGeneration] = useState(0);
 
-  // Start the first note once note types and decks are known.
+  const [occlusionEdited, setOcclusionEdited] = useState(false);
+  const [occlusionSaving, setOcclusionSaving] = useState(false);
+  const saving = a.adding || occlusionSaving;
+  const [dialogOpen, setDialogOpen] = useState(false);
+  // What the user has on hand that isn't in the draft.
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    pending.current = occlusionEdited || dialogOpen;
+  }, [occlusionEdited, dialogOpen]);
+
+  // Shows what the window was opened for, once note types and decks are known and each time they
+  // are read again (it was opened again). A note being added is left alone until that is over.
   const base = a.base.state === "ok" ? a.base.data : null;
+  const shownFor = useRef<typeof base>(null);
   useEffect(() => {
-    if (!base) return;
-    const first = base.notetypes.find((n) => n.id === base.curNotetype) ?? base.notetypes[0];
-    if (first) void a.start(first.id);
-    // Only when the base data (re)loads.
+    if (!base || saving || shownFor.current === base) return;
+    shownFor.current = base;
+    void a.open(() => pending.current);
+    // Only for new base data, or data that waited for a save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base]);
+  }, [base, saving]);
 
   // Where the fields are, and the field the user was last in (its index in the draft).
   const fieldsRef = useRef<HTMLDivElement>(null);
@@ -163,13 +190,9 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
 
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
   // Closing the window (or quitting) with a note that isn't added yet asks first.
-  const [occlusionEdited, setOcclusionEdited] = useState(false);
-  const [occlusionSaving, setOcclusionSaving] = useState(false);
   const leave = useLeaveGuard(
-    (occlusion && occlusionEdited) ||
-      // With an error the draft on hand is one that was added: only the note after it is missing.
-      (a.draft !== null && a.draftError === null && typed(a.draft)),
-    { busy: a.adding || occlusionSaving },
+    (occlusion && occlusionEdited) || (a.draft !== null && typed(a.draft)),
+    { busy: saving },
   );
   // In every view: whatever is on screen, a close that is held must be able to ask.
   const question = (
@@ -248,6 +271,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     // The question about leaving is up: its keys bubble here through React's tree.
     if (leave.open) return;
     const mod = e.metaKey || e.ctrlKey;
+    // The Edit sheet's keys bubble here through React's tree.
+    if (edit.noteId !== null) return;
     if (mod && e.key === "Enter" && occlusion) return;
     if (mod && e.key === "Enter") {
       e.preventDefault();
@@ -338,7 +363,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                   <MenuItem
                     key={h.id}
                     onSelect={() => {
-                      onEdit?.(h.id);
+                      (onEdit ?? edit.open)(h.id);
                     }}
                   >
                     {h.label === "" ? `#${String(h.id)}` : h.label}
@@ -413,6 +438,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 sticky={d.sticky}
                 onStickyChange={a.setSticky}
                 mediaApi={api}
+                onDialogChange={setDialogOpen}
                 fieldsKey={a.layoutRevision}
                 // After a move to changed fields the effect above places the focus.
                 focusField={d.movedFrom ? undefined : focusField}
@@ -424,12 +450,12 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 className="flex flex-wrap items-center justify-between gap-2 text-ui text-warning-text"
               >
                 <span>{STRINGS.warnings[warningKey]}</span>
-                {a.check === "duplicate" && onShowDuplicates && (
+                {a.check === "duplicate" && (
                   <Button
                     variant="plain"
                     size="sm"
                     onClick={() => {
-                      onShowDuplicates(`dupe:${String(d.notetype.id)},${d.note.fields[0] ?? ""}`);
+                      onShowDuplicates(duplicatesSearch(d.notetype.id, d.note.fields[0] ?? ""));
                     }}
                   >
                     {STRINGS.warnings.showDuplicates}
@@ -468,6 +494,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
         </aside>
       )}
       {question}
+      {edit.sheet}
     </div>
   );
 }

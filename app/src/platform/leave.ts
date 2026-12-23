@@ -9,7 +9,9 @@
  * Closing needs no permission to destroy the window (only main may, capability_lock.rs): the
  * request is prevented, and once the user has agreed the page stops listening and asks to close
  * again. Nothing holds that request, so the window closes by itself. A page with nothing to lose
- * doesn't listen at all, so its window closes even if the page hangs.
+ * doesn't listen at all, so its window closes even if the page hangs. A page with `commitsOnBlur`
+ * always listens: if it hangs, its first close is held, and the shell closes the window at a later
+ * one (shell/close.rs watches the closes of Deck Options, Add and Note Types).
  *
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`). So is it when the page goes while a close
@@ -17,6 +19,7 @@
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { commands } from "../ipc/bindings";
 
 type Go = () => void;
@@ -34,7 +37,7 @@ export function leaving(go: Go): void {
   else go();
 }
 
-/** Something here is unsaved, so `leaving` would ask. */
+/** Something here is unsaved, so `leaving` would ask (or may be: a `commitsOnBlur` page). */
 export const wouldLose = (): boolean => guards.length > 0;
 
 /** The current window, or null outside Tauri (nothing to hold there). */
@@ -80,6 +83,19 @@ function holdClose(onRequest: () => void): { release: () => Promise<void> } {
   };
 }
 
+/**
+ * Commits the text field being edited (some commit only when they lose focus) and gives it focus
+ * back, for a user who stays or keeps typing. What it changed has rendered on return.
+ */
+export function commitField(): void {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+  flushSync(() => {
+    field.blur();
+  });
+  field.focus({ preventScroll: true });
+}
+
 /** What waits for the answer, or for the save; `closes`: it closes the window. */
 interface Asked {
   go: Go;
@@ -91,6 +107,11 @@ export interface LeaveGuardOptions {
   busy?: boolean;
   /** Drops the unsaved work, for a page that stays on screen after "Discard". */
   onDiscard?: () => void;
+  /**
+   * Fields here commit what was typed only when they lose focus, so `unsaved` can't see it yet:
+   * hold every request, and commit the field being edited before deciding.
+   */
+  commitsOnBlur?: boolean;
 }
 
 export interface LeaveQuestion {
@@ -110,7 +131,7 @@ export interface LeaveQuestion {
 /** Guards this page while `unsaved` (see the file comment). */
 export function useLeaveGuard(
   unsaved: boolean,
-  { busy = false, onDiscard }: LeaveGuardOptions = {},
+  { busy = false, onDiscard, commitsOnBlur = false }: LeaveGuardOptions = {},
 ): LeaveQuestion {
   const [asked, setAsked] = useState<Asked | null>(null);
   // `asked` as it is now: the page may be gone before it renders again.
@@ -123,12 +144,15 @@ export function useLeaveGuard(
   // for): what is unsaved then is guarded again.
   const [round, setRound] = useState(0);
   const disarm = useRef<() => void>(() => undefined);
-  const armed = unsaved || busy;
+  const pending = unsaved || busy;
+  const armed = pending || commitsOnBlur;
 
   useEffect(() => {
     if (!armed) return;
     const ask = (go: Go) => {
-      if (!waiting.current) wait({ go });
+      if (waiting.current) return;
+      if (commitsOnBlur) commitField();
+      wait({ go });
     };
     const close = () => {
       held
@@ -143,7 +167,9 @@ export function useLeaveGuard(
     const held = holdClose(() => {
       // A newer page asks first. Agreeing there closes again, and then this one asks.
       if (guards.length > 0 && guards.at(-1) !== ask) return;
-      if (!waiting.current?.closes) wait({ go: close, closes: true });
+      if (waiting.current?.closes) return;
+      if (commitsOnBlur) commitField();
+      wait({ go: close, closes: true });
     });
     guards.push(ask);
     const off = () => {
@@ -155,7 +181,7 @@ export function useLeaveGuard(
       off();
       held.release().catch(() => undefined);
     };
-  }, [armed, round, wait]);
+  }, [armed, commitsOnBlur, round, wait]);
 
   // Nobody is left to answer a close that waits here; once it was agreed to, or its save worked,
   // nothing waits any more. (StrictMode's extra unmount comes before anything can wait.)
@@ -168,13 +194,13 @@ export function useLeaveGuard(
     [],
   );
 
-  // The save someone waited for went through: nothing is left to ask about.
+  // Nothing to ask about: the save someone waited for went through, or nothing had been typed.
   useEffect(() => {
-    if (!asked || armed) return;
+    if (!asked || pending) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs what was asked for, once
     wait(null);
     asked.go();
-  }, [asked, armed, wait]);
+  }, [asked, pending, wait]);
 
   return {
     open: asked !== null && unsaved && !busy,

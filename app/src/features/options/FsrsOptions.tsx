@@ -18,7 +18,6 @@ import type {
   FsrsScope,
   WorkloadPoint,
 } from "../../ipc/bindings";
-import { useAsync } from "../maintenance/api";
 import type { DeckOptionsController, OptionsApi } from "./api";
 import { FSRS_STRINGS as S } from "./fsrsStrings";
 import { type JobState, useJob } from "../maintenance/useJob";
@@ -31,7 +30,7 @@ import {
   parseParams,
   SIM_RETENTIONS,
 } from "./fsrsLogic";
-import { NumberOption, OptionRow, ToggleOption } from "./rows";
+import { NumberOption, OptionRow, ToggleOption, useTypedText } from "./rows";
 import { normalOf } from "./logic";
 
 const DEFAULT_RETENTION = 0.9;
@@ -211,7 +210,7 @@ function ParamsText({
   params: readonly (number | null)[];
   onCommit: (p: number[]) => void;
 }) {
-  const [draft, setDraft] = useState(() => formatParams(params));
+  const { draft, setDraft, typed, setFocused } = useTypedText(formatParams(params), parseParams);
   const parsed = parseParams(draft);
   const error = parsed.ok
     ? null
@@ -230,8 +229,12 @@ function ParamsText({
         invalid={!parsed.ok}
         className="w-72 font-mono text-ui"
         onValueChange={setDraft}
+        onFocus={() => {
+          setFocused(true);
+        }}
         onBlur={() => {
-          if (parsed.ok) {
+          setFocused(false);
+          if (parsed.ok && typed) {
             onCommit(parsed.params);
             setDraft(formatParams(parsed.params));
           }
@@ -314,7 +317,7 @@ export function FsrsOptions({
   inner: DeckConfigInner;
   edit: (patch: Partial<DeckConfigInner>) => void;
 }) {
-  const [enabled, setEnabledState] = useGlobalFsrs(api);
+  const enabled = c.loaded?.fsrs ?? null;
   const recompute = useJob(api);
   const optimise = useJob(api);
   const [optimised, setOptimised] = useState<Optimised | null>(null);
@@ -336,7 +339,7 @@ export function FsrsOptions({
       setToggleError(true);
       return;
     }
-    setEnabledState(on);
+    c.setFsrs(on);
     if (on) await recompute.run((id) => api.schedulerFsrsRecompute({ preset: presetId }, id));
   };
 
@@ -443,14 +446,12 @@ export function FsrsOptions({
       )}
       <WorkloadChart api={api} c={c} retention={retention} params={inner.fsrsParams6} />
 
-      <div key={JSON.stringify(inner.fsrsParams6)}>
-        <ParamsText
-          params={inner.fsrsParams6}
-          onCommit={(p) => {
-            if (JSON.stringify(p) !== JSON.stringify(inner.fsrsParams6)) edit({ fsrsParams6: p });
-          }}
-        />
-      </div>
+      <ParamsText
+        params={inner.fsrsParams6}
+        onCommit={(p) => {
+          if (JSON.stringify(p) !== JSON.stringify(inner.fsrsParams6)) edit({ fsrsParams6: p });
+        }}
+      />
       <OptionRow
         text={{ label: S.ignoreBefore.label, note: S.ignoreBefore.note, info: S.ignoreBefore.info }}
         error={dateOk ? undefined : S.ignoreBefore.invalid}
@@ -566,13 +567,4 @@ export function FsrsOptions({
       )}
     </FormSection>
   );
-}
-
-/** The collection-wide FSRS switch: `null` while loading. Failure to read counts as on. */
-function useGlobalFsrs(api: OptionsApi) {
-  const [state] = useAsync(() => api.configGetBool("fsrs"), true);
-  const [override, setOverride] = useState<boolean | null>(null);
-  const value =
-    override ?? (state.state === "ok" ? state.data : state.state === "error" ? true : null);
-  return [value, setOverride] as const;
 }

@@ -2,6 +2,7 @@
   "add.add": "Add",
   "add.addFailed": "The note couldn’t be added. Your fields are unchanged.",
   "add.added": "Added",
+  "add.browseFailed": "Couldn’t open Browse. Try again.",
   "add.deck": "Deck",
   "add.edit": "Edit",
   "add.hidePreview": "Hide Preview",

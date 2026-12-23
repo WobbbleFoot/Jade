@@ -12,6 +12,8 @@ const LazyEditNoteSheet = lazy(() =>
 export function useEditNoteSheet(options: {
   onSaved?: (() => void) | undefined;
   api?: EditNoteApi;
+  /** The host is in a window other than main (`EditNoteSheet`). */
+  secondary?: boolean;
 }) {
   const [noteId, setNoteId] = useState<NoteId | null>(null);
   const sheet =
@@ -21,6 +23,7 @@ export function useEditNoteSheet(options: {
           noteId={noteId}
           onSaved={options.onSaved}
           {...(options.api ? { api: options.api } : {})}
+          secondary={options.secondary ?? false}
           onClose={() => {
             setNoteId(null);
           }}

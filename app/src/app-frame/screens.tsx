@@ -28,7 +28,9 @@ import {
   SquareStack,
 } from "lucide-react";
 import { type ComponentType, createElement, lazy, type ReactNode, Suspense } from "react";
+import type { ExportTarget } from "../features/import/target";
 import { pinnedDeck } from "../features/stats/pinned-deck";
+import type { NoteId } from "../ipc/bindings";
 import { EmptyState } from "../design/primitives/EmptyState";
 import { type ScreenId, routeKey } from "./navigation";
 import { STRINGS } from "./strings";
@@ -76,6 +78,8 @@ export interface ScreenContext {
   onOpenStats: (deckId: number) => void;
   /** Open the Card Info sheet on a card (Insights "Full card info"). */
   onOpenCardInfo: (cardId: number) => void;
+  /** Open the Export sheet on these notes (Browse's Export Selection). */
+  onExportNotes?: ((noteIds: NoteId[]) => void) | undefined;
 }
 
 /**
@@ -127,7 +131,7 @@ interface FeatureProps {
     onOpenCharts?: (deckId: number) => void;
     onOpenCardInfo?: (cardId: number) => void;
   };
-  browse: { initialSearch?: string };
+  browse: { initialSearch?: string; onExport?: ScreenContext["onExportNotes"] };
 }
 
 type Loader = () => Promise<Record<string, unknown>>;
@@ -361,7 +365,9 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Browse && {
-    browse: ({ param }: ScreenContext) => <Browse initialSearch={param ?? ""} />,
+    browse: ({ param, onExportNotes }: ScreenContext) => (
+      <Browse initialSearch={param ?? ""} onExport={onExportNotes} />
+    ),
   }),
 };
 
@@ -377,6 +383,8 @@ export interface OverlayProps {
   onStudy?: (() => void) | undefined;
   /** The card the Card Info sheet shows (handed over by Insights); none = the "no card" state. */
   cardId?: number | undefined;
+  /** What the Export sheet offers next to all decks; none = the deck of the route, if any. */
+  target?: ExportTarget | undefined;
   /** Opens Browse on a search and closes the overlay (Card Info's Browse: `cid:<id>`). */
   onBrowse?: ((search: string) => void) | undefined;
   /** The file the Import sheet starts with, or takes while it has none (DEEPLINK-WIRE). */

@@ -43,20 +43,25 @@ function fakeAudio() {
   };
 }
 
-/** An earlier test's frame keeps its listeners on the shared document: it must not act on real keys. */
-let retire: () => void = () => undefined;
+/**
+ * A runtime listens for as long as its document lives, and here every test shares one document:
+ * without this, the runtimes of earlier tests answer a test's keys too.
+ */
+beforeEach(() => {
+  const add = vi.spyOn(document, "addEventListener");
+  return () => {
+    for (const [type, listener] of add.mock.calls) document.removeEventListener(type, listener);
+    add.mockRestore();
+  };
+});
 
 function setup() {
-  retire();
   document.head.innerHTML = "";
   document.body.innerHTML = "";
   const posted: FrameToHost[] = [];
   const keys: FrameToHost[] = [];
   const audio = fakeAudio();
   let trusted = false;
-  retire = () => {
-    trusted = false;
-  };
   const rt = createFrameRuntime({
     doc: document,
     post: (m) => posted.push(m),

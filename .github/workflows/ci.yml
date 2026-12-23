@@ -586,15 +586,25 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: pnpm -C app install --frozen-lockfile && pnpm -C app exec vite build
-      - name: WebRTC, preconnect and card media in WebView2, report-only (SEC-CARD-NET-b1, CARD-MEDIA-BASE)
+      - name: WebRTC, preconnect and card media in WebView2, report-only (SEC-WIN-STUN, SEC-CARD-NET-b1, CARD-MEDIA-BASE)
+        # The only proof on real WebView2 that a card can't send over WebRTC: STUN, TURN (UDP, TCP)
+        # and forged ICE candidates (UDP, TCP). Once green, delete `continue-on-error` to require it.
         if: ${{ runner.os == 'Windows' && !cancelled() }}
         continue-on-error: true
         timeout-minutes: 8
         run: |
           code=0
           cargo nextest run -p jade-app --lib --run-ignored only -E 'test(/webrtc_proof|card_media_proof|script_sandbox_proof/)' -j1 --no-fail-fast --success-output immediate 2>&1 | tee webrtc.log || code=$?
-          echo "WebRTC and card media proof, Windows, exit $code:" >> "$GITHUB_STEP_SUMMARY"
-          grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
+          {
+            echo "WebRTC and card media proof, Windows, exit $code. Per channel and document, in each shell window: ok = 0 bytes, LEAK = bytes sent, NOT MEASURED = the control sent nothing either."
+            echo '```text'
+            grep -E '^ *SUMMARY RESULT ' webrtc.log || echo "NOT MEASURED: no result lines"
+            echo '```'
+            echo "Details:"
+            echo '```text'
+            grep -E '^ *(SUMMARY|PASS|FAIL) ' webrtc.log | grep -vE '^ *SUMMARY RESULT ' || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: WebRTC and preconnect in WKWebView, report-only (SEC-CARD-NET-b1)
         # Measures only: nothing blocks either on macOS yet. The second run sets a WebKit user

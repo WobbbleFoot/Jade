@@ -141,3 +141,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `get_queued_cards_inner`: `truncate(fetch_limit)` only when `!intraday_learning_only` (Anki `queue/mod.rs:104`; branch 97-102 has no `take`). Intraday-only = every now entry, then every ahead entry, no main, no cap. Counts unaffected (computed before).
 - Fixture ops for `learning_session` may be `["fetch", at, limit, intraday_only]`; the 2-item form means limit 100, flag false, so old scenarios are unchanged. New scenario goes at the END of `LS_SCENARIOS`.
 - Tool traps: the worktree guard refuses `cp`/`git show` chains mixed with cargo in one command; save the fix as a patch in the scratchpad and use `git apply -R` / `git apply` for the revert-red.
+
+## Deck Options save (OPTIONS-WINDOW-d)
+- `fsrs/inputs.rs`: `deck_fsrs_inputs()` before a save, `reschedule_changed_decks(before, job)` after. Compares as Anki update.rs:226-316. Rescheduling runs per scope (`reschedule_scope`), not only per preset.
+- Any new op that changes a deck's preset or retention must take the inputs first and call `mark_fsrs_recompute_if_changed`; its command must run `run_pending_fsrs_job`.
+- Screens save through `save_deck_edits` / `save_preferences_edits` (`edits::apply_edits!`): the macro names every field, so a new struct field fails to compile until it is listed.

@@ -13,6 +13,7 @@ import type {
   RenderedCard,
   TypedAnswer,
 } from "../../ipc/bindings";
+import { CommandError } from "../../ipc/queries";
 import type { StudyApi } from "./session";
 
 const reviewState = (days: number): CardState => ({
@@ -175,4 +176,34 @@ export function fakeApi(count: number, kinds?: (i: number) => QueuedCard["kind"]
     },
   };
   return { api, queue, answers, calls, leeches, edited, dayLearning, typeCards, compared };
+}
+
+/**
+ * Makes a `fakeApi` treat deck options as the core does. `save(days)` stores options that give each
+ * queued card new states (Good in `days` days); an answer with other states than the card has now
+ * is refused with `Conflict` and nothing is written (`answer_card_inner`). `sent` has every answer
+ * the core was given, refused ones too.
+ */
+export function withDeckOptions(f: ReturnType<typeof fakeApi>) {
+  const sent: CardAnswer[] = [];
+  const answer = f.api.answer.bind(f.api);
+  f.api.answer = (a) => {
+    sent.push(a);
+    const now = f.queue.find((c) => c.card.id === a.cardId)?.states.current;
+    if (JSON.stringify(now) !== JSON.stringify(a.currentState))
+      return Promise.reject(
+        new CommandError({ kind: "Conflict", message: `card ${String(a.cardId)} was modified` }),
+      );
+    return answer(a);
+  };
+  const save = (days: number) => {
+    f.queue.forEach((c, i) => {
+      f.queue[i] = {
+        ...c,
+        states: { ...c.states, current: reviewState(days - 1), good: reviewState(days) },
+        buttonIntervalsSecs: [60, 4 * 86_400, days * 86_400, 90 * 86_400],
+      };
+    });
+  };
+  return { ...f, sent, save, goodIn: reviewState };
 }

@@ -28,10 +28,18 @@ export function stepZoom(tenths: number, action: ZoomAction): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
 }
 
+let zoomFactor = 1;
+
+/** The zoom factor of this window's webview (it always starts at 1). */
+export function webviewZoom(): number {
+  return zoomFactor;
+}
+
 /** Sets the zoom factor of this window's webview. Throws outside Tauri. */
 export async function setWebviewZoom(factor: number): Promise<void> {
   const { getCurrentWebview } = await import("@tauri-apps/api/webview");
   await getCurrentWebview().setZoom(factor);
+  zoomFactor = factor;
 }
 
 export interface ZoomOptions {

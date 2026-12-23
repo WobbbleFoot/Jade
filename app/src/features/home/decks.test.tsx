@@ -490,15 +490,44 @@ describe("Decks page", () => {
     expect(row("Spanish")).toBeInTheDocument();
   });
 
-  it("offers Add cards on a deck row's menu and opens the Add window", async () => {
-    const { user, dispatched } = setup({ onOpenDeck: vi.fn() });
+  it.each(["works", "never answers"])(
+    "Add cards on a deck row's menu: the Add window opens for that deck at once, and it becomes current (%s)",
+    async (how) => {
+      const open = vi.spyOn(commands, "windowsOpen");
+      const setCurrent = vi.fn<HomeApi["decksSetCurrent"]>((id) =>
+        how === "works" ? commands.decksSetCurrent(id) : new Promise(() => undefined),
+      );
+      const { user } = setup({
+        api: { ...commands, decksSetCurrent: setCurrent },
+        onOpenDeck: vi.fn(),
+      });
+      await tree();
+      await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+      const menu = await screen.findByRole("menu", { name: "Deck actions" });
+      await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
+      await waitFor(() => {
+        expect(open.mock.calls).toEqual([["add", 1001, false]]);
+      });
+      expect(setCurrent.mock.calls).toEqual([[1001]]);
+      if (how === "works")
+        await waitFor(() => {
+          expect(store.currentDeckId).toBe(1001);
+        });
+      open.mockRestore();
+    },
+  );
+
+  it("says so when the Add window can't open", async () => {
+    const open = vi
+      .spyOn(commands, "windowsOpen")
+      .mockResolvedValue({ status: "error", error: { kind: "Internal", message: "x" } });
+    const { user } = setup({ onOpenDeck: vi.fn() });
     await tree();
     await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
     const menu = await screen.findByRole("menu", { name: "Deck actions" });
     await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
-    await waitFor(() => {
-      expect(dispatched).toEqual(["openAdd"]);
-    });
+    expect((await screen.findAllByText("Couldn’t open the Add window.")).length).toBeGreaterThan(0);
+    open.mockRestore();
   });
 
   it("shows an error with retry", async () => {

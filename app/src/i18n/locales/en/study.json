@@ -9,6 +9,7 @@
   "study.actions.noVoice": "No voice is installed for {lang}. Install one in your system settings to hear this card.",
   "study.actions.notYet": "{what} isn’t available yet",
   "study.actions.nothingToUndo": "Nothing to undo",
+  "study.actions.optionsNeedDeck": "Open a deck to see its options.",
   "study.actions.redid": "Redid {what}",
   "study.actions.suspendedCard": "Card suspended",
   "study.actions.suspendedNote": "Note suspended",

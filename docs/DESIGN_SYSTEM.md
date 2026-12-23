@@ -407,7 +407,8 @@ The lead counts the top-level decks, the rows the list shows ("4 decks, nothing 
 - Fields stacked as labelled rich-text boxes; label shows field name, description as placeholder; pin icon = sticky; per-field collapse; `plain_text` fields use a plain editor; RTL support.
 - Floating format bar on selection: Bold, Italic, Underline, Super/Subscript, Color, Highlight, Clear formatting, Lists, Link, **Cloze** (⌘⇧C new / ⌥⌘⇧C same number), MathJax inline/block, Image, Record audio, HTML editor toggle (⌘⇧X, CodeMirror).
 - Paste: images/audio become media files; HTML cleaned (strip styles unless ⇧-paste keeps them).
-- Drag & drop files into fields.
+- Drag & drop pictures and sounds into fields. The native window takes every file drop: the shell sends deck files to Import and offers the others to the field under the pointer (`features/editor/dropped.ts`), which puts them after its content and leaves the HTML view for the rich text. The paperclip in the field's row picks a file.
+- **Tab goes from one field's text to the next.** A field's row of buttons and its format bar are toolbars (one Tab stop each, arrow keys inside), and they are Tab stops only while focus is in that field: Shift+Tab from the text reaches them. A collapsed field keeps its row in the Tab order.
 - Tags: token field with autocomplete and hierarchical suggestions.
 - Inline **duplicate warning** under the first field with "Show duplicates".
 - **Preview** toggle (⌘P): side panel rendering each card the note will generate, with card switcher. Shows "This note will create 2 cards".

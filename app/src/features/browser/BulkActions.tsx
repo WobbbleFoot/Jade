@@ -6,7 +6,7 @@
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { Alert } from "../../design/primitives/Dialog";
 import { MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
-import type { BrowserMode, Flag, Notetype, RowState } from "../../ipc/bindings";
+import type { Flag, NoteId, Notetype, RowState } from "../../ipc/bindings";
 import { isEditableTarget, modalOpen } from "../../platform/bus";
 import { ACTIONS } from "./actions-strings";
 import {
@@ -41,7 +41,6 @@ type DialogKind =
 
 export interface BulkActionsProps {
   api: BulkApi;
-  mode: BrowserMode;
   /** How many rows are selected (the ids are resolved only when an action runs). */
   selectedCount: number;
   /** The search generation the selection was made in (and the actions will be run against). */
@@ -62,13 +61,12 @@ export interface BulkActionsProps {
   onChanged: () => void;
   /** Replace the search text (Find Duplicates → Show). */
   onSearch: (text: string) => void;
-  /** Export the selection (P11.16); hidden when absent. */
-  onExport?: ((mode: BrowserMode, ids: readonly number[]) => void) | undefined;
+  /** Export the selected notes (P11.16); hidden when absent. */
+  onExport?: ((noteIds: NoteId[]) => void) | undefined;
 }
 
 export function useBulkActions({
   api,
-  mode,
   selectedCount,
   generation,
   resolve,
@@ -278,8 +276,8 @@ export function useBulkActions({
         <MenuItem
           disabled={none}
           onSelect={() => {
-            void resolveIds(mode).then((r) => {
-              if (r.status === "ok") onExport(mode, r.data);
+            void notes().then((r) => {
+              if (r.status === "ok" && r.data.length > 0) onExport(r.data);
             });
           }}
         >
