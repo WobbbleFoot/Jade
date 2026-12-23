@@ -42,6 +42,7 @@ const SCREEN_SECTIONS = [
   "study-reviewer-answer",
   "study-reviewer-worst",
   "study-reviewer-error",
+  "study-reviewer-error-unsaved",
   // AW-REF-c2: the end of a session.
   "study-reviewer-done",
   "study-end",
