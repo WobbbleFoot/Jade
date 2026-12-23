@@ -51,7 +51,12 @@ pub(super) struct Comparison {
     pub(super) tokens: Vec<DiffToken>,
 }
 
-/// Anki's `compare_answer` (typeanswer.rs:37-46).
+/// Most characters on either side that are diffed. The diff grows about cubically on repetitive
+/// text, and a deck controls both sides (it can forge the typed one). Anki has no limit.
+const MAX_DIFF_CHARS: usize = 2000;
+
+/// Anki's `compare_answer` (typeanswer.rs:37-46), except above [`MAX_DIFF_CHARS`]: then a wrong
+/// answer is one `Bad` and one `Missed` run.
 pub(super) fn compare(expected: &str, provided: &str, options: TypeAnswerOptions) -> Comparison {
     let stripped = strip_expected(expected);
     let expected = normalize_to_nfc(&stripped).into_owned();
@@ -93,7 +98,16 @@ pub(super) fn compare(expected: &str, provided: &str, options: TypeAnswerOptions
             push_span(line, class, &isolate_leading_mark(text));
         }
     };
-    for op in opcodes(&typed_keys, &exp_keys) {
+    let ops = if typed_keys.len().max(exp_keys.len()) > MAX_DIFF_CHARS {
+        vec![Opcode {
+            tag: Tag::Replace,
+            a: (0, typed_keys.len()),
+            b: (0, exp_keys.len()),
+        }]
+    } else {
+        opcodes(&typed_keys, &exp_keys)
+    };
+    for op in ops {
         let missing = op.b.1 - op.b.0;
         let t: String = typed[op.a.0..op.a.1].iter().map(|u| u.1.as_str()).collect();
         let exp = &exp[op.b.0..op.b.1];

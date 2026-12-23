@@ -59,10 +59,12 @@ pub async fn render_typed_answer(
     answer_html: String,
     typed: String,
 ) -> Result<jade_core::template::TypedAnswer, AppError> {
-    Ok(jade_core::template::render_typed_answer(
-        &answer_html,
-        &typed,
-    ))
+    // Card text of any size: off the async runtime (ADR-0007), so other commands keep running.
+    tauri::async_runtime::spawn_blocking(move || {
+        jade_core::template::render_typed_answer(&answer_html, &typed)
+    })
+    .await
+    .map_err(|err| AppError::internal(format!("typed answer task failed: {err}")))
 }
 
 #[cfg(test)]
@@ -73,6 +75,18 @@ mod tests {
     use jade_core::template::RenderOptions;
     use jade_core::time::{FixedClock, TimestampMillis};
     use std::sync::Arc;
+
+    #[test]
+    fn typed_answer_command_returns_the_comparison() {
+        let html = r#"<code id="typeans" data-expected="a" data-font="" data-size="20"></code>"#;
+        let out = tauri::async_runtime::block_on(super::render_typed_answer(
+            html.to_owned(),
+            "a".to_owned(),
+        ))
+        .unwrap();
+        assert!(out.html.contains("<span class=typeGood>a</span>"));
+        assert_eq!(out.tokens.len(), 1);
+    }
 
     #[test]
     fn card_and_preview_render_through_core() {
