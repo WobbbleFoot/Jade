@@ -254,5 +254,9 @@ describe("parseFrameMessage", () => {
     expect(parseFrameMessage({ ...key, key: "x".repeat(33) })).toBeNull();
     expect(parseFrameMessage({ ...key, metaKey: "yes" })).toBeNull();
     expect(parseFrameMessage({ ...key, extra: 1 })).toEqual(key);
+    // KEYS-GUARD: the physical key, optional within v1 and bounded like the rest.
+    expect(parseFrameMessage({ ...key, code: "Digit3" })).toEqual({ ...key, code: "Digit3" });
+    expect(parseFrameMessage({ ...key, code: "x".repeat(33) })).toBeNull();
+    for (const code of [3, null, {}]) expect(parseFrameMessage({ ...key, code })).toBeNull();
   });
 });

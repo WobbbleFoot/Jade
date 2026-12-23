@@ -225,8 +225,6 @@ export const STRINGS = {
     ignoreReviewLimit: t("settings.advanced.ignoreReviewLimit"),
     parentLimits: t("settings.advanced.parentLimits"),
     parentLimitsNote: t("settings.advanced.parentLimitsNote"),
-    sectionDev: t("settings.advanced.sectionDev"),
-    devTools: t("settings.advanced.devTools"),
   },
 } as const;
 

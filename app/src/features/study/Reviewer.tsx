@@ -60,7 +60,7 @@ import {
   useTimeLimit,
 } from "./ReviewerModes";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
-import { type ActionHandler, DECLINED } from "../../platform";
+import { type ActionHandler, DECLINED, modalOpen } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
 import {
@@ -225,29 +225,25 @@ function useCardProbe(
     const listening = new AbortController();
     const { signal } = listening;
     let frame = 0;
-    let started = false;
     let ended = false;
     const drawnNow = () => shown.current.active === active && shown.current.showing;
+    // The fade's length, for one that ran with no frame gap to time (`probeCard`).
+    const fadeMs = cap / FADE_CAP_FACTOR;
     const finish = (ran: boolean) => {
       if (running.current !== finish) return;
       running.current = null;
       listening.abort();
       cancelAnimationFrame(frame);
       clearTimeout(timer);
-      stop(ran);
+      stop(ran, fadeMs);
     };
-    // The cap: a fade whose events never come must not keep the probe's frame loop going. A fade
-    // that started is timed (its frames were real, only slow); one that never started is not.
+    // The cap: a fade whose events never come must not keep the probe's frame loop going. It counts
+    // all the same: on a page that was never hidden, a fade this late is a stutter the user saw.
     const timer = setTimeout(() => {
-      finish(started && drawnNow());
+      finish(drawnNow());
     }, cap);
     const fadeEvent = (event: Event) =>
       event.target === slot && (event as TransitionEvent).propertyName === "opacity";
-    const onStart = (event: Event) => {
-      if (fadeEvent(event)) started = true;
-    };
-    slot.addEventListener("transitionrun", onStart, { signal });
-    slot.addEventListener("transitionstart", onStart, { signal });
     slot.addEventListener(
       "transitionend",
       (event) => {
@@ -651,7 +647,7 @@ function CardStage({
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
-  onKey: (key: StudyKey & { shiftKey: boolean }) => void;
+  onKey: (key: StudyKey & { shiftKey: boolean; code?: string }) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
 }) {
@@ -787,10 +783,6 @@ function dropHandOffTabIndex(this: HTMLElement): void {
   }
   this.removeAttribute("tabindex");
 }
-
-const modalOpen = (): boolean =>
-  document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !==
-  null;
 
 /** Applies a key to the session; true when it was a reviewer key. */
 function handleStudyKey(
@@ -1243,7 +1235,7 @@ export function Reviewer({
                 hostRef={hostRef}
                 tts={tts}
                 onKey={(k) => {
-                  if (limit.open || sheetOpen) return;
+                  if (limit.open || sheetOpen || modalOpen()) return;
                   if (!handleStudyKey(session, k, twoButton, true))
                     runActionKey(k, platform, false, true);
                 }}

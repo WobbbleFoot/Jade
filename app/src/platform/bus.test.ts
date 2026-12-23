@@ -7,8 +7,32 @@ import {
   installKeyboardShortcuts,
   isEditableTarget,
 } from "./bus";
-import { installCommandBus } from "./index";
+import table from "./actions.json";
+import { MENU_ACTIONS, actionShortcut, isPageKey } from "./catalogue";
+import { connectMenuEvents, installCommandBus } from "./index";
+import { hasCommandModifier } from "./shortcuts";
 import { currentWindowKind } from "./windows";
+
+/** The menu listener `connectMenuEvents` installs, so a test can send it a native click. */
+const listener = vi.hoisted(() => ({
+  send: undefined as ((event: { payload: { action: string } }) => void) | undefined,
+}));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({}) }));
+vi.mock("../ipc/bindings", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../ipc/bindings")>();
+  return {
+    ...real,
+    events: {
+      ...real.events,
+      menuAction: () => ({
+        listen: (send: typeof listener.send) => {
+          listener.send = send;
+          return Promise.resolve(() => undefined);
+        },
+      }),
+    },
+  };
+});
 
 function press(init: KeyboardEventInit, target: EventTarget = window): KeyboardEvent {
   const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
@@ -143,9 +167,9 @@ describe("keyboard shortcuts", () => {
   it("leaves modifier shortcuts to the native menu", () => {
     const bus = createCommandBus();
     const handler = vi.fn();
-    bus.register("openBrowse", handler);
+    bus.register("openAdd", handler);
     const off = installKeyboardShortcuts(bus, window, { platform: "mac", nativeMenu: true });
-    press({ key: "b", code: "KeyB", metaKey: true });
+    press({ key: "n", code: "KeyN", metaKey: true });
     off();
     expect(handler).not.toHaveBeenCalled();
   });
@@ -260,5 +284,188 @@ describe("an action this build does not ship (shipped flags: help and shortcuts 
     bus.register("openAdd", ran);
     expect(bus.dispatch("openAdd")).toBe(true);
     expect(ran).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** Puts an element with `role` in the page for one test (and the palette's mark, if asked). */
+function openSheet(role: "dialog" | "alertdialog", palette = false): HTMLElement {
+  const sheet = document.createElement("div");
+  sheet.setAttribute("role", role);
+  if (palette) sheet.setAttribute("data-command-palette", "");
+  document.body.append(sheet);
+  return sheet;
+}
+
+describe("KEYS-GUARD: nothing reaches a card behind a sheet", () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it.each(["dialog", "alertdialog"] as const)(
+    "an open %s stops keys, menu items and palette entries",
+    (role) => {
+      const bus = createCommandBus();
+      const ran = vi.fn();
+      const seen = vi.fn();
+      for (const action of ["buryCard", "deleteNote", "flagRed", "undo"] as const)
+        bus.register(action, ran);
+      bus.subscribe(seen);
+      const off = installKeyboardShortcuts(bus, window, { platform: "win", nativeMenu: false });
+      openSheet(role);
+      expect(press({ key: "-", code: "Minus" }).defaultPrevented).toBe(false);
+      expect(press({ key: "Backspace", ctrlKey: true }).defaultPrevented).toBe(false);
+      for (const source of ["menu", "keyboard", "palette"] as const)
+        for (const action of ["buryCard", "deleteNote", "flagRed", "undo"] as const)
+          expect(bus.dispatch(action, source)).toBe(false);
+      off();
+      expect(ran).not.toHaveBeenCalled();
+      expect(seen).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a control in the sheet still runs its action (program)", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    bus.register("buryCard", ran);
+    openSheet("dialog");
+    expect(bus.dispatch("buryCard")).toBe(true);
+    expect(ran).toHaveBeenCalledOnce();
+  });
+
+  it("the command palette is not a sheet, and a closed sheet stops nothing", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    bus.register("buryCard", ran);
+    openSheet("dialog", true);
+    expect(bus.dispatch("buryCard", "palette")).toBe(true);
+    openSheet("dialog").remove();
+    expect(bus.dispatch("buryCard", "menu")).toBe(true);
+  });
+
+  it("text undo in a sheet's field still works", () => {
+    const input = document.createElement("input");
+    openSheet("dialog").append(input);
+    const editUndo = vi.fn(() => true);
+    const bus = createCommandBus({ editUndo, activeElement: () => input });
+    expect(bus.dispatch("undo", "menu")).toBe(true);
+    expect(editUndo).toHaveBeenCalledWith("undo");
+  });
+
+  it("only these actions work under a sheet", () => {
+    const bus = createCommandBus();
+    for (const action of MENU_ACTIONS) bus.register(action, () => undefined);
+    openSheet("dialog");
+    expect(MENU_ACTIONS.filter((action) => bus.dispatch(action, "menu"))).toEqual([
+      "about",
+      "openAdd",
+      "zoomIn",
+      "zoomOut",
+      "zoomReset",
+      "customStudy",
+      "openMain",
+      "openBrowseWindow",
+    ]);
+  });
+});
+
+describe("KEYS-GUARD: keys while typing", () => {
+  it("Mod+Backspace and Mod+1 edit the text, not the card", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    bus.register("deleteNote", ran);
+    bus.register("flagRed", ran);
+    const input = document.createElement("input");
+    document.body.append(input);
+    const off = installKeyboardShortcuts(bus, window, { platform: "win", nativeMenu: false });
+    expect(press({ key: "Backspace", ctrlKey: true }, input).defaultPrevented).toBe(false);
+    expect(press({ key: "1", code: "Digit1", ctrlKey: true }, input).defaultPrevented).toBe(false);
+    expect(ran).not.toHaveBeenCalled();
+    input.remove();
+    press({ key: "1", code: "Digit1", ctrlKey: true });
+    off();
+    expect(ran).toHaveBeenCalledOnce();
+  });
+});
+
+describe("KEYS-GUARD: keys the page owns", () => {
+  it("are exactly the menu keys a screen also uses", () => {
+    expect(MENU_ACTIONS.filter(isPageKey)).toEqual([
+      "find",
+      "flagRed",
+      "flagOrange",
+      "flagGreen",
+      "flagBlue",
+      "flagPink",
+      "flagTurquoise",
+      "flagPurple",
+      "deleteNote",
+      "openBrowse",
+    ]);
+    // A bare key never had a native accelerator: marking one would say nothing.
+    for (const action of MENU_ACTIONS.filter(isPageKey)) {
+      const shortcut = actionShortcut(action, "mac");
+      expect(shortcut && hasCommandModifier(shortcut)).toBe(true);
+    }
+    expect(Object.values(table.actions).length).toBe(MENU_ACTIONS.length);
+  });
+
+  it("run from the page under a native menu, unless the page took the key first", () => {
+    const bus = createCommandBus();
+    const ran = vi.fn();
+    bus.register("openBrowse", ran);
+    const off = installKeyboardShortcuts(bus, window, { platform: "mac", nativeMenu: true });
+    expect(press({ key: "b", code: "KeyB", metaKey: true }).defaultPrevented).toBe(true);
+    expect(ran).toHaveBeenCalledOnce();
+    // The editor's own Mod+B (bold).
+    const editor = document.createElement("div");
+    editor.addEventListener("keydown", (e) => {
+      e.preventDefault();
+    });
+    document.body.append(editor);
+    press({ key: "b", code: "KeyB", metaKey: true }, editor);
+    editor.remove();
+    off();
+    expect(ran).toHaveBeenCalledOnce();
+  });
+});
+
+describe("KEYS-GUARD: page keys on a layout that moves the letters", () => {
+  it("Dvorak: Ctrl+X in a text field stays Cut; Ctrl+B and Ctrl+F are where they are typed", () => {
+    const bus = createCommandBus();
+    const browse = vi.fn();
+    const find = vi.fn();
+    bus.register("openBrowse", browse);
+    bus.register("find", find);
+    const off = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: true });
+    const input = document.createElement("input");
+    document.body.append(input);
+    const cut = press({ key: "x", code: "KeyB", ctrlKey: true }, input);
+    input.remove();
+    expect(cut.defaultPrevented).toBe(false);
+    expect(browse).not.toHaveBeenCalled();
+    press({ key: "b", code: "KeyN", ctrlKey: true });
+    expect(browse).toHaveBeenCalledOnce();
+    press({ key: "f", code: "KeyY", ctrlKey: true });
+    expect(find).toHaveBeenCalledOnce();
+    // Cyrillic: the B key types и.
+    press({ key: "и", code: "KeyB", ctrlKey: true });
+    off();
+    expect(browse).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("KEYS-GUARD: a menu item that can't run here says so", () => {
+  it("reports an action nothing handles, and not one a sheet stopped", async () => {
+    const bus = createCommandBus();
+    bus.register("buryCard", () => undefined);
+    const unavailable = vi.fn();
+    await connectMenuEvents(bus, unavailable);
+    listener.send?.({ payload: { action: "buryCard" } });
+    const sheet = openSheet("dialog");
+    listener.send?.({ payload: { action: "buryCard" } });
+    sheet.remove();
+    expect(unavailable).not.toHaveBeenCalled();
+    listener.send?.({ payload: { action: "suspendCard" } });
+    expect(unavailable.mock.calls).toEqual([["suspendCard"]]);
   });
 });

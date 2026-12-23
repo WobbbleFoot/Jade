@@ -19,6 +19,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/apt-mirror.sh"
 apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30)
 install_opts=()
 if [ -n "${APT_DEB_DIR:-}" ]; then
+  mkdir -p "$APT_DEB_DIR" # as the user: with an empty cache sudo would create ~/.cache itself, root-owned
   sudo mkdir -p "$APT_DEB_DIR/partial"
   install_opts=(-o "Dir::Cache::Archives=$APT_DEB_DIR/")
   echo "apt download dir: $APT_DEB_DIR ($(find "$APT_DEB_DIR" -maxdepth 1 -name '*.deb' | wc -l) .debs restored)"

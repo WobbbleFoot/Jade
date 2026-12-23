@@ -372,6 +372,21 @@ describe("frame runtime", () => {
     expect(posted.filter((m) => m.type === "key")).toEqual([]);
   });
 
+  it("drops a scripted flag chord too: only a real Ctrl+1 may flag (KEYS-GUARD)", () => {
+    const { render, keys, posted, setTrusted } = setup();
+    render({ html: '<p id="p">x</p>' });
+    const chord = () =>
+      document
+        .getElementById("p")
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "1", ctrlKey: true, bubbles: true }));
+    chord();
+    expect(keys).toEqual([]);
+    expect(posted.filter((m) => m.type === "key")).toEqual([]);
+    setTrusted(true);
+    chord();
+    expect(keys).toMatchObject([{ type: "key", key: "1", ctrlKey: true }]);
+  });
+
   it("forwards trusted keys on the private key channel unless typing in a field", () => {
     const { render, posted, keys, setTrusted } = setup();
     setTrusted(true);
@@ -387,6 +402,7 @@ describe("frame runtime", () => {
         v: 1,
         type: "key",
         key: " ",
+        code: "",
         ctrlKey: false,
         metaKey: false,
         altKey: false,
@@ -395,6 +411,79 @@ describe("frame runtime", () => {
       },
     ]);
     expect(posted.filter((m) => m.type === "key")).toEqual([]);
+  });
+
+  it("sends the physical key along (KEYS-GUARD)", () => {
+    const { render, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({ html: '<p id="p">x</p>' });
+    document
+      .getElementById("p")
+      ?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "&", code: "Digit1", ctrlKey: true, bubbles: true }),
+      );
+    expect(keys).toMatchObject([{ type: "key", key: "&", code: "Digit1", ctrlKey: true }]);
+  });
+
+  describe("Browse and Find from the type-answer box (KEYS-GUARD)", () => {
+    function box(platform: RenderPayload["platform"] = "linux") {
+      const t = setup();
+      t.render({ html: '<input id="typeans"><input id="other">', platform });
+      const press = (init: KeyboardEventInit, id = "typeans") => {
+        const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+        document.getElementById(id)?.dispatchEvent(event);
+        return event;
+      };
+      return { ...t, press };
+    }
+    const B = { key: "b", code: "KeyB", ctrlKey: true };
+    const F = { key: "f", code: "KeyF", ctrlKey: true };
+
+    it("a real Mod+B and Mod+F go to the host; a scripted one does not", () => {
+      const { press, keys, posted, setTrusted } = box();
+      expect(press(B).defaultPrevented).toBe(false);
+      expect(press(F).defaultPrevented).toBe(false);
+      expect(keys).toEqual([]);
+      setTrusted(true);
+      press(B);
+      // WebView2's own Find bar would open as well.
+      expect(press(F).defaultPrevented).toBe(true);
+      expect(keys).toMatchObject([B, F]);
+      expect(posted.filter((m) => m.type === "key")).toEqual([]);
+    });
+
+    it("every other key there edits the text, and other fields keep all of theirs", () => {
+      const { press, keys, setTrusted } = box();
+      setTrusted(true);
+      const others: KeyboardEventInit[] = [
+        { key: "b", code: "KeyB" },
+        { key: "1", code: "Digit1", ctrlKey: true },
+        { key: "Backspace", code: "Backspace", ctrlKey: true },
+        { key: "z", code: "KeyZ", ctrlKey: true },
+        { key: "x", code: "KeyB", ctrlKey: true },
+        { ...B, shiftKey: true },
+        { ...F, altKey: true },
+        { ...F, metaKey: true },
+        { key: "f", code: "KeyF", metaKey: true },
+        { key: "Process", code: "KeyB", ctrlKey: true, isComposing: true },
+      ];
+      for (const init of others) expect(press(init).defaultPrevented).toBe(false);
+      press(B, "other");
+      press(F, "other");
+      expect(keys).toEqual([]);
+      press({ key: "и", code: "KeyB", ctrlKey: true });
+      expect(keys).toHaveLength(1);
+    });
+
+    it("macOS: Command, not Control (that moves the caret)", () => {
+      const { press, keys, setTrusted } = box("mac");
+      setTrusted(true);
+      press(B);
+      press(F);
+      expect(keys).toEqual([]);
+      press({ key: "b", code: "KeyB", metaKey: true });
+      expect(keys).toHaveLength(1);
+    });
   });
 
   it("reports the #answer offset on the answer side", () => {

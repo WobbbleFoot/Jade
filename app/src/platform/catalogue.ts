@@ -14,6 +14,8 @@ export interface ActionSpec {
   readonly shortcut?: string;
   /** Non-mac override. */
   readonly shortcutOther?: string;
+  /** A screen uses this key too, so the page gets it first (`isPageKey`). */
+  readonly pageKey?: boolean;
 }
 
 const ACTIONS: Readonly<Record<MenuAction, ActionSpec>> = table.actions satisfies Record<
@@ -45,6 +47,15 @@ export function actionShortcut(action: MenuAction, platform: Platform): Shortcut
   const spec = ACTIONS[action];
   const text = platform === "mac" ? spec.shortcut : (spec.shortcutOther ?? spec.shortcut);
   return text ? parseShortcut(text) : null;
+}
+
+/**
+ * The key also means something on a screen (Mod+B is Bold in an editor, Mod+1 a flag in Browse), so
+ * its native menu item has no accelerator, which would take it before the page sees it. The
+ * keyboard layer handles it on every platform, after the screen (KEYS-GUARD).
+ */
+export function isPageKey(action: MenuAction): boolean {
+  return ACTIONS[action].pageKey === true;
 }
 
 /** The shortcut rendered for menus, tooltips and the palette (`⌘⇧N` / `Ctrl+Shift+N`), or `""`. */
