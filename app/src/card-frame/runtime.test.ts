@@ -373,7 +373,7 @@ describe("frame runtime", () => {
       el.dispatchEvent(ev);
       return ev;
     };
-    const key = (el: Element, type: "keydown" | "keyup", init: KeyboardEventInit) => {
+    const key = (el: Element, type: "keydown" | "keypress" | "keyup", init: KeyboardEventInit) => {
       const ev = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
       el.dispatchEvent(ev);
       return ev;
@@ -413,22 +413,25 @@ describe("frame runtime", () => {
 
     // Browsers press a focused button on `keypress` or `keyup`. A frame inside the card can take the
     // keydown and then give the focus away, so this frame never sees one.
-    it.each(["keypress", "keyup"])("a click after a %s with no keydown opens nothing", (type) => {
-      const { urls, setTrusted } = open();
-      const opens = (trusted: boolean) => {
-        const before = urls().length;
-        setTrusted(true);
-        link("one").dispatchEvent(new Event("pointerdown", { bubbles: true }));
-        setTrusted(trusted);
-        key(link("two"), type, { key: "Enter" });
-        setTrusted(true);
-        click(link("two"));
-        return urls().length > before;
-      };
-      expect(opens(true)).toBe(false);
-      // A script's own key event does not take the user's click away.
-      expect(opens(false)).toBe(true);
-    });
+    it.each(["keypress", "keyup"] as const)(
+      "a click after a %s with no keydown opens nothing",
+      (type) => {
+        const { urls, setTrusted } = open();
+        const opens = (trusted: boolean) => {
+          const before = urls().length;
+          setTrusted(true);
+          link("one").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+          setTrusted(trusted);
+          key(link("two"), type, { key: "Enter" });
+          setTrusted(true);
+          click(link("two"));
+          return urls().length > before;
+        };
+        expect(opens(true)).toBe(false);
+        // A script's own key event does not take the user's click away.
+        expect(opens(false)).toBe(true);
+      },
+    );
 
     it("a click the card's own handler cancelled opens nothing", () => {
       const { urls } = open();
