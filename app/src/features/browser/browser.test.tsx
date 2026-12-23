@@ -12,6 +12,7 @@ import {
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { BrowserApi } from "./api";
+import { findDeckId } from "./BulkActions";
 import { Browser } from "./Browser";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
 import {
@@ -100,19 +101,27 @@ describe("model", () => {
     });
   });
 
-  /** IMPORT-LIMITS: 100 levels is the deepest tree the core sends (`MAX_NESTING`). */
+  /**
+   * IMPORT-LIMITS: 99 levels is the deepest tree the core sends (`MAX_NESTING`). What is stored
+   * deeper is on the last level, named with every level left, so the full names are the real ones.
+   */
   it("walks the deepest deck and tag trees the core sends", () => {
-    let decks: DeckTreeNode[] = [];
-    let tags: TagTreeNode[] = [];
-    for (let level = 100; level >= 1; level--) {
-      const flags = { collapsed: false, filtered: false };
+    const flags = { collapsed: false, filtered: false };
+    const nameOf = (levels: number) => Array.from({ length: levels }, () => "a").join("::");
+    const deepest = nameOf(100);
+    // The tag has no node of its own for level 99; the deck has one, and is shown next to it.
+    let decks: DeckTreeNode[] = [
+      { deckId: 100, name: "a::a", level: 98, ...flags, children: [] },
+      { deckId: 99, name: "a", level: 98, ...flags, children: [] },
+    ];
+    let tags: TagTreeNode[] = [{ name: "a::a", fullName: deepest, collapsed: false, children: [] }];
+    for (let level = 98; level >= 1; level--) {
       decks = [{ deckId: level, name: "a", level: level - 1, ...flags, children: decks }];
-      const fullName = Array.from({ length: level }, () => "a").join("::");
-      tags = [{ name: "a", fullName, collapsed: false, children: tags }];
+      tags = [{ name: "a", fullName: nameOf(level), collapsed: false, children: tags }];
     }
-    const root = { deckId: 0, name: "", level: 0, collapsed: false, filtered: false };
-    const deepest = Array.from({ length: 100 }, () => "a").join("::");
-    expect(deckNames({ ...root, children: decks }).at(-1)).toBe(deepest);
+    const root = { deckId: 0, name: "", level: 0, ...flags };
+    expect(deckNames({ ...root, children: decks }).slice(-2)).toEqual([deepest, nameOf(99)]);
+    expect(findDeckId({ ...root, children: decks }, deepest)).toBe(100);
     expect(tagNames(tags).at(-1)).toBe(deepest);
     const nodes = sidebarNodes({
       saved: {},

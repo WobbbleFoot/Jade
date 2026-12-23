@@ -208,7 +208,7 @@ impl Deck {
 #[serde(rename_all = "camelCase")]
 pub struct DeckTreeNode {
     pub deck_id: DeckId,
-    /// Last name component.
+    /// Last name component. A deck past the nesting limit has all the levels below its parent node.
     pub name: String,
     /// Depth from the root (top-level decks are 0).
     pub level: u32,

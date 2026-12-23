@@ -140,9 +140,9 @@ export function DecksScreen({
   };
 
   const rename = async (id: DeckId, leaf: string) => {
-    const full = index.get(id)?.fullName;
-    if (full === undefined) return;
-    const r = await api.decksRename(id, renamedFullName(full, leaf));
+    const deck = index.get(id);
+    if (deck === undefined) return;
+    const r = await api.decksRename(id, renamedFullName(deck.fullName, leaf, deck.node.name));
     if (r.status === "ok") {
       await settle(r.data.changes);
       return;

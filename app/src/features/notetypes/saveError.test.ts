@@ -74,8 +74,8 @@ describe("saveErrorMessage", () => {
     expect(parse({ code: "conditionalNotOpen", found: "A" }, NAMES)).toBe(
       "“Recall” has a mistake: {{/A}} doesn’t close an open section.",
     );
-    expect(parse({ code: "sectionsTooDeep", limit: 100 }, NAMES)).toBe(
-      "“Recall” has a mistake: Sections can be nested at most 100 deep.",
+    expect(parse({ code: "sectionsTooDeep", limit: 99 }, NAMES)).toBe(
+      "“Recall” has a mistake: Sections can be nested at most 99 deep.",
     );
     expect(parse({ code: "emptyFieldName" }, NAMES)).toBe(
       "“Recall” has a mistake: {{}} doesn’t name a field.",

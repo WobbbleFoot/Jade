@@ -2,13 +2,15 @@
 //! never stops the app. Whatever recurses runs on a thread with the app's 2 MiB stack, where an
 //! overflow aborts the test process. The media map's cap is tested with the package reader.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use super::{MAX_NESTING, MAX_RENDERED_BYTES, flatten_levels};
 use crate::collection::{Collection, CollectionBuilder};
-use crate::decks::{Deck, NativeDeckName};
+use crate::decks::{Deck, DeckTreeNode, NativeDeckName};
 use crate::error::AppErrorKind;
 use crate::ids::{DeckId, NoteId, Usn};
 use crate::import_export::package::test_writer::{Method, TestDir, write_zip, zstd};
@@ -16,6 +18,7 @@ use crate::import_export::{ImportAnkiPackageOptions, import_colpkg};
 use crate::progress::JobContext;
 use crate::search::{SearchOrder, normalize_search};
 use crate::stats::InsightsPeriod;
+use crate::sync_client::engine::{ApplyContext, Changed};
 use crate::tags::TagTreeNode;
 use crate::template::{RenderContext, RenderOptions, render_template, template_field_refs};
 use crate::time::{FixedClock, TimestampSecs};
@@ -227,14 +230,26 @@ fn a_package_with_a_very_deep_deck_name_imports_and_the_app_still_starts() {
     assert_eq!(deck_count(&col), decks.len());
 }
 
+/// The id [`store_chain`] gives the deck with this many levels.
+fn chain_id(level: usize) -> DeckId {
+    DeckId(1_000_000 + i64::try_from(level).unwrap())
+}
+
+/// Stores a normal deck under exactly this name, as another program could have.
+fn store_deck(col: &mut Collection, id: DeckId, name: &str) {
+    let base = col.get_deck(DeckId::DEFAULT).unwrap().unwrap();
+    let name = NativeDeckName(name.replace("::", "\x1f"));
+    col.transact_no_undo(|col| col.storage.put_deck(&name, &Deck { id, ..base }))
+        .unwrap();
+}
+
 /// Stores the decks `a`, `a::a`, … down to `levels`, as another program could have.
 fn store_chain(col: &mut Collection, levels: usize) -> DeckId {
     let base = col.get_deck(DeckId::DEFAULT).unwrap().unwrap();
-    let id = |level: usize| DeckId(1_000_000 + i64::try_from(level).unwrap());
     col.transact_no_undo(|col| {
         for level in 1..=levels {
             let deck = Deck {
-                id: id(level),
+                id: chain_id(level),
                 ..base.clone()
             };
             let name = NativeDeckName(vec!["a"; level].join("\x1f"));
@@ -243,22 +258,153 @@ fn store_chain(col: &mut Collection, levels: usize) -> DeckId {
         Ok(())
     })
     .unwrap();
-    id(levels)
+    chain_id(levels)
+}
+
+/// Opens a collection file that holds a chain of `stored` levels, and every screen of it. Prints
+/// how long that took.
+fn open_with_stored_levels(stored: usize) {
+    let dir = TestDir::new();
+    let path = dir.file("col.anki2");
+    let started = Instant::now();
+    let mut col = file_col(&path);
+    let bottom = store_chain(&mut col, stored);
+    add_note(&mut col, bottom, "q", &[]);
+    col.close().unwrap();
+    let written = started.elapsed();
+
+    let started = Instant::now();
+    let mut col = on_app_stack(|| file_col(&path));
+    let opened = started.elapsed();
+    // Every deck is in the tree, and the top one still counts the card at the bottom.
+    assert_eq!(open_every_screen(&mut col), stored + 1);
+    let screens = started.elapsed() - opened;
+    let (top, bytes) = on_app_stack(|| {
+        let tree = col.deck_tree_with_counts().unwrap();
+        let bytes = serde_json::to_string(&tree).unwrap().len();
+        let top = tree.children.iter().find(|d| d.name == "a").unwrap();
+        ((top.total_cards, top.new_count), bytes)
+    });
+    assert_eq!(top, (1, 1));
+    eprintln!(
+        "IMPORT-LIMITS {stored} levels: written {written:.1?}, opened {opened:.1?}, \
+         every screen {screens:.1?}, tree {bytes} bytes"
+    );
+    assert!(bytes < 1_000 * stored, "{bytes} bytes");
 }
 
 #[test]
 fn a_collection_that_already_holds_very_deep_decks_opens() {
+    open_with_stored_levels(STORED);
+}
+
+/// The same with the levels in the report, each of them stored:
+/// `cargo nextest run -p jade-core --lib --run-ignored only --no-capture as_many_stored`.
+#[test]
+#[ignore = "timing run, 7 minutes in a debug build: 12,000 decks with names of up to 24 KB"]
+fn a_collection_with_as_many_stored_levels_as_reported_opens() {
+    open_with_stored_levels(REPORTED);
+}
+
+/// Every deck with the names joined along the tree, as the UI builds full names.
+fn joined_names(col: &Collection) -> BTreeMap<DeckId, String> {
+    fn walk(nodes: &[DeckTreeNode], prefix: &str, out: &mut BTreeMap<DeckId, String>) {
+        for node in nodes {
+            let full = format!("{prefix}{}", node.name);
+            walk(&node.children, &format!("{full}::"), out);
+            out.insert(node.deck_id, full);
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(&col.deck_tree().unwrap().children, "", &mut out);
+    out
+}
+
+fn stored_names(col: &Collection) -> BTreeMap<DeckId, String> {
+    let decks = col.get_all_decks().unwrap();
+    decks.into_iter().map(|d| (d.id, d.name)).collect()
+}
+
+/// Anki's deck tree has 99 levels (`rslib/src/decks/tree.rs:36-38`): a deck below that is shown
+/// next to its parent, which doesn't count its cards.
+#[test]
+fn the_deck_tree_is_as_deep_as_ankis() {
+    let mut stored = col();
+    let bottom = store_chain(&mut stored, 100);
+    add_note(&mut stored, bottom, "q", &[]);
+    let tree = stored.deck_tree_with_counts().unwrap();
+    let mut node = tree.children.iter().find(|d| d.name == "a").unwrap();
+    for _ in 2..=98 {
+        node = &node.children[0];
+    }
+    let shown = node.children.iter().map(|d| (d.deck_id, d.total_cards));
+    let expected = [(chain_id(99), 0), (chain_id(100), 1)];
+    assert_eq!(shown.collect::<Vec<_>>(), expected);
+
+    // So a name Jade keeps as it is nests the same way in Anki.
     let mut col = col();
-    let bottom = store_chain(&mut col, STORED);
-    add_note(&mut col, bottom, "q", &[]);
-    // Every deck is in the tree, and the top one still counts the card at the bottom.
-    assert_eq!(open_every_screen(&mut col), STORED + 1);
-    let top = on_app_stack(|| {
-        let tree = col.deck_tree_with_counts().unwrap();
-        let top = tree.children.iter().find(|d| d.name == "a").unwrap();
-        (top.total_cards, top.new_count)
-    });
-    assert_eq!(top, (1, 1));
+    for (typed, kept) in [(99, 99), (100, 99)] {
+        let id = col.add_deck(&deep_name(typed)).unwrap().output;
+        assert_eq!(levels(&name_of(&col, id)), kept);
+    }
+}
+
+#[test]
+fn names_joined_along_the_tree_are_the_stored_names() {
+    let mut col = col();
+    let last = deep_name(MAX_NESTING - 1);
+    for name in ["A", "B"] {
+        col.add_deck(&format!("{last}::{name}")).unwrap();
+    }
+    // Past the limit, and called like one of the decks it is shown next to.
+    store_deck(&mut col, DeckId(5), &format!("{last}::B::A"));
+    store_deck(&mut col, DeckId(6), &format!("{last}::B::A::C"));
+    let stored = stored_names(&col);
+    assert_eq!(joined_names(&col), stored);
+    let insights = col.insights_tree(InsightsPeriod::Week).unwrap();
+    for node in &insights.nodes {
+        assert_eq!(node.full_name, stored[&node.deck_id]);
+    }
+}
+
+#[test]
+fn a_deck_far_past_the_limit_is_never_shown_as_another_one() {
+    let mut col = col();
+    store_chain(&mut col, 3 * MAX_NESTING);
+    let stored = stored_names(&col);
+    let joined = joined_names(&col);
+    assert_eq!(joined.len(), stored.len());
+    let distinct: BTreeSet<_> = joined.values().collect();
+    assert_eq!(distinct.len(), joined.len(), "no two decks look the same");
+    for (id, name) in &joined {
+        let same = stored.iter().find(|(_, stored)| *stored == name);
+        assert!(same.is_none_or(|(other, _)| other == id), "{id}: {name}");
+        assert!(levels(name) < 2 * MAX_NESTING, "{id}: {name}");
+    }
+}
+
+/// Sync copies rows as the other device has them, so both sides hold the same names: the trees and
+/// Check Database are what deals with a deep one.
+#[test]
+fn deep_names_that_arrive_by_sync_keep_their_name_and_open() {
+    let deep = deep_name(DEEP);
+    let mut other = col();
+    let bottom = store_chain(&mut other, MAX_NESTING + 3);
+    let note = add_note(&mut other, bottom, "q", &[]);
+    store_tag(&other, note, &deep);
+    let changes = other.sync_small_changes(Changed::Since(-2)).unwrap();
+
+    let mut col = col();
+    let ctx = ApplyContext {
+        side: jade_sync_types::conflict::Side::Client,
+        last_sync_usn: 0,
+        stamp: None,
+    };
+    col.sync_apply_small(&changes, &ctx).unwrap();
+    assert_eq!(stored_names(&col), stored_names(&other));
+    assert_eq!(col.all_tags().unwrap()[0].name, deep);
+    let count = deck_count(&col);
+    assert_eq!(open_every_screen(&mut col), count);
 }
 
 #[test]
@@ -341,6 +487,32 @@ fn a_subtree_moved_below_a_deep_deck_stays_within_the_limit() {
     // One undo puts every name back.
     col.undo().unwrap();
     assert_eq!(levels(&name_of(&col, bottom)), 61);
+}
+
+/// Like a restored collection: decks within the limit keep their names, and a flattened one gives
+/// way, also when it sorts before the deck whose name it would take.
+#[test]
+fn a_flattened_subdeck_never_takes_the_name_of_another() {
+    let mut col = col();
+    let target = col.add_deck(&deep_name(MAX_NESTING - 2)).unwrap().output;
+    let root = col.add_deck("Root").unwrap().output;
+    let [on_limit, deeper, real] =
+        ["Root::b", "Root::b::c", "Root::b-c"].map(|name| col.add_deck(name).unwrap().output);
+    let check = |col: &Collection, root: &str| {
+        assert_eq!(name_of(col, on_limit), format!("{root}::b"));
+        assert_eq!(name_of(col, real), format!("{root}::b-c"));
+        assert_eq!(name_of(col, deeper), format!("{root}::b-c+"));
+    };
+    let before = stored_names(&col);
+    let below = format!("{}::Root", deep_name(MAX_NESTING - 2));
+    col.reparent_decks(&[root], Some(target)).unwrap();
+    check(&col, &below);
+    col.undo().unwrap();
+    assert_eq!(stored_names(&col), before);
+
+    let below = below.replace("Root", "Renamed");
+    col.rename_deck(root, &below).unwrap();
+    check(&col, &below);
 }
 
 #[test]
@@ -591,7 +763,8 @@ fn deeply_nested_searches_are_an_ordinary_search_error() {
     let mut col = col();
     add_note(&mut col, DeckId::DEFAULT, "dog", &[]);
     on_app_stack(|| {
-        for open in ["(", "-("] {
+        // The one note has the word, so it's found unless the number of negations is odd.
+        for (open, matches) in [("(", 1), ("-(", 1 - MAX_NESTING % 2)] {
             let nested = |depth: usize| {
                 let close = ")".repeat(depth);
                 format!("{}dog{close}", open.repeat(depth))
@@ -610,9 +783,9 @@ fn deeply_nested_searches_are_an_ordinary_search_error() {
             let err = col.add_or_update_filtered_deck(filtered).unwrap_err();
             assert_eq!(err.kind, AppErrorKind::SearchError);
 
-            // Up to the limit it is a normal search (an even number of negations cancels out).
+            // Up to the limit it is a normal search.
             let found = col.search_cards(&nested(MAX_NESTING), SearchOrder::None);
-            assert_eq!(found.unwrap().len(), 1, "{open}");
+            assert_eq!(found.unwrap().len(), matches, "{open}");
         }
     });
 }

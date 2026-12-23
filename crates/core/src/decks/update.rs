@@ -179,12 +179,18 @@ impl Collection {
         let children = self.storage.child_decks(original_name)?;
         self.write_deck(&name, deck)?;
         let skip = original_name.component_count();
+        let mut deep = Vec::new();
         for (child_name, child) in children {
-            let mut child_name = child_name.rerooted(&name, skip);
-            if let Some(flat) = child_name.flattened() {
-                child_name = self.unique_deck_name(flat, Some(child.id))?;
+            let child_name = child_name.rerooted(&name, skip);
+            match child_name.flattened() {
+                Some(flat) => deep.push((flat, child)),
+                None => self.write_deck(&child_name, child)?,
             }
-            self.write_deck(&child_name, child)?;
+        }
+        // Flattened names last: only now are the names of the other children the new ones.
+        for (flat, child) in deep {
+            let flat = self.unique_deck_name(flat, Some(child.id))?;
+            self.write_deck(&flat, child)?;
         }
         // Moving a deck under one of its own children (A → A::B) leaves its old name free:
         // re-create the now-missing ancestors, as Anki does.

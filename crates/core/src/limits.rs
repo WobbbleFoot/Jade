@@ -8,13 +8,14 @@
 
 /// Most levels of a deck name, a tag, template sections or search groups.
 ///
-/// Anki has one such limit: adding a deck fails when more than 11 levels are missing
-/// (`rslib/src/decks/addupdate.rs:150-167`). It never limits the total, so a hierarchy built step
-/// by step, or a package holding every parent, can be deeper. 100 is far above both what Anki
-/// adds at once and what real collections use, so their names never change; and unlike Anki's
-/// rule it doesn't depend on the decks that exist, so importing a package twice gives the same
-/// names.
-pub(crate) const MAX_NESTING: usize = 100;
+/// The depth of Anki's deck tree (`rslib/src/decks/tree.rs:36-38`: its message format can't carry
+/// 100 levels, and it has met collections that have them). Anki keeps a deeper name but shows the
+/// deck next to its parent and leaves it out of the parent's counts, so with the same limit every
+/// name Jade keeps nests and counts the same way in both. It is far above what real collections
+/// use. Anki's other limit is on adding a deck: at most 11 levels may be missing
+/// (`rslib/src/decks/addupdate.rs:150-167`). That one depends on the decks that exist, so here
+/// importing a package twice would give other names. Anki has no limit for the other three.
+pub(crate) const MAX_NESTING: usize = 99;
 
 /// Most bytes one side of a card may render to. A field can be repeated by its template and by
 /// nested clozes, so the output isn't bounded by what is stored. Anki has no such limit.

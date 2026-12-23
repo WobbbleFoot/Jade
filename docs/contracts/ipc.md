@@ -62,7 +62,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `decks_get` | id: DeckId | `Option<Deck>` | P01.04 | A deck. |
 | `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks. |
-| `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). |
+| `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). Joining `name` along the tree with `::` gives the full name, also for a deck past the nesting limit, whose `name` has several levels (IMPORT-LIMITS). |
 | `decks_add` | name: String | `OpOutput<DeckId>` | P01.04 | Adds a deck (parents created). |
 | `decks_update` | deck: Deck | `OpOutput<()>` | P01.04 | Saves deck settings. |
 | `decks_rename` | id: DeckId, new_name: String | `OpOutput<()>` | P01.04 | Renames a deck (children move). |
