@@ -110,3 +110,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Replay can't set `usn` (public API); the core test `mtime_tests.rs` sets/reads mod and usn by SQL. Replay edits the note twice (away and back) at a `FixedClock` set to T to get identical content with mtime T.
 - The shared scratchpad dir is shared with other agents: use unique file names there, never run a script you did not write (an `edit1.py` of someone else appeared under my name).
 - Sandbox: a `cat >> file <<EOF` heredoc and `python - <<EOF && git ...` compounds are refused in a worktree; use the Write tool and plain single commands.
+
+## OLD-PACKAGES
+- `tools/parity/gen_old_packages.py <fixtures>` (run with `.claude/tmp/anki-26.09.4/python`; the system `anki` is 26.11 now) builds schema 11 packages by editing `collection.anki21` of a real legacy export and zipping it as Legacy 1. `old_packages.json` is deterministic. `new_filtered` moves `curDeck`: reset it when the deck is dropped.
+- Upgrade steps on an `ImportSet` live in `foreign/upgrade.rs`; the edited-package test helper is `old_packages_tests::edited`.
+- A colpkg restore through the backend needs the collection closed: `backend.import_collection_package(...)`.
+- One slot for red and green: keep the fix as a patch, `patch -R`, run, `patch`, run. `lane_check.py` handles files changed during a run.

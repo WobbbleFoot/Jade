@@ -30,7 +30,7 @@ use zip::write::{SimpleFileOptions, ZipWriter};
 
 use super::foreign::{CollectionExtras, OtherBlobs, OtherKind};
 use super::package::proto::{MediaEntries, MediaEntry, PackageMetadata, package_metadata};
-use super::package::tempfile::TempFile;
+use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile};
 use super::{ExportAnkiPackageOptions, ExportScope};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
@@ -39,11 +39,13 @@ use crate::deckconfig::DeckConfig;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId};
+use crate::media::validate_filename;
 use crate::notes::{Note, join_fields, join_tags};
 use crate::notetype::Notetype;
 use crate::progress::JobContext;
 use crate::revlog::RevlogEntry;
 use crate::scheduler::manual::position_as_due;
+use crate::text::normalize_to_nfc;
 
 /// Anki's schema 18 tables (our storage mirrors them; config columns get protobuf blobs).
 const SCHEMA_18: &str = include_str!("../../storage/migrations/0001_initial.sql");
@@ -116,6 +118,12 @@ impl Collection {
         legacy: bool,
         job: &JobContext,
     ) -> Result<()> {
+        // First, so a badly named file stops the export before any work.
+        let media = if include_media {
+            self.all_media_names()?
+        } else {
+            Vec::new()
+        };
         let options = ExportAnkiPackageOptions {
             scope: ExportScope::WholeCollection,
             with_scheduling: true,
@@ -153,9 +161,7 @@ impl Collection {
                 .push((fsrs.as_str().into(), 0, 0, on.to_string()));
         }
         set.extras = Some(extras);
-        if include_media {
-            set.media = self.all_media_names()?;
-        }
+        set.media = media;
         self.write_package(out_path, &set, legacy, job)
     }
 
@@ -193,7 +199,11 @@ impl Collection {
         Ok(out)
     }
 
-    /// Every valid media filename in the media folder (none for media-less collections).
+    /// Every media filename in the media folder (none for media-less collections). A file whose
+    /// name is not in normal form stops the export with `reason: "mediaCheckRequired"`, as Anki's
+    /// `MediaCheckRequired` (`import_export/package/media.rs:217-225, :237-240`): left out, it
+    /// would be missing from what the user takes for a full copy. Files Check Media doesn't touch
+    /// (Jade's temporaries, names that aren't text) are left out.
     fn all_media_names(&self) -> Result<Vec<String>> {
         let Ok(folder) = self.media_folder() else {
             return Ok(Vec::new());
@@ -209,10 +219,28 @@ impl Collection {
             if !entry.file_type()?.is_file() {
                 continue;
             }
-            if let Some(name) = entry.file_name().to_str()
-                && self.media_file_path(name).is_ok()
-            {
-                names.push(name.to_owned());
+            let file_name = entry.file_name();
+            let Some(name) = file_name
+                .to_str()
+                .filter(|n| !n.ends_with(MEDIA_TEMP_SUFFIX))
+            else {
+                continue;
+            };
+            // Apple systems may store a name decomposed and open it composed (Anki
+            // `filename_if_normalized`, `media/files.rs:131-163`).
+            let name = if cfg!(target_vendor = "apple") {
+                normalize_to_nfc(name)
+            } else {
+                name.into()
+            };
+            if validate_filename(&name).is_err() {
+                return Err(AppError::invalid_input(
+                    "the media folder has a file name that can't be exported; run Check Media",
+                )
+                .with_details(serde_json::json!({ "reason": "mediaCheckRequired" })));
+            }
+            if self.media_file_path(&name).is_ok() {
+                names.push(name.into_owned());
             }
         }
         names.sort();

@@ -181,6 +181,7 @@ export const STRINGS = {
     running: t("import.export.running"),
     saveTitle: t("import.export.saveTitle"),
     errorBody: t("import.export.errorBody"),
+    mediaCheckRequired: t("import.export.mediaCheckRequired"),
     cancelledBody: t("import.export.cancelledBody"),
     doneTitle: t("import.export.doneTitle"),
     doneNotes: (n: number) => t("import.export.doneNotes", { n }),

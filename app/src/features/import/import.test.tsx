@@ -433,6 +433,20 @@ describe("Export", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be written");
   });
 
+  it("asks for Check Media when a media file's name stops a full export", async () => {
+    const exportColpkg: TransferApi["exportColpkg"] = () =>
+      Promise.resolve({
+        status: "error",
+        error: { kind: "InvalidInput", message: "", details: { reason: "mediaCheckRequired" } },
+      });
+    renderThemed(
+      <ExportFlow api={withApi({ exportColpkg })} files={fakeFiles(null, "/out/all.colpkg")} />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: /Collection package/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Run Check Media");
+  });
+
   // The save dialog asks about replacing the name the user typed, not the one with the extension.
   describe("a chosen name without the extension", () => {
     const missing: TransferApi["importInspectPackage"] = () =>

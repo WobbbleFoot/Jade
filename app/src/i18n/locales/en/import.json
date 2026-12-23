@@ -74,6 +74,7 @@
   "import.export.legacy": "Support older versions",
   "import.export.legacyHint": "Slower and larger, but opens in apps from before 2021.",
   "import.export.loading": "Loading deck…",
+  "import.export.mediaCheckRequired": "Some files in your media folder have names that can’t be exported. Run Check Media, then export again.",
   "import.export.reveal": "Show in Folder",
   "import.export.running": "Exporting…",
   "import.export.saveTitle": "Export to",

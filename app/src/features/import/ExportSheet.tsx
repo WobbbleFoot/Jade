@@ -25,7 +25,7 @@ import {
   tauriFiles,
 } from "./api";
 import { Group, ToggleRow } from "./controls";
-import { type ExportFormat, exportFileName, formatsFor } from "./logic";
+import { type ExportFormat, exportFileName, formatsFor, isMediaCheckRequired } from "./logic";
 import { Loading } from "../maintenance/shared";
 import { useJob } from "../maintenance/useJob";
 import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
@@ -190,7 +190,13 @@ function ExportForm({
     return (
       <Problem
         title={error ? C.errorTitle : C.cancelledTitle}
-        body={error ? E.errorBody : E.cancelledBody}
+        body={
+          !error
+            ? E.cancelledBody
+            : isMediaCheckRequired(job.error)
+              ? E.mediaCheckRequired
+              : E.errorBody
+        }
         kind={error ? job.error.kind : undefined}
         actions={
           <>

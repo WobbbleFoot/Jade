@@ -432,3 +432,87 @@ fn a_legacy_export_writes_a_decks_retention_as_an_integer() {
         }
     }
 }
+
+// ---- 42: media names Anki can't export ----
+
+/// Anki stops the export and asks for a media check (`import_export/package/media.rs:217-225,
+/// :237-240`; its own test: `colpkg/tests.rs` `normalization_check_on_export`).
+#[test]
+#[cfg(not(target_vendor = "apple"))]
+fn a_full_export_with_a_badly_named_media_file_asks_for_a_media_check() {
+    let mut names = vec![
+        "e\u{301}.png".to_owned(),
+        format!("{}.png", "x".repeat(130)),
+    ];
+    if cfg!(unix) {
+        names.push("what?.png".into());
+    }
+    for name in names {
+        let root = TestDir::new();
+        let mut col = CollectionBuilder::new(root.file("source.anki2"))
+            .build()
+            .unwrap();
+        let media = col.media_folder().unwrap();
+        std::fs::create_dir_all(&media).unwrap();
+        std::fs::write(media.join("fine.png"), b"fine").unwrap();
+        std::fs::write(media.join(&name), b"bytes").unwrap();
+        let out = root.file("full.colpkg");
+        let err = col
+            .export_colpkg(&out, true, false, &JobContext::none())
+            .unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::InvalidInput, "{err:?}");
+        assert_eq!(err.details, Some(json!({"reason": "mediaCheckRequired"})));
+        assert!(!err.message.contains(&name), "no file names in errors");
+        assert!(!out.exists());
+        // Without media there is nothing to check; after the check the file is in the package.
+        col.export_colpkg(&out, false, false, &JobContext::none())
+            .unwrap();
+        col.check_media(&JobContext::none()).unwrap();
+        col.export_colpkg(&out, true, false, &JobContext::none())
+            .unwrap();
+        let entries = PackageReader::open(&out).unwrap().media_entries().unwrap();
+        assert_eq!(entries.len(), 2, "{name}");
+    }
+}
+
+/// Files Check Media can't put right don't block the export: Jade's own leftover temporaries,
+/// and names that aren't text.
+#[test]
+#[cfg(target_os = "linux")]
+fn files_the_media_check_leaves_alone_do_not_block_a_full_export() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = TestDir::new();
+    let mut col = CollectionBuilder::new(root.file("source.anki2"))
+        .build()
+        .unwrap();
+    let media = col.media_folder().unwrap();
+    std::fs::create_dir_all(&media).unwrap();
+    std::fs::write(media.join("fine.png"), b"fine").unwrap();
+    std::fs::write(media.join("e\u{301}.png.athena-tmp"), b"half").unwrap();
+    let raw = std::ffi::OsStr::from_bytes(b"\xff.png");
+    std::fs::write(media.join(raw), b"raw").unwrap();
+    let out = root.file("full.colpkg");
+    col.export_colpkg(&out, true, false, &JobContext::none())
+        .unwrap();
+    let entries = PackageReader::open(&out).unwrap().media_entries().unwrap();
+    assert_eq!(entries.len(), 1);
+}
+
+/// On Apple systems a decomposed name on disk is the same file as its composed form, which is
+/// what Anki exports (`media/files.rs:131-163`).
+#[test]
+#[cfg(target_vendor = "apple")]
+fn a_decomposed_name_is_exported_composed_on_apple() {
+    let root = TestDir::new();
+    let mut col = CollectionBuilder::new(root.file("source.anki2"))
+        .build()
+        .unwrap();
+    let media = col.media_folder().unwrap();
+    std::fs::create_dir_all(&media).unwrap();
+    std::fs::write(media.join("e\u{301}.png"), b"bytes").unwrap();
+    let out = root.file("full.colpkg");
+    col.export_colpkg(&out, true, false, &JobContext::none())
+        .unwrap();
+    let entries = PackageReader::open(&out).unwrap().media_entries().unwrap();
+    assert_eq!(entries[0].name, "\u{e9}.png");
+}
