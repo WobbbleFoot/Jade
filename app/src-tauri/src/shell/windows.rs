@@ -388,6 +388,14 @@ mod tests {
         assert_eq!(body.matches(".background_color(").count(), 1, "{body}");
     }
 
+    /// A permission entry's identifier: a plain string, or an object that adds a scope to one.
+    fn permission_id(entry: &Value) -> &str {
+        entry
+            .as_str()
+            .or_else(|| entry["identifier"].as_str())
+            .unwrap()
+    }
+
     /// Least privilege: every window has exactly one capability file, and secondary windows get
     /// only `core:default` + dragging (no fs/dialog/opener until a step needs them).
     #[test]
@@ -418,7 +426,7 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|p| p.as_str().unwrap().to_owned())
+            .map(|p| permission_id(p).to_owned())
             .collect();
         for needed in [
             "dialog:allow-open",
@@ -451,7 +459,7 @@ mod tests {
                 assert!(!w.contains('*'), "{path:?} targets a wildcard window");
             }
             for p in cap["permissions"].as_array().unwrap() {
-                let p = p.as_str().unwrap();
+                let p = permission_id(p);
                 for banned in ["fs:", "shell:", "http:", "process:", "global-shortcut:"] {
                     assert!(!p.starts_with(banned), "{path:?} grants {p}");
                 }
@@ -464,6 +472,71 @@ mod tests {
             }
         }
         assert!(seen >= 3, "capability files not found");
+    }
+
+    /// STUDY-WIRE B: card links (main) and the About window's links open in the system browser, web
+    /// pages only. It is the one scoped entry anywhere, so no other permission can hide in an
+    /// object, and never the bare permission, which has no scope in the file to read.
+    #[test]
+    fn security_only_main_and_about_open_web_links_and_nothing_else() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut holders = Vec::new();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let cap: Value =
+                serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            for p in cap["permissions"].as_array().unwrap() {
+                if let Some(name) = p.as_str() {
+                    assert!(
+                        !name.starts_with("opener:") || name == "opener:allow-reveal-item-in-dir",
+                        "{path:?} grants {name} without a scope"
+                    );
+                    continue;
+                }
+                assert_eq!(
+                    *p,
+                    serde_json::json!({
+                        "identifier": "opener:allow-open-url",
+                        "allow": [{ "url": "http://*" }, { "url": "https://*" }]
+                    }),
+                    "{path:?}"
+                );
+                holders.push(cap["windows"].clone());
+            }
+        }
+        holders.sort_by_key(Value::to_string);
+        assert_eq!(
+            holders,
+            [serde_json::json!(["about"]), serde_json::json!(["main"])]
+        );
+    }
+
+    /// The same through the real plugin and the real capability files: in main and About a call
+    /// reaches the plugin, whose scope refuses everything but a web page; in the other windows the
+    /// access control refuses it. (An allowed URL would start a browser, so none is opened here.)
+    #[test]
+    fn security_open_url_refuses_other_schemes_and_other_windows() {
+        use crate::shell::frame_ipc::{app_origin, open_url_error, window};
+        let app = tauri::test::mock_builder()
+            .plugin(tauri_plugin_opener::init())
+            .build(effect_free(crate::app_context()))
+            .unwrap();
+        let origin = app_origin(crate::protocols::csp::UrlForm::current());
+        for kind in WindowKind::ALL {
+            let w = window(&app, label(kind));
+            for url in [
+                "mailto:a@example.org",
+                "file:///etc/passwd",
+                "tel:1",
+                "jade://deck/1",
+                "javascript:alert(1)",
+            ] {
+                let err = open_url_error(&w, url, &origin);
+                let by_scope = err.starts_with("Not allowed to open url");
+                let may_open = matches!(kind, WindowKind::Main | WindowKind::About);
+                assert_eq!(by_scope, may_open, "{url} in {}: {err}", label(kind));
+            }
+        }
     }
 
     #[test]

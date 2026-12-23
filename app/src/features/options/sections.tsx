@@ -403,6 +403,10 @@ export function Timers({ inner, edit }: { inner: DeckConfigInner; edit: Edit }) 
   );
 }
 
+/**
+ * Not shown in v1 (STUDY-WIRE C2): the reviewer has no switch that starts auto advance, so these
+ * options would do nothing. The preset keeps its values. AUTO-ADVANCE-TOGGLE shows it again.
+ */
 export function AutoAdvance({ inner, edit }: { inner: DeckConfigInner; edit: Edit }) {
   const s = STRINGS.autoAdvance;
   return (

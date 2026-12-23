@@ -105,6 +105,8 @@ export function useReviewerActions(o: ReviewerActionOptions) {
           if (which === "undo") o.session.undoAnswer();
           else o.session.redoAnswer();
         }
+        // A flag undone or redone: the shown card stays, and its flags are read again.
+        if (!result.reload) await o.session.refreshQueue();
         return result;
       });
       settle(outcome);
@@ -143,6 +145,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
           o.session.changed();
         },
       );
+      if (outcome?.flags !== undefined) o.session.setFlags(card.id, outcome.flags);
       if (outcome) settle(outcome);
     } catch {
       fail();
@@ -307,24 +310,45 @@ export const ReviewerMenu = memo(function ReviewerMenu({
 
 // ───────────────────────────────── Timer ─────────────────────────────────
 
-/** "0:07": elapsed time on the shown card, restarting with each card (`seq`). */
-export function CardTimer({ seq, now = () => Date.now() }: { seq: number; now?: () => number }) {
-  const [start, setStart] = useState(now);
-  const [shownSeq, setShownSeq] = useState(seq);
+/**
+ * "0:07": elapsed time on the shown card, restarting with each card (`seq`). It keeps the time
+ * while it isn't `shown` too, so switching it on in the middle of a card shows the right one.
+ * `stopOnAnswer` freezes what it shows at the reveal; the time recorded with the answer runs on.
+ */
+export function CardTimer({
+  seq,
+  shown = true,
+  answered = false,
+  stopOnAnswer = false,
+  now = () => Date.now(),
+}: {
+  seq: number;
+  shown?: boolean;
+  /** The answer is on screen. */
+  answered?: boolean;
+  stopOnAnswer?: boolean;
+  now?: () => number;
+}) {
+  const [card, setCard] = useState(() => ({
+    seq,
+    start: now(),
+    answeredAt: answered ? now() : null,
+  }));
   const [, tick] = useState(0);
-  if (shownSeq !== seq) {
-    setShownSeq(seq);
-    setStart(now());
-  }
+  if (card.seq !== seq) setCard({ seq, start: now(), answeredAt: null });
+  else if (answered && card.answeredAt === null) setCard({ ...card, answeredAt: now() });
   useEffect(() => {
+    if (!shown) return;
     const id = setInterval(() => {
       tick((n) => n + 1);
     }, 1000);
     return () => {
       clearInterval(id);
     };
-  }, []);
-  const secs = Math.max(0, Math.floor((now() - start) / 1000));
+  }, [shown]);
+  if (!shown) return null;
+  const until = stopOnAnswer && card.answeredAt !== null ? card.answeredAt : now();
+  const secs = Math.max(0, Math.floor((until - card.start) / 1000));
   const text = `${String(Math.floor(secs / 60))}:${String(secs % 60).padStart(2, "0")}`;
   return (
     <span role="timer" className="text-ui text-label-2 tabular-nums">

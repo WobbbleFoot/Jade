@@ -343,7 +343,14 @@ function Preview({
           </p>
         )}
         {card && card !== "error" && (
-          <CardFrame card={card} side={side} theme={theme} platform="linux" title={S.preview} />
+          <CardFrame
+            card={card}
+            side={side}
+            theme={theme}
+            platform="linux"
+            autoplay={false}
+            title={S.preview}
+          />
         )}
       </div>
     </aside>

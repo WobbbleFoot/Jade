@@ -133,7 +133,8 @@ export function StudyScreen({
   });
   const [scope, showScope] = useState(firstScope);
   useConfigChanged(reread);
-  // Deck Options (its own window) or an Undo in another window: the queue is stale. This window's
+  // Deck Options (its own window) or an Undo in another window: the queue is stale, and the deck's
+  // options with it (another preset chosen for the deck says `studyQueues` as well). This window's
   // answers say `studyQueues` too, and its other changes restart the session themselves.
   useOpApplied((changes, _op, own) => {
     if (!own && (changes.deckConfig || changes.studyQueues)) void session.refreshQueue();

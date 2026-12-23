@@ -58,6 +58,22 @@ describe("parseHostMessage", () => {
     ).toBeNull();
   });
 
+  // STUDY-WIRE C1: Replay may carry the question's and the answer's audio together.
+  it("audio:replay takes a valid playlist or none; a bad one drops the message", () => {
+    const avTags = [{ kind: "sound", filename: "a.mp3" }];
+    expect(parseHostMessage({ v: 1, type: "audio:replay" })).toEqual({
+      v: 1,
+      type: "audio:replay",
+    });
+    expect(parseHostMessage({ v: 1, type: "audio:replay", avTags, extra: 1 })).toEqual({
+      v: 1,
+      type: "audio:replay",
+      avTags,
+    });
+    for (const bad of ["a.mp3", [{ kind: "sound" }], [{ kind: "video", filename: "a" }]])
+      expect(parseHostMessage({ v: 1, type: "audio:replay", avTags: bad })).toBeNull();
+  });
+
   it("strips extra fields from control messages", () => {
     expect(parseHostMessage({ v: 1, type: "audio:stop", extra: 1 })).toEqual({
       v: 1,
@@ -228,6 +244,17 @@ describe("parseFrameMessage", () => {
     });
     for (const url of ["javascript:alert(1)", "file:///etc/passwd", "jade://x", "nonsense"])
       expect(parseFrameMessage({ v: 1, type: "link:open", url })).toBeNull();
+  });
+
+  // STUDY-WIRE B, security amendment 1(c): a link cannot carry a whole card away.
+  it("takes a link of 2,048 characters and no longer", () => {
+    const url = "https://x.test/?q=".padEnd(2048, "a");
+    expect(parseFrameMessage({ v: 1, type: "link:open", url })).toEqual({
+      v: 1,
+      type: "link:open",
+      url,
+    });
+    expect(parseFrameMessage({ v: 1, type: "link:open", url: `${url}a` })).toBeNull();
   });
 
   // SEC-CARD-NET (audit F8): card JS can forge sizes; a huge one must not reach layout.
