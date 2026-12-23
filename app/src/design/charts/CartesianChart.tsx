@@ -10,6 +10,7 @@
  */
 import { area as d3area, curveMonotoneX, line as d3line } from "d3-shape";
 import { sum } from "d3-array";
+import type { ReactNode } from "react";
 import { cx } from "../primitives/cx";
 import type { SeriesDef } from "./adapters";
 import { bidiText, isolate, mirrorX, useMirror } from "./direction";
@@ -70,6 +71,8 @@ export interface CartesianChartProps {
   showLegend?: boolean | undefined;
   showTable?: boolean | undefined;
   headingLevel?: 2 | 3 | 4 | undefined;
+  /** A small control on the title's row (see ChartFrame). */
+  titleAction?: ReactNode | undefined;
   /** Bar or point click, or Enter/Space at the keyboard cursor, with the datum index (CCR-10). */
   onActivate?: ((index: number) => void) | undefined;
   /**
@@ -123,6 +126,7 @@ function CartesianChart({
   showLegend,
   showTable,
   headingLevel,
+  titleAction,
   onActivate,
   timeAxis,
   className,
@@ -164,6 +168,7 @@ function CartesianChart({
       count={data.length}
       height={height}
       headingLevel={headingLevel}
+      titleAction={titleAction}
       showTable={showTable}
       className={className}
       legend={(showLegend ?? multi) ? series : undefined}

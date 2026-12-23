@@ -169,6 +169,8 @@ export interface ChartFrameProps {
    * sits inside another tile's content (Today's hero, §5.1). Either way it is the heading.
    */
   titleStyle?: ChartTitleStyle | undefined;
+  /** A small control at the end of the title's row; it wraps below a title that needs the room. */
+  titleAction?: ReactNode | undefined;
   className?: string | undefined;
 }
 
@@ -196,6 +198,7 @@ export function ChartFrame({
   showTable,
   headingLevel = 3,
   titleStyle = "tile",
+  titleAction,
   className,
 }: ChartFrameProps) {
   const id = useId();
@@ -205,6 +208,12 @@ export function ChartFrame({
   const tip = active === null ? null : tooltipFor(active, width);
   const isolate = (text: ReactNode) => (mirrored ? <bdi>{text}</bdi> : text);
   const Heading = `h${String(headingLevel)}` as "h3";
+
+  const heading = (
+    <Heading id={`${id}-title`} className={CHART_TITLE[titleStyle]}>
+      {title}
+    </Heading>
+  );
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
@@ -227,9 +236,15 @@ export function ChartFrame({
       aria-describedby={`${id}-summary`}
       className={cx("flex min-w-0 flex-col gap-2", className)}
     >
-      <Heading id={`${id}-title`} className={CHART_TITLE[titleStyle]}>
-        {title}
-      </Heading>
+      {titleAction === undefined ? (
+        heading
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {heading}
+          {/* Pulled in by 4 px, so the control adds no height and the title keeps its place. */}
+          <div className="-my-1">{titleAction}</div>
+        </div>
+      )}
       <p id={`${id}-summary`} className="sr-only">
         {summary}
       </p>

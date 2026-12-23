@@ -307,6 +307,17 @@ describe("Statistics screen", () => {
     expect(within(metric).getByRole("radio", { name: "Time" })).toBeChecked();
   });
 
+  it("puts the Count/Time switch on the Reviews title's row, wrapping when narrow (R4-11)", async () => {
+    setup();
+    const title = await heading("Reviews");
+    const row = title.parentElement;
+    if (!row) throw new Error("no title row");
+    expect(within(row).getByRole("radiogroup", { name: "Show" })).toBeInTheDocument();
+    expect(within(row).queryByRole("table", { hidden: true })).toBeNull();
+    // In the flow and allowed to wrap: the title can't run under the switch.
+    expect(row).toHaveClass("flex", "flex-wrap");
+  });
+
   it("shows the empty state for a collection with no data", async () => {
     clearMocks();
     installMockIpc("?dataset=empty");
