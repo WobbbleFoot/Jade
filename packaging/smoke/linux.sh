@@ -71,10 +71,11 @@ check_depends() { # label, the package's dependency list, names...
 
 # A misspelt dependency makes the package impossible to install, so ask the distribution's own list.
 check_apt_names() { # names...
-  local name
+  local name policy
   if ! command -v apt-cache >/dev/null; then echo "  note  no apt-cache here: the .deb's audio package names are not looked up"; return; fi
   for name in "$@"; do
-    if apt-cache policy "$name" 2>/dev/null | grep -qE '^ +Candidate: [^(]'; then pass "apt knows $name"
+    policy=$(apt-cache policy "$name" 2>/dev/null) # no pipe: grep -q ends it early, and pipefail calls that a failure
+    if grep -qE '^ +Candidate: [^(]' <<<"$policy"; then pass "apt knows $name"
     else fail "deb: apt has no package named $name (a wrong name in tauri.conf.json bundle.linux.deb, or run 'apt-get update' first)"; fi
   done
 }
