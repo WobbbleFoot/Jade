@@ -86,7 +86,8 @@ const OVERLAYS: OverlayRegistry = {
         fake card info
       </div>
     ) : null,
-  customStudy: ({ open, deckId, onStudy }) =>
+  // Closes before it reports the build, as CustomStudyDialog does.
+  customStudy: ({ open, onOpenChange, deckId, onStudy }) =>
     open ? (
       <div role="dialog" aria-label="Custom Study">
         <p>{`fake custom study ${String(deckId)}`}</p>
@@ -94,6 +95,7 @@ const OVERLAYS: OverlayRegistry = {
           type="button"
           onClick={() => {
             core.current = 7;
+            onOpenChange(false);
             onStudy?.();
           }}
         >
@@ -251,14 +253,10 @@ describe("AW-NAV-RACES 2: Build while a change away from Study waits", () => {
     await settle();
     await flush();
     expect(await screen.findByText("fake custom study 1")).toBeInTheDocument();
-    // From a control: the stub sheet stays open to the end, and under a sheet a menu item no longer
-    // leaves the screen (KEYS-GUARD).
-    const go = (action: "goDecks" | "goBack") => {
-      act(() => {
-        bus.dispatch(action, "program");
-      });
-    };
-    go("goDecks");
+    // From a control: under an open sheet a menu item no longer leaves the screen (KEYS-GUARD).
+    act(() => {
+      bus.dispatch("goDecks", "program");
+    });
     // Build while Decks waits: the user is leaving Study, so Build doesn't move them.
     fireEvent.click(screen.getByRole("button", { name: "Build" }));
     await settle();
@@ -267,10 +265,10 @@ describe("AW-NAV-RACES 2: Build while a change away from Study waits", () => {
     await flush();
     await heading("decks screen");
     expect(screen.queryByRole("heading", { name: /^study/ })).toBeNull();
-    go("goBack");
+    dispatch("goBack");
     await flush();
     await heading("study Spanish");
-    go("goBack");
+    dispatch("goBack");
     await flush();
     await heading("today screen");
   });
@@ -362,13 +360,16 @@ describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
     await settle();
     await flush();
     await heading("study Custom Study Session");
+    dispatch("customStudy");
+    await screen.findByRole("button", { name: "Build" });
     vi.mocked(followHeading).mockClear();
     // The same-route rebuild (a new entry), then Today, whose change commits before React renders
     // the rebuild: the commit's render is the change's, and only its own `after` settles it.
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Build" }));
       for (let i = 0; i < 30; i += 1) await Promise.resolve();
-      // From a control: the sheet is still open, which stops a menu item (KEYS-GUARD).
+      // From a control: the sheet is closing but React hasn't rendered that yet, so a menu item is
+      // still refused (KEYS-GUARD).
       bus.dispatch("goToday", "program");
       for (let i = 0; i < 30; i += 1) await Promise.resolve();
       while (queued.length > 0) {
@@ -389,6 +390,8 @@ describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
     await user.click(await screen.findByRole("button", { name: "Build" }));
     await heading("study Custom Study Session");
     const first = session();
+    dispatch("customStudy");
+    await screen.findByRole("button", { name: "Build" });
     // Focus in the old session, which the rebuild takes away.
     screen.getByRole("button", { name: "In the card" }).focus();
     // The same-route rebuild (a new entry), then Forward with nothing ahead (the same entry),
@@ -396,7 +399,9 @@ describe("AW-NAV-RACES 5: two same-route moves before one render", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Build" }));
       for (let i = 0; i < 30; i += 1) await Promise.resolve();
-      bus.dispatch("goForward", "menu");
+      // From a control: the sheet is closing but React hasn't rendered that yet, so a menu item is
+      // still refused (KEYS-GUARD).
+      bus.dispatch("goForward", "program");
     });
     await waitFor(() => {
       expect(session()).not.toBe(first);
