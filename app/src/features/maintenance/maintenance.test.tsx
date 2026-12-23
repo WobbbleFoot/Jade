@@ -54,6 +54,7 @@ describe("Check Database", () => {
           data: {
             output: { problems: [], integrityOk: false },
             op: "checkDatabase" as const,
+            undoStep: null,
             changes: {} as never,
           },
         }),
@@ -134,6 +135,7 @@ describe("Check Media", () => {
             },
             changes: NO_CHANGES,
             op: "checkMedia" as const,
+            undoStep: null,
           },
         }),
     });
@@ -171,6 +173,7 @@ describe("Check Media", () => {
           output: { ...report, renamed: [["a:b.png", "ab.png"]] },
           changes: changes("notes", "noteText", "browserTable"),
           op: "skipUndo",
+          undoStep: null,
         },
       },
       STRINGS.checkMedia.renamed(1),
@@ -184,7 +187,7 @@ describe("Check Media", () => {
     const stale = await staleAfter(
       {
         status: "ok",
-        data: { output: report, changes: NO_CHANGES, op: "checkMedia" },
+        data: { output: report, changes: NO_CHANGES, op: "checkMedia", undoStep: null },
       },
       STRINGS.checkMedia.okTitle,
     );

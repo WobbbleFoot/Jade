@@ -293,6 +293,25 @@ describe("Decks page", () => {
     expect(store.decks.some((d) => d.name === "Spanish")).toBe(true);
   });
 
+  it("Undo of a deletion after a newer change undoes nothing and says why (UNDO-STEP)", async () => {
+    const { user } = setup({ onOpenDeck: vi.fn() });
+    await tree();
+    await user.click(row("Spanish"));
+    await user.keyboard("{Control>}{Backspace}{/Control}");
+    const alert = await screen.findByRole("alertdialog");
+    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    await commands.decksAdd("Newer");
+    await user.click(undo);
+    expect(
+      (await screen.findAllByText("Something newer was done since. To undo, use Edit > Undo."))
+        .length,
+    ).toBeGreaterThan(0);
+    expect(store.decks.some((d) => d.name === "Newer")).toBe(true);
+    expect(store.decks.some((d) => d.name === "Spanish")).toBe(false);
+    expect(store.undo).toEqual(["removeDecks", "addDeck"]);
+  });
+
   it("a move that moved nothing offers no Undo (UNDO-RIGHT)", async () => {
     setup({ onOpenDeck: vi.fn() });
     await tree();

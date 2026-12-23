@@ -189,14 +189,29 @@ impl Collection {
 
     /// Sets a raw JSON value under any key (UI-only keys such as `savedSearches`); undoable op.
     pub fn set_config_json(&mut self, key: &str, value: serde_json::Value) -> Result<OpOutput<()>> {
-        if key.is_empty() {
-            return Err(AppError::invalid_input("config key must not be empty"));
-        }
-        let key = key.to_owned();
-        self.config_op(move |col| {
-            let changed = col.put_config_json_if_changed(&key, &value)?;
-            Ok(config_changes(changed, affects_study_queues(&key)))
+        check_config_key(key)?;
+        self.config_op(|col| col.put_config_json(key, &value))
+    }
+
+    /// [`Collection::set_config_json`] without an undo entry (Anki: `undoable: false`), for UI
+    /// memory such as the Add window's pins. Unlike Anki's it leaves both undo stacks alone.
+    pub fn set_config_json_no_undo(
+        &mut self,
+        key: &str,
+        value: serde_json::Value,
+    ) -> Result<OpOutput<()>> {
+        check_config_key(key)?;
+        self.transact_keeping_undo(Op::UpdateConfig, |col| {
+            let changes = col.put_config_json(key, &value)?;
+            col.mark_changes(&changes);
+            Ok(())
         })
+    }
+
+    /// Writes a changed value and reports the flags of the change.
+    fn put_config_json(&mut self, key: &str, value: &serde_json::Value) -> Result<OpChanges> {
+        let changed = self.put_config_json_if_changed(key, value)?;
+        Ok(config_changes(changed, affects_study_queues(key)))
     }
 
     /// Removes a key; undoable op.
@@ -543,6 +558,13 @@ pub(crate) fn affects_study_queues(key: &str) -> bool {
         "dayLearnFirst",
     ];
     KEYS.contains(&key)
+}
+
+fn check_config_key(key: &str) -> Result<()> {
+    if key.is_empty() {
+        return Err(AppError::invalid_input("config key must not be empty"));
+    }
+    Ok(())
 }
 
 /// The change set of one config write: nothing if it was a no-op.

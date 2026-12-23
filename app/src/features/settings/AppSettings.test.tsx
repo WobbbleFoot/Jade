@@ -38,7 +38,7 @@ afterEach(() => {
 describe("AppSettingsProvider", () => {
   it("gives the defaults until the saved values arrive, then the saved values", async () => {
     installMockIpc("?dataset=typical");
-    await commands.configSetJson(UI_PREFS_KEY, { ...DEFAULT_UI_PREFS, twoButtonMode: true });
+    await commands.configSetJson(UI_PREFS_KEY, { ...DEFAULT_UI_PREFS, twoButtonMode: true }, true);
     render(app(<Probe />));
     expect(screen.getByLabelText("settings")).toHaveTextContent("loading two=false");
     await waitFor(() => {
@@ -49,7 +49,7 @@ describe("AppSettingsProvider", () => {
 
   it("falls back to the defaults for anything unreadable", async () => {
     installMockIpc("?dataset=typical");
-    await commands.configSetJson(UI_PREFS_KEY, { twoButtonMode: "yes", showTimer: true });
+    await commands.configSetJson(UI_PREFS_KEY, { twoButtonMode: "yes", showTimer: true }, true);
     render(app(<Probe />));
     await waitFor(() => {
       expect(screen.getByLabelText("settings")).toHaveTextContent("loaded two=false timer=true");

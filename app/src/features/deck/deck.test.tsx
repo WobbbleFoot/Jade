@@ -370,7 +370,9 @@ describe("Deck overview", () => {
   });
 
   it("unburies and offers Undo", async () => {
-    const unbury = vi.fn(() => ok({ output: 4, changes: changes("cards"), op: "unbury" as const }));
+    const unbury = vi.fn(() =>
+      ok({ output: 4, changes: changes("cards"), op: "unbury" as const, undoStep: 1 }),
+    );
     const { user } = setup(1, {
       api: doneApi(info({ haveSchedBuried: true }), { schedulerUnburyDeck: unbury }),
     });
@@ -524,7 +526,8 @@ describe("Deck overview", () => {
 });
 
 describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
-  const op = <T,>(output: T, name: Op) => ok({ output, changes: changes("cards"), op: name });
+  const op = <T,>(output: T, name: Op) =>
+    ok({ output, changes: changes("cards"), op: name, undoStep: 1 });
 
   /** The real mock backend, with a spy on the deck tree so each (re)load can be counted. */
   function trackedApi(filteredId: number | null) {
@@ -599,7 +602,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
     const afterEmpty = studyDeckTree.mock.calls.length;
     expect(undo).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Undo" }));
-    expect(undo).toHaveBeenCalledTimes(1);
+    expect(undo).toHaveBeenCalledExactlyOnceWith(null, 1);
     await waitFor(() => {
       expect(studyDeckTree.mock.calls.length).toBeGreaterThan(afterEmpty);
     });
@@ -608,7 +611,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
   it("Empty on a deck with no cards offers no Undo: it would undo the change before (UNDO-RIGHT)", async () => {
     const deck = dueDeck();
     store.cards = store.cards.filter((c) => c.deckId !== deck.id);
-    await commands.configSetJson("earlier", 1);
+    await commands.configSetJson("earlier", 1, true);
     const { api, studyDeckTree } = trackedApi(deck.id);
     const { user } = setup(deck.id, { api });
     await loaded(studyDeckTree);
@@ -1025,10 +1028,10 @@ describe("warm return visit (SCREEN-DATA-WARM)", () => {
     let calls = 0;
     const base = doneApi(info({ haveSchedBuried: true }), {
       schedulerUnburyDeck: () =>
-        ok({ output: 4, changes: changes("cards"), op: "unbury" as const }),
+        ok({ output: 4, changes: changes("cards"), op: "unbury" as const, undoStep: 1 }),
       // Already current: core reports no changes (r1: the visit's set-current refreshes nothing).
       decksSetCurrent: () =>
-        ok({ output: null, changes: NO_CHANGES, op: "setCurrentDeck" as const }),
+        ok({ output: null, changes: NO_CHANGES, op: "setCurrentDeck" as const, undoStep: null }),
     });
     const api: DeckApi = {
       ...base,

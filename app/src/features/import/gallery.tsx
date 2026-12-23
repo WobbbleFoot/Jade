@@ -43,7 +43,7 @@ const worstCase: TransferApi = {
   importApkg: () =>
     Promise.resolve({
       status: "ok",
-      data: { output: hugeLog, changes: {} as never, op: "import" },
+      data: { output: hugeLog, changes: {} as never, op: "import", undoStep: null },
     }),
 };
 /**

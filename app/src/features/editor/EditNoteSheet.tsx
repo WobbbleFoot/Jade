@@ -9,7 +9,7 @@
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
  */
-import { refuseOpFor } from "../../app-frame/undo-refusal";
+import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
@@ -151,12 +151,12 @@ function Form({
     fields.some((f, i) => f !== initial.note.fields[i]) ||
     tags.join(" ") !== initial.note.tags.join(" ");
 
-  const undo = async () => {
-    const r = await api.collectionUndo(refuseOpFor(secondary));
+  const undo = async (step: number) => {
+    const r = await api.collectionUndo(refuseOpFor(secondary), step);
     if (r.status === "ok") {
       onSaved?.();
       toast.show({ title: S.undone, kind: "success" });
-    } else {
+    } else if (!showUndoRefused(r.error)) {
       toast.show({ title: S.undoFailed, kind: "error" });
     }
   };
@@ -182,8 +182,8 @@ function Form({
       S.saved,
       {
         label: S.undo,
-        onUndo: () => {
-          void undo();
+        onUndo: (step) => {
+          void undo(step);
         },
       },
       { id: "edit-note", kind: "success" },

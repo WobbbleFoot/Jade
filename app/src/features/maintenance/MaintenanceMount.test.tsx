@@ -201,6 +201,7 @@ describe("Check Database", () => {
       ok({
         output: { problems: [], integrityOk: false },
         op: "checkDatabase" as const,
+        undoStep: null,
         changes: {} as never,
       });
     renderFrame(withApi({ maintenanceCheckDatabase }));
@@ -213,6 +214,7 @@ describe("Check Database", () => {
       ok({
         output: { problems: [["dbcheck.fromTheFuture", 7] as [string, number]], integrityOk: true },
         op: "checkDatabase" as const,
+        undoStep: null,
         changes: {} as never,
       });
     renderFrame(withApi({ maintenanceCheckDatabase }));
@@ -292,6 +294,7 @@ describe("Check Media", () => {
         output: { missing: [], unused: [name], renamed: [], missingMediaNotes: [], trashCount: 0 },
         changes: NO_CHANGES,
         op: "checkMedia" as const,
+        undoStep: null,
       });
     renderFrame(withApi({ mediaCheck }));
     await dispatch("checkMedia");

@@ -75,7 +75,7 @@ describe("Browser re-search on a config change", () => {
   it("does not search again for a config change the search doesn't read", async () => {
     const { client, search } = await mount();
     const before = search.mock.calls.length;
-    await commands.configSetJson("someUiKey", 1);
+    await commands.configSetJson("someUiKey", 1, true);
     await act(async () => {
       await applyChanges(client, CONFIG_ONLY);
     });

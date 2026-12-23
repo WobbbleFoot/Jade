@@ -16,7 +16,7 @@ import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
-import { isRefusedOp, refuseOpFor, showAnswerRefused } from "../../app-frame/undo-refusal";
+import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { currentWindowKind } from "../../platform";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
@@ -192,9 +192,9 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
         STRINGS.added,
         {
           label: STRINGS.undo,
-          onUndo: () => {
-            void api.collectionUndo(refuseOpFor(currentWindowKind() !== "main")).then((r) => {
-              if (r.status === "error" && isRefusedOp(r.error)) showAnswerRefused();
+          onUndo: (step) => {
+            void api.collectionUndo(refuseOpFor(currentWindowKind() !== "main"), step).then((r) => {
+              if (r.status === "error") showUndoRefused(r.error);
             });
           },
         },

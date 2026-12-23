@@ -5,7 +5,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 ## Conventions
 
 - Commands are `async`, grouped by feature prefix, and return `Result<T, AppError>`. In TypeScript each returns `{ status: "ok", data: T } | { status: "error", error: AppError }` (tauri-specta `ErrorHandlingMode::Result`). Framework failures (unknown command, bad arguments) reject the promise instead.
-- Mutations return `OpOutput<T> { output, changes: OpChanges, op }`. The UI maps `changes` to query invalidations (P09.02 `invalidateFor`); the shell also emits `op_changes` to all windows.
+- Mutations return `OpOutput<T> { output, changes: OpChanges, op, undo_step: Option<u32> }` (`undoStep`: the op's own undo entry, null when it left none). The UI maps `changes` to query invalidations (P09.02 `invalidateFor`); the shell also emits `op_changes` to all windows.
 - **Long jobs** take a `jobId: number` issued by `jobs_new_id` (unique per process; ids below 2^20 are a legacy range accepted until JOBID-STRICT, CCR-JOBID-1; cancel scoping protects UI jobs once JOBID-UI switches the app to issued ids), emit `progress { jobId, progress }` while running, resolve with the final result and can be cancelled with `jobs_cancel(jobId)` (P09.03).
 - **Bodies** are thin adapters over `jade-core`, run on `spawn_blocking` with the collection lock (ADR-0007). The feature owner wires a body once both its core step and P09.02 (collection-access helper) are merged; anything merged earlier is wired by platform in P09.02.
 - i64 values (ids, timestamps) are TS `number` (OPEN_QUESTIONS Q6). Field names are camelCase. Paths are strings validated by the shell.
@@ -51,7 +51,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `collection_undo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1) | Undoes the last op; result carries changes and the op label. When the top entry is `refuse_op`, nothing changes and the result is `Conflict` with `details.reason = "refusedOp"` (secondary windows pass `answerCard`, the main window `null`). |
+| `collection_undo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required), only_step: Option<u32> (TS `onlyStep: number \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1); UNDO-STEP (CCR-UNDO-STEP) | Undoes the last op; result carries changes and the op label. When the top entry is `refuse_op`, nothing changes and the result is `Conflict` with `details.reason = "refusedOp"` (secondary windows pass `answerCard`, the main window `null`). With `only_step`, an entry of any other number (or an empty stack) is refused the same way with `"notLatest"`: a toast passes the `undoStep` of its own op, Edit > Undo passes `null`. `refuse_op` is checked first. |
 | `collection_redo` | refuse_op: Option<Op> (TS `refuseOp: Op \| null`, required) | `OpOutput<()>` | P01.10; UNDO-MENU (CCR-UNDO-REFUSE-1) | Redoes the last undone op; `refuse_op` as for `collection_undo`. |
 | `collection_undo_status` | — | `UndoStatus` | P01.10 | Labels for the Undo/Redo menu items. |
 | `menu_set_undo_labels` | undo: String, redo: String | `()` | UNDO-MENU-LABEL | Main window only (cmds-main-shell); labels sanitized (≤ 120 chars), deduplicated; "" = catalogue title; no-op without a native menu bar. |
@@ -85,7 +85,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `config_get_bool` | key: BoolKey | `bool` | P01.03 | A boolean setting. |
 | `config_set_bool` | key: BoolKey, value: bool | `OpOutput<()>` | P01.03 | Sets a boolean setting. |
 | `config_get_json` | key: String | `Option<Json>` | P01.03 | A raw JSON value (UI-only keys like savedSearches). |
-| `config_set_json` | key: String, value: Json | `OpOutput<()>` | P01.03 | Sets a raw JSON value. |
+| `config_set_json` | key: String, value: Json, undoable: bool | `OpOutput<()>` | P01.03; UNDO-STEP (CCR-UNDO-STEP) | Sets a raw JSON value. `undoable = false` (the Add window's pins) leaves no undo entry and keeps the Undo and Redo stacks; other windows still get `op_changes`. |
 
 ### `tags_*` — `commands/tags.rs` — owner: core-storage
 

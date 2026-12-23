@@ -14,10 +14,12 @@ import { CardTimer } from "./ReviewerActions";
 import { StudySession } from "./session";
 import { fakeApi, fakeCard } from "./test-fixtures";
 
+const NOT_LATEST = "Something newer was done since. To undo, use Edit > Undo.";
+
 const out = <T,>(output: T, op: OpOutput<T>["op"] = "bury") =>
   Promise.resolve({
     status: "ok" as const,
-    data: { output, op, changes: changes("cards") },
+    data: { output, op, changes: changes("cards"), undoStep: 7 },
   });
 
 function fakeActions() {
@@ -113,13 +115,37 @@ describe("Reviewer actions", () => {
     t.api.schedulerBuryOrSuspend = () =>
       Promise.resolve({
         status: "ok",
-        data: { output: 0, op: "bury", changes: { ...NO_CHANGES } },
+        data: { output: 0, op: "bury", changes: { ...NO_CHANGES }, undoStep: null },
       });
     act(() => {
       t.bus.dispatch("buryCard", "keyboard");
     });
     expect((await screen.findAllByText("Card buried until tomorrow")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("the toast's Undo asks for its own entry and says so when something newer was done (UNDO-STEP)", async () => {
+    const t = await mount();
+    const undo = vi.fn<ReviewerActionsApi["collectionUndo"]>(() =>
+      Promise.resolve({
+        status: "error",
+        error: { kind: "Conflict", message: "x", details: { reason: "notLatest" } },
+      }),
+    );
+    t.api.collectionUndo = undo;
+    act(() => {
+      t.bus.dispatch("flagRed", "keyboard");
+    });
+    await t.user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect((await screen.findAllByText(NOT_LATEST)).length).toBeGreaterThan(0);
+    expect(undo).toHaveBeenCalledExactlyOnceWith(null, 7);
+    // The reviewer's own Undo (Z, Edit > Undo, the chip) takes the newest change, whatever it is.
+    act(() => {
+      t.bus.dispatch("undo", "keyboard");
+    });
+    await waitFor(() => {
+      expect(undo).toHaveBeenLastCalledWith(null, null);
+    });
   });
 
   it("covers flag, mark, bury/suspend note and delete", async () => {
