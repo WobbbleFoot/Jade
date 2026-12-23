@@ -1,6 +1,6 @@
 # Report STUDY-WIRE-A2 — type in the answer, in Study
 **Agent:** ui-study · **Branch:** agent/ui-study/STUDY-WIRE-A2 · **Base:** main@ba2f941a
-**Status:** PARTIAL. Everything that needs neither a Playwright slot nor A1 is built. Open: the WebKit focus probe, the e2e run with the pictures, and the switch to the real binding.
+**Status:** PARTIAL. Everything that needs neither a Playwright slot nor A1 is built. Open: G1, the switch to A1's binding, and then the `type-answer` e2e run with the pictures.
 
 ## Summary
 - **Typed text:** kept per card in the session, outside the snapshot. ↩ in the box, Space, Show Answer and the Study menu all reveal with it. Undo and the next card clear it. An edit while the answer shows is compared again with the new text.
@@ -16,10 +16,14 @@
 - Quick gate: G0 PASS, G8 PASS, **G1 NOT COMPLETED**. I stopped its Vitest twice (245 s and 110 s in, no test had failed) because available memory fell to 3.4 GB and 2.7 GB. The log says "G1 FAIL" for that reason. The first run was started at 5.7 GB available, under the 6 GB floor: my mistake.
 - Guards proved by removing them: the held ↩ on Good, the active-slot check and the "card has a box" check each turn a test red.
 - After the 2 s limit (red, then green): `study/session*` and `Reviewer.typed` 93 passed; `tsc`, eslint and prettier clean on the two files. G1 was not tried again: 5.2 GB available, under the 6 GB the master asked for. **G1 is still open.**
-- Playwright: NOT RUN.
+- Playwright slot, 2026-12-22 (ET), 2 workers, one spec at a time:
+  - **Focus probe:** 8 of 8. Focusing the iframe first, then the box, works in Chromium and WebKit, with and without a click on the page before it, so the fallback isn't needed. In Chromium the frame can't take focus by itself. In WebKit it can, so the old focus on every render could have taken it for a prefetched card. The probe is deleted (it is in 5cfd94eb). Playwright's WebKit is not the WebKitGTK webview itself.
+  - `study/reveal` 8 of 8, `study/reviewer` 5 of 5, `study/card-fill` 6 of 6.
+  - `study/card-frames`: Chromium 2 of 2, WebKit FAILED once ("the probe's card line" missing at change 3). Repeated 6 times in WebKit: my branch failed 2, `app/src` of newer origin/main failed 4, same message. It is not from this branch.
+- **Gallery height (P15.04g regression):** the status `<p>` is absolute and had no positioned parent inside the scroller. Fixed with `relative` on the card area. `study/status-region.spec.ts`: 1219 vs 873 px before, equal after. `study-reviewer-worst` failed in all 3 looks before; all 19 `study-reviewer*` pictures match after, none updated.
 
 ## Ordinary cards
-Same reveal in the same task, no call, no focus request, the same render payloads. Tests: "an ordinary card reveals at once…" (session), "never for a card without a box…" (Reviewer), "sends an ordinary card exactly what it always did" (CardFrame). The motion and jitter Playwright specs (`study/reveal`, `reviewer`, `card-frames`, `card-fill`) are unchanged and NOT RUN: they need a slot.
+Same reveal in the same task, no call, no focus request, the same render payloads. Tests: "an ordinary card reveals at once…" (session), "never for a card without a box…" (Reviewer), "sends an ordinary card exactly what it always did" (CardFrame). The motion and jitter Playwright specs (`study/reveal`, `reviewer`, `card-frames`, `card-fill`) are unchanged and ran in the slot (above): no motion or height change, apart from the WebKit `card-frames` failure that the base has too.
 
 ## Existing tests changed
 | Test | Change | Why it isn't weaker |
@@ -40,7 +44,7 @@ Skills loaded: tdd, accessibility-compliance, verification-before-completion.
 ## Requests to master
 - Slots, listed in the final message.
 - When A1 is merged: add `typedAnswer` to `ipcStudyApi`, and `mockTypedAnswer` as the mock's handler.
-- After the probe: delete `type-answer-probe.spec.ts` and its entry in `playwright.config.ts`.
+- Follow-up: `card-frames.spec.ts` is unreliable in WebKit on a loaded machine (main too).
 
 ## Risks noticed
-- WebKit may refuse to focus a frame the user hasn't touched. The fallback in the plan is not built.
+- The focus result is from Playwright's WebKit. Check once in the real Linux app.

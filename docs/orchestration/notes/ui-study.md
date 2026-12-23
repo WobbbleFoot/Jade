@@ -213,3 +213,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - The comparison has 2 s (`COMPARE_LIMIT_MS`), then the reveal goes on without it.
 - Known gap (after v1): text a card's script writes into the box without an `input` event is not seen (Anki reads the value at reveal).
 - Mock: `?typeAnswer=1` (deck "Typing"), `mockTypedAnswer` in `ipc/mock/scenarios/study.ts`. `Reviewer.typed.test.tsx` has a `wire()` helper that plays the frame (records messages, acks renders).
+- `.sr-only` is `position: absolute`: inside a scroller it needs a positioned parent there, or it stretches the page (`study/status-region.spec.ts`).
+- `card-frames.spec.ts` in WebKit loses a probe line under load on main too (4 of 6 runs, 2026-12-22).
