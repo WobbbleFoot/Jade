@@ -195,11 +195,14 @@ fn an_imported_occlusion_card_shows_its_masks_over_the_picture() {
         .with_col_blocking(|col| {
             let options = ImportAnkiPackageOptions::default();
             col.import_apkg(&package, options, &JobContext::none())?;
-            let first = col.search_cards("", SearchOrder::None)?.into_iter().min();
-            col.render_card(
-                first.expect("the package has cards"),
-                RenderOptions::default(),
-            )
+            // The first card's own mask is the turned rect.
+            for id in col.search_cards("", SearchOrder::None)? {
+                let card = col.render_card(id, RenderOptions::default())?;
+                if card.ord == 0 {
+                    return Ok(card);
+                }
+            }
+            panic!("the package has a first card")
         })
         .unwrap();
     let html = card.question_html + MASK_PROBE;
