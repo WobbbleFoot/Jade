@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-windows-target"
+description = "Enables the windows_target command without any pre-configured scope."
+commands.allow = ["windows_target"]
+
+[[permission]]
+identifier = "deny-windows-target"
+description = "Denies the windows_target command without any pre-configured scope."
+commands.deny = ["windows_target"]

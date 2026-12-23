@@ -61,6 +61,12 @@ export const STRINGS = {
     unsaved: t("notetypes.detail.unsaved"),
     loading: t("notetypes.detail.loading"),
   },
+  leave: {
+    title: t("notetypes.leave.title"),
+    body: t("notetypes.leave.body"),
+    discard: t("notetypes.leave.discard"),
+    keep: t("notetypes.leave.keep"),
+  },
   schema: {
     title: t("notetypes.schema.title"),
     body: t("notetypes.schema.body"),

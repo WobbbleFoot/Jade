@@ -38,6 +38,7 @@ import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { commands, type MenuAction } from "../ipc/bindings";
 import { useCollectionEpoch } from "../ipc/collection-epoch";
 import { NARROW_QUERY } from "../design/breakpoints";
+import { leaving, wouldLose } from "../platform/leave";
 import { useNarrowWindow } from "./useNarrowWindow";
 import {
   MENU_ACTIONS,
@@ -454,9 +455,16 @@ export function AppFrame({
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
   ) => {
-    moves.current += 1;
     const shown = (state: NavigationState) => shownRoute(currentRoute(state), insightsEnabled);
     const onShow = shown(navNow.current);
+    // A screen with unsaved work asks before it goes; the move starts anew if it may.
+    if (wouldLose() && !sameRoute(shown(update(pending.current ?? navNow.current)), onShow)) {
+      leaving(() => {
+        move(update, direction);
+      });
+      return;
+    }
+    moves.current += 1;
     // A change still waiting to commit (in the hold, or its transition not yet swapped) gives way:
     // this one starts from the state that change would commit, so two Backs go two steps back, and
     // commits its own state whole. The history is the same as if each change had finished.

@@ -3,7 +3,7 @@ import { mockCommands } from "../ipc/bindings";
 import { buildMockHandlers } from "../ipc/mock/install";
 import { createCommandBus } from "./bus";
 import { installCommandBus, registerDefaultHandlers } from "./index";
-import { WINDOW_ACTIONS, windowLabel } from "./windows";
+import { openWindow, WINDOW_ACTIONS, windowLabel } from "./windows";
 
 afterEach(() => {
   clearMocks();
@@ -24,7 +24,7 @@ describe("window actions (WIRE-DECKOPTIONS)", () => {
     expect(bus.handles("openDeckOptions")).toBe(true);
     expect(bus.dispatch("openDeckOptions", "program")).toBe(true);
     await vi.waitFor(() => {
-      expect(windowsOpen).toHaveBeenCalledWith({ window: "deckOptions" });
+      expect(windowsOpen).toHaveBeenCalledWith({ window: "deckOptions", deck: null });
     });
     off();
   });
@@ -41,8 +41,16 @@ describe("window actions (WIRE-DECKOPTIONS)", () => {
       new KeyboardEvent("keydown", { key: "o", code: "KeyO", bubbles: true, cancelable: true }),
     );
     await vi.waitFor(() => {
-      expect(windowsOpen).toHaveBeenCalledWith({ window: "deckOptions" });
+      expect(windowsOpen).toHaveBeenCalledWith({ window: "deckOptions", deck: null });
     });
     off();
+  });
+
+  it("names the deck a window is opened for (OPTIONS-WINDOW b)", async () => {
+    const { handlers } = buildMockHandlers("empty");
+    const windowsOpen = vi.fn(handlers.windowsOpen);
+    mockCommands({ ...handlers, windowsOpen });
+    await openWindow("add", 7);
+    expect(windowsOpen).toHaveBeenCalledWith({ window: "add", deck: 7 });
   });
 });
