@@ -29,12 +29,17 @@ Branch `agent/ui-study/STUDY-JOIN` from BATCH-265 (`8267e7818`): one merge commi
 - The frame takes only trusted messages from its parent. Before, a card could construct one and feed the frame a render.
 - Several type-in boxes: the first one is the answer. `useCardKeepsKeys` is on only while a card shows. A card that replaces
   another gives its box the focus unless the user reached a control with Tab or is in a text field.
-- WebKit's failure in BATCH-266 ("a hostile card can't turn a harmless key into a flag"): where the browser refused the
-  script focus, the first typing key still took the box after the user had clicked elsewhere, so `Meta+1` was pressed in
-  the box, where flags did nothing. K1 ends the box's claim at the click, and step 7 lets flags out of the box.
+- An answer, the next card and the first card wait no longer than on main: the options are read beside the card, and a save
+  meanwhile no longer makes a starting card wait for a second read (20 ms per call: 61 ms before, 41 ms after, main 41 ms).
+- A click the browser makes from a `keypress` or `keyup` alone counts as a key's click (STUDY-WIRE B).
+- GitHub's WebKit failure of "a hostile card can't turn a harmless key into a flag": there the focus was still in the type-in box
+  at `Meta+1`, and flags did nothing from the box. KEYS-FOLLOWUP lets them out; the test now runs from the box and from the card.
 
 ## Tests changed, none weaker
 - `runtime.test.ts`: "a grade key still held goes to the host" is now "is dropped, not typed and not sent" (a held "-" would
   bury). The two MathJax link tests (unit and `mathjax.spec.ts`) read the private port and need a trusted click.
 - `Reviewer.options.test.tsx`: sends the app's change events instead of invalidating a query; `refreshQueue()` for `refreshFlags()`.
 - `type-answer.spec.ts`: no exemption for a digit in the "card" attacks any more.
+- `options-window.test.tsx`: the options window's call has main's two new fields. Under an open sheet Deck Options is refused
+  (KEYS-GUARD, main's rule); the "Close Import" toast is tested with a sheet that opens while the deck is read.
+- `mathjax.spec.ts`: the new text colour is a `.card.nightMode` one, as night colours now beat a deck's day ones (CARD-BASE-CSS).

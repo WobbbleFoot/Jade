@@ -118,7 +118,11 @@ describe("Deck Options from the main window", () => {
     const t = launch();
     await options();
     expect(t.windowsOpen).toHaveBeenCalledTimes(1);
-    expect(t.windowsOpen).toHaveBeenCalledWith({ window: "deckOptions" });
+    expect(t.windowsOpen).toHaveBeenCalledWith({
+      window: "deckOptions",
+      deck: null,
+      suggested: false,
+    });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -157,15 +161,32 @@ describe("Deck Options from the main window", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("another sheet is open: it stays, and a toast says to close it", async () => {
-    launch({ kind: FILTERED });
+  // KEYS-GUARD: a menu item, key or palette entry never acts on what an open sheet covers.
+  it("another sheet is open: it stays, and Deck Options does nothing", async () => {
+    const t = launch({ kind: FILTERED });
     act(() => {
       bus.dispatch("import", "menu");
     });
     await options();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.getByRole("dialog", { name: "Import" })).toBeInTheDocument();
+    expect(t.windowsOpen).not.toHaveBeenCalled();
+  });
+
+  it("a sheet opened while the deck is read: it stays, and a toast says to close it", async () => {
+    let answer: (id: number) => void = () => undefined;
+    const read = new Promise<number>((resolve) => {
+      answer = resolve;
+    });
+    launch({ kind: FILTERED, curDeck: () => read });
+    await options();
+    act(() => {
+      bus.dispatch("import", "menu");
+    });
+    answer(7);
+    expect(await screen.findAllByText("Close Import to open Deck Options.")).not.toHaveLength(0);
     expect(screen.getByRole("dialog", { name: "Import" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "filtered 7" })).toBeNull();
-    expect(await screen.findAllByText("Close Import to open Deck Options.")).not.toHaveLength(0);
   });
 
   it("asked again while its sheet is open: nothing more", async () => {

@@ -174,7 +174,11 @@ test.describe("the frame under the shipped CSP", () => {
     await openFrame(page, baseURL);
     const html = String.raw`\[\begin{align}x &= 1 \label{one}\end{align}\]`;
     await show(page, html);
-    await show(page, html, { theme: "dark", lookOnly: true, css: ".card { color: #ffeedd; }" });
+    await show(page, html, {
+      theme: "dark",
+      lookOnly: true,
+      css: ".card.nightMode { color: #ffeedd; }",
+    });
     await expect(formulas(page)).toHaveCount(1);
     await expect(card(page).locator("#qa")).not.toContainText("\\");
     await expect(formulas(page).locator("svg g").first()).toHaveCSS("fill", "rgb(255, 238, 221)");
