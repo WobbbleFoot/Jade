@@ -8,6 +8,7 @@
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+use gtk::gdk::WindowState;
 use gtk::prelude::*;
 use tauri::utils::config::AppDirectoriesOverride;
 use tauri::{AppHandle, Builder, LogicalSize, Manager, RunEvent, WebviewWindow, WindowEvent, Wry};
@@ -156,6 +157,84 @@ fn a_window_kept_open_keeps_its_menu() {
             assert_eq!(menu_bars(app), 1);
             until("Ctrl+K working", || shortcut_works(app));
         }
+    });
+}
+
+fn state(app: &AppHandle<Wry>) -> WindowState {
+    on_gtk(app, |window, _| window.window().map(|w| w.state())).unwrap_or_else(WindowState::empty)
+}
+
+/// Waits for a state only a window manager can give. False on X11 without one (CI's `xvfb-run`),
+/// where there is nothing to measure.
+fn given_by_the_window_manager(app: &AppHandle<Wry>, wanted: WindowState) -> bool {
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end {
+        if state(app).contains(wanted) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        on_gtk(app, |window, _| window.display().backend().is_x11()),
+        "never {wanted:?}"
+    );
+    println!("SUMMARY window size: NOT MEASURED, no window manager for {wanted:?}");
+    false
+}
+
+/// Opens the window, gives it a size of the user's and returns both.
+fn open_resized(app: &AppHandle<Wry>) -> (WebviewWindow<Wry>, (i32, i32)) {
+    let window = open(app);
+    let given = (spec(KIND).width as i32 + 40, spec(KIND).height as i32 + 30);
+    window.set_size(LogicalSize::new(given.0, given.1)).unwrap();
+    until("the new size", || size(app) == given);
+    (window, given)
+}
+
+/// The window shows at its default size before it is maximized again: that one must not replace
+/// the user's, which only shows once the window is no longer maximized.
+#[test]
+#[ignore = "opens real windows"]
+fn a_window_reopened_maximized_goes_back_to_the_size_the_user_gave_it() {
+    with_app(|app| {
+        let (mut window, given) = open_resized(app);
+        window.maximize().unwrap();
+        for _ in 0..4 {
+            if !given_by_the_window_manager(app, WindowState::MAXIMIZED) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+            close(app, &window);
+            window = open(app);
+        }
+        assert!(given_by_the_window_manager(app, WindowState::MAXIMIZED));
+        window.unmaximize().unwrap();
+        until("the window's own state", || {
+            !state(app).contains(WindowState::MAXIMIZED)
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(size(app), given);
+        close(app, &window);
+        let _window = open(app);
+        until("the size it was given", || size(app) == given);
+    });
+}
+
+/// Full screen from the window manager, which the app didn't ask for and doesn't know of.
+#[test]
+#[ignore = "opens real windows"]
+fn full_screen_from_the_window_manager_is_not_the_users_size() {
+    with_app(|app| {
+        let (window, given) = open_resized(app);
+        on_gtk(app, |window, _| window.fullscreen());
+        if !given_by_the_window_manager(app, WindowState::FULLSCREEN) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        close(app, &window);
+        let _window = open(app);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(size(app), given);
     });
 }
 

@@ -87,12 +87,12 @@ pub(crate) fn window_memory<R: tauri::Runtime>(builder: tauri::Builder<R>) -> ta
     use tauri_plugin_window_state::StateFlags;
     let flags = StateFlags::all() - StateFlags::VISIBLE;
     // On Linux the plugin saves one size and restores another, so windows grew each time they
-    // opened: `window_size` keeps the sizes there (WINDOW-LINUX). First, so that a maximized
-    // window is given its normal size before it is maximized.
+    // opened: `window_size` keeps sizes and positions there (WINDOW-LINUX). First, so that a
+    // maximized window is given its normal size before it is maximized.
     #[cfg(target_os = "linux")]
     let (builder, flags) = (
         builder.plugin(shell::window_size::plugin()),
-        flags - StateFlags::SIZE,
+        flags - StateFlags::SIZE - StateFlags::POSITION,
     );
     builder.plugin(
         tauri_plugin_window_state::Builder::default()
