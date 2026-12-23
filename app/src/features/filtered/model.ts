@@ -4,6 +4,7 @@
  * this only shapes form state into the requests core defines and validates input ranges.
  */
 import type {
+  AppError,
   CramKind,
   CustomStudyRequest,
   FilteredDeck,
@@ -29,6 +30,14 @@ export const MAX_LIMIT = 99_999;
 export const MAX_DELAY_MINUTES = 999;
 
 export const emptyTerm = (): FilteredSearchTerm => ({ search: "", limit: 100, order: "random" });
+
+/** Core built nothing and saved nothing because no card matched (`save_and_build_filtered_deck`). */
+export const isEmptyBuild = ({ kind, details }: AppError): boolean =>
+  kind === "InvalidInput" &&
+  typeof details === "object" &&
+  details !== null &&
+  "field" in details &&
+  details["field"] === "search";
 
 /** Seconds to minutes for the stepper, and back. */
 export const secsToMinutes = (secs: number): number => Math.round((secs / 60) * 100) / 100;

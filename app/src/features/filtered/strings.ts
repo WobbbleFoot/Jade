@@ -23,6 +23,7 @@ export const STRINGS = {
   sheet: {
     createTitle: t("filtered.sheet.createTitle"),
     editTitle: t("filtered.sheet.editTitle"),
+    emptyEdit: t("filtered.sheet.emptyEdit"),
     description: t("filtered.sheet.description"),
     name: t("filtered.sheet.name"),
     search: t("filtered.sheet.search"),
