@@ -6,7 +6,7 @@ import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { App } from "./page.mjs";
-import { Session, expectKnown } from "./session.mjs";
+import { LooksFixed, Session, expectKnown } from "./session.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const binary = path.resolve(process.env.WALK_BIN ?? path.join(here, "../../target/smoke-dist/debug/jade-app"));
@@ -16,7 +16,9 @@ const results = [];
  * `body(check, app)` registers the checks. Each scenario has its own profile, and its checks run in
  * order in one app. `check(name, fn, { knownBug })`: with `knownBug` (an audit row) a red check is
  * reported as KNOWN, and a green one fails until the mark is taken off. With `step`, the later
- * checks need this one: when it fails, they fail at once.
+ * checks need this one: when it fails, they fail at once. `sometimes` is for a known bug that does
+ * not show in every run: a green run is then reported as "unseen" and passes, so someone has to
+ * take the mark off when the bug is fixed.
  */
 export function scenario(title, body) {
   describe(title, { timeout: 240_000 }, () => {
@@ -48,7 +50,7 @@ export function scenario(title, body) {
     });
 
     let broken = null;
-    const check = (name, fn, { knownBug, step } = {}) =>
+    const check = (name, fn, { knownBug, step, sometimes } = {}) =>
       it(knownBug ? `${name} [known: ${knownBug}]` : name, { timeout: 90_000 }, async () => {
         const row = { scenario: title, check: name, result: "FAILED", note: "" };
         results.push(row);
@@ -60,6 +62,11 @@ export function scenario(title, body) {
           } else await fn();
           row.result = knownBug ? "KNOWN" : "green";
         } catch (err) {
+          if (sometimes && err instanceof LooksFixed) {
+            row.result = "unseen";
+            row.note = `${knownBug}: it did not show in this run`;
+            return;
+          }
           row.note = err.message;
           if (broken) throw err;
           if (step) broken = name;

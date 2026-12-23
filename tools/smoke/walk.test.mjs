@@ -379,7 +379,7 @@ scenario("4b a window opened again", (check, app) => {
   }, { knownBug: "REAL-APP-WALK new finding 2" });
 
   check("4b it has its menu and shortcuts", async () => {
-    // One of the first few has lost them in every run: the menu library knows a closed window by its
+    // Not in every run, and at the third to ninth window when it happens: the menu library knows a closed window by its
     // address, and a new window can get the same address (muda gtk/mod.rs:125-139).
     for (let n = 3; n <= 12; n++) {
       await open();
@@ -389,7 +389,7 @@ scenario("4b a window opened again", (check, app) => {
       await app.closeWindow(main);
       assert.ok(came, `window ${n} has no menu: Ctrl+K did nothing`);
     }
-  }, { knownBug: "REAL-APP-WALK new finding 1" });
+  }, { knownBug: "REAL-APP-WALK new finding 1", sometimes: true });
 });
 
 scenario("5 first start", (check, app) => {

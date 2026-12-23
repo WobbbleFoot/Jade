@@ -169,6 +169,9 @@ export function nearRollover(now = new Date()) {
   return Math.abs(now.getHours() * 60 + now.getMinutes() - 240) <= 10;
 }
 
+/** A known bug's check was green. */
+export class LooksFixed extends Error {}
+
 /**
  * Runs a check that is red because of a known bug (`bug` names its audit row) and returns the
  * failed assertion's message. Fails when the check turns green, so the mark cannot outlive the
@@ -181,7 +184,7 @@ export async function expectKnown(bug, check) {
     if (err instanceof assert.AssertionError) return err.message;
     throw err;
   }
-  throw new Error(`${bug} looks fixed: this check is green now. Remove its knownBug mark.`);
+  throw new LooksFixed(`${bug} looks fixed: this check is green now. Remove its knownBug mark.`);
 }
 
 /** Name, size and time of every file in the owner's app folders. Never opens one. */
