@@ -12,10 +12,10 @@ export interface FakeWindow {
   requestClose: () => void;
   /** Pages listening for `window_target_changed`. */
   readonly targetListeners: number;
-  /** The shell sends this window an event without a payload. */
-  emit: (event: string) => void;
+  /** The shell sends this window an event. */
+  emit: (event: string, payload?: unknown) => void;
   api: {
-    listen: (event: string, handler: (event: { payload: null }) => void) => Promise<() => void>;
+    listen: (event: string, handler: (event: { payload: unknown }) => void) => Promise<() => void>;
     onCloseRequested: (
       handler: (event: { preventDefault: () => void }) => void,
     ) => Promise<() => Promise<void>>;
@@ -26,7 +26,7 @@ export interface FakeWindow {
 
 export function fakeWindow(): FakeWindow {
   const handlers = new Set<(event: { preventDefault: () => void }) => void>();
-  const events = new Map<string, Set<(event: { payload: null }) => void>>();
+  const events = new Map<string, Set<(event: { payload: unknown }) => void>>();
   const w: FakeWindow = {
     closed: false,
     refuseClose: false,
@@ -52,8 +52,8 @@ export function fakeWindow(): FakeWindow {
     get targetListeners() {
       return events.get("window_target_changed")?.size ?? 0;
     },
-    emit: (event) => {
-      for (const handler of [...(events.get(event) ?? [])]) handler({ payload: null });
+    emit: (event, payload = null) => {
+      for (const handler of [...(events.get(event) ?? [])]) handler({ payload });
     },
     api: {
       listen: async (event, handler) => {

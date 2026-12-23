@@ -27,11 +27,10 @@ import type {
 import { CommandError } from "../../ipc/queries";
 import { toastOp } from "../../ipc/undo-offer";
 import { showUndoRefused } from "../../app-frame/undo-refusal";
-import { openWindow } from "../../platform/windows";
 import { defaultApi, type HomeApi } from "./api";
 import { decksKey, settleOp, useWarmQuery } from "./warm";
 import { COUNT_COLUMN, DeckList } from "./DeckList";
-import { useNewDeck, useStudyDeck } from "./deck-actions";
+import { addCardsTo, useNewDeck, useStudyDeck } from "./deck-actions";
 import {
   dueCount,
   type DeckIndexEntry,
@@ -106,12 +105,6 @@ export function DecksScreen({
     const r = await api.decksSetCurrent(id);
     if (r.status === "ok") dispatch(action);
     else toast.show({ title: STRINGS.toast.studyFailed, kind: "error" });
-  };
-
-  const addCards = (id: DeckId) => {
-    openWindow("add", id).catch(() => {
-      toast.show({ title: STRINGS.toast.addFailed, kind: "error" });
-    });
   };
 
   const index = load.state === "ok" ? indexDecks(load.tree) : new Map<DeckId, DeckIndexEntry>();
@@ -265,7 +258,7 @@ export function DecksScreen({
             else void study.deck(id);
           }}
           onStudy={(id) => void study.deck(id)}
-          onAddCards={addCards}
+          onAddCards={(id) => void addCardsTo(api, id, STRINGS.toast.addFailed)}
           onOptions={(id) => void withCurrent(id, "openDeckOptions")}
           onExport={setExporting}
           onStats={(id) => {

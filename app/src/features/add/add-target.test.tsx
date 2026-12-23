@@ -5,15 +5,18 @@
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
 import type { Editor } from "@tiptap/core";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { commands, type DeckId, type Notetype } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { nextCollection, useCollectionEpoch } from "../../ipc/collection-epoch";
+import { connectMenuEvents, createCommandBus, registerDefaultHandlers } from "../../platform";
+import { DeckOverview } from "../deck/DeckOverview";
 import { wouldLose } from "../../platform/leave";
 import { type FakeWindow, fakeWindow } from "../../platform/test-window";
 import { AddWindow } from "./AddWindow";
@@ -30,6 +33,7 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   isTauri: () => true,
 }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win.api }));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => win.api }));
 
 const BASIC = 1_700_000_000_001;
 const REVERSED = 1_700_000_000_002;
@@ -252,6 +256,138 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
     await openAgain(which === "deleted" ? 987_654 : filteredDeck());
     expect(deckBox()).toHaveValue("Spanish");
     expect(await field("Front")).toHaveTextContent("la casa");
+  });
+
+  it.each(["deleted", "filtered"])(
+    "with no deck, something typed on a deck that is %s now: the default deck, shown",
+    async (which) => {
+      renderAdd();
+      await type("Front", "la casa");
+      await pick(deckBox(), "Japanese");
+      store.decks = store.decks.flatMap((d) =>
+        d.id !== 1001
+          ? [d]
+          : which === "deleted"
+            ? []
+            : [{ ...d, kind: { filtered: {} as never } }],
+      );
+      await openAgain(null);
+      expect(deckBox()).toHaveValue("Default");
+      expect(await field("Front")).toHaveTextContent("la casa");
+    },
+  );
+
+  it("nothing typed: the tags stay, also with another note type", async () => {
+    renderAdd();
+    await field("Front");
+    await userEvent.type(screen.getByRole("combobox", { name: "Tags" }), "viaje ");
+    await openAgain(null);
+    expect(screen.getByRole("button", { name: /\bviaje$/ })).toBeInTheDocument();
+    await openAgain(BIOLOGY);
+    await field("Text");
+    expect(screen.getByRole("button", { name: /\bviaje$/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["MathJax Inline", "MathJax"],
+    ["Record audio into Front", "Record Audio"],
+  ])("an open dialog counts as something typed: %s", async (button, title) => {
+    renderAdd();
+    // The format bar shows on the field the user is in.
+    await userEvent.click(await field("Front"));
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    const dialog = await screen.findByRole("dialog", { name: title });
+    await openAgain(BIOLOGY);
+    expect(dialog).toBeInTheDocument();
+    const [cancel] = within(dialog).getAllByRole("button", { name: /^(Cancel|Close)$/ });
+    if (!cancel) throw new Error("no way out of the dialog");
+    await userEvent.click(cancel);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(typeBox()).toHaveValue("Basic");
+    expect(deckBox()).toHaveValue("Biology");
+    // Closed with nothing put in: blank again.
+    await openAgain(BIOLOGY);
+    await field("Text");
+    expect(typeBox()).toHaveValue("Cloze");
+  });
+
+  it("Add Cards on a deck's page, a note added, then plain Adds from anywhere: still that deck", async () => {
+    store.currentDeckId = SPANISH;
+    const added = await commands.decksAdd("Chemistry");
+    const id = store.decks.find((d) => d.name === "Chemistry")?.id;
+    if (added.status !== "ok" || id === undefined) throw new Error("deck not added");
+    const open = vi.spyOn(commands, "windowsOpen").mockImplementation((_kind, deck) => {
+      target = deck;
+      return Promise.resolve({ status: "ok", data: null });
+    });
+    // The main window, on the deck's page, with its usual handlers.
+    const bus = createCommandBus();
+    const off = registerDefaultHandlers(bus);
+    const page = renderThemed(
+      <CommandBusContext.Provider value={bus}>
+        <DeckOverview deckId={id} />
+      </CommandBusContext.Provider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Add Cards" }));
+    await waitFor(() => {
+      expect(open).toHaveBeenLastCalledWith("add", id);
+    });
+    renderAdd();
+    await type("Front", "el agua");
+    await clickAdd();
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: "Front" }).textContent).toBe("");
+    });
+    /** Add in the main window, as Ctrl+N; then the Add window hears of it. */
+    const plainAdd = async (calls: number, deck: DeckId | null) => {
+      bus.dispatch("openAdd", "keyboard");
+      await waitFor(() => {
+        expect(open).toHaveBeenCalledTimes(calls);
+      });
+      expect(open).toHaveBeenLastCalledWith("add", deck);
+      await openAgain(target);
+      expect(deckBox()).toHaveValue("Chemistry");
+    };
+    await plainAdd(2, id);
+    page.unmount();
+    await plainAdd(3, null);
+    // From the Add window itself: no deck is named there either.
+    await openAgain(null);
+    expect(deckBox()).toHaveValue("Chemistry");
+    off();
+    open.mockRestore();
+  });
+
+  it("Add in the native menu, on a deck's page, opens Add for that deck", async () => {
+    store.currentDeckId = SPANISH;
+    const open = vi.spyOn(commands, "windowsOpen");
+    const bus = createCommandBus();
+    const off = registerDefaultHandlers(bus);
+    const disconnect = await connectMenuEvents(bus);
+    const page = renderThemed(
+      <CommandBusContext.Provider value={bus}>
+        <DeckOverview deckId={BIOLOGY} />
+      </CommandBusContext.Provider>,
+    );
+    await screen.findByRole("heading", { level: 1, name: /Biology/ });
+    // What the shell sends the focused window (shell/menu.rs).
+    act(() => {
+      win.emit("menu_action", { action: "openAdd" });
+    });
+    await waitFor(() => {
+      expect(open.mock.calls).toEqual([["add", BIOLOGY]]);
+    });
+    // The page is gone: another screen is on show.
+    page.unmount();
+    win.emit("menu_action", { action: "openAdd" });
+    await waitFor(() => {
+      expect(open).toHaveBeenLastCalledWith("add", null);
+    });
+    disconnect();
+    off();
+    open.mockRestore();
   });
 
   it("while a note is being added: that note keeps its deck, the next one gets the new one", async () => {
