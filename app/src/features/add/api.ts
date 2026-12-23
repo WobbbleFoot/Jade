@@ -161,7 +161,7 @@ async function loadBase(api: AddApi): Promise<Result<Base>> {
     decks: normal,
     tags: tags.status === "ok" ? tags.data.map((t) => t.name) : [],
     addToCurrent: prefs.status === "ok" ? prefs.data.addToCurrentDeck : true,
-    // A deck only suggested (a plain Add on its page) stands in for the current one, as in Anki,
+    // A deck only suggested (a plain Add on its page) stands in for the current one, as in the reference,
     // where opening a deck makes it current.
     curDeck: (asked?.suggested ? forDeck : null) ?? (cur.status === "ok" ? num(cur.data) : null),
     target: asked?.suggested ? null : forDeck,

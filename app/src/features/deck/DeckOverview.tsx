@@ -258,7 +258,7 @@ export function DeckOverview({
     addCardsTo(api, deckId, STRINGS.empty.addFailed);
   }, [api, deckId]);
   // While this page is on show, loaded or not, a plain Add (⌘N, the toolbar, the menu) suggests its
-  // deck: used for a blank note, as in Anki, where opening a deck makes it current. It writes
+  // deck: used for a blank note, as in the reference, where opening a deck makes it current. It writes
   // nothing. A filtered deck holds no notes of its own.
   const suggestAdd = () => {
     openAddFor(deckId, STRINGS.empty.addFailed, true);
