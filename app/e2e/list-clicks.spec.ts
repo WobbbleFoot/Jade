@@ -7,10 +7,10 @@ import { type Locator, type Page, expect, test } from "./impact";
 
 /** Presses on `from`, moves to `to` in steps and lets go there, nearer its start than its end. */
 async function drag(page: Page, from: Locator, to: Locator) {
-  const a = await from.boundingBox();
+  // `hover` waits until the screen change is over and the row stands still.
+  await from.hover();
   const b = await to.boundingBox();
-  if (!a || !b) throw new Error("nothing to drag");
-  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  if (!b) throw new Error("nowhere to drop");
   await page.mouse.down();
   await page.mouse.move(b.x + b.width / 4, b.y + b.height / 2, { steps: 8 });
   await page.mouse.up();
@@ -52,7 +52,8 @@ async function openBrowse(page: Page) {
   const box = page.getByRole("combobox", { name: "Search cards" });
   const row = page.getByRole("treeitem", { name: "Suspended", exact: true });
   await expect(row).toBeVisible({ timeout: 45_000 });
-  const shown = page.getByRole("status").filter({ hasText: /shown/ });
+  // Not by role: while the suggestions are open the rest of the page is hidden from roles.
+  const shown = page.locator('[role="status"]').filter({ hasText: /shown/ });
   return {
     /** One input event with the whole text, as a paste sends it. */
     pasteMany: async () => {
