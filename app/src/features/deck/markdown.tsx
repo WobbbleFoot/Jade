@@ -105,9 +105,10 @@ const FORMATTING = /<(\/?)(?=(?:a|b|big|code|em|font|i|nobr|s|small|strike|stron
 /** Legacy HTML description → paragraphs of plain text (tags dropped, entities decoded). */
 export function htmlToPlainBlocks(html: string): Block[] {
   const withBreaks = html
-    .replace(FORMATTING, "<$1x-")
     .replace(/<\s*br\s*\/?>/gi, "\n")
-    .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n\n");
+    .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n\n")
+    // Last: the line ends written above can complete a formatting tag.
+    .replace(FORMATTING, "<$1x-");
   const doc = new DOMParser().parseFromString(withBreaks, "text/html");
   doc.querySelectorAll("script,style").forEach((n) => {
     n.remove();
@@ -119,13 +120,20 @@ export function htmlToPlainBlocks(html: string): Block[] {
     .map((p): Block => ({ kind: "p", inline: [{ kind: "text", text: p }] }));
 }
 
+const DATA_URL = /\bdata:[^\s"'<>]+/gi;
+
 export function descriptionBlocks(description: string, markdown: boolean): Block[] {
   let text = description;
+  // An embedded picture shows nothing here, so it must not use up the limit.
+  if (!markdown && text.length > DESCRIPTION_LIMIT) text = text.replace(DATA_URL, "");
   if (text.length > DESCRIPTION_LIMIT) {
     text = text.slice(0, DESCRIPTION_LIMIT);
-    // A tag cut in half would take the "…" with it.
-    const tag = markdown ? -1 : text.lastIndexOf("<");
-    if (tag > text.lastIndexOf(">")) text = text.slice(0, tag);
+    if (!markdown) {
+      // A tag cut in half would take the "…" with it; the "<" of "a < b" starts no tag.
+      const rest = text.lastIndexOf(">") + 1;
+      const tag = text.slice(rest).search(/<[a-z/!?]/i);
+      if (tag >= 0) text = text.slice(0, rest + tag);
+    }
     text += "…";
   }
   return markdown ? parseMarkdown(text) : htmlToPlainBlocks(text);
