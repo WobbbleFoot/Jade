@@ -25,7 +25,7 @@ mod webrtc_harness;
 mod webrtc_proof;
 #[cfg(test)]
 mod webview_proof;
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(test)]
 mod window_proof;
 pub mod windows;
 

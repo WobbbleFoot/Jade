@@ -3,6 +3,7 @@
 //!
 //! Ignored by default, since it needs a display. How to run it: `webrtc_proof.rs`, with
 //! `test(/window_proof/)`.
+#![cfg(target_os = "linux")]
 
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};

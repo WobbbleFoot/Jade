@@ -19,11 +19,10 @@ It builds the packaged app, tests the isolation, then walks. `WALK_BIN=<path>` i
 build and walks that binary (it must have `tauri/custom-protocol`; a release build works too). One
 scenario: add `--test-name-pattern="4 deck options"`.
 
-The end of the output is a table. Each check is `green`, `KNOWN`, `unseen` or `FAILED`:
+The end of the output is a table. Each check is `green`, `KNOWN` or `FAILED`:
 
 - **KNOWN**: red because of a bug that has a row in the audit (`knownBug: "audit row 8"`). When the
   bug is fixed the check turns green, and then it **fails** until its `knownBug` mark is removed.
-- **unseen**: a known bug that does not show in every run, and did not in this one.
 - **FAILED** leaves a picture, the page's text and errors, the app's output and the collection in
   `.claude/tmp/real-app-walk/<run>/<scenario>/<check>/` (KNOWN does too).
 

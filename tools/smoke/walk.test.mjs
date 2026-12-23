@@ -177,9 +177,17 @@ scenario("1-2-6 import, study, quit", (check, app) => {
     for (const [table, rows] of Object.entries(app.tables)) assert.deepEqual(app.rows(`select * from ${table} order by id`), rows, table);
   });
 
-  check("6 the window has the size it had", async () => {
-    assert.deepEqual(await app.wd.exec("return [outerWidth, outerHeight]"), app.size);
-  }, { knownBug: "WINDOW-LINUX (growth)" });
+  check("6 the window has the same size after three restarts", async () => {
+    const size = () => app.wd.exec("return [outerWidth, outerHeight]");
+    assert.deepEqual(await size(), app.size, "restart 1");
+    for (let n = 2; n <= 3; n++) {
+      await app.s.press("ctrl+q");
+      await soon("the app to end", () => app.s.appPid() === null);
+      await app.wd.stop();
+      await app.launch();
+      assert.deepEqual(await size(), app.size, `restart ${n}`);
+    }
+  });
 }, { opening: ["walk.apkg"] });
 
 scenario("3 text file", (check, app) => {
@@ -354,38 +362,70 @@ scenario("4 deck options", (check, app) => {
 scenario("4b a window opened again", (check, app) => {
   let main;
   const open = async () => {
-    await app.newWindow(() => app.click("Options"));
+    const window = await app.newWindow(() => app.click("Options"));
     await app.sees("Options for");
     // A window without the keyboard gets no shortcut either, which says nothing about its menu.
     await soon("the keyboard in the new window", () => app.wd.exec("return document.hasFocus()"));
+    return window;
   };
 
-  check("4b it has the size it had", async () => {
+  const size = () => app.wd.exec("return [outerWidth, outerHeight]");
+  /** Whether the menu answers Ctrl+K in the window in use. */
+  const menuAnswers = async () => {
+    await app.seen("menu");
+    await app.s.press("ctrl+k");
+    return soon("the menu's answer", async () => (await app.seen("menu")).includes("commandPalette"), 2000).catch(() => false);
+  };
+
+  check("4b a window opened twelve times has its size, its menu and its shortcuts each time", async () => {
     await app.welcome("Try the sample deck");
     await app.sees("Study Now");
     [main] = await app.wd.windows();
-    const size = () => app.wd.exec("return [outerWidth, outerHeight]");
+    let first;
+    for (let n = 1; n <= 12; n++) {
+      const window = await open();
+      first ??= await size();
+      assert.deepEqual(await size(), first, `opening ${n}`);
+      assert.ok(await menuAnswers(), `opening ${n} has no menu: Ctrl+K did nothing`);
+      await app.s.press("ctrl+w");
+      await soon(`Ctrl+W to close opening ${n}`, async () => !(await app.wd.windows()).includes(window));
+      await app.wd.switchTo(main);
+    }
+  });
+
+  check("4b a window keeps the size the user gave it", async () => {
     await open();
     const before = await size();
+    // The window manager's own keyboard resize.
+    await app.s.press("alt+F8", "Right", "Right", "Right", "Down", "Down", "Return");
+    const given = await soon("a new size", async () => {
+      const now = await size();
+      return now[0] > before[0] && now[1] > before[1] && now;
+    });
     await app.closeWindow(main);
-    await open();
-    const after = await size();
-    await app.closeWindow(main);
-    assert.deepEqual(after, before);
-  }, { knownBug: "WINDOW-LINUX (growth)" });
-
-  check("4b it has its menu and shortcuts", async () => {
-    // Not in every run, and at the third to ninth window when it happens: the menu library knows a closed window by its
-    // address, and a new window can get the same address (muda gtk/mod.rs:125-139).
-    for (let n = 3; n <= 12; n++) {
+    for (let n = 1; n <= 3; n++) {
       await open();
-      await app.seen("menu");
-      await app.s.press("ctrl+k");
-      const came = await soon("the menu's answer", async () => (await app.seen("menu")).includes("commandPalette"), 2000).catch(() => false);
+      assert.deepEqual(await size(), given, `opening ${n} after the resize`);
       await app.closeWindow(main);
-      assert.ok(came, `window ${n} has no menu: Ctrl+K did nothing`);
     }
-  }, { knownBug: "WINDOW-LINUX (menu)", sometimes: true });
+  });
+
+  check("4b a window kept open with unsaved work keeps its menu", async () => {
+    const add = await app.newWindow(() => app.s.press("ctrl+n"));
+    await app.clickCss(".ProseMirror");
+    await app.s.type("typed");
+    for (let n = 1; n <= 2; n++) {
+      await app.s.press("ctrl+w");
+      await app.sees("Discard your changes?");
+      await app.click("Keep Editing");
+      await soon("the question to go", async () => !(await app.text()).includes("Discard your changes?"));
+      assert.ok(await menuAnswers(), `after question ${n}: Ctrl+K did nothing`);
+    }
+    await app.s.press("ctrl+w");
+    await app.click("Discard Changes");
+    await soon("the window to close", async () => !(await app.wd.windows()).includes(add));
+    await app.wd.switchTo(main);
+  });
 });
 
 scenario("5 first start", (check, app) => {
