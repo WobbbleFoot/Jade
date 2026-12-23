@@ -643,6 +643,7 @@ function CardStage({
   onAnswerTop,
   onTypeAnswer,
   sheetOpen,
+  reachedWithTab,
   frameRef,
   hostRef,
   tts,
@@ -660,6 +661,8 @@ function CardStage({
   onAnswerTop: (top: number) => void;
   /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
   onTypeAnswer: (text: string, submit: boolean) => void;
+  /** The user moved to this control with Tab. */
+  reachedWithTab: (el: Element | null) => boolean;
   /** A sheet over the reviewer has the focus (its dialog may not be in the page yet). */
   sheetOpen: boolean;
 }) {
@@ -710,7 +713,9 @@ function CardStage({
       host.style.height = showing ? `${String(reported.current[snap.active] ?? height)}px` : "";
   });
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
-  // card, unless the user is on another control. While a sheet or the palette is open (the palette
+  // card, unless the user is on another control. Once a card replaces another, only a control the
+  // user reached with Tab, or a text field, counts as that: the ••• menu, for one, hands the focus
+  // back to its button after Bury, where the next answer's letters would be shortcuts. While a sheet or the palette is open (the palette
   // that ran Study Now may still hold the focus) it waits: closing moves the focus, then it looks
   // again, after the event, when the focus has landed.
   const wantsTyping = snap.phase === "question" && showing && hasTypeBox(activeCard);
@@ -729,7 +734,8 @@ function CardStage({
         // The screen's heading: where opening Study puts focus, not a control anyone is using.
         at?.matches('h1[tabindex="-1"]') === true ||
         at?.closest("[data-answer-bar]") != null ||
-        hostRef.current?.closest("[data-screen-scroller]")?.contains(at);
+        hostRef.current?.closest("[data-screen-scroller]")?.contains(at) === true ||
+        (snap.shownSeq > 1 && !reachedWithTab(at) && !isEditableTarget(at));
       if (free) frameRef.current?.focusTypeBox();
     };
     const later = () => {
@@ -744,7 +750,7 @@ function CardStage({
       listening.abort();
       clearTimeout(timer);
     };
-  }, [wantsTyping, snap.shownSeq, sheetOpen, frameRef, hostRef]);
+  }, [wantsTyping, snap.shownSeq, sheetOpen, reachedWithTab, frameRef, hostRef]);
 
   return (
     <div data-tile="" className={CARD_FRAME}>
@@ -944,7 +950,8 @@ function useCardKeepsKeys(
     window.addEventListener(
       "keydown",
       (e) => {
-        if (!typing || e.key === "Tab") return;
+        // No frame: nothing to give the key to (the error screen).
+        if (!typing || e.key === "Tab" || !frame.current) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         frame.current?.focusTypeBox();
@@ -1130,6 +1137,10 @@ export function Reviewer({
 
   // Which element has keyboard focus, kept across the key handler's re-subscriptions.
   const focusModality = useRef<ReturnType<typeof trackKeyboardFocus>>(null);
+  const reachedWithTab = useCallback(
+    (el: Element | null) => focusModality.current?.reachedWithTab(el) === true,
+    [],
+  );
   useEffect(() => {
     const tracker = trackKeyboardFocus(window);
     focusModality.current = tracker;
@@ -1253,10 +1264,11 @@ export function Reviewer({
         ?.querySelector<HTMLElement>('[data-answer-bar] [data-rating="good"]')
         ?.focus({ preventScroll: true });
   }, [phase, shownSeq]);
-  useCardKeepsKeys(typeCardShown(snap), hostRef, frameRef);
-
   const current = snap.current;
   const studying = snap.phase === "question" || snap.phase === "answer";
+  // Not on the error screen, which keeps `current` but has no card.
+  useCardKeepsKeys(studying && typeCardShown(snap), hostRef, frameRef);
+
   // No counts before the first queue answer or after an error (they would read "0 0 0").
   const countsKnown = snap.phase !== "error" && (snap.shownSeq > 0 || snap.phase === "done");
   // Session progress, for display only: answered of answered + still due (0 of 0 → empty).
@@ -1434,6 +1446,7 @@ export function Reviewer({
                   session.reveal();
                 }}
                 sheetOpen={limit.open || sheetOpen}
+                reachedWithTab={reachedWithTab}
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}

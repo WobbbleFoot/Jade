@@ -505,23 +505,31 @@ export function createFrameRuntime({
   const isTypeBox = (el: unknown): boolean =>
     native.localName(el) === "input" && native.elementId(el) === "typeans";
 
-  /** Sends what is in the box as the answer; only for a real ↩, on the private channel (T1). */
+  /**
+   * The answer: the text of the first type-in box, whichever box was `used`, as in the reference
+   * (ts/reviewer/index.ts:213); the comparison is with the first field.
+   */
+  const answerText = (used: unknown): string =>
+    native.inputText(native.findIn(qa, "input#typeans") ?? used, MAX_TYPED);
+
+  /** Sends the answer; only for a real ↩, on the private channel (T1). */
   function submit(box: unknown): void {
-    postKey({ v: 1, type: "typeAnswer", value: native.inputText(box, MAX_TYPED), submit: true });
+    postKey({ v: 1, type: "typeAnswer", value: answerText(box), submit: true });
   }
 
   /**
-   * Which of the app's two chords that work even in the type-answer box this is: Mod+B (Browse) or
-   * Mod+F (Find). Letters as in the app's `eventKey` (platform/shortcuts.ts), which the frame may
+   * Which of the app's keys that work even in the type-answer box this is: Mod+B (Browse), Mod+F
+   * (Find) or a bare F5 (Replay Audio). Letters as in the app's `eventKey` (platform/shortcuts.ts), which the frame may
    * not import: a Latin letter counts as itself, anything else by its place on the keyboard. The
    * host decides again what a key may do (`frameActionForKey`). Comparisons only: a card script may
    * have replaced the methods of strings and regular expressions (T1).
    */
-  function appChord(k: NativeKey): "B" | "F" | null {
+  function appChord(k: NativeKey): "B" | "F" | "F5" | null {
     const mac = current?.platform === "mac";
     const mod = mac ? k.metaKey : k.ctrlKey;
     const other = mac ? k.ctrlKey : k.metaKey;
-    if (!mod || other || k.altKey || k.shiftKey || k.composing) return null;
+    if (other || k.altKey || k.shiftKey || k.composing) return null;
+    if (!mod) return k.key === "F5" ? "F5" : null;
     const latin =
       k.key.length === 1 && ((k.key >= "a" && k.key <= "z") || (k.key >= "A" && k.key <= "Z"));
     const is = (lower: string, upper: string, code: string) =>
@@ -575,8 +583,9 @@ export function createFrameRuntime({
         if (own) return;
       }
       if (boxOwnsKeys && current?.side === "question" && keyForBox(event, k, name)) return;
-      // WebView2 opens its own Find bar on Ctrl+F unless the page takes the key (KEYS-GUARD).
-      if (chord === "F") native.preventDefault(event);
+      // Unless the page takes the key, WebView2 opens its own Find bar on Ctrl+F, and a browser
+      // reloads on F5 (KEYS-GUARD).
+      if (chord === "F" || chord === "F5") native.preventDefault(event);
       postKey({
         v: 1,
         type: "key",
@@ -608,7 +617,7 @@ export function createFrameRuntime({
   function onInput(event: Event): void {
     const target = native.eventTarget(event);
     if (!isTypeBox(target)) return;
-    post({ v: 1, type: "typeAnswer", value: native.inputText(target, MAX_TYPED), submit: false });
+    post({ v: 1, type: "typeAnswer", value: answerText(target), submit: false });
   }
 
   // On the window, capturing, and added before any card script runs: no handler of a card's can
