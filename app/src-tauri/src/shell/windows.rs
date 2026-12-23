@@ -211,6 +211,8 @@ fn open_or_focus_here<R: Runtime>(
         .inner_size(geometry.width, geometry.height)
         .min_inner_size(geometry.min_width, geometry.min_height);
     let window = super::open::building(app, || chrome(builder).build())?;
+    #[cfg(target_os = "linux")]
+    attach_menu(app, &window)?;
     if kind == WindowKind::Main {
         // A new main: a background stay left by the one before it (a hide that lost the race
         // with its destroy) must not let its watchdog destroy this one (SYNC-CLOSE-BG-b-r1 D2).
@@ -218,6 +220,20 @@ fn open_or_focus_here<R: Runtime>(
     }
     window.set_focus()?;
     Ok(window)
+}
+
+/// Gives a new window the app's menu bar and shortcuts a second time (WINDOW-LINUX). The menu
+/// library (muda 0.20.0, gtk/mod.rs:125-139) knows windows by address and never forgets a closed one, so
+/// a new window at a closed one's address is taken for it and gets neither. `set_menu` first takes
+/// the menu off this address, which drops that entry. It is done here, and not when a window
+/// closes, because a close can be refused (unsaved work) and then the window must keep its menu.
+/// GTK then prints one "gtk_accel_group_detach" warning: the closed window's shortcuts went with it.
+#[cfg(target_os = "linux")]
+fn attach_menu<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> tauri::Result<()> {
+    if let Some(menu) = app.menu() {
+        window.set_menu(menu)?;
+    }
+    Ok(())
 }
 
 /// Platform chrome (DESIGN_SYSTEM §6). Mirrors `tauri.<platform>.conf.json` for the main window.

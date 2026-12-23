@@ -141,7 +141,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
-
+## Real-app walk (REAL-APP-WALK a)
+- `tools/smoke/walk.sh`; `WALK_BIN=<jade-app>` skips the build. Everything that starts the real app on Linux goes through `session.mjs` (private bus, mutter, bubblewrap, `/proc` check). A fixed bug turns its check red until its `knownBug` mark is removed.
+- Traps: a window misses the first key ever pressed on the display (`launch` presses Shift); the driver's window and the one with the real keyboard can differ (check `document.hasFocus()`); type a file dialog's path again until it closes; gvfs in the session starts a network scanner (`GIO_USE_VFS=local`); presets are stored as JSON, not protobuf; close a window with Alt+F4, not the driver (which leaves its shell).
+- muda (GTK) knows windows by address and never forgets one, so `windows::attach_menu` sets the menu again on every new window. Never detach it on CloseRequested: a close can be refused.
+- On Linux tao's `inner_size()` includes shadow and title bar but `set_size()` does not: use `gtk_window().size()` (`shell/window_size.rs`), never save `inner_size()`.
+- The window manager can maximize or full-screen a window without tao knowing: read `gtk_window().window().state()`. The first `Resized` of a new window is its default size, even when another was asked for at once.
+- The first sound of a user with an empty `~/.cache/gstreamer-1.0` freezes the page while WebKit scans the plugins (2 s and more).
+- Real-window Rust tests off the owner's screen: build the test binary, then run it with `sandboxArgs` and a `Session` from `tools/smoke/session.mjs`. Test helpers with `unwrap` need a bare `#[cfg(test)] mod x;` (clippy).
 ## DEEPLINK-RUST
 - `shell/open.rs::on_window_event` is the one hook for drops and for main going away (`PendingLinks` waits again on main's `Destroyed`). `IMPORT_EXTENSIONS` mirrors the picker's list in `features/import/logic.ts` (tested); the OS associations stay `.apkg`/`.colpkg`.
 - `opens_import` splits a drop: those files become import links, every other path goes to the page (`files_dropped`). The page says a file can't be imported when no field took it (`useUntakenDrop`). Import's hook runs first (DEEPLINK-JOIN).
