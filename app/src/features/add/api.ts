@@ -385,6 +385,14 @@ export function useAddNote(api: AddApi) {
   const [layoutRevision, setLayoutRevision] = useState(0);
   const checkSeq = useRef(0);
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A closed window sends no check any more and takes no answer.
+  useEffect(
+    () => () => {
+      if (checkTimer.current !== null) clearTimeout(checkTimer.current);
+      checkSeq.current++;
+    },
+    [],
+  );
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
   /** Counts starts, picks and adds: an answer for an older one is dropped. */
   const startRun = useRef(0);
