@@ -19,7 +19,7 @@ export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
   act(() => {
     window.dispatchEvent(ready);
   });
-  return (key: string, mods: { ctrlKey?: boolean } = {}) => {
+  const press = (key: string, mods: { ctrlKey?: boolean } = {}) => {
     act(() => {
       port.onmessage?.({
         data: {
@@ -35,6 +35,13 @@ export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
       });
     });
   };
+  /** The user opened a link in the card (STUDY-WIRE B). */
+  press.link = (url: string) => {
+    act(() => {
+      port.onmessage?.({ data: { v: 1, type: "link:open", url } });
+    });
+  };
+  return press;
 }
 
 /** What card JS can do: post a `key` message on the window, which the host must ignore. */

@@ -1,0 +1,52 @@
+// STUDY-WIRE B: the host's own check before a card link reaches the system browser.
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
+import { toast } from "../design/primitives/toast-store";
+import { openCardLink } from "./open-link";
+
+afterEach(() => {
+  clearMocks();
+  vi.restoreAllMocks();
+});
+
+const record = () => {
+  const calls: { cmd: string; args: unknown }[] = [];
+  mockIPC((cmd, args) => {
+    calls.push({ cmd, args });
+  });
+  return calls;
+};
+
+it.each([
+  ["https://example.org/a?b=c#d", "https://example.org/a?b=c#d"],
+  ["HTTP://Example.org", "http://example.org/"],
+])("opens %s in the system browser", async (url, opened) => {
+  const calls = record();
+  await openCardLink(url);
+  expect(calls).toEqual([
+    { cmd: "plugin:opener|open_url", args: expect.objectContaining({ url: opened }) as unknown },
+  ]);
+});
+
+it.each([
+  "mailto:a@example.org",
+  "tel:1",
+  "file:///etc/passwd",
+  "javascript:alert(1)",
+  "jade://deck/1",
+  "",
+])("never opens %s", async (url) => {
+  const calls = record();
+  await openCardLink(url);
+  expect(calls).toEqual([]);
+});
+
+it("says so when the browser can't be opened", async () => {
+  mockIPC(() => {
+    throw new Error("no browser");
+  });
+  const show = vi.spyOn(toast, "show");
+  await openCardLink("https://example.org/");
+  expect(show).toHaveBeenCalledWith(
+    expect.objectContaining({ title: "Couldn’t open the link in your browser.", kind: "error" }),
+  );
+});

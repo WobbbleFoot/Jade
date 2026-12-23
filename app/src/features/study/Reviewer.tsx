@@ -29,6 +29,7 @@ import {
 import { type CardPlatform, hasTypeBox } from "../../card-frame/protocol";
 import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
+import { openCardLink } from "../../card-frame/open-link";
 import type { TtsEngine } from "../../card-frame/tts";
 import { useReducedMotion } from "../../design/motion";
 import { Button } from "../../design/primitives/Button";
@@ -771,6 +772,9 @@ function CardStage({
                   // Only the card on screen: a card's script can post this from any slot, and a
                   // leaving frame's handlers are refreshed late (see `committed`).
                   if (committed.current.active === slot) onTypeAnswer(text, submit);
+                }}
+                onLinkOpen={(url) => {
+                  if (committed.current.active === slot) void openCardLink(url);
                 }}
                 onDrawn={(c) => {
                   setDrawn((prev) => {

@@ -7,6 +7,7 @@
   "study.actions.flagged": "Flagged {colour}",
   "study.actions.marked": "Note marked",
   "study.actions.noVoice": "No voice is installed for {lang}. Install one in your system settings to hear this card.",
+  "study.actions.linkFailed": "Couldn’t open the link in your browser.",
   "study.actions.notYet": "{what} isn’t available yet",
   "study.actions.nothingToUndo": "Nothing to undo",
   "study.actions.redid": "Redid {what}",

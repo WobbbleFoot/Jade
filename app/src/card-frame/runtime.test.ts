@@ -43,6 +43,31 @@ function fakeAudio() {
   };
 }
 
+/** Every runtime of this file shares jsdom's one document: drop the last one's listeners. */
+let dropListeners: (() => void)[] = [];
+function recordListeners<T>(create: () => T): T {
+  for (const drop of dropListeners) drop();
+  dropListeners = [];
+  const spies = [document, window].map((target) => {
+    const add = target.addEventListener.bind(target);
+    return vi.spyOn(target, "addEventListener").mockImplementation(((
+      type: string,
+      fn: EventListener,
+      options?: boolean,
+    ) => {
+      add(type, fn, options);
+      dropListeners.push(() => {
+        target.removeEventListener(type, fn, options);
+      });
+    }) as typeof add);
+  });
+  try {
+    return create();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+}
+
 function setup() {
   document.head.innerHTML = "";
   document.body.innerHTML = "";
@@ -50,13 +75,15 @@ function setup() {
   const keys: FrameToHost[] = [];
   const audio = fakeAudio();
   let trusted = false;
-  const rt = createFrameRuntime({
-    doc: document,
-    post: (m) => posted.push(m),
-    postKey: (m) => keys.push(m),
-    isTrusted: () => trusted,
-    audio: audio.backend,
-  });
+  const rt = recordListeners(() =>
+    createFrameRuntime({
+      doc: document,
+      post: (m) => posted.push(m),
+      postKey: (m) => keys.push(m),
+      isTrusted: () => trusted,
+      audio: audio.backend,
+    }),
+  );
   const render = (p: Partial<RenderPayload>) => {
     rt.receive({ v: 1, type: "render", payload: { ...base, ...p } });
   };
@@ -292,23 +319,143 @@ describe("frame runtime", () => {
   });
 
   it("forwards safe link clicks to the host and blocks navigation", () => {
-    const { render, posted } = setup();
+    const { render, posted, keys, setTrusted } = setup();
+    setTrusted(true);
     render({ html: '<a href="https://example.org/x">x</a><a href="javascript:void 0">y</a>' });
     const [safe, unsafe] = Array.from(document.querySelectorAll("a"));
     const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
     safe?.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
     unsafe?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    expect(posted.filter((m) => m.type === "link:open")).toEqual([
-      { v: 1, type: "link:open", url: "https://example.org/x" },
-    ]);
+    expect(keys).toEqual([{ v: 1, type: "link:open", url: "https://example.org/x" }]);
+    // The window channel is one a card script can post on, so no link ever travels there.
+    expect(posted.some((m) => m.type === "link:open")).toBe(false);
+  });
+
+  // STUDY-WIRE B: a deck script must not open a page (it could carry the card's text away).
+  describe("links open only by the user's own act (STUDY-WIRE B)", () => {
+    const html =
+      '<a id="one" href="https://one.test/">1</a><a id="two" href="https://two.test/">2</a>';
+    const link = (id: string) => document.getElementById(id) as HTMLAnchorElement;
+    const click = (el: Element) => {
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+      return ev;
+    };
+    const key = (el: Element, type: "keydown" | "keyup", init: KeyboardEventInit) => {
+      const ev = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+      el.dispatchEvent(ev);
+      return ev;
+    };
+    /** What a real Tab onto `el` looks like to the frame: from the host, only the keyup. */
+    const tabTo = (el: HTMLElement) => {
+      el.focus();
+      key(el, "keyup", { key: "Tab" });
+    };
+    function open() {
+      const rig = setup();
+      rig.render({ html });
+      rig.setTrusted(true);
+      return { ...rig, urls: () => rig.keys.flatMap((m) => (m.type === "link:open" ? m.url : [])) };
+    }
+
+    it("a scripted click opens nothing and does not leave the card", () => {
+      const { urls, posted, setTrusted } = open();
+      setTrusted(false);
+      expect(click(link("one")).defaultPrevented).toBe(true);
+      link("one").click();
+      expect(urls()).toEqual([]);
+      expect(posted.some((m) => m.type === "link:open")).toBe(false);
+    });
+
+    it("a click the card's own handler cancelled opens nothing", () => {
+      const { urls } = open();
+      link("one").addEventListener("click", (e) => {
+        e.preventDefault();
+      });
+      click(link("one"));
+      expect(urls()).toEqual([]);
+    });
+
+    it("↩ on a link the user tabbed to opens it and is not a key for the host", () => {
+      const { urls, keys } = open();
+      tabTo(link("one"));
+      expect(key(link("one"), "keydown", { key: "Enter" }).defaultPrevented).toBe(false);
+      click(link("one")); // the browser's own activation
+      expect(urls()).toEqual(["https://one.test/"]);
+      expect(keys.some((m) => m.type === "key")).toBe(false);
+    });
+
+    it("a held ↩ on a link opens it once", () => {
+      const { keys } = open();
+      tabTo(link("one"));
+      expect(key(link("one"), "keydown", { key: "Enter", repeat: true }).defaultPrevented).toBe(
+        true,
+      );
+      expect(keys).toEqual([]);
+    });
+
+    it("other keys on a link still reach the host", () => {
+      const { keys } = open();
+      tabTo(link("one"));
+      key(link("one"), "keydown", { key: "3" });
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "3" })]);
+    });
+
+    it("↩ on a link a script focused is an ordinary ↩: the link stays shut", () => {
+      const { urls, keys } = open();
+      link("two").focus();
+      expect(key(link("two"), "keydown", { key: "Enter" }).defaultPrevented).toBe(true);
+      expect(keys).toEqual([expect.objectContaining({ type: "key", key: "Enter" })]);
+      // Even if the browser fires the click after all.
+      click(link("two"));
+      expect(urls()).toEqual([]);
+    });
+
+    it("a script cannot swap the link under the user's ↩, nor fake the Tab", () => {
+      const { urls, setTrusted } = open();
+      tabTo(link("one"));
+      link("two").focus();
+      setTrusted(false);
+      key(link("two"), "keyup", { key: "Tab" });
+      document.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      setTrusted(true);
+      key(link("two"), "keydown", { key: "Enter" });
+      click(link("two"));
+      expect(urls()).toEqual([]);
+    });
+
+    it("a card that patches the key getter cannot pass another key off as Tab", () => {
+      const { urls } = open();
+      const real = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key");
+      if (!real) throw new Error("no key getter");
+      Object.defineProperty(KeyboardEvent.prototype, "key", { ...real, get: () => "Tab" });
+      try {
+        link("two").focus();
+        key(link("two"), "keyup", { key: "3" });
+        key(link("two"), "keydown", { key: "Enter" });
+        click(link("two"));
+      } finally {
+        Object.defineProperty(KeyboardEvent.prototype, "key", real);
+      }
+      expect(urls()).toEqual([]);
+    });
+
+    it("the mouse works again after a key", () => {
+      const { urls } = open();
+      key(document.body, "keydown", { key: "x" });
+      link("two").dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      click(link("two"));
+      expect(urls()).toEqual(["https://two.test/"]);
+    });
   });
 
   // CARD-MEDIA-BASE: with the media base set, the browser would take `#x` to another document.
   describe("# links stay in the card", () => {
     /** Renders `html`, clicks its first link and reports what scrolled. */
     function click(html: string) {
-      const { render, posted } = setup();
+      const { render, posted, keys, setTrusted } = setup();
+      setTrusted(true);
       const scrolled: string[] = [];
       // jsdom has no layout, so neither call exists there.
       Element.prototype.scrollIntoView = function (this: Element) {
@@ -319,7 +466,7 @@ describe("frame runtime", () => {
       const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
       document.querySelector("a")?.dispatchEvent(ev);
       vi.restoreAllMocks();
-      return { ev, scrolled, links: posted.filter((m) => m.type === "link:open") };
+      return { ev, scrolled, links: [...posted, ...keys].filter((m) => m.type === "link:open") };
     }
 
     it.each([

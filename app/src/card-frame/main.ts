@@ -15,7 +15,7 @@ const post = (msg: FrameToHost) => {
   parent.postMessage(msg, "*");
 };
 
-// F4: real key presses travel over a private MessageChannel. `port1` lives only in this module's
+// F4: real key presses and opened links travel over a private MessageChannel. `port1` lives only in this module's
 // closure (the bootstrap runs before any card script), so card JS cannot post on it; `port2` is
 // handed to the host once, in the first `ready`. Methods are captured now so later prototype
 // patching by card scripts has no effect.

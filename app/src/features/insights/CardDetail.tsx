@@ -10,6 +10,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
+import { openCardLink } from "../../card-frame/open-link";
 import { Button } from "../../design/primitives/Button";
 import { Disclosure } from "../../design/primitives/Disclosure";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -255,6 +256,9 @@ export function CardDetail({
             autoplay={false}
             title={answer ? STRINGS.card.answerTitle : STRINGS.card.questionTitle}
             className="min-h-32"
+            onLinkOpen={(url) => {
+              void openCardLink(url);
+            }}
             onKey={(k) => {
               if (!k.ctrlKey && !k.metaKey && !k.altKey && !k.shiftKey) arrow(k.key);
             }}

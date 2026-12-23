@@ -30,7 +30,7 @@ export interface MathJaxLike {
 export interface FrameRuntimeDeps {
   doc: Document;
   post: (msg: FrameToHost) => void;
-  /** Private channel to the host used only for real key presses (F4); `post` is forgeable. */
+  /** Private channel to the host for what only the user may do: real keys (F4) and links. */
   postKey: (msg: FrameToHost) => void;
   /** Test seam; defaults to `event.isTrusted` (true only for real user input). */
   isTrusted?: (event: Event) => boolean;
@@ -86,6 +86,15 @@ function typesText(e: KeyboardEvent, mac: boolean): boolean {
   if ((e.ctrlKey || (e.altKey && !mac)) && !e.getModifierState("AltGraph")) return false;
   return Array.from(e.key).length === 1 || e.key === "Dead" || e.key === "Process";
 }
+
+/** The browser's own `key` getter, read before any card script can replace it. */
+// eslint-disable-next-line @typescript-eslint/unbound-method -- called with the event as `this`
+const realKey = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, "key")?.get;
+const { apply } = Reflect; // not `realKey.call`: a card script can replace that too
+const keyOf = (event: KeyboardEvent): unknown => (realKey ? apply(realKey, event, []) : undefined);
+
+const linkAt = (at: EventTarget | null): HTMLAnchorElement | null =>
+  at instanceof Element ? at.closest<HTMLAnchorElement>("a[href]") : null;
 
 /** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
 const SETTLE_MS = 1500;
@@ -167,6 +176,13 @@ export function createFrameRuntime({
   let heldKey = false;
   /** The box was to have the focus but the browser refused: the next typing key takes it there. */
   let refused = false;
+  /**
+   * STUDY-WIRE B: a click the browser makes from a key (↩ on a focused link) is as trusted as a
+   * mouse click, and a card script can move the focus. So after a key only `chosen`, the link the
+   * user tabbed to or clicked, may open.
+   */
+  let byKey = false;
+  let chosen: Element | null = null;
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -431,20 +447,22 @@ export function createFrameRuntime({
       if (item) queue.play([item]);
       return;
     }
-    const link = target?.closest<HTMLAnchorElement>("a[href]");
-    if (!link) return;
+    const link = linkAt(target);
+    // This listener is on the document, after the card's own handlers: one that cancelled the
+    // click keeps it (CARD-MEDIA-BASE).
+    if (!link || event.defaultPrevented) return;
+    event.preventDefault();
+    const byUser = isTrusted(event) && (!byKey || link === chosen);
+    if (byUser) chosen = link;
     const href = link.getAttribute("href") ?? "";
     if (href.startsWith("#")) {
-      // `<base>` makes `#x` a URL in the media folder, so the browser would leave the card. This
-      // listener is on the document, after the card's own handlers: one that cancelled the click
-      // keeps it (CARD-MEDIA-BASE).
-      if (event.defaultPrevented) return;
-      event.preventDefault();
+      // `<base>` makes `#x` a URL in the media folder, so the browser would leave the card.
       scrollToFragment(href.slice(1));
       return;
     }
-    event.preventDefault();
-    if (isSafeExternalUrl(link.href)) post({ v: 1, type: "link:open", url: link.href });
+    // Never on the window channel, which a card script can post on.
+    if (byUser && isSafeExternalUrl(link.href))
+      postKey({ v: 1, type: "link:open", url: link.href });
   }
 
   function onKey(event: KeyboardEvent): void {
@@ -465,6 +483,13 @@ export function createFrameRuntime({
         heldKey = false;
         box.focus({ preventScroll: true });
         return;
+      }
+      const link = event.key === "Enter" ? linkAt(t) : null;
+      if (link) {
+        // ↩ on the user's own link opens it (once), and is not also a reveal or a grade. On a link
+        // a script focused it is an ordinary ↩.
+        if (link !== chosen || event.repeat) event.preventDefault();
+        if (link === chosen) return;
       }
       postKey({
         v: 1,
@@ -500,6 +525,22 @@ export function createFrameRuntime({
       post({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: false });
   }
 
+  // On the window, capturing, and added before any card script runs: no handler of a card's can
+  // stop these from seeing an event first.
+  const win = doc.defaultView;
+  const onPointer = (event: Event) => {
+    if (isTrusted(event)) byKey = false;
+  };
+  const onAnyKey = (event: Event) => {
+    if (isTrusted(event)) byKey = true;
+  };
+  const onKeyUp = (event: KeyboardEvent) => {
+    // The keyup, because a Tab pressed in the app is let go in here.
+    if (isTrusted(event) && keyOf(event) === "Tab") chosen = linkAt(doc.activeElement);
+  };
+  win?.addEventListener("pointerdown", onPointer, true);
+  win?.addEventListener("keydown", onAnyKey, true);
+  win?.addEventListener("keyup", onKeyUp, true);
   doc.addEventListener("click", onClick);
   doc.addEventListener("pointerdown", () => {
     refused = false;

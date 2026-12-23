@@ -96,6 +96,7 @@ export type FrameToHost =
       voices: string[];
       speed: number | null;
     }
+  /** The user opened a link. Sent and accepted only on the private port, like `key` (STUDY-WIRE B). */
   | { v: 1; type: "link:open"; url: string }
   /**
    * A real (trusted) key pressed while the frame has focus and no text field is focused (P11.04),
@@ -195,7 +196,7 @@ export function sanitizeCardColors(x: unknown): CardColors | undefined {
   return { fg, bg, muted, hairline, accent };
 }
 
-/** Only these schemes may be handed to the app's "open link" confirmation. */
+/** Only these schemes may be handed to the app, which opens http(s) alone (`open-link.ts`). */
 export const LINK_SCHEMES: readonly string[] = ["http:", "https:", "mailto:"];
 
 export function isSafeExternalUrl(url: string): boolean {
