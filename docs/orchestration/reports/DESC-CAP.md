@@ -41,6 +41,8 @@ No existing test changed. Added to: `markdown.test.tsx`, `engine.test.ts`, `edit
 WebKit, a Playwright test of the deck page, whole-app Vitest, the quick gate. No Rust touched.
 
 ## Follow-ups (outside this step)
+- The gallery pictures `deck-description-editor-*` and `deck-description-editor-worst-*` in `app/e2e/__screenshots__` still show the old hint line, so the visual run will differ until they are taken again. I did not update them.
+- When the hint wraps, as in the 32 rem gallery frame, the count sits on its own row at the end side.
 - `design/primitives/TagInput.tsx:139`, `editor/engine/paste.ts:276` and `add/api.ts:196` have quadratic patterns over typed or pasted text, not over an import.
 - `engine/parse.ts` `hasBlockDescendant` walks the subtree again at each nesting level; a deeply nested field costs depth times size. By reading only.
 
