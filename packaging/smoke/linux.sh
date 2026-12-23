@@ -37,7 +37,7 @@ check_tree() {
   if grep -qi '^Name=.*anki' "$desktop"; then fail "$label: 'Anki' in Name="; else pass "Name= has no 'Anki'"; fi
   local icon
   icon="$(sed -n 's/^Icon=//p' "$desktop" | head -1)"
-  if [ -n "$icon" ] && find "$tree" \( -path "*/icons/hicolor/*/apps/$icon.png" -o -name "$icon.png" \) | grep -q .; then
+  if [ -n "$icon" ] && [ -n "$(find "$tree" \( -path "*/icons/hicolor/*/apps/$icon.png" -o -name "$icon.png" \) -print -quit)" ]; then
     pass "icon '$icon' is shipped"
   else
     fail "$label: icon '$icon' not found"
