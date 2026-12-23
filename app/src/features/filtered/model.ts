@@ -76,8 +76,8 @@ export const KEYWORDS = [
 
 /** Suggestions for the last token of a search: tags after `tag:`, else search keywords. */
 export function suggest(text: string, tags: readonly string[], limit = 6): string[] {
-  const m = /(\S*)$/.exec(text);
-  const token = m?.[1] ?? "";
+  // Split, not `/\S*$/`: that is quadratic in a long word before a space (an imported deck's search).
+  const token = text.split(/\s/).at(-1) ?? "";
   if (token === "" || token.startsWith('"')) return [];
   const lower = token.toLowerCase();
   const head = text.slice(0, text.length - token.length);
