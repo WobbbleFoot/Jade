@@ -50,6 +50,22 @@ describe("DeckDescription", () => {
     const sent = decksUpdate.mock.calls[0]?.[0];
     expect(sent && descriptionOf(sent)).toMatchObject({ markdown: true });
     expect(sent && descriptionOf(sent)?.text).toContain("hello");
+    // The deck as the editor read it, so core can tell what changed (DECK-SAVE-KEEPS).
+    expect(decksUpdate.mock.calls[0]?.[1]).toEqual(deck);
+  });
+
+  it("saving the description keeps a rename made meanwhile (DECK-SAVE-KEEPS)", async () => {
+    const deck = await firstDeck();
+    renderThemed(<DeckDescription deckId={deck.id} />);
+    const box = await screen.findByRole("textbox", { name: "Deck description" });
+    await userEvent.type(box, "hello");
+    // Not decksRename: the mock renames the very object this editor holds.
+    await commands.decksUpdate({ ...deck, name: "Renamed" }, deck);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByRole("status")).toBeInTheDocument();
+    const now = await commands.decksGet(deck.id);
+    expect(now).toMatchObject({ status: "ok", data: { name: "Renamed" } });
+    expect(now.status === "ok" && now.data && descriptionOf(now.data)?.text).toContain("hello");
   });
 
   // AW-REF-b review: the deck page's sheet asks before closing over an unsaved draft.

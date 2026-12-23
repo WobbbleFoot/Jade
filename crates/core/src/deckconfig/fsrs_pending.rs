@@ -10,11 +10,12 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
+use crate::config::BoolKey;
 use crate::error::Result;
-use crate::ids::DeckConfigId;
+use crate::ids::{DeckConfigId, DeckId};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
-use crate::scheduler::fsrs::FsrsScope;
+use crate::scheduler::fsrs::{DeckFsrsInputs, FsrsScope};
 
 /// Config key holding the marker (collection-local bookkeeping).
 const PENDING_KEY: &str = "fsrsRecomputePending";
@@ -25,11 +26,14 @@ struct Pending {
     all: bool,
     /// Presets whose cards need a recompute.
     presets: Vec<i64>,
+    /// Decks (without their subdecks) whose cards need a recompute.
+    #[serde(default)]
+    decks: Vec<DeckId>,
 }
 
 impl Pending {
     fn is_empty(&self) -> bool {
-        !self.all && self.presets.is_empty()
+        !self.all && self.presets.is_empty() && self.decks.is_empty()
     }
 }
 
@@ -59,6 +63,29 @@ impl Collection {
         let mut pending = self.read_pending()?;
         if !pending.presets.contains(&id.0) {
             pending.presets.push(id.0);
+        }
+        self.write_pending(&pending)
+    }
+
+    /// Marks the decks whose memory states depend on something that is no longer as in `before`
+    /// (parameters or effective retention, Anki rslib/src/deckconfig/update.rs:254-262). Call
+    /// inside the op that changed them. With FSRS off there is nothing to do: turning it on
+    /// marks everything.
+    pub(crate) fn mark_fsrs_recompute_if_changed(
+        &mut self,
+        before: &[DeckFsrsInputs],
+    ) -> Result<()> {
+        if !self.get_bool(BoolKey::Fsrs)? {
+            return Ok(());
+        }
+        let mut pending = self.read_pending()?;
+        for (deck, change) in self.fsrs_inputs_changed_since(before)? {
+            if change.memory && !pending.decks.contains(&deck) {
+                pending.decks.push(deck);
+            }
+        }
+        if pending.decks.is_empty() {
+            return Ok(());
         }
         self.write_pending(&pending)
     }
@@ -95,6 +122,11 @@ impl Collection {
                             .recompute_memory_states(FsrsScope::Preset(id), job)?
                             .output;
                     }
+                }
+                if !pending.decks.is_empty() {
+                    written += col
+                        .recompute_memory_states(FsrsScope::of_decks(&pending.decks), job)?
+                        .output;
                 }
             }
             col.write_pending(&Pending::default())?;

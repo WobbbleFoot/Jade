@@ -518,8 +518,8 @@ describe("Custom scheduling section, review round 1", { timeout: 20_000 }, () =>
     await commands.decksConfigAdd("Second");
     const update = vi.fn(commands.decksConfigUpdate);
     let failDeck = true;
-    const decksUpdate: OptionsApi["decksUpdate"] = (d) =>
-      failDeck ? fail() : commands.decksUpdate(d);
+    const decksUpdate: OptionsApi["decksUpdate"] = (d, base) =>
+      failDeck ? fail() : commands.decksUpdate(d, base);
     await open(withApi({ decksConfigUpdate: update, decksUpdate }));
     await userEvent.click(await screen.findByRole("switch", { name: /Show answer timer/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Preset" }));
@@ -837,6 +837,9 @@ describe("Custom scheduling section, review round 2", { timeout: 20_000 }, () =>
       expect(result.current.loaded).not.toBeNull();
     });
     const firstId = result.current.preset?.id ?? 0;
+    const read = await commands.schedulerFsrsInputs();
+    const inputs = read.status === "ok" ? read.data : [];
+    expect(inputs.length).toBeGreaterThan(0);
     act(() => {
       result.current.setRescheduleOnSave(true);
       result.current.editInner({ desiredRetention: 0.77 });
@@ -852,7 +855,8 @@ describe("Custom scheduling section, review round 2", { timeout: 20_000 }, () =>
     });
     expect(update.mock.calls.map(([c]) => c.id)).toEqual([firstId, secondId]);
     expect(reschedule).toHaveBeenCalledTimes(1);
-    expect(reschedule.mock.calls[0]).toEqual([firstId, expect.any(Number)]);
+    // Core gets what FSRS read before the first write and finds the changed decks itself.
+    expect(reschedule.mock.calls[0]).toEqual([inputs, expect.any(Number)]);
     // Said as it was: some were saved.
     expect(result.current.saveNote).toBe("partial");
     // The next Save does not write or reschedule the first preset again.

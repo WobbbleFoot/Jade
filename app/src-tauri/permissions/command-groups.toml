@@ -95,7 +95,7 @@ permissions = ["allow-scheduler-custom-study", "allow-scheduler-custom-study-def
 [[set]]
 identifier = "cmds-fsrs"
 description = "FSRS parameter tools."
-permissions = ["allow-scheduler-fsrs-compute-params", "allow-scheduler-fsrs-evaluate", "allow-scheduler-fsrs-recompute", "allow-scheduler-fsrs-reschedule", "allow-scheduler-fsrs-simulate"]
+permissions = ["allow-scheduler-fsrs-compute-params", "allow-scheduler-fsrs-evaluate", "allow-scheduler-fsrs-inputs", "allow-scheduler-fsrs-recompute", "allow-scheduler-fsrs-reschedule", "allow-scheduler-fsrs-simulate"]
 
 [[set]]
 identifier = "cmds-stats"

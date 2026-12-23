@@ -86,7 +86,7 @@ export function DeckDescription({
     return run(
       "saving",
       async () => {
-        const r = await api.decksUpdate(withDescription(deck, value));
+        const r = await api.decksUpdate(withDescription(deck, value), deck);
         return r.status === "error" ? r.error : null;
       },
       async () => {

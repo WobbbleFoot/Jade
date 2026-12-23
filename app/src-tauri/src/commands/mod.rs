@@ -133,6 +133,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         scheduler::scheduler_custom_study,
         scheduler::scheduler_fsrs_compute_params,
         scheduler::scheduler_fsrs_evaluate,
+        scheduler::scheduler_fsrs_inputs,
         scheduler::scheduler_fsrs_recompute,
         scheduler::scheduler_fsrs_reschedule,
         scheduler::scheduler_fsrs_simulate,
