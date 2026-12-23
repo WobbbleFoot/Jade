@@ -185,6 +185,13 @@ impl Collection {
         self.storage.checkpoint_truncate()
     }
 
+    /// Closes and leaves the collection's files exactly as they are, for a damaged collection that
+    /// is copied ([`crate::backup::keep_closed_copy`]) and replaced: a checkpoint would write
+    /// into the damaged file. [`Self::close`] is the way to close any other.
+    pub fn close_without_checkpoint(self) -> Result<()> {
+        self.storage.close_without_checkpoint()
+    }
+
     /// Flushes and closes, running a `FULL` WAL checkpoint (ADR-0008). The file stays at schema 18.
     ///
     /// No in-place downgrade, unlike Anki's `close(desired_version)` (anki-ref
