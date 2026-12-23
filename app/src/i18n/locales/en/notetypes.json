@@ -57,6 +57,7 @@
   "notetypes.common.retry": "Try Again",
   "notetypes.common.saveFailed": "Couldn’t save the note type",
   "notetypes.detail.cards": "Cards",
+  "notetypes.detail.changed": "This note type changed after you opened it, so your changes can’t be saved. Discard them to see the current version.",
   "notetypes.detail.discard": "Discard Changes",
   "notetypes.detail.fields": "Fields",
   "notetypes.detail.loading": "Loading note type…",

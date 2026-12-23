@@ -70,7 +70,7 @@ permissions = ["allow-browser-card-ids-of-notes", "allow-browser-columns", "allo
 [[set]]
 identifier = "cmds-browse-actions"
 description = "Bulk edits and card actions from Browse."
-permissions = ["allow-browser-add-tags", "allow-browser-clear-tags", "allow-browser-find-and-replace", "allow-browser-find-replace-tag", "allow-browser-remove-tags", "allow-browser-set-deck", "allow-browser-toggle-mark", "allow-notetypes-change", "allow-scheduler-bury-notes", "allow-scheduler-bury-or-suspend", "allow-scheduler-forget", "allow-scheduler-reposition", "allow-scheduler-set-due-date", "allow-scheduler-set-flag", "allow-scheduler-unsuspend"]
+permissions = ["allow-browser-add-tags", "allow-browser-clear-tags", "allow-browser-find-and-replace", "allow-browser-find-replace-tag", "allow-browser-remove-tags", "allow-browser-set-deck", "allow-browser-toggle-mark", "allow-notetypes-change", "allow-notetypes-change-defaults", "allow-scheduler-bury-notes", "allow-scheduler-bury-or-suspend", "allow-scheduler-forget", "allow-scheduler-reposition", "allow-scheduler-set-due-date", "allow-scheduler-set-flag", "allow-scheduler-unsuspend"]
 
 [[set]]
 identifier = "cmds-deck-admin"

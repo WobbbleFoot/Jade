@@ -7,7 +7,8 @@
  */
 import { errorSentence } from "../../i18n/errors";
 import type { AppError, SectionSigil, Value } from "../../ipc/bindings";
-import { isolate, lintMessage, SAVE_ERROR } from "./strings";
+import { isOutOfDate } from "./outOfDate";
+import { isolate, lintMessage, SAVE_ERROR, STRINGS } from "./strings";
 
 type Obj = Readonly<Record<string, Value>>;
 
@@ -106,6 +107,7 @@ function cardTypeSentence(details: Obj, cardNames?: readonly string[]): string |
  * type that was sent (by position); without them card types are numbered from 1.
  */
 export function saveErrorMessage(error: AppError, cardNames?: readonly string[]): string {
+  if (isOutOfDate(error)) return STRINGS.detail.changed;
   if (error.kind !== "TemplateError") return errorSentence(error.kind);
   const details = error.details ?? null;
   return (isObj(details) ? cardTypeSentence(details, cardNames) : null) ?? SAVE_ERROR.generic();

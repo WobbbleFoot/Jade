@@ -25,7 +25,7 @@ use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
 use super::check::{OrdChanges, checked_ords, ord_changes, saved_sort_idx};
-use super::{ChangeNotetypeRequest, Notetype};
+use super::{ChangeNotetypeRequest, Notetype, NotetypeChangeDefaults};
 
 /// Who saves a note type through [`Collection::update_notetype_schema`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +34,25 @@ pub(crate) enum SchemaSave {
     UserOp,
     /// An `.apkg` import merging note types: no checks; cards only when a front changed.
     Import,
+}
+
+/// Anki's `default_field_map` / `default_template_map` (rslib/src/notetype/notetypechange.rs:
+/// 122-210): for each new name the old item of the same name (exact, case-sensitive); the new
+/// items left over take the unused old ones in order.
+fn default_map(old: &[&str], new: &[&str]) -> Vec<Option<u32>> {
+    let mut map: Vec<Option<usize>> = new
+        .iter()
+        .map(|name| old.iter().position(|o| o == name))
+        .collect();
+    let unused: Vec<usize> = (0..old.len())
+        .filter(|&i| !map.contains(&Some(i)))
+        .collect();
+    for (gap, i) in map.iter_mut().filter(|o| o.is_none()).zip(unused) {
+        *gap = Some(i);
+    }
+    map.into_iter()
+        .map(|o| o.and_then(|i| u32::try_from(i).ok()))
+        .collect()
 }
 
 /// Old field values rearranged into the new layout (`None` → empty).
@@ -204,6 +223,25 @@ impl Collection {
             .ok_or_else(|| AppError::not_found(format!("note {id} not found")))
     }
 
+    pub(super) fn change_defaults_inner(
+        &self,
+        old: NotetypeId,
+        new: NotetypeId,
+    ) -> Result<NotetypeChangeDefaults> {
+        let (old, new) = (self.require_nt(old)?, self.require_nt(new)?);
+        let old_fields: Vec<&str> = old.fields.iter().map(|f| f.name.as_str()).collect();
+        let new_fields: Vec<&str> = new.fields.iter().map(|f| f.name.as_str()).collect();
+        let old_templates: Vec<&str> = old.templates.iter().map(|t| t.name.as_str()).collect();
+        let new_templates: Vec<&str> = new.templates.iter().map(|t| t.name.as_str()).collect();
+        Ok(NotetypeChangeDefaults {
+            current_schema: self.schema_modified()?,
+            new_fields: default_map(&old_fields, &new_fields),
+            // Cloze ords are cloze numbers: nothing to map (notetypechange.rs:126-130).
+            new_templates: (!old.is_cloze() && !new.is_cloze())
+                .then(|| default_map(&old_templates, &new_templates)),
+        })
+    }
+
     /// Template ords of `notetype` that no longer exist after saving (normal note types only).
     fn removed_template_ords(notetype: &Notetype, original: &Notetype) -> Result<Vec<u16>> {
         if original.is_cloze() {
@@ -312,6 +350,10 @@ impl Collection {
                 for mut card in self.get_cards_of_note(nid)? {
                     let old = usize::from(card.template_idx);
                     match template_map.iter().position(|o| *o == Some(old)) {
+                        // No card type had this ord (an import can leave such a card): kept, and a
+                        // card type added at its ord takes it over, as in Anki, which removes only
+                        // ords `0..previous_len` (schemachange.rs:37).
+                        None if old >= original.templates.len() => {}
                         None => removed.push(card.id),
                         Some(new_idx) => {
                             let new_ord = u16::try_from(new_idx)
@@ -389,9 +431,9 @@ impl Collection {
     /// Changes the note type of `request.note_ids`. `mode` picks the user op's rules or an
     /// import's (MERGE-NOTETYPES-b), which folds note types with Anki's
     /// `change_notetype_of_notes_inner` (rslib/src/notetype/notetypechange.rs:212-279):
-    /// - template map: the user op refuses one with a cloze side; the import takes Anki's
-    ///   `TemplateMap` (:46-70): a card whose ord the map names moves, one with an old ord the
-    ///   map leaves out is deleted, any other (a cloze number, an orphan) stays as it is;
+    /// - template map: Anki's `TemplateMap` (:46-70): a card whose ord the map names moves, one
+    ///   with an old ord the map leaves out is deleted, any other (a cloze number, an orphan) stays
+    ///   as it is; the user op refuses a map with a cloze side;
     /// - new cards: in both, to the new note type's "last deck added to", else Default
     ///   (`get_last_deck_added_to_for_notetype`, :265);
     /// - the schema is marked modified in both, as Anki (:222).
@@ -404,6 +446,9 @@ impl Collection {
         mode: SchemaSave,
         job: &JobContext,
     ) -> Result<()> {
+        if request.current_schema != self.schema_modified()? {
+            return Err(super::notetype_changed());
+        }
         let old = self.require_nt(request.old_notetype_id)?;
         let new = self.require_nt(request.new_notetype_id)?;
         if request.new_fields.len() != new.fields.len() {
@@ -482,13 +527,9 @@ impl Collection {
                 let target = match &template_map {
                     Some(map) => match map.iter().position(|o| *o == Some(card.template_idx)) {
                         Some(i) => u16::try_from(i).ok(),
-                        // Anki keeps an ord its map doesn't cover (`TemplateMap.removed` is
-                        // `0..old_template_count` minus the mapped ones).
-                        None if mode == SchemaSave::Import
-                            && usize::from(card.template_idx) >= old.templates.len() =>
-                        {
-                            Some(card.template_idx)
-                        }
+                        // Anki keeps an ord its map doesn't cover, untouched (`TemplateMap.removed`
+                        // is `0..old_template_count` minus the mapped ones).
+                        None if usize::from(card.template_idx) >= old.templates.len() => continue,
                         None => None,
                     },
                     None => Some(card.template_idx).filter(|&o| usize::from(o) < new_len),
