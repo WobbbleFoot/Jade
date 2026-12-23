@@ -4,7 +4,7 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import {
@@ -17,6 +17,7 @@ import {
 import { type MockStore, NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createQueryClient, IpcQueryProvider, useOpApplied } from "../../ipc/queries";
+import { type OptionsApi, UNKNOWN_TODAY, useDeckOptions } from "./api";
 import { DeckOptions } from "./DeckOptions";
 
 const JAPANESE = 1001;
@@ -116,6 +117,87 @@ describe("nothing unsaved", { timeout: 30_000 }, () => {
     expect(steps()).toHaveValue("1m 10m 1d");
   });
 
+  /** Sets a number field and leaves it. */
+  const setNumber = async (field: HTMLElement, text: string) => {
+    await userEvent.clear(field);
+    await userEvent.type(field, text);
+    await userEvent.tab();
+  };
+
+  it("a preset setting put back is no edit: a newer value shows and stays", async () => {
+    await open();
+    await setNumber(newCards(), "30");
+    await setNumber(newCards(), "20");
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    elsewhere({ newPerDay: 50 });
+    await tell({ deckConfig: true });
+    await waitFor(() => {
+      expect(newCards()).toHaveValue("50");
+    });
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    await userEvent.click(timer());
+    await save();
+    expect(preset()).toMatchObject({ newPerDay: 50, showTimer: true });
+  });
+
+  it("a deck limit put back is no edit either", async () => {
+    const limit = (newLimit: number) => {
+      store.decks = store.decks.map((d) =>
+        d.id === JAPANESE && "normal" in d.kind
+          ? { ...d, kind: { normal: { ...d.kind.normal, newLimit } } }
+          : d,
+      );
+    };
+    limit(20);
+    await open();
+    await userEvent.click(screen.getByRole("radio", { name: "This deck" }));
+    await setNumber(newCards(), "30");
+    await setNumber(newCards(), "20");
+    limit(50);
+    await tell({ decks: true });
+    await waitFor(() => {
+      expect(newCards()).toHaveValue("50");
+    });
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+  });
+
+  it("an edit made while the options are read again survives, alone", async () => {
+    await open();
+    await setNumber(newCards(), "30");
+    await setNumber(newCards(), "20");
+    let answer: () => void = () => undefined;
+    const real = commands.decksConfigAll;
+    vi.spyOn(commands, "decksConfigAll").mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return real();
+    });
+    elsewhere({ newPerDay: 50 });
+    await tell({ deckConfig: true });
+    await userEvent.click(timer());
+    act(() => {
+      answer();
+    });
+    await waitFor(() => {
+      expect(newCards()).toHaveValue("50");
+    });
+    expect(timer()).toBeChecked();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    await save();
+    expect(preset()).toMatchObject({ newPerDay: 50, showTimer: true });
+  });
+
+  it("a sync that ended is read too", async () => {
+    await open();
+    elsewhere({ newPerDay: 50 });
+    await act(() => emit("sync_state", { status: "syncing" }));
+    await act(() => emit("sync_state", { status: "idle" }));
+    await waitFor(() => {
+      expect(newCards()).toHaveValue("50");
+    });
+  });
+
   it("this window's own changes and answered cards read nothing again", async () => {
     await open();
     const read = vi.spyOn(commands, "decksConfigAll");
@@ -145,7 +227,7 @@ describe("something unsaved", { timeout: 30_000 }, () => {
     });
   });
 
-  // A sync tells no window (no op_changes), so the screen doesn't know.
+  // The sync state is not sent here, so the screen doesn't know.
   it("Save leaves the FSRS values a sync brought", async () => {
     await open();
     const fsrs = {
@@ -156,6 +238,48 @@ describe("something unsaved", { timeout: 30_000 }, () => {
     await userEvent.click(timer());
     await save();
     expect(preset()).toMatchObject({ ...fsrs, showTimer: true });
+  });
+
+  // An edit made while a save runs leaves a draft; what that save wrote must not stay in it.
+  it("after a Save with a later edit, only that edit is still a draft", async () => {
+    let write: () => void = () => undefined;
+    const update: OptionsApi["decksConfigUpdate"] = async (...args) => {
+      await new Promise<void>((resolve) => {
+        write = resolve;
+      });
+      return commands.decksConfigUpdate(...args);
+    };
+    const api = { ...commands, decksConfigUpdate: update };
+    const { result } = renderHook(() => useDeckOptions(api, JAPANESE, UNKNOWN_TODAY));
+    await waitFor(() => {
+      expect(result.current.loaded).not.toBeNull();
+    });
+    const inner = () => result.current.preset?.inner;
+    act(() => {
+      result.current.editInner({ newPerDay: 30, leechThreshold: 5 });
+    });
+    let saving: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      saving = result.current.save();
+    });
+    await waitFor(() => {
+      expect(result.current.busy).toBe("saving");
+    });
+    // The second one goes back to the value from before the Save, which is an edit now.
+    act(() => {
+      result.current.editInner({ showTimer: true, leechThreshold: 8 });
+    });
+    await act(async () => {
+      write();
+      await saving;
+    });
+    expect(inner()).toMatchObject({ newPerDay: 30, leechThreshold: 8, showTimer: true });
+    expect(result.current.dirty).toBe(true);
+    elsewhere({ newPerDay: 50 });
+    await act(async () => {
+      await result.current.retryRefresh();
+    });
+    expect(inner()).toMatchObject({ newPerDay: 50, leechThreshold: 8, showTimer: true });
   });
 
   /** Both decks are studied and renamed in the main window, which this screen isn't told. */
