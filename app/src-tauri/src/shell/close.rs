@@ -72,10 +72,11 @@ pub fn background_close_sync() -> bool {
 
 /// The windows besides main whose page can hold unsaved work, in the order Quit asks them. Each
 /// may call `windows_cancel_quit` (capability_lock.rs).
-pub const ASKED: [WindowKind; 3] = [
+pub const ASKED: [WindowKind; 4] = [
     WindowKind::DeckOptions,
     WindowKind::Add,
     WindowKind::NoteTypes,
+    WindowKind::Browse,
 ];
 
 /// The close requests one window's page is holding, and the pings sent to it. Pure: time is

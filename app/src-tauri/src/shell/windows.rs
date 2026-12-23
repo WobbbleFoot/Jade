@@ -726,31 +726,37 @@ mod tests {
         assert_eq!(target(handle, "deck-options"), None);
     }
 
-    /// OPTIONS-WINDOW b: Quit asks Deck Options, Add and Note Types, one at a time, then main. A
-    /// mock window never goes away by itself, so each step starts with the windows still open.
+    /// OPTIONS-WINDOW b: Quit asks Deck Options, Add, Note Types and Browse, one at a time, then
+    /// main. A mock window never goes away by itself, so each step starts with the windows still
+    /// open.
     #[test]
     fn quit_asks_the_windows_with_unsaved_work_one_at_a_time_then_main() {
         use super::super::close::{self, Quit};
-        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes};
-        let steps: [(&[WindowKind], Option<WindowKind>, Quit); 4] = [
+        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes, Settings};
+        let steps: [(&[WindowKind], Option<WindowKind>, Quit); 5] = [
             (
-                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                &[Main, Settings, Browse, NoteTypes, Add, DeckOptions],
                 None,
                 Quit::Asks(DeckOptions),
             ),
             (
-                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                &[Main, Settings, Browse, NoteTypes, Add, DeckOptions],
                 Some(DeckOptions),
                 Quit::Asks(Add),
             ),
             (
-                &[Main, Browse, NoteTypes, Add],
+                &[Main, Settings, Browse, NoteTypes, Add],
                 Some(Add),
                 Quit::Asks(NoteTypes),
             ),
             (
-                &[Main, Browse, NoteTypes],
+                &[Main, Settings, Browse, NoteTypes],
                 Some(NoteTypes),
+                Quit::Asks(Browse),
+            ),
+            (
+                &[Main, Settings, Browse],
+                Some(Browse),
                 Quit::ClosesMain,
             ),
         ];
@@ -798,7 +804,7 @@ mod tests {
         mock_window(&app, WindowKind::Add);
         let handle = app.handle();
         close::request_quit(handle).unwrap();
-        close::cancel_quit(handle, "browse");
+        close::cancel_quit(handle, "settings");
         assert!(close::quit_pending(handle));
         close::cancel_quit(handle, "add");
         assert!(!close::quit_pending(handle));

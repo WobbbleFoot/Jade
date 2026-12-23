@@ -20,11 +20,13 @@ export interface Autosave<T> {
   schedule: (value: T) => void;
   /** Writes the waiting value now; resolves once core has answered. */
   saveNow: () => Promise<SaveNowResult>;
+  /** `finishTyping`, then `saveNow`: before an op, and when the note goes. */
+  saveAll: () => Promise<SaveNowResult>;
   /** Forgets the waiting value (the user left a note whose save failed twice). */
   discard: () => void;
 }
 
-/** The open editors' `saveNow`s in this window (the Browser inspector registers its own). */
+/** The open editors' `saveAll`s in this window (the Browser inspector registers its own). */
 const open = new Set<() => Promise<SaveNowResult>>();
 
 /**
@@ -32,7 +34,7 @@ const open = new Set<() => Promise<SaveNowResult>>();
  * any op that may change a note being edited, e.g. a menu Undo (UNDO-MENU-GLOBAL).
  */
 export async function saveOpenEditors(): Promise<SaveNowResult> {
-  const results = await Promise.all([...open].map((saveNow) => saveNow()));
+  const results = await Promise.all([...open].map((saveAll) => saveAll()));
   if (results.includes("failed")) return "failed";
   return results.includes("saved") ? "saved" : "none";
 }
@@ -41,15 +43,19 @@ export async function saveOpenEditors(): Promise<SaveNowResult> {
  * One editor's autosave. `save` writes a value (and says whether anything was written). The
  * editor is registered for `saveOpenEditors`; hiding the window, unloading the page or
  * unmounting saves what is waiting, unless another collection has opened since (a profile switch,
- * a restore): the edit belongs to the closed one and is dropped.
+ * a restore): the edit belongs to the closed one and is dropped. `finishTyping` passes on (to
+ * `schedule`) what the editor holds back until it is whole, like a tag still being typed; the
+ * delay's own save leaves it alone.
  */
 export function useAutosave<T>(
   save: (value: T) => Promise<SaveNowResult>,
+  finishTyping: () => void = () => undefined,
   delay = AUTOSAVE_DELAY_MS,
 ): Autosave<T> {
-  const [saveRef] = useState(() => ({ current: save }));
+  const [saveRef] = useState(() => ({ current: save, finishTyping }));
   useEffect(() => {
     saveRef.current = save;
+    saveRef.finishTyping = finishTyping;
   });
   const [autosave] = useState(() => {
     const collection = collectionEpoch();
@@ -101,6 +107,10 @@ export function useAutosave<T>(
         }, delay);
       },
       saveNow,
+      saveAll: () => {
+        saveRef.finishTyping();
+        return saveNow();
+      },
       discard: () => {
         stopTimer();
         pending = null;
@@ -109,25 +119,25 @@ export function useAutosave<T>(
   });
 
   useEffect(() => {
-    const { saveNow } = autosave;
+    const { saveAll } = autosave;
     const onHide = () => {
-      if (document.visibilityState === "hidden") void saveNow();
+      if (document.visibilityState === "hidden") void saveAll();
     };
     const onLeave = () => {
-      void saveNow();
+      void saveAll();
     };
-    open.add(saveNow);
+    open.add(saveAll);
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("pagehide", onLeave);
     window.addEventListener("beforeunload", onLeave);
     return () => {
-      open.delete(saveNow);
+      open.delete(saveAll);
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pagehide", onLeave);
       window.removeEventListener("beforeunload", onLeave);
       // The host waits for saveNow before it unmounts an editor with edits; this is the last
       // chance when it could not (the window itself is going away).
-      void saveNow();
+      void saveAll();
     };
   }, [autosave]);
 

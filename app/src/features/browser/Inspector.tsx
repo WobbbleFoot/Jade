@@ -2,16 +2,20 @@
  * Browser inspector (Editor | Preview). The editor tab edits the active row's note, saved as you
  * type (`InspectorEditor`, BROWSE-EDIT); Preview renders the card through core inside the
  * sandboxed card frame (ADR-0006). Leaving a note (another row, several rows, Preview) waits for
- * the editor's `saveNow()`: until it lands the note stays on screen, and when it fails the user
- * stays on the note with its alert. Leaving again gives the edit up, with one toast.
+ * the editor's `saveAll()`: until it lands the note stays on screen, and when it fails the user
+ * stays on the note with its alert. Leaving again gives the edit up, with one toast. Closing the
+ * window or going to another screen waits the same way, and asks when the save fails.
  */
 import { useEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { useAppearance } from "../../design/theme";
+import { Alert } from "../../design/primitives/Dialog";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import type { BrowserMode } from "../../ipc/bindings";
+import { useLeaveGuard } from "../../platform/leave";
+import { EDIT_STRINGS } from "../editor/edit-strings";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import type { BrowserApi } from "./api";
@@ -84,6 +88,18 @@ export function Inspector({
   /** The user tried to leave and the save failed: the next try gives the edit up. */
   const refused = useRef(false);
 
+  // Closing the window, Quit or another screen: the edit is saved first, and only one that can't be
+  // asks. (Another row is held below.)
+  const leave = useLeaveGuard(dirty, {
+    save: async () => {
+      const editor = controlRef.current;
+      const saved = await editor?.saveAll();
+      if (editor?.gaveUp()) return "lost";
+      return saved === "failed" ? "failed" : "saved";
+    },
+    onDiscard: () => controlRef.current?.forget(),
+  });
+
   const wantedKey = keyOf(wanted);
   if (wantedKey !== keyOf(view.wanted)) {
     const before = view.held ?? view.wanted;
@@ -101,7 +117,7 @@ export function Inspector({
     }
     if (!dirty) return;
     let live = true;
-    void (controlRef.current?.saveNow() ?? Promise.resolve("none")).then((r) => {
+    void (controlRef.current?.saveAll() ?? Promise.resolve("none")).then((r) => {
       // A save that landed clears `dirty`, which lets the note go.
       if (!live || r !== "failed") return;
       if (!refused.current) {
@@ -159,7 +175,7 @@ export function Inspector({
             return;
           }
           // The preview shows the card as saved: the edit is saved first.
-          void (controlRef.current?.saveNow() ?? Promise.resolve("none")).then((r) => {
+          void (controlRef.current?.saveAll() ?? Promise.resolve("none")).then((r) => {
             if (r !== "failed") setTab(next);
           });
         }}
@@ -190,6 +206,18 @@ export function Inspector({
           )}
         </TabPanel>
       </Tabs>
+      <Alert
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
+        destructive
+        title={EDIT_STRINGS.discardTitle}
+        message={EDIT_STRINGS.discardBody}
+        confirmLabel={EDIT_STRINGS.discard}
+        cancelLabel={EDIT_STRINGS.keepEditing}
+        onConfirm={leave.discard}
+      />
     </aside>
   );
 }

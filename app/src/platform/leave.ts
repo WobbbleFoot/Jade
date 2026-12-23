@@ -3,6 +3,9 @@
  * `useLeaveGuard`; whatever would throw the page away (another screen, another item, closing the
  * window) goes through `leaving`, or, for the window, through the close request held here.
  *
+ * A page that saves by itself (Browse) passes `save`: it runs first, and only a save that fails, or
+ * takes longer than `SAVE_LIMIT_MS`, asks.
+ *
  * The page shows its own question. One is open at a time: a move asked for meanwhile is dropped,
  * and a close takes the place of the move it was opened for (Quit waits for this window to go).
  *
@@ -86,11 +89,22 @@ interface Asked {
   closes?: boolean;
 }
 
+/** How long leaving waits for the page's own `save` before the user is asked instead. */
+export const SAVE_LIMIT_MS = 5_000;
+
+/**
+ * What the page's own `save` did: "lost" is an edit that can never be saved; the page has dropped
+ * it and said so, and stays for the user to see that.
+ */
+export type LeaveSave = "saved" | "failed" | "lost";
+
 export interface LeaveGuardOptions {
   /** A save is on its way: whoever wants to leave waits for its outcome before being asked. */
   busy?: boolean;
   /** Drops the unsaved work, for a page that stays on screen after "Discard". */
   onDiscard?: () => void;
+  /** Saves what is unsaved before anyone is asked. */
+  save?: () => Promise<LeaveSave>;
 }
 
 export interface LeaveQuestion {
@@ -110,7 +124,7 @@ export interface LeaveQuestion {
 /** Guards this page while `unsaved` (see the file comment). */
 export function useLeaveGuard(
   unsaved: boolean,
-  { busy = false, onDiscard }: LeaveGuardOptions = {},
+  { busy = false, onDiscard, save }: LeaveGuardOptions = {},
 ): LeaveQuestion {
   const [asked, setAsked] = useState<Asked | null>(null);
   // `asked` as it is now: the page may be gone before it renders again.
@@ -125,10 +139,53 @@ export function useLeaveGuard(
   const disarm = useRef<() => void>(() => undefined);
   const armed = unsaved || busy;
 
+  // The page's own save runs for what waits: not asked yet.
+  const [saving, setSaving] = useState(false);
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
+  /** What waited may happen: this page no longer asks (again only if it is still here). */
+  const goOn = useCallback(
+    (now: Asked) => {
+      wait(null);
+      disarm.current();
+      now.go();
+      if (!now.closes) setRound((n) => n + 1);
+    },
+    [wait],
+  );
+  const start = useCallback(
+    (next: Asked) => {
+      wait(next);
+      if (!saveRef.current) return;
+      setSaving(true);
+      // A close that took this one's place has its own save.
+      const waits = () => waiting.current === next;
+      const limit = setTimeout(() => {
+        if (waits()) setSaving(false);
+      }, SAVE_LIMIT_MS);
+      void saveRef
+        .current()
+        .catch((): LeaveSave => "failed")
+        .then((result) => {
+          clearTimeout(limit);
+          if (!waits()) return;
+          setSaving(false);
+          if (result === "saved") goOn(next);
+          else if (result === "lost") {
+            wait(null);
+            cancelQuit();
+          }
+        });
+    },
+    [wait, goOn],
+  );
+
   useEffect(() => {
     if (!armed) return;
     const ask = (go: Go) => {
-      if (!waiting.current) wait({ go });
+      if (!waiting.current) start({ go });
     };
     const close = () => {
       held
@@ -143,7 +200,7 @@ export function useLeaveGuard(
     const held = holdClose(() => {
       // A newer page asks first. Agreeing there closes again, and then this one asks.
       if (guards.length > 0 && guards.at(-1) !== ask) return;
-      if (!waiting.current?.closes) wait({ go: close, closes: true });
+      if (!waiting.current?.closes) start({ go: close, closes: true });
     });
     guards.push(ask);
     const off = () => {
@@ -155,7 +212,7 @@ export function useLeaveGuard(
       off();
       held.release().catch(() => undefined);
     };
-  }, [armed, round, wait]);
+  }, [armed, round, start]);
 
   // Nobody is left to answer a close that waits here; once it was agreed to, or its save worked,
   // nothing waits any more. (StrictMode's extra unmount comes before anything can wait.)
@@ -170,14 +227,14 @@ export function useLeaveGuard(
 
   // The save someone waited for went through: nothing is left to ask about.
   useEffect(() => {
-    if (!asked || armed) return;
+    if (!asked || armed || saving) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs what was asked for, once
     wait(null);
     asked.go();
-  }, [asked, armed, wait]);
+  }, [asked, armed, saving, wait]);
 
   return {
-    open: asked !== null && unsaved && !busy,
+    open: asked !== null && unsaved && !busy && !saving,
     keep: () => {
       // An alert reports that it closed after "Discard" too: nothing waits by then.
       if (!waiting.current) return;
@@ -194,11 +251,7 @@ export function useLeaveGuard(
       if (!now.closes) setRound((n) => n + 1);
     },
     saved: () => {
-      const now = waiting.current;
-      if (!now) return;
-      wait(null);
-      disarm.current();
-      now.go();
+      if (waiting.current) goOn(waiting.current);
     },
   };
 }

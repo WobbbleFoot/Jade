@@ -19,7 +19,8 @@ import { EDIT_STRINGS } from "../editor/edit-strings";
 import type { Editor } from "@tiptap/core";
 import { getFieldHtml, parseFieldHtml } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
-import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
+import { withTypedTags } from "../editor/tags";
+import { type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
@@ -36,9 +37,18 @@ interface Content {
   tags: string[];
 }
 
-/** The open editor's autosave, for the inspector to wait on before it leaves the note. */
+/** The open editor, for the inspector to wait on before it leaves the note. */
 export interface EditorControl {
-  current: Pick<Autosave<Content>, "saveNow" | "discard"> | null;
+  current: {
+    /** Saves everything typed, a tag still being typed too. */
+    saveAll: () => Promise<SaveNowResult>;
+    /** Gives the edit up after a failed save: says so, and reads the note again. */
+    discard: () => void;
+    /** Forgets the edit: the user chose to leave without it. */
+    forget: () => void;
+    /** The edit could never be saved: it was given up, and the user was told. */
+    gaveUp: () => boolean;
+  } | null;
 }
 
 /** One toast for "an edit was given up" (a second one replaces it). */
@@ -236,9 +246,15 @@ function Form({
 }: EditorProps & { initial: Loaded; onReload: Reload }) {
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
+  const [tagText, setTagText] = useState("");
   const [status, setStatus] = useState<Status>("idle");
   /** The latest values, for handlers that run in the same event as a change. */
   const latest = useRef<Content>({ fields, tags });
+  const latestTagText = useRef("");
+  const typeTag = (text: string) => {
+    latestTagText.current = text;
+    setTagText(text);
+  };
   /** What core has: the note as loaded, then each landed save. */
   const saved = useRef(signature(initial.note));
   /** The edit was given up: a reload that starts the form again is on its way. */
@@ -317,7 +333,11 @@ function Form({
     host.current.onSaved();
     return "saved";
   };
-  const autosave = useAutosave(save);
+  /** `finishTag` below. */
+  const finishTagRef = useRef<() => void>(() => undefined);
+  const autosave = useAutosave(save, () => {
+    finishTagRef.current();
+  });
   /** Drops what is waiting, says so once, and starts the form again from core. */
   const giveUp = () => {
     gaveUp.current = true;
@@ -333,18 +353,23 @@ function Form({
 
   useEffect(() => {
     const own = {
-      saveNow: autosave.saveNow,
-      // Leaving after a failed save: the edit is dropped and the form reads the note again.
+      saveAll: autosave.saveAll,
       discard: () => {
         giveUpRef.current();
       },
+      forget: () => {
+        latestTagText.current = "";
+        autosave.discard();
+      },
+      gaveUp: () => gaveUp.current,
     };
     controlRef.current = own;
     return () => {
       if (controlRef.current === own) controlRef.current = null;
     };
   }, [controlRef, autosave]);
-  const dirty = status === "pending" || status === "saving" || status === "failed";
+  const dirty =
+    status === "pending" || status === "saving" || status === "failed" || tagText !== "";
   useEffect(() => {
     host.current.onDirty(dirty);
   }, [dirty]);
@@ -375,6 +400,17 @@ function Form({
     setStatus((s) => (s === "failed" ? s : "pending"));
     autosave.schedule(next);
   };
+  /** The tag still being typed becomes one of the note's (reference: saveNow, `$commitTagEdits`). */
+  const finishTag = () => {
+    const text = latestTagText.current;
+    if (text === "" || lockedRef.current) return;
+    typeTag("");
+    const next = withTypedTags(latest.current.tags, text);
+    if (next.length !== latest.current.tags.length) edit({ tags: next });
+  };
+  useEffect(() => {
+    finishTagRef.current = finishTag;
+  });
 
   /**
    * After an op or another window's change: what is waiting is saved first (never lost), then the
@@ -428,6 +464,8 @@ function Form({
         onTagsChange={(t) => {
           edit({ tags: t });
         }}
+        tagText={tagText}
+        onTagTextChange={typeTag}
         allTags={initial.tags}
         mediaApi={api}
       />
