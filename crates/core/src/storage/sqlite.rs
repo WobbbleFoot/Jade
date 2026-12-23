@@ -59,7 +59,7 @@ pub(super) fn watched_file(sqlite_path: Option<&str>, given: &Path) -> std::path
 }
 
 /// `<path><suffix>`: SQLite's `-wal` and `-journal`.
-fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)
@@ -478,6 +478,17 @@ impl SqliteStorage {
                 "WAL checkpoint could not complete (database busy)",
             ));
         }
+        self.db.close().map_err(|(_, err)| AppError::from(err))
+    }
+
+    /// Closes and leaves the files as they are: the `-wal` is neither written into the main file
+    /// nor deleted.
+    pub(crate) fn close_without_checkpoint(mut self) -> Result<()> {
+        if let Some(mut checkpointer) = self.checkpointer.take() {
+            checkpointer.stop();
+        }
+        self.db
+            .set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         self.db.close().map_err(|(_, err)| AppError::from(err))
     }
 }

@@ -8,17 +8,21 @@ import {
   type BrowserColumnInfo,
   commands,
   type DeckTreeNode,
+  type TagTreeNode,
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { BrowserApi } from "./api";
+import { findDeckId } from "./BulkActions";
 import { Browser } from "./Browser";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
 import {
   combineFor,
   completions,
+  deckNames,
   defaultColumns,
   idsToFetch,
   sidebarNodes,
+  tagNames,
   termId,
   termOf,
   termsFor,
@@ -95,6 +99,43 @@ describe("model", () => {
     expect(termOf(deckSection?.children?.[0]?.children?.[0]?.id ?? "")).toEqual({
       deck: "Lang::ES",
     });
+  });
+
+  /**
+   * IMPORT-LIMITS: 99 levels is the deepest tree the core sends (`MAX_NESTING`). What is stored
+   * deeper is on the last level, named with every level left, so the full names are the real ones.
+   */
+  it("walks the deepest deck and tag trees the core sends", () => {
+    const flags = { collapsed: false, filtered: false };
+    const nameOf = (levels: number) => Array.from({ length: levels }, () => "a").join("::");
+    const deepest = nameOf(100);
+    // The tag has no node of its own for level 99; the deck has one, and is shown next to it.
+    let decks: DeckTreeNode[] = [
+      { deckId: 100, name: "a::a", level: 98, ...flags, children: [] },
+      { deckId: 99, name: "a", level: 98, ...flags, children: [] },
+    ];
+    let tags: TagTreeNode[] = [{ name: "a::a", fullName: deepest, collapsed: false, children: [] }];
+    for (let level = 98; level >= 1; level--) {
+      decks = [{ deckId: level, name: "a", level: level - 1, ...flags, children: decks }];
+      tags = [{ name: "a", fullName: nameOf(level), collapsed: false, children: tags }];
+    }
+    const root = { deckId: 0, name: "", level: 0, ...flags };
+    expect(deckNames({ ...root, children: decks }).slice(-2)).toEqual([deepest, nameOf(99)]);
+    expect(findDeckId({ ...root, children: decks }, deepest)).toBe(100);
+    expect(tagNames(tags).at(-1)).toBe(deepest);
+    const nodes = sidebarNodes({
+      saved: {},
+      decks: { ...root, children: decks },
+      notetypes: [],
+      tags,
+    });
+    const leafId = (section: string) => {
+      let node = nodes.find((n) => n.id === `section:${section}`);
+      while (node?.children?.[0]) node = node.children[0];
+      return node?.id ?? "";
+    };
+    expect(termOf(leafId("decks"))).toEqual({ deck: deepest });
+    expect(termOf(leafId("tags"))).toEqual({ tag: deepest });
   });
 
   it("pages rows: whole pages, skipping cached ids, never the whole result", () => {

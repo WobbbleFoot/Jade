@@ -15,6 +15,7 @@ use super::{Tag, TagTreeNode};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::Usn;
+use crate::limits::{MAX_NESTING, flatten_levels};
 use crate::text::normalize_to_nfc;
 
 /// Separator of hierarchy levels in a tag name.
@@ -126,13 +127,18 @@ impl PrefixRenames {
 impl Collection {
     /// Anki `prepare_tag_for_registering`: the canonical spelling of `name` and whether it is
     /// not registered yet. An existing tag's case wins; otherwise the case of the nearest
-    /// existing ancestor (or any tag below it) is adopted. `None` for a blank name.
+    /// existing ancestor (or any tag below it) is adopted. A new name with too many levels is
+    /// flattened. `None` for a blank name.
     pub(crate) fn canonical_tag_name(&self, name: &str) -> Result<Option<(String, bool)>> {
         let Some(normalized) = normalize_tag_name(name) else {
             return Ok(None);
         };
         if let Some(existing) = self.storage.get_tag(&normalized)? {
             return Ok(Some((existing.name, false)));
+        }
+        if let Some(flat) = flatten_levels(&normalized, TAG_LEVEL_SEPARATOR) {
+            // Within the limit now, so this goes one level down.
+            return self.canonical_tag_name(&flat);
         }
         let components: Vec<&str> = normalized.split(TAG_LEVEL_SEPARATOR).collect();
         for depth in (1..components.len()).rev() {
@@ -301,6 +307,24 @@ impl Collection {
         Ok(removed)
     }
 
+    /// Flattens every tag with too many levels, in the registry and in notes (Check Database).
+    /// Returns the registry rows dropped; registering the flat names is the caller's next step.
+    pub(crate) fn flatten_deep_tags(&mut self) -> Result<u32> {
+        let flat = |tag: &str| flatten_levels(tag, TAG_LEVEL_SEPARATOR);
+        let mut removed = 0u32;
+        for tag in self.storage.all_tags()? {
+            if flat(&tag.name).is_some() && self.storage.remove_tag(&tag.name)? {
+                removed = removed.saturating_add(1);
+            }
+        }
+        let flatten = |tag: String| flat(&tag).unwrap_or(tag);
+        self.rewrite_note_tags(
+            |tag| flat(tag).is_some(),
+            |_, tags| Ok(tags.into_iter().map(flatten).collect()),
+        )?;
+        Ok(removed)
+    }
+
     /// Sets `collapsed` on a registered tag. A tag that only exists as the parent of
     /// registered tags (a sidebar node) is registered with the state. Unknown tags are a
     /// no-op. True if a row changed.
@@ -332,17 +356,19 @@ impl Collection {
 
 /// Builds the sidebar tree, adding parents that are not registered themselves (expanded).
 /// Siblings are ordered by unicase name per level (Anki `tags_to_tree`).
+///
+/// The tree is never deeper than [`MAX_NESTING`] (see `limits`): of a tag stored deeper, the last
+/// node holds all the levels that are left, and `full_name` is the real name.
 pub(crate) fn tags_to_tree(tags: Vec<Tag>) -> Vec<TagTreeNode> {
-    let mut entries: Vec<(Vec<String>, bool)> = Vec::new();
-    let mut seen: HashSet<UniCase<String>> = HashSet::new();
-    for tag in tags {
-        let components: Vec<String> = tag
-            .name
-            .split(TAG_LEVEL_SEPARATOR)
-            .map(str::to_owned)
-            .collect();
+    let mut entries: Vec<(Vec<&str>, bool)> = Vec::new();
+    let mut seen: HashSet<UniCase<&str>> = HashSet::new();
+    for tag in &tags {
+        let components: Vec<&str> = tag.name.splitn(MAX_NESTING, TAG_LEVEL_SEPARATOR).collect();
+        let mut end = 0;
         for depth in 1..=components.len() {
-            let full = components[..depth].join(TAG_LEVEL_SEPARATOR);
+            end += components[depth - 1].len();
+            let full = &tag.name[..end];
+            end += TAG_LEVEL_SEPARATOR.len();
             let is_tag = depth == components.len();
             if seen.insert(UniCase::new(full)) {
                 entries.push((components[..depth].to_vec(), is_tag && tag.collapsed));
@@ -358,8 +384,8 @@ pub(crate) fn tags_to_tree(tags: Vec<Tag>) -> Vec<TagTreeNode> {
     }
     entries.sort_by(|(a, _), (b, _)| {
         a.iter()
-            .map(|c| UniCase::new(c.as_str()))
-            .cmp(b.iter().map(|c| UniCase::new(c.as_str())))
+            .map(|c| UniCase::new(*c))
+            .cmp(b.iter().map(|c| UniCase::new(*c)))
     });
     let mut roots: Vec<TagTreeNode> = Vec::new();
     for (components, collapsed) in entries {
@@ -368,13 +394,13 @@ pub(crate) fn tags_to_tree(tags: Vec<Tag>) -> Vec<TagTreeNode> {
     roots
 }
 
-fn insert_node(level: &mut Vec<TagTreeNode>, components: &[String], depth: usize, collapsed: bool) {
-    let Some(name) = components.get(depth) else {
+fn insert_node(level: &mut Vec<TagTreeNode>, components: &[&str], depth: usize, collapsed: bool) {
+    let Some(&name) = components.get(depth) else {
         return;
     };
     if depth + 1 == components.len() {
         level.push(TagTreeNode {
-            name: name.clone(),
+            name: name.to_owned(),
             full_name: components.join(TAG_LEVEL_SEPARATOR),
             collapsed,
             children: Vec::new(),
@@ -387,7 +413,7 @@ fn insert_node(level: &mut Vec<TagTreeNode>, components: &[String], depth: usize
         .is_some_and(|last| unicase_eq(&last.name, name));
     if needs_parent {
         level.push(TagTreeNode {
-            name: name.clone(),
+            name: name.to_owned(),
             full_name: components[..=depth].join(TAG_LEVEL_SEPARATOR),
             collapsed: false,
             children: Vec::new(),

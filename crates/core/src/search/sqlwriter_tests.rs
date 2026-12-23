@@ -1181,8 +1181,8 @@ Notes Question false: n.id ASC\n\
 Notes Question true: n.id DESC\n\
 Notes Answer false: n.id ASC\n\
 Notes Answer true: n.id DESC\n\
-Notes Deck false: MIN(RANK) ASC, n.id ASC\n\
-Notes Deck true: MIN(RANK) DESC, n.id DESC\n\
+Notes Deck false: COUNT(DISTINCT c.did) ASC, MIN(RANK) ASC, n.id ASC\n\
+Notes Deck true: COUNT(DISTINCT c.did) DESC, MIN(RANK) DESC, n.id DESC\n\
 Notes Due false: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) ASC, n.id ASC\n\
 Notes Due true: MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) DESC, (CASE WHEN MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 0 END) END) IS NULL THEN -n.id ELSE n.id END) DESC\n\
 Notes Interval false: AVG(CASE WHEN c.type IN (2, 3) THEN c.ivl END) ASC, n.id ASC\n\
@@ -1271,7 +1271,7 @@ Cards CardCount: SELECT c.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (tr
 Notes SortField: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.sfld COLLATE NOCASE ASC, MIN(c.ord) ASC, n.id ASC\n\
 Notes Question: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.id ASC\n\
 Notes Answer: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY n.id ASC\n\
-Notes Deck: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN((CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END)) ASC, n.id ASC\n\
+Notes Deck: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY COUNT(DISTINCT c.did) ASC, MIN((CASE c.did WHEN 1710084600005 THEN 0 WHEN 1 THEN 1 WHEN 1710084600004 THEN 2 WHEN 1710084600002 THEN 3 WHEN 1710084600003 THEN 4 ELSE 5 END)) ASC, n.id ASC\n\
 Notes Due: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY MIN(CASE WHEN c.odid = 0 AND c.type != 0 AND c.queue > 0 THEN (CASE WHEN c.due > 1000000000 OR c.type = 0 THEN c.due ELSE (c.due - 0) * 86400 + 1710084600 END) END) ASC, n.id ASC\n\
 Notes Interval: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY AVG(CASE WHEN c.type IN (2, 3) THEN c.ivl END) ASC, n.id ASC\n\
 Notes Ease: SELECT n.id FROM cards c JOIN notes n ON c.nid = n.id WHERE (true) GROUP BY c.nid ORDER BY AVG(CASE WHEN c.type != 0 THEN fsrs_variable(c.data, 'd') END) ASC, n.id ASC\n\

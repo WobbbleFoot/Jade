@@ -64,7 +64,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `decks_get` | id: DeckId | `Option<Deck>` | P01.04 | A deck. |
 | `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks. |
-| `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). |
+| `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). Joining `name` along the tree with `::` gives the full name, also for a deck past the nesting limit, whose `name` has several levels (IMPORT-LIMITS). |
 | `decks_add` | name: String | `OpOutput<DeckId>` | P01.04 | Adds a deck (parents created). |
 | `decks_update` | deck: Deck, base: Deck | `OpOutput<()>` | P01.04 | Saves the deck settings that differ from `base` (the deck as the screen read it), then runs a pending FSRS recompute. |
 | `decks_rename` | id: DeckId, new_name: String | `OpOutput<()>` | P01.04 | Renames a deck (children move). |
@@ -153,7 +153,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notetypes_clone` | id: NotetypeId, new_name: String | `OpOutput<NotetypeId>` | P02.08 | Clones a note type. |
 | `notetypes_remove` | id: NotetypeId | `OpOutput<()>` | P02.08 | Deletes a note type and its notes. |
 | `notetypes_change` | request: ChangeNotetypeRequest | `OpOutput<()>` | P02.08 | Change Note Type with mapping. |
-| `notetypes_check_draft` | original: Notetype, draft: Notetype | `NotetypeDraftCheck` | SCHEMA-CHECK-CORE (CCR-SCHEMA-1); NOTETYPE-LINT-CORE (CCR-LINT-1); LINT-INVERTED-SIGIL (CCR-LINT-SIGIL) | Schema change, per-item name problems and the template lint for an unsaved draft (pure, no collection lock). `NameProblem` = `"empty"\|"characters"\|"reserved"\|"duplicate"`. `templateIssues: CardTypeIssues[]` is index-aligned with `draft.templates` (a cloze draft's card types past the first get none); `CardTypeIssues = { front: TemplateIssue[], back: TemplateIssue[] }`; `TemplateIssue` is tagged by `kind`: `unknownField {name}`, `unclosedSection {name, sigil: "#"\|"^"}` (the opener as written; LINT-INVERTED-SIGIL, CCR-LINT-SIGIL), `unexpectedClose {name, expected: string\|null}`, `unclosedTag`, `noFrontField`, `noCloze`, `duplicateFront {other}` (0-based card type index). Advisory: save still runs Anki's checks (ANALYSIS §11.7). The bindings also export the constant `SPECIAL_FIELDS` (the 8 template keywords that aren't note fields). |
+| `notetypes_check_draft` | original: Notetype, draft: Notetype | `NotetypeDraftCheck` | SCHEMA-CHECK-CORE (CCR-SCHEMA-1); NOTETYPE-LINT-CORE (CCR-LINT-1); LINT-INVERTED-SIGIL (CCR-LINT-SIGIL) | Schema change, per-item name problems and the template lint for an unsaved draft (pure, no collection lock). `NameProblem` = `"empty"\|"characters"\|"reserved"\|"duplicate"`. `templateIssues: CardTypeIssues[]` is index-aligned with `draft.templates` (a cloze draft's card types past the first get none); `CardTypeIssues = { front: TemplateIssue[], back: TemplateIssue[] }`; `TemplateIssue` is tagged by `kind`: `unknownField {name}`, `unclosedSection {name, sigil: "#"\|"^"}` (the opener as written; LINT-INVERTED-SIGIL, CCR-LINT-SIGIL), `unexpectedClose {name, expected: string\|null}`, `sectionsTooDeep {limit}` (IMPORT-LIMITS), `unclosedTag`, `noFrontField`, `noCloze`, `duplicateFront {other}` (0-based card type index). Advisory: save still runs Anki's checks (ANALYSIS §11.7). The bindings also export the constant `SPECIAL_FIELDS` (the 8 template keywords that aren't note fields). |
 
 ### `render_*` — `commands/render.rs` — owner: templates
 
@@ -184,8 +184,8 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `scheduler_filtered_empty` | deck_id: DeckId | `OpOutput<()>` | P12.01 | Empties a filtered deck. |
 | `scheduler_custom_study_defaults` | deck_id: DeckId | `CustomStudyDefaults` | P12.01 | Custom Study sheet defaults. |
 | `scheduler_custom_study` | deck_id: DeckId, request: CustomStudyRequest | `OpOutput<()>` | P12.01 | Applies Custom Study. |
-| `scheduler_fsrs_compute_params` | scope: FsrsScope, ignore_before: Option<String>, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters (not saved). |
-| `scheduler_fsrs_evaluate` | scope: FsrsScope, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters. |
+| `scheduler_fsrs_compute_params` | request: FsrsTrainingRequest, job_id: u32 | `ComputeParamsResponse` | P04.03 | Optimise FSRS parameters from what the options screen shows (not saved). |
+| `scheduler_fsrs_evaluate` | request: FsrsTrainingRequest, params: Vec<f32>, job_id: u32 | `FsrsEvaluation` | P04.03 | Evaluate parameters on the same history. |
 | `scheduler_fsrs_inputs` | — | `Vec<DeckFsrsInputs>` | OPTIONS-WINDOW C4 | What FSRS reads for each normal deck; read before a save, handed to `scheduler_fsrs_reschedule` after. |
 | `scheduler_fsrs_recompute` | scope: FsrsScope, job_id: u32 | `OpOutput<u32>` | P04.02 | Recompute memory states. |
 | `scheduler_fsrs_reschedule` | before: Vec<DeckFsrsInputs>, job_id: u32 | `OpOutput<u32>` | P04.04 | Reschedule the decks whose FSRS inputs are no longer `before`. |
@@ -260,7 +260,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `export_apkg` | out_path: String, options: ExportAnkiPackageOptions, job_id: u32 | `u32` | P08.04 | Exports an .apkg. |
-| `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `()` | P08.05 | Exports a .colpkg. |
+| `export_colpkg` | out_path: String, include_media: bool, legacy: bool, job_id: u32 | `Vec<String>` | P08.05; OLD-PACKAGES r1 | Exports a .colpkg; returns the media files left out because a package can't carry their names. |
 | `export_note_csv` | out_path: String, options: ExportNoteCsvOptions, job_id: Option<u32> | `u32` | P08.06 | Exports notes as TSV (progress + cancel with a job id, CCR-17). |
 | `export_backup_now` | — | `Option<String>` | P08.05 | Forces a backup; returns its path. |
 | `export_list_backups` | — | `Vec<BackupInfo>` | P08.05 | Backups of the open profile. |

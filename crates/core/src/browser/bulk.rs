@@ -4,19 +4,25 @@
 //! due dates, forget, reposition, note type change and note deletion reuse the existing ops
 //! (`set_card_flag`, `bury_or_suspend_cards`, `change_notetype`, `remove_notes`, …).
 
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use regex::{NoExpand, Regex, RegexBuilder};
 use unicase::UniCase;
 
 use super::FindReplaceRequest;
-use crate::cards::Card;
+use crate::cards::{Card, CardType};
 use crate::collection::Collection;
+use crate::config::BoolKey;
+use crate::deckconfig::DeckConfigInner;
+use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
 use crate::ids::{CardId, DeckId, NoteId};
 use crate::notes::Note;
 use crate::scheduler::answering::remove_from_filtered_deck_restoring_queue;
+use crate::scheduler::fsrs::model::Fsrs;
+use crate::scheduler::states::steps::remaining_after_change;
 
 /// The tag toggled by "Toggle Mark".
 pub(crate) const MARKED_TAG: &str = "marked";
@@ -71,6 +77,10 @@ fn unique<T: Copy + Eq + std::hash::Hash>(ids: &[T]) -> Vec<T> {
 }
 
 impl Collection {
+    /// Change Deck, as Anki `Collection::set_deck` (card/mod.rs:370-424): the steps left on a
+    /// (re)learning card follow the new preset, and FSRS data worked out with the old one is
+    /// replaced. Anki then also fills in cards of the target deck that had no state; here only the
+    /// moved ones, since the others get theirs when answered.
     pub(crate) fn set_deck_inner(&mut self, card_ids: &[CardId], deck_id: DeckId) -> Result<u32> {
         let deck = self
             .get_deck(deck_id)?
@@ -81,6 +91,18 @@ impl Collection {
             ));
         }
         let now = self.now_secs();
+        let config = self.config_for_deck(deck_id)?.inner;
+        let fsrs = if self.get_bool(BoolKey::Fsrs)? {
+            Some(Fsrs::new(Fsrs::preset_params(&config))?)
+        } else {
+            None
+        };
+        let retention = match &deck.kind {
+            DeckKind::Normal(n) => n.desired_retention,
+            DeckKind::Filtered(_) => None,
+        }
+        .unwrap_or(config.desired_retention);
+        let mut old_configs: HashMap<DeckId, DeckConfigInner> = HashMap::new();
         let mut count = 0u32;
         for id in unique(card_ids) {
             let Some(mut card) = self.storage.get_card(id)? else {
@@ -89,9 +111,29 @@ impl Collection {
             if card.deck_id == deck_id && card.original_deck_id.0 == 0 {
                 continue;
             }
+            if matches!(card.ctype, CardType::Learn | CardType::Relearn) {
+                let old = match old_configs.entry(card.home_deck_id()) {
+                    Entry::Occupied(e) => e.into_mut(),
+                    // Anki `deck_config_for_card`: the defaults for a card whose deck is gone.
+                    Entry::Vacant(e) => e.insert(match self.get_deck(card.home_deck_id())? {
+                        Some(home) => self.config_for_deck(home.id)?.inner,
+                        None => DeckConfigInner::default(),
+                    }),
+                };
+                let (old, new) = if card.ctype == CardType::Learn {
+                    (&old.learn_steps, &config.learn_steps)
+                } else {
+                    (&old.relearn_steps, &config.relearn_steps)
+                };
+                card.remaining_steps = remaining_after_change(card.remaining_steps, old, new);
+            }
             // Leaving a filtered deck first restores the home deck, due and queue.
             remove_from_filtered_deck_restoring_queue(&mut card);
             card.deck_id = deck_id;
+            card.data.clear_fsrs();
+            if let Some(fsrs) = &fsrs {
+                self.refresh_fsrs_data(&mut card, &config, fsrs, retention)?;
+            }
             touch_card(&mut card, now);
             self.storage.put_card(&card)?;
             count += 1;

@@ -15,10 +15,10 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use regex::{NoExpand, Regex};
+use regex::{Captures, Regex};
 
 use super::av::{extract_av_tags, strip_av_tags};
-use super::render::render_question;
+use super::render::{render_question, within_output_limit};
 use super::typeanswer::{self, TypeAnswerOptions, escape_html};
 use super::{
     ParsedTemplate, RenderContext, RenderOptions, RenderedCard, TypedAnswer, field_is_empty,
@@ -26,6 +26,7 @@ use super::{
 };
 use crate::cloze::extract_cloze_for_typing;
 use crate::error::{AppError, Result};
+use crate::limits::MAX_RENDERED_BYTES;
 use crate::notes::Note;
 use crate::notetype::Notetype;
 use crate::text::regex;
@@ -96,6 +97,7 @@ pub(super) fn render(
     let (question_raw, empty) =
         render_question(&q_format, &ctx, notetype.is_cloze(), options.browser)?;
     let (question_html, question_av_tags) = extract_av_tags(&question_raw, 'q');
+    let question_html = within_output_limit(question_html, false);
 
     // An empty card has no answer side (Anki returns before rendering it); the card frame shows
     // the localised empty-card message on both sides (CCR-EMPTY-CARD).
@@ -105,7 +107,8 @@ pub(super) fn render(
         ctx.answer_side = true;
         ctx.front_side = Some(strip_av_tags(&question_raw).into_owned());
         let answer_raw = render_template(&a_format, &ctx)?;
-        extract_av_tags(&answer_raw, 'a')
+        let (html, tags) = extract_av_tags(&answer_raw, 'a');
+        (within_output_limit(html, true), tags)
     };
 
     // LaTeX tags become image links (P12.04); the caller checks the files exist.
@@ -113,11 +116,16 @@ pub(super) fn render(
     let (question_html, mut latex) = latex_links(question_html, svg);
     let (answer_html, answer_latex) = latex_links(answer_html, svg);
     latex.extend(answer_latex);
+    // An image link is longer than its tags.
+    let question_html = within_output_limit(question_html, false);
+    let answer_html = within_output_limit(answer_html, true);
 
     // Only now, as in Anki: LaTeX in a type field's expected text is compared as written.
     let (question_box, answer_box) = type_boxes(&question_html, notetype, &ctx);
     let question_html = replace_type_placeholders(&question_html, &question_box);
     let answer_html = replace_type_placeholders(&answer_html, &answer_box);
+    let question_html = within_output_limit(question_html, false);
+    let answer_html = within_output_limit(answer_html, true);
 
     let card = RenderedCard {
         question_html,
@@ -264,9 +272,17 @@ fn escape_css_string(text: &str) -> String {
     out
 }
 
+/// The result may be past the output limit, but not by more than one box; the caller refuses it.
 fn replace_type_placeholders(html: &str, with: &str) -> String {
+    let mut added = 0;
     TYPE_PLACEHOLDER
-        .replace_all(html, NoExpand(with))
+        .replace_all(html, |_: &Captures<'_>| {
+            if added > MAX_RENDERED_BYTES {
+                return "";
+            }
+            added += with.len();
+            with
+        })
         .into_owned()
 }
 

@@ -250,10 +250,10 @@ export const commands = {
 	schedulerCustomStudyDefaults: (deckId: DeckId, options?: InvokeOptions) => typedError<CustomStudyDefaults, AppError>(__TAURI_INVOKE("scheduler_custom_study_defaults", { deckId }, options)),
 	/**  Applies Custom Study. (core step P12.01) */
 	schedulerCustomStudy: (deckId: DeckId, request: CustomStudyRequest, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("scheduler_custom_study", { deckId, request }, options)),
-	/**  Optimise FSRS parameters (not saved). (core step P04.03) */
-	schedulerFsrsComputeParams: (scope: FsrsScope, ignoreBefore: string | null, jobId: number, options?: InvokeOptions) => typedError<ComputeParamsResponse, AppError>(__TAURI_INVOKE("scheduler_fsrs_compute_params", { scope, ignoreBefore, jobId }, options)),
-	/**  Evaluate parameters. (core step P04.03) */
-	schedulerFsrsEvaluate: (scope: FsrsScope, params: (number | null)[], jobId: number, options?: InvokeOptions) => typedError<FsrsEvaluation, AppError>(__TAURI_INVOKE("scheduler_fsrs_evaluate", { scope, params, jobId }, options)),
+	/**  Optimise FSRS parameters from what the options screen shows (not saved). (core step P04.03) */
+	schedulerFsrsComputeParams: (request: FsrsTrainingRequest, jobId: number, options?: InvokeOptions) => typedError<ComputeParamsResponse, AppError>(__TAURI_INVOKE("scheduler_fsrs_compute_params", { request, jobId }, options)),
+	/**  Evaluate parameters on the same history. (core step P04.03) */
+	schedulerFsrsEvaluate: (request: FsrsTrainingRequest, params: (number | null)[], jobId: number, options?: InvokeOptions) => typedError<FsrsEvaluation, AppError>(__TAURI_INVOKE("scheduler_fsrs_evaluate", { request, params, jobId }, options)),
 	/**
 	 *  What FSRS reads for each normal deck; read it before a save and hand it to
 	 *  `scheduler_fsrs_reschedule` after. (OPTIONS-WINDOW C4)
@@ -361,8 +361,8 @@ export const commands = {
 	importColpkg: (path: string, jobId: number, options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("import_colpkg", { path, jobId }, options)),
 	/**  Exports an .apkg. (core step P08.04) */
 	exportApkg: (outPath: string, options: ExportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_apkg", { outPath, options, jobId }, _options)),
-	/**  Exports a .colpkg. (core step P08.05) */
-	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
+	/**  Exports a .colpkg; returns the media files left out for their names. (core step P08.05) */
+	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<string[], AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
 	/**  Exports notes as TSV; `job_id` gives progress and cancel (CCR-17). (core step P08.06) */
 	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, jobId: number | null, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options, jobId }, _options)),
 	/**  Forces a backup; returns its path. (core step P08.05) */
@@ -1191,7 +1191,7 @@ export type DeckMap = {
 /**  A node of the deck hierarchy (no counts; see `scheduler::queue::DeckTreeNodeWithCounts`). */
 export type DeckTreeNode = {
 	deckId: DeckId,
-	/**  Last name component. */
+	/**  Last name component. A deck past the nesting limit has all the levels below its parent node. */
 	name: string,
 	/**  Depth from the root (top-level decks are 0). */
 	level: number,
@@ -1363,12 +1363,27 @@ export type FsrsMemoryState = {
 	difficulty: number | null,
 };
 
-/**  Which cards to train on / recompute. */
+/**  Which cards to recompute. */
 export type FsrsScope = 
 /**  Cards in decks using this preset. */
 ({ preset: DeckConfigId }) & { search?: never } | 
 /**  Cards matching a search. */
 ({ search: string }) & { preset?: never };
+
+/**
+ *  What Optimize and Evaluate read, as the options screen shows it, saved or not (Anki
+ *  ts/routes/deck-options/FsrsOptions.svelte:192-233, :283-300).
+ */
+export type FsrsTrainingRequest = {
+	/**  The preset on screen. */
+	presetId: DeckConfigId,
+	/**  Its custom search; empty = the preset's cards that aren't suspended. */
+	search: string,
+	/**  "YYYY-MM-DD": leave out cards learnt before it; empty = use every review. */
+	ignoreBefore: string,
+	/**  Its relearning steps, in minutes. */
+	relearnSteps: (number | null)[],
+};
 
 export type FullSyncDirection = "upload" | "download";
 
@@ -1466,7 +1481,7 @@ export type ImportLog = {
 	foundNotes: number,
 	/**
 	 *  Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
-	 *  negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+	 *  negative counters clamped, fractional and out-of-range values replaced, Easy Days lists reset, deck names cleaned up (A-Q20), note
 	 *  field counts fixed.
 	 */
 	fixedValues: number,
@@ -2319,6 +2334,8 @@ export type TemplateIssue =
  *  (`expected` = its name). The side doesn't parse (`templateParse`).
  */
 { kind: "unexpectedClose"; name: string; expected: string | null } | 
+/**  Sections are nested more than `limit` deep. The side doesn't parse (`templateParse`). */
+{ kind: "sectionsTooDeep"; limit: number } | 
 /**  A `{{` that is never closed (renders as text). A Jade hint: save allows it. */
 { kind: "unclosedTag" } | 
 /**  The front names no field (special fields and `{{}}` count). Save: `noFrontField`. */
@@ -2591,8 +2608,8 @@ export type MockCommandHandlers = {
     schedulerFilteredEmpty: (args: { deckId: DeckId }) => OpOutput<null> | Promise<OpOutput<null>>,
     schedulerCustomStudyDefaults: (args: { deckId: DeckId }) => CustomStudyDefaults | Promise<CustomStudyDefaults>,
     schedulerCustomStudy: (args: { deckId: DeckId; request: CustomStudyRequest }) => OpOutput<null> | Promise<OpOutput<null>>,
-    schedulerFsrsComputeParams: (args: { scope: FsrsScope; ignoreBefore: string | null; jobId: number }) => ComputeParamsResponse | Promise<ComputeParamsResponse>,
-    schedulerFsrsEvaluate: (args: { scope: FsrsScope; params: (number | null)[]; jobId: number }) => FsrsEvaluation | Promise<FsrsEvaluation>,
+    schedulerFsrsComputeParams: (args: { request: FsrsTrainingRequest; jobId: number }) => ComputeParamsResponse | Promise<ComputeParamsResponse>,
+    schedulerFsrsEvaluate: (args: { request: FsrsTrainingRequest; params: (number | null)[]; jobId: number }) => FsrsEvaluation | Promise<FsrsEvaluation>,
     schedulerFsrsInputs: () => DeckFsrsInputs[] | Promise<DeckFsrsInputs[]>,
     schedulerFsrsRecompute: (args: { scope: FsrsScope; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
     schedulerFsrsReschedule: (args: { before: DeckFsrsInputs[]; jobId: number }) => OpOutput<number> | Promise<OpOutput<number>>,
@@ -2637,7 +2654,7 @@ export type MockCommandHandlers = {
     importCsv: (args: { path: string; metadata: CsvMetadata; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,
-    exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => null | Promise<null>,
+    exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => string[] | Promise<string[]>,
     exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions; jobId: number | null }) => number | Promise<number>,
     exportBackupNow: () => string | null | Promise<string | null>,
     exportListBackups: () => BackupInfo[] | Promise<BackupInfo[]>,

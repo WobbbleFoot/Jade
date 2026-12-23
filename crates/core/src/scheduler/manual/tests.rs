@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::cards::FsrsMemoryState;
+use crate::config::BoolKey;
 use crate::decks::{DeckKind, FilteredDeck};
 use crate::error::AppErrorKind;
 use crate::ids::NotetypeId;
@@ -17,6 +18,13 @@ const DAY: i64 = 86_400;
 
 fn col_at(clock: &FixedClock) -> Collection {
     Collection::new_in_memory(clock.clone()).unwrap()
+}
+
+/// SM-2: FSRS defaults to on for new collections (Q10), and set due date works by that setting.
+fn sm2_col_at(clock: &FixedClock) -> Collection {
+    let mut col = col_at(clock);
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    col
 }
 
 fn today(col: &Collection) -> i32 {
@@ -344,7 +352,7 @@ fn parse_due_date_strings() {
 #[test]
 fn set_due_date_on_new_card_logs_manual_entry() {
     let clock = FixedClock::at_secs(NOW);
-    let mut col = col_at(&clock);
+    let mut col = sm2_col_at(&clock);
     let t = today(&col);
     let new = add_card(&mut col, CardType::New, CardQueue::New, 42);
 
@@ -377,7 +385,7 @@ fn set_due_date_on_new_card_logs_manual_entry() {
 #[test]
 fn set_due_date_keeps_interval_unless_bang() {
     let clock = FixedClock::at_secs(NOW);
-    let mut col = col_at(&clock);
+    let mut col = sm2_col_at(&clock);
     let t = today(&col);
     let review = add_card(&mut col, CardType::Review, CardQueue::Review, t + 3);
 
@@ -408,7 +416,7 @@ fn set_due_date_keeps_interval_unless_bang() {
 #[test]
 fn set_due_date_range_learning_and_filtered() {
     let clock = FixedClock::at_secs(NOW);
-    let mut col = col_at(&clock);
+    let mut col = sm2_col_at(&clock);
     let t = today(&col);
     let cards: Vec<Card> = (0..20)
         .map(|_| add_card(&mut col, CardType::Review, CardQueue::Review, t))
@@ -462,6 +470,64 @@ fn set_due_date_range_learning_and_filtered() {
     );
     assert_eq!((after.due, after.original_due), (t + 2, 0));
     assert_eq!(after.data.original_position, Some(17));
+}
+
+/// ANALYSIS §17 (Anki reviews.rs:38-43, fsrs/memory_state.rs:417): with FSRS on, a never-studied
+/// card keeps interval 0 however often it is moved, so its first answer starts from the
+/// initial stability instead of a state made up from the days typed.
+#[test]
+fn set_due_date_with_fsrs_leaves_a_new_card_without_an_interval() {
+    use crate::scheduler::states::{CardState, NormalState};
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let t = today(&col);
+    let new = add_card(&mut col, CardType::New, CardQueue::New, 42);
+    let first_good = |col: &mut Collection| match col.get_scheduling_states(new.id).unwrap().good {
+        CardState::Normal(NormalState::Review(good)) => good.scheduled_days,
+        other => panic!("{other:?}"),
+    };
+
+    for days in ["30", "60!", "0"] {
+        col.set_due_date(&[new.id], days).unwrap();
+        let after = card(&col, new.id);
+        assert_eq!(
+            (after.ctype, after.queue, after.interval, after.ease_factor),
+            (CardType::Review, CardQueue::Review, 0, 2500),
+            "{days}"
+        );
+        assert_eq!(col.memory_state_for_card(&after).unwrap(), None, "{days}");
+        // Initial Good stability 2.3065 at 90 %: 2 days (fuzz may add one, never weeks).
+        assert!(first_good(&mut col) <= 3, "{days}");
+    }
+    assert_eq!(card(&col, new.id).due, t);
+    let revlog = col.get_revlog_for_card(new.id).unwrap();
+    assert!(
+        revlog
+            .iter()
+            .all(|e| (e.interval, e.last_interval) == (0, 0)),
+        "{revlog:?}"
+    );
+}
+
+/// ANALYSIS §17 (Anki reviews.rs:38-68): whether FSRS is on decides, not the card's data. On: a
+/// review card without a stored state shifts its interval with the due date. Off: a card that
+/// still carries one keeps its interval.
+#[test]
+fn set_due_date_follows_the_fsrs_setting_not_the_card_data() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    let t = today(&col);
+    let review = add_card(&mut col, CardType::Review, CardQueue::Review, t + 2);
+    col.set_due_date(&[review.id], "7").unwrap();
+    assert_eq!(card(&col, review.id).interval, 10 + 5);
+
+    let mut carried = add_card(&mut col, CardType::Review, CardQueue::Review, t + 2);
+    carried.data.fsrs_stability = Some(12.0);
+    carried.data.fsrs_difficulty = Some(5.5);
+    put(&mut col, &carried);
+    col.set_bool(BoolKey::Fsrs, false).unwrap();
+    col.set_due_date(&[carried.id], "7").unwrap();
+    assert_eq!(card(&col, carried.id).interval, 10);
 }
 
 /// ANALYSIS §17, §3.4: with FSRS memory the interval becomes the days since the last

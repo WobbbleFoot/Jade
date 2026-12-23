@@ -175,6 +175,23 @@ pub(crate) fn call(
     )
 }
 
+/// The error of `plugin:opener|open_url` for a `link` that must not open (STUDY-WIRE B).
+pub(crate) fn open_url_error(w: &WebviewWindow<MockRuntime>, link: &str, from: &Url) -> String {
+    let request = InvokeRequest {
+        cmd: "plugin:opener|open_url".into(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: from.clone(),
+        body: InvokeBody::Json(serde_json::json!({ "url": link })),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.to_string(),
+    };
+    match tauri::test::get_ipc_response(w, request) {
+        Err(Value::String(msg)) => msg,
+        other => panic!("{link}: {other:?}"),
+    }
+}
+
 /// Whether Tauri's access control refused `cmd` called from a document at `from`. The test app has
 /// no invoke handler for app commands, so one that passes the check ends in "not found"; core
 /// plugin commands have real handlers, so one that passes may fail on its arguments instead.

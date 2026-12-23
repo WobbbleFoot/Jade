@@ -54,17 +54,24 @@ export function isButtonTarget(target: EventTarget | null): boolean {
 export function trackKeyboardFocus(target: Window): {
   hasKeyboardFocus: (el: EventTarget | null) => boolean;
   dispose: () => void;
+  /** Tab itself put the focus there: not a menu or code that handed it back. */
+  reachedWithTab: (el: EventTarget | null) => boolean;
 } {
   let keyboard = true;
+  let tab = false;
   let focused: EventTarget | null = null;
-  const onKey = () => {
+  let tabbed: EventTarget | null = null;
+  const onKey = (e: KeyboardEvent) => {
     keyboard = true;
+    tab = e.key === "Tab";
   };
   const onPointer = () => {
     keyboard = false;
+    tab = false;
   };
   const onFocus = (e: FocusEvent) => {
     focused = keyboard ? e.target : null;
+    tabbed = tab ? e.target : null;
   };
   const opts = { capture: true } as const;
   target.addEventListener("keydown", onKey, opts);
@@ -73,6 +80,7 @@ export function trackKeyboardFocus(target: Window): {
   target.addEventListener("focusin", onFocus, opts);
   return {
     hasKeyboardFocus: (el) => el !== null && el === focused,
+    reachedWithTab: (el) => el !== null && el === tabbed,
     dispose: () => {
       target.removeEventListener("keydown", onKey, opts);
       target.removeEventListener("pointerdown", onPointer, opts);

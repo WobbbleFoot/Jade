@@ -3,7 +3,7 @@
  * Selection"), format (.apkg / .colpkg / notes as text) with its options, the save dialog, a
  * background job with progress and cancel, and "Show in Folder" when done.
  */
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { useDelayedFlag } from "../../design/primitives/Skeleton";
@@ -25,7 +25,7 @@ import {
 } from "./api";
 import { Group, ToggleRow } from "./controls";
 import { type ExportFormat, exportFileName, formatsFor } from "./logic";
-import { Loading } from "../maintenance/shared";
+import { FileNames, Loading } from "../maintenance/shared";
 import { useJob } from "../maintenance/useJob";
 import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
 import { STRINGS } from "./strings";
@@ -49,6 +49,8 @@ type ScopeChoice = "collection" | "target";
 interface Done {
   path: string;
   notes: number | null;
+  /** Media files a package can't carry because of their names (full export only). */
+  leftOut: string[];
 }
 
 type PackageOpts = Omit<ExportAnkiPackageOptions, "scope">;
@@ -159,13 +161,15 @@ function ExportForm({
     void runJob(async (jobId): Promise<Result<Done>> => {
       if (format === "colpkg") {
         const r = await api.exportColpkg(path, pkg.withMedia, pkg.legacy, jobId);
-        return r.status === "ok" ? { status: "ok", data: { path, notes: null } } : r;
+        return r.status === "ok"
+          ? { status: "ok", data: { path, notes: null, leftOut: r.data } }
+          : r;
       }
       const r =
         format === "apkg"
           ? await api.exportApkg(path, { ...pkg, scope }, jobId)
           : await api.exportNoteCsv(path, { ...csv, scope }, jobId);
-      return r.status === "ok" ? { status: "ok", data: { path, notes: r.data } } : r;
+      return r.status === "ok" ? { status: "ok", data: { path, notes: r.data, leftOut: [] } } : r;
     });
   };
 
@@ -198,12 +202,17 @@ function ExportForm({
     );
   }
   if (job.state === "ok") {
-    const { path, notes } = job.data;
+    const { path, notes, leftOut } = job.data;
+    const complete = leftOut.length === 0;
     return (
       <div className="flex flex-col gap-4" aria-live="polite">
         <h3 className="flex items-center gap-2 text-reading font-semibold text-label">
-          <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
-          {E.doneTitle}
+          {complete ? (
+            <CircleCheck aria-hidden="true" className="size-5 text-success-text" />
+          ) : (
+            <TriangleAlert aria-hidden="true" className="size-5 text-warning-text" />
+          )}
+          {complete ? E.doneTitle : E.doneLeftOutTitle}
         </h3>
         <div data-tile="" className={`${TILE_ON_SHEET} flex flex-col gap-1 px-4 py-3`}>
           <p className="text-reading text-label">
@@ -213,6 +222,14 @@ function ExportForm({
             {path}
           </p>
         </div>
+        {!complete && (
+          <>
+            <p className="text-ui text-label">{E.leftOut(leftOut.length)}</p>
+            <div className="flex max-h-48 flex-col">
+              <FileNames label={E.leftOutList} files={leftOut} />
+            </div>
+          </>
+        )}
         <Footer>
           <Button
             onClick={() => {

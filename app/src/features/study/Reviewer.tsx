@@ -29,6 +29,7 @@ import {
 import { type CardPlatform, hasTypeBox } from "../../card-frame/protocol";
 import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
+import { openCardLink } from "../../card-frame/open-link";
 import type { TtsEngine } from "../../card-frame/tts";
 import { useReducedMotion } from "../../design/motion";
 import { Button } from "../../design/primitives/Button";
@@ -642,6 +643,7 @@ function CardStage({
   onAnswerTop,
   onTypeAnswer,
   sheetOpen,
+  reachedWithTab,
   frameRef,
   hostRef,
   tts,
@@ -659,6 +661,8 @@ function CardStage({
   onAnswerTop: (top: number) => void;
   /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
   onTypeAnswer: (text: string, submit: boolean) => void;
+  /** The user moved to this control with Tab. */
+  reachedWithTab: (el: Element | null) => boolean;
   /** A sheet over the reviewer has the focus (its dialog may not be in the page yet). */
   sheetOpen: boolean;
 }) {
@@ -669,6 +673,20 @@ function CardStage({
   >([null, null, null]);
   const height = heights[snap.active];
   const showAnswer = snap.phase === "answer";
+  // STUDY-WIRE C1: the deck's "Don't play audio automatically", read as a side is shown and kept
+  // for it. Changing a frame's `autoplay` draws it again and plays, so an option saved while a
+  // side is being read counts from the next one.
+  const options = snap.slots[snap.active]?.options;
+  const read = `${String(snap.shownSeq)} ${snap.phase}`;
+  const autoplay = !options?.disableAutoplay;
+  const [audio, setAudio] = useState({ read, autoplay });
+  if (audio.read !== read) setAudio({ read, autoplay });
+  // The card that leaves takes its sound with it. With autoplay its frame is drawn again, which
+  // stops it; without, nothing about that frame changes.
+  useEffect(() => {
+    const leaving = frameRef.current;
+    return () => leaving?.stopAudio();
+  }, [snap.active, frameRef]);
   // The placeholder stays until the frame says the active card is really drawn; a frame at zero
   // height or still showing the previous card is never visible.
   const activeCard = snap.slots[snap.active]?.rendered;
@@ -695,7 +713,9 @@ function CardStage({
       host.style.height = showing ? `${String(reported.current[snap.active] ?? height)}px` : "";
   });
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
-  // card, unless the user is on another control. While a sheet or the palette is open (the palette
+  // card, unless the user is on another control. Once a card replaces another, only a control the
+  // user reached with Tab, or a text field, counts as that: the ••• menu, for one, hands the focus
+  // back to its button after Bury, where the next answer's letters would be shortcuts. While a sheet or the palette is open (the palette
   // that ran Study Now may still hold the focus) it waits: closing moves the focus, then it looks
   // again, after the event, when the focus has landed.
   const wantsTyping = snap.phase === "question" && showing && hasTypeBox(activeCard);
@@ -714,7 +734,8 @@ function CardStage({
         // The screen's heading: where opening Study puts focus, not a control anyone is using.
         at?.matches('h1[tabindex="-1"]') === true ||
         at?.closest("[data-answer-bar]") != null ||
-        hostRef.current?.closest("[data-screen-scroller]")?.contains(at);
+        hostRef.current?.closest("[data-screen-scroller]")?.contains(at) === true ||
+        (snap.shownSeq > 1 && !reachedWithTab(at) && !isEditableTarget(at));
       if (free) frameRef.current?.focusTypeBox();
     };
     const later = () => {
@@ -729,7 +750,7 @@ function CardStage({
       listening.abort();
       clearTimeout(timer);
     };
-  }, [wantsTyping, snap.shownSeq, sheetOpen, frameRef, hostRef]);
+  }, [wantsTyping, snap.shownSeq, sheetOpen, reachedWithTab, frameRef, hostRef]);
 
   return (
     <div data-tile="" className={CARD_FRAME}>
@@ -774,7 +795,8 @@ function CardStage({
                 theme={scheme}
                 platform={platform}
                 fontScale={fontScale}
-                autoplay={role === "active"}
+                autoplay={role === "active" && audio.autoplay}
+                replayQuestion={options?.skipQuestionWhenReplayingAnswer === false}
                 title={STUDY_STRINGS.card}
                 tts={tts}
                 {...(role === "active"
@@ -784,6 +806,9 @@ function CardStage({
                   // Only the card on screen: a card's script can post this from any slot, and a
                   // leaving frame's handlers are refreshed late (see `committed`).
                   if (committed.current.active === slot) onTypeAnswer(text, submit);
+                }}
+                onLinkOpen={(url) => {
+                  if (committed.current.active === slot) void openCardLink(url);
                 }}
                 onDrawn={(c) => {
                   setDrawn((prev) => {
@@ -904,13 +929,15 @@ function useCardKeepsKeys(
       },
       opts,
     );
-    document.addEventListener(
-      "pointerdown",
-      () => {
-        typing = false;
-      },
-      opts,
-    );
+    // A press on the page. Some screen readers press with a click alone, no pointer before it.
+    for (const press of ["pointerdown", "click"])
+      document.addEventListener(
+        press,
+        () => {
+          typing = false;
+        },
+        opts,
+      );
     // A click into the frame gives the page no `focusin`, only this, with the frame active.
     window.addEventListener(
       "blur",
@@ -923,10 +950,11 @@ function useCardKeepsKeys(
     window.addEventListener(
       "keydown",
       (e) => {
-        if (!typing || e.key === "Tab") return;
+        // No frame: nothing to give the key to (the error screen).
+        if (!typing || e.key === "Tab" || !frame.current) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        frame.current?.focusTypeBox();
+        frame.current.focusTypeBox();
       },
       opts,
     );
@@ -977,7 +1005,7 @@ export interface ReviewerProps {
   onDeckOptions?: () => void;
   /** An undo or redo ran: it may have changed the current deck. */
   onReverted?: () => void;
-  /** Show the time spent on the current card (deck option "show answer timer"). */
+  /** Settings › Study: show the time spent on the current card, whatever its deck says. */
   showTimer?: boolean;
   /** P11.05b: the deck preset's auto-advance settings (off when seconds are null/0). */
   autoAdvance?: AutoAdvanceConfig;
@@ -1109,6 +1137,10 @@ export function Reviewer({
 
   // Which element has keyboard focus, kept across the key handler's re-subscriptions.
   const focusModality = useRef<ReturnType<typeof trackKeyboardFocus>>(null);
+  const reachedWithTab = useCallback(
+    (el: Element | null) => focusModality.current?.reachedWithTab(el) === true,
+    [],
+  );
   useEffect(() => {
     const tracker = trackKeyboardFocus(window);
     focusModality.current = tracker;
@@ -1232,10 +1264,11 @@ export function Reviewer({
         ?.querySelector<HTMLElement>('[data-answer-bar] [data-rating="good"]')
         ?.focus({ preventScroll: true });
   }, [phase, shownSeq]);
-  useCardKeepsKeys(typeCardShown(snap), hostRef, frameRef);
-
   const current = snap.current;
   const studying = snap.phase === "question" || snap.phase === "answer";
+  // Not on the error screen, which keeps `current` but has no card.
+  useCardKeepsKeys(studying && typeCardShown(snap), hostRef, frameRef);
+
   // No counts before the first queue answer or after an error (they would read "0 0 0").
   const countsKnown = snap.phase !== "error" && (snap.shownSeq > 0 || snap.phase === "done");
   // Session progress, for display only: answered of answered + still due (0 of 0 → empty).
@@ -1321,7 +1354,14 @@ export function Reviewer({
             }}
             focusAway={focusAway}
           />
-          {showTimer && studying && <CardTimer seq={snap.shownSeq} />}
+          {studying && (
+            <CardTimer
+              seq={snap.shownSeq}
+              shown={showTimer || current?.options.showTimer === true}
+              answered={snap.phase === "answer"}
+              stopOnAnswer={current?.options.stopTimerOnAnswer === true}
+            />
+          )}
           {showCounts && countsKnown && (
             <StudyCounts
               counts={snap.counts}
@@ -1406,6 +1446,7 @@ export function Reviewer({
                   session.reveal();
                 }}
                 sheetOpen={limit.open || sheetOpen}
+                reachedWithTab={reachedWithTab}
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}

@@ -1,6 +1,7 @@
-import { clearMocks } from "@tauri-apps/api/mocks";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { connectKeyPort } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { errorSentence } from "../../i18n/errors";
 import {
@@ -103,6 +104,23 @@ function renderDetail(props: Partial<CardDetailProps> = {}, dir?: "rtl") {
   );
   return { onNavigate, onBack, onOpenCardInfo, ...view };
 }
+
+// STUDY-WIRE B
+it("a link the user opens on the card goes to the browser", async () => {
+  install();
+  const { container } = renderDetail();
+  await waitFor(() => {
+    expect(container.querySelector("iframe")).not.toBeNull();
+  });
+  const opened: unknown[] = [];
+  mockIPC((cmd, args) => {
+    opened.push([cmd, (args as { url?: string }).url]);
+  });
+  connectKeyPort(container.querySelector("iframe")).link("https://example.org/x");
+  await waitFor(() => {
+    expect(opened).toEqual([["plugin:opener|open_url", "https://example.org/x"]]);
+  });
+});
 
 const termsIn = () =>
   [...screen.getByRole("group", { name: "Card statistics" }).querySelectorAll("dt, h2")].map(

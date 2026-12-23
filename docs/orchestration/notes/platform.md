@@ -144,3 +144,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - SQLite traps: an empty main file makes SQLite delete the `-wal`; the first read plays back and deletes a `-journal`; dropping the last connection checkpoints the `-wal`; with a `-wal`, SQLite doesn't notice a main file cut short (`check_size` does).
 - FIX1: launch follows `lastUsed` in `profiles.json` even when the folder is gone, so whatever moves or removes a folder must write the index or undo itself. Hidden names in `profiles/`: `.removed-<n>` is deleted at the next start, `.rename-<pid>` is a live profile: never sweep it.
 - To hold a read snapshot from a jade-app test (no rusqlite there): an endless `inspect_query` on a second `Collection` in a thread, then `start_backup(..).is_err()` until it is pinned.
+## MEDIA-RESPONSE-CAP (2026-12-23)
+- WebKitGTK reads a custom-protocol answer in small pieces on the main loop, and its web process takes them more slowly; both queues sit in our process. Limiting reads alone doesn't bound memory: `Lanes` (`ReadSlots` + bounded waiting) + `drop_when_taken` + `Pace` do. Keep one `Pace` count for all lanes: a separate allowance per lane adds up when a card floods them all (1.4 GB). Measure with `card_media_proof` (VmHWM).
+- WebKitGTK sends the first media request without a Range and takes that answer's length for the whole file, so a short 206 cuts a sound or video there.
+- Run a hostile-memory proof with a watchdog on MemAvailable: `systemd-run --user --scope` failed in one of the lane runs.
+- Don't run `pnpm exec` inside `slot.sh rust`: the lane mount makes pnpm reinstall `node_modules` from the network.

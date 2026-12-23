@@ -274,11 +274,12 @@ fn notes_driven_order(order: &SearchOrder) -> Option<&'static str> {
 
 /// Whether notes mode sorts `column` by a value over all the note's cards, as its cell shows and
 /// as Anki's `note_*_order.sql` tables do (anki-ref `rslib/src/search/mod.rs:417-433`): the
-/// earliest due, a sum, an average, the latest change or the card count.
+/// earliest due, a sum, an average, the latest change, the number of decks or the card count.
 fn whole_note_key(column: BrowserColumn) -> bool {
     matches!(
         column,
-        BrowserColumn::Due
+        BrowserColumn::Deck
+            | BrowserColumn::Due
             | BrowserColumn::Interval
             | BrowserColumn::Ease
             | BrowserColumn::Stability
@@ -1800,7 +1801,7 @@ fn due_order_term(mode: SearchMode, today: u32, now: i64) -> OrderTerm {
 /// (`card_order_from_sort_column`, anki-ref `rslib/src/search/mod.rs:355-391`). Notes mode
 /// aggregates over the note's cards as Anki's `note_*_order.sql` (BROWSER-SORT): the sum of reps
 /// and lapses, the average interval of its review and relearning cards, the average ease of its
-/// studied cards, the latest change. Anki has no notes-mode sort for the FSRS columns; Jade
+/// studied cards, the latest change; Deck by the number of decks, then by name. Anki has no notes-mode sort for the FSRS columns; Jade
 /// shows their average over the studied cards and sorts by it. The FSRS keys use the Rust
 /// functions of `sqlfuncs.rs`, which cost less per card than SQLite's JSON functions or a full
 /// `CardData` parse.
@@ -1842,7 +1843,14 @@ fn column_order_terms(
             card("c.ord"),
         ],
         BrowserColumn::Question | BrowserColumn::Answer => vec![],
-        BrowserColumn::Deck => vec![card(rank.unwrap_or("c.did"))],
+        BrowserColumn::Deck => {
+            let name = card(rank.unwrap_or("c.did"));
+            match mode {
+                SearchMode::Cards => vec![name],
+                // As the cell: "(2)" for two decks, else the name (Anki note_decks_order.sql).
+                SearchMode::Notes => vec![OrderTerm::new("COUNT(DISTINCT c.did)"), name],
+            }
+        }
         BrowserColumn::Due => vec![due_order_term(mode, timing.days_elapsed, timing.now.0)],
         BrowserColumn::Interval => vec![match mode {
             SearchMode::Cards => OrderTerm::new("c.ivl"),

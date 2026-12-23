@@ -1049,7 +1049,7 @@
      "ivl": 21,
      "type": 2
     },
-    "cutoffDate": "2026-11-14",
+    "cutoffDate": "2026-12-11",
     "cutoffDaysAgo": 12,
     "entries": [
      {
@@ -1140,7 +1140,7 @@
      "ivl": 21,
      "type": 2
     },
-    "cutoffDate": "2026-10-17",
+    "cutoffDate": "2026-11-13",
     "cutoffDaysAgo": 40,
     "entries": [
      {
@@ -1231,7 +1231,7 @@
      "ivl": 21,
      "type": 2
     },
-    "cutoffDate": "2026-11-25",
+    "cutoffDate": "2026-12-22",
     "cutoffDaysAgo": 1,
     "entries": [
      {
@@ -1319,7 +1319,7 @@
      "ivl": 21,
      "type": 2
     },
-    "cutoffDate": "2026-11-22",
+    "cutoffDate": "2026-12-19",
     "cutoffDaysAgo": 4,
     "entries": [
      {
@@ -1920,7 +1920,7 @@
      "ivl": 21,
      "type": 2
     },
-    "cutoffDate": "2026-11-11",
+    "cutoffDate": "2026-12-08",
     "cutoffDaysAgo": 15,
     "entries": [
      {
@@ -2829,6 +2829,628 @@
      "difficulty": 7.015190601348877,
      "stability": 11.43525218963623
     }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "cutoffDate": "",
+    "cutoffDaysAgo": null,
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 500,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 510,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 34
+   },
+   "name": "fsrs_start_difficulty_4_6",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": {
+     "difficulty": 4.590628623962402,
+     "stability": 40.95996856689453
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 10,
+     "type": 2
+    },
+    "cutoffDate": "",
+    "cutoffDaysAgo": null,
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 322,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 35
+   },
+   "name": "fsrs_start_one_review",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": {
+     "difficulty": 2.998000144958496,
+     "stability": 10.0
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "cutoffDate": "",
+    "cutoffDaysAgo": null,
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 4,
+      "factor": 100,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 120,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 36
+   },
+   "name": "fsrs_start_easiest",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": {
+     "difficulty": 1.0,
+     "stability": 58.37495803833008
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "cutoffDate": "",
+    "cutoffDaysAgo": null,
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 2,
+      "factor": 1100,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 1090,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 37
+   },
+   "name": "fsrs_start_hardest",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": {
+     "difficulty": 9.985228538513184,
+     "stability": 14.837494850158691
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "cutoffDate": "",
+    "cutoffDaysAgo": null,
+    "entries": [
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 1101,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 1300,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 38
+   },
+   "name": "sm2_start_just_above_fsrs_range",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": {
+     "difficulty": 9.985228538513184,
+     "stability": 14.837494850158691
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 25,
+     "type": 2
+    },
+    "cutoffDate": "2026-11-18",
+    "cutoffDaysAgo": 35,
+    "entries": [
+     {
+      "daysAgo": 40,
+      "ease": 3,
+      "factor": 480,
+      "ivl": 2,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 30,
+      "ease": 3,
+      "factor": 455,
+      "ivl": 10,
+      "lastIvl": 5,
+      "offSecs": 3600,
+      "type": 1
+     },
+     {
+      "daysAgo": 15,
+      "ease": 3,
+      "factor": 460,
+      "ivl": 25,
+      "lastIvl": 10,
+      "offSecs": 3600,
+      "type": 1
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 39
+   },
+   "name": "fsrs_start_after_cutoff",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": {
+     "difficulty": 4.186033725738525,
+     "stability": 42.919158935546875
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 8,
+     "type": 2
+    },
+    "cutoffDate": "2026-12-13",
+    "cutoffDaysAgo": 10,
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 4,
+      "factor": 550,
+      "ivl": 8,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 40
+   },
+   "name": "cutoff_after_only_learning_answer",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": {
+     "difficulty": 1.0,
+     "stability": 8.295599937438965
+    }
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 0,
+     "ivl": 0,
+     "type": 1
+    },
+    "cutoffDate": "2026-12-13",
+    "cutoffDaysAgo": 10,
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": 0,
+      "offSecs": 50000,
+      "type": 0
+     },
+     {
+      "daysAgo": 20,
+      "ease": 3,
+      "factor": 0,
+      "ivl": -600,
+      "lastIvl": -600,
+      "offSecs": 49000,
+      "type": 0
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 41
+   },
+   "name": "cutoff_after_two_learning_answers",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": null
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 8,
+     "type": 2
+    },
+    "cutoffDate": "2026-12-13",
+    "cutoffDaysAgo": 10,
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 4,
+      "factor": 550,
+      "ivl": 8,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 5,
+      "ease": 3,
+      "factor": 0,
+      "ivl": 1,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 3
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 42
+   },
+   "name": "cutoff_after_learning_answer_then_cram",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": null
+   }
+  },
+  {
+   "input": {
+    "card": {
+     "factor": 2500,
+     "ivl": 8,
+     "type": 2
+    },
+    "cutoffDate": "2026-12-13",
+    "cutoffDaysAgo": 10,
+    "entries": [
+     {
+      "daysAgo": 20,
+      "ease": 4,
+      "factor": 550,
+      "ivl": 8,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 0
+     },
+     {
+      "daysAgo": 5,
+      "ease": 0,
+      "factor": 2500,
+      "ivl": 0,
+      "lastIvl": 0,
+      "offSecs": 3600,
+      "type": 4
+     }
+    ],
+    "fsrsParams": [
+     0.212,
+     1.2931,
+     2.3065,
+     8.2956,
+     6.4133,
+     0.8334,
+     3.0194,
+     0.001,
+     1.8722,
+     0.1666,
+     0.796,
+     1.4835,
+     0.0614,
+     0.2629,
+     1.6483,
+     0.6014,
+     1.8729,
+     0.5425,
+     0.0912,
+     0.0658,
+     0.1542
+    ],
+    "idx": 43
+   },
+   "name": "cutoff_after_learning_answer_then_manual",
+   "output": {
+    "decay": 0.1542000025510788,
+    "desiredRetention": 0.8999999761581421,
+    "memory": null
    }
   }
  ]

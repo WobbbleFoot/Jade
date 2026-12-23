@@ -1,7 +1,7 @@
 //! Schema 18: note types, decks and presets in dedicated tables with protobuf blobs
 //! (ANALYSIS §3.1, §3.7).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use prost::Message;
 use rusqlite::Connection;
@@ -26,11 +26,13 @@ use crate::time::TimestampSecs;
 
 pub(super) fn read(db: &Connection) -> Result<ImportSet> {
     let mut others = OtherBlobs::default();
+    let mut custom_steps = HashSet::new();
     Ok(ImportSet {
         notetypes: read_notetypes(db, &mut others)?,
-        decks: read_decks(db, &mut others)?,
+        decks: read_decks(db, &mut others, &mut custom_steps)?,
         presets: read_presets(db, &mut others)?,
         others,
+        custom_steps,
         ..ImportSet::default()
     })
 }
@@ -142,7 +144,11 @@ fn day_limit(limit: Option<DayLimitProto>) -> Option<DayLimit> {
     })
 }
 
-fn read_decks(db: &Connection, others: &mut OtherBlobs) -> Result<Vec<Deck>> {
+fn read_decks(
+    db: &Connection,
+    others: &mut OtherBlobs,
+    custom_steps: &mut HashSet<DeckId>,
+) -> Result<Vec<Deck>> {
     let mut stmt = db
         .prepare("SELECT id, name, mtime_secs, usn, common, kind FROM decks ORDER BY id")
         .map_err(sql)?;
@@ -156,6 +162,11 @@ fn read_decks(db: &Connection, others: &mut OtherBlobs) -> Result<Vec<Deck>> {
         let mut common: DeckCommonProto = decode(&common_blob, "deck", id)?;
         others.keep(OtherKind::Deck, id, std::mem::take(&mut common.other));
         let kind: DeckKindContainerProto = decode(&kind_blob, "deck", id)?;
+        if let Some(DeckKindProto::Filtered(f)) = &kind.kind
+            && !f.delays.is_empty()
+        {
+            custom_steps.insert(DeckId(id));
+        }
         let kind = match kind.kind {
             Some(DeckKindProto::Normal(n)) => DeckKind::Normal(NormalDeck {
                 config_id: DeckConfigId(n.config_id),

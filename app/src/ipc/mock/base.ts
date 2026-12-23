@@ -160,7 +160,11 @@ function replay(store: MockStore, depth: number, which: Op): OpOutput<null> {
   const changed = entry?.changes ?? NO_CHANGES;
   return {
     output: null,
-    changes: { ...changed, studyQueues: changed.studyQueues || changed.cards, mtime: true },
+    changes: {
+      ...changed,
+      studyQueues: changed.studyQueues || (changed.cards && which !== "setFlag"),
+      mtime: true,
+    },
     op: which,
     undoStep: null,
   };
@@ -1470,7 +1474,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       ),
     importColpkg: () => 0,
     exportApkg: () => store.notes.length,
-    exportColpkg: () => null,
+    exportColpkg: () => [],
     exportNoteCsv: () => store.notes.length,
     exportBackupNow: () => "/backups/backup-2026-11-18.colpkg",
     exportListBackups: () => [

@@ -385,6 +385,69 @@ fn notes_mode_card_columns_match_anki_port() {
     assert!(wrong.is_empty(), "{} wrong: {wrong:#?}", wrong.len());
 }
 
+/// Notes mode, Deck: by the number of decks the note's cards are in, then by the deck's name, as
+/// the cell shows it (Anki `deck_str`, browser_table.rs:619-632, and note_decks_order.sql). For a
+/// note in several decks Anki's `decks.pos` is a bare column of the group, so any of them; Jade
+/// takes the first by name. The rest is Anki's order exactly.
+#[test]
+fn notes_mode_deck_sorts_by_the_number_of_decks_then_the_name() {
+    let card = |o: usize| CardRow {
+        reps: i64::try_from(o).unwrap(),
+        ..CardRow::default()
+    };
+    let notes: Vec<Vec<CardRow>> = (0..24)
+        .map(|k| (0..=k % 3 / 2).map(card).collect())
+        .collect();
+    let s = collection(true, &notes);
+    let db = s.col.storage.db();
+    let decks: Vec<i64> = db
+        .prepare("SELECT DISTINCT did FROM cards ORDER BY did")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    // Every third note has two cards in two decks; the others one card, in deck a or b.
+    for (k, (nid, _)) in s.notes.iter().enumerate().filter(|(k, _)| k % 3 == 1) {
+        assert_eq!(s.notes[k].1.len(), 1);
+        db.execute("UPDATE cards SET did = ?1 WHERE nid = ?2", [decks[1], *nid])
+            .unwrap();
+    }
+    let several: Vec<i64> = s
+        .notes
+        .iter()
+        .filter(|(_, cards)| cards.len() > 1)
+        .map(|(nid, _)| *nid)
+        .collect();
+    assert_eq!((decks.len(), several.len()), (2, 8));
+    let prepare = anki_order!("note_decks_order.sql");
+    for search in ["", "deck:a", "deck:b", "n1"] {
+        for reverse in [false, true] {
+            for form in FORMS {
+                let _forced = force_one_pass_form(form);
+                let want = anki_note_order(&s.col, prepare, search, reverse);
+                let order = SearchOrder::Column {
+                    column: BrowserColumn::Deck,
+                    reverse,
+                };
+                let got = s.col.search_ids(search, SearchMode::Notes, &order).unwrap();
+                let case = format!("{search:?} reverse={reverse} {form:?}");
+                let single = |ids: &[i64]| -> Vec<i64> {
+                    let one = ids.iter().filter(|id| !several.contains(id));
+                    one.copied().collect()
+                };
+                assert_eq!(single(&got), single(&want), "{case}");
+                // The notes in two decks: after the others, first when reversed.
+                let places = |ids: &[i64]| -> Vec<bool> {
+                    ids.iter().map(|id| several.contains(id)).collect()
+                };
+                assert_eq!(places(&got), places(&want), "{case}");
+                assert!(places(&got).contains(&true), "{case}");
+            }
+        }
+    }
+}
+
 /// The number a cell shows, `None` when it shows none.
 fn shown(value: &CellValue) -> Option<i64> {
     match value {

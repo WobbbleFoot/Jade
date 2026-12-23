@@ -26,6 +26,9 @@ pub mod ops;
 pub mod progress;
 pub mod time;
 
+// Limits on content from outside, shared by every module below (owner: core-storage).
+mod limits;
+
 // Storage layer (owner: core-storage).
 pub mod cards;
 pub mod collection;

@@ -31,6 +31,13 @@ pub(crate) struct MediaEntries {
     pub entries: Vec<MediaEntry>,
 }
 
+/// [`MediaEntries`] read only for its length: decoding `()` skips an entry and stores nothing.
+#[derive(Clone, PartialEq, prost::Message)]
+pub(crate) struct MediaEntryCount {
+    #[prost(message, repeated, tag = "1")]
+    pub entries: Vec<()>,
+}
+
 /// `anki.import_export.MediaEntries.MediaEntry`.
 #[derive(Clone, PartialEq, prost::Message)]
 pub(crate) struct MediaEntry {

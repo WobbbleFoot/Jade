@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FilteredDeck } from "../../ipc/bindings";
+import { expectLinear } from "../../test/linear";
 import {
   amountRange,
   buildsDeck,
@@ -48,6 +49,15 @@ describe("filtered model", () => {
     expect(suggest("is:d", tags)).toEqual(["is:due"]);
     expect(suggest("", tags)).toEqual([]);
     expect(suggest("tag:verbs", tags)).toEqual([]);
+  });
+
+  it("suggests nothing after a space, however long the search is, in linear time (DESC-CAP)", () => {
+    expect(suggest("is:d ", [])).toEqual([]);
+    expectLinear(
+      (n) => `${"a".repeat(n)} `,
+      (text) => suggest(text, []),
+      12_000,
+    );
   });
 
   it("builds the request for every kind", () => {
