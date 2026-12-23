@@ -130,7 +130,7 @@ pub fn csv_guid() {
                 std::process::id()
             ));
             std::fs::write(&path, format!("{header}{}\n", row.join("\t"))).unwrap();
-            let mut meta = col.get_csv_metadata(&path, None, None).unwrap();
+            let mut meta = col.get_csv_metadata(&path, None, None, None).unwrap();
             meta.dupe_resolution = resolution;
             let out = col.import_csv(&path, meta, &JobContext::none());
             let _ = std::fs::remove_file(&path);

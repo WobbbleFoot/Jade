@@ -13,6 +13,8 @@ import { renderThemed } from "../../design/testing";
 import { commands, type DeckId, type Notetype } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
+import { nextCollection, useCollectionEpoch } from "../../ipc/collection-epoch";
+import { wouldLose } from "../../platform/leave";
 import { type FakeWindow, fakeWindow } from "../../platform/test-window";
 import { AddWindow } from "./AddWindow";
 import type { AddApi } from "./api";
@@ -55,8 +57,8 @@ afterEach(() => {
   clearMocks();
 });
 
-function renderAdd(over: Partial<AddApi> = {}) {
-  const api: AddApi = {
+function apiFor(over: Partial<AddApi> = {}): AddApi {
+  return {
     ...commands,
     windowsTarget: () => Promise.resolve({ status: "ok", data: target }),
     configGetPreferences: async () => {
@@ -65,9 +67,11 @@ function renderAdd(over: Partial<AddApi> = {}) {
     },
     ...over,
   };
+}
+function renderAdd(over: Partial<AddApi> = {}) {
   renderThemed(
     <>
-      <AddWindow api={api} />
+      <AddWindow api={apiFor(over)} />
       <ToastViewport label="Notifications" closeLabel="Dismiss" />
     </>,
   );
@@ -343,19 +347,66 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
     expect(await field("Front")).toHaveTextContent("la casa");
   });
 
-  it("Try Again after a picked note type couldn't load keeps the text", async () => {
-    let fail = true;
+  /** `windows_open` for Biology, whose note type can't be read until `ok`. */
+  function clozeFails() {
+    const gate = hold();
+    const state = { ok: false };
     renderAdd({
-      notetypesGet: (id) =>
-        fail && id === CLOZE
-          ? Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } })
-          : commands.notetypesGet(id),
+      notetypesGet: async (id) => {
+        if (id !== CLOZE) return commands.notetypesGet(id);
+        await gate.until;
+        return state.ok
+          ? commands.notetypesGet(id)
+          : { status: "error", error: { kind: "Db", message: "x" } };
+      },
     });
+    return { gate, state };
+  }
+
+  it("the deck's note type can't be read: says so, and Try Again shows that deck", async () => {
+    const { gate, state } = clozeFails();
+    gate.release();
+    await field("Front");
+    await openAgain(BIOLOGY);
+    const again = await screen.findByRole("button", { name: "Try Again" });
+    expect(wouldLose()).toBe(false);
+    state.ok = true;
+    await userEvent.click(again);
+    await field("Text");
+    expect(typeBox()).toHaveValue("Cloze");
+    expect(deckBox()).toHaveValue("Biology");
+  });
+
+  it("the deck's note type can't be read: text typed meanwhile stays on screen, unsaved", async () => {
+    const { gate } = clozeFails();
+    await field("Front");
+    await openAgain(BIOLOGY);
     await type("Front", "la casa");
-    await pick(typeBox(), "Cloze");
-    fail = false;
-    await userEvent.click(await screen.findByRole("button", { name: "Try Again" }));
+    gate.release();
+    await settle();
+    expect(screen.queryByRole("button", { name: "Try Again" })).toBeNull();
     expect(await field("Front")).toHaveTextContent("la casa");
+    expect(deckBox()).toHaveValue("Biology");
+    expect(wouldLose()).toBe(true);
+  });
+
+  it("another collection opened: the page starts again and reads its deck anew", async () => {
+    function Page() {
+      return <AddWindow key={useCollectionEpoch()} api={apiFor()} />;
+    }
+    target = BIOLOGY;
+    renderThemed(<Page />);
+    await field("Text");
+    expect(deckBox()).toHaveValue("Biology");
+    // The shell forgets every target with the collection.
+    target = null;
+    act(nextCollection);
+    await field("Front");
+    expect(deckBox()).toHaveValue("Default");
+    expect(win.targetListeners).toBe(1);
+    await openAgain(BIOLOGY);
+    await field("Text");
+    expect(deckBox()).toHaveValue("Biology");
   });
 });
 
@@ -420,6 +471,32 @@ describe("an image occlusion note when Add is opened again", { timeout: 30_000 }
     });
     save.mockRestore();
   });
+
+  it.each([true, false])(
+    "a deck named during the save is for the next note (saved: %s)",
+    async (ok) => {
+      const gate = hold();
+      const real = commands.notesAddImageOcclusion;
+      const save = vi
+        .spyOn(commands, "notesAddImageOcclusion")
+        .mockImplementation(async (...args) => {
+          await gate.until;
+          return ok ? real(...args) : { status: "error", error: { kind: "Db", message: "x" } };
+        });
+      await renderOcclusion();
+      await chooseImage();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      await openAgain(BIOLOGY);
+      expect(deckBox()).toHaveValue("Default");
+      gate.release();
+      await settle();
+      expect(save.mock.calls.map(([, deck]) => deck)).toEqual([1]);
+      expect(deckBox()).toHaveValue("Biology");
+      // A refused one is still being edited: only its deck changes.
+      expect(typeBox()).toHaveValue(ok ? "Cloze" : "Image Occlusion");
+      save.mockRestore();
+    },
+  );
 
   it("an edited one stays as it is with no deck named", async () => {
     await renderOcclusion();

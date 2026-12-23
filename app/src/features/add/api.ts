@@ -400,6 +400,14 @@ export function useAddNote(api: AddApi) {
   const [layoutRevision, setLayoutRevision] = useState(0);
   const checkSeq = useRef(0);
   const checkTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A closed window sends no check any more and takes no answer.
+  useEffect(
+    () => () => {
+      if (checkTimer.current !== null) clearTimeout(checkTimer.current);
+      checkSeq.current++;
+    },
+    [],
+  );
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
   /** Counts starts, picks and adds: an answer for an older one is dropped. */
   const startRun = useRef(0);
@@ -441,14 +449,14 @@ export function useAddNote(api: AddApi) {
   /**
    * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
    * its text too when it is of another note type. Nothing changes if `drop` says so once it has
-   * loaded. False when it couldn't load.
+   * loaded, or when it can't be read: then the error is returned.
    */
   const start = async (
     notetypeId: NotetypeId,
     keep?: Draft,
     drop?: () => boolean,
-  ): Promise<boolean> => {
-    if (base.state !== "ok") return true;
+  ): Promise<AppError | null> => {
+    if (base.state !== "ok") return null;
     const run = ++startRun.current;
     // Only a fresh note type with add-to-current off needs its remembered deck.
     const wantsLastDeck = keep?.notetype.id !== notetypeId && !base.data.addToCurrent;
@@ -458,16 +466,13 @@ export function useAddNote(api: AddApi) {
       wantsLastDeck ? api.configGetJson(lastDeckKey(notetypeId)).catch(thrown) : null,
     ]);
     // A newer start, pick or add came first.
-    if (run !== startRun.current || drop?.()) return true;
+    if (run !== startRun.current || drop?.()) return null;
     if (nt.status === "error" || note.status === "error" || !nt.data) {
-      setDraftError(
-        nt.status === "error"
-          ? nt.error
-          : note.status === "error"
-            ? note.error
-            : { kind: "NotFound", message: "note type" },
-      );
-      return false;
+      return nt.status === "error"
+        ? nt.error
+        : note.status === "error"
+          ? note.error
+          : { kind: "NotFound", message: "note type" };
     }
     const slots = nt.data.fields.map(slot);
     const key = String(notetypeId);
@@ -505,7 +510,16 @@ export function useAddNote(api: AddApi) {
     setDraftError(null);
     setDraft(next);
     runCheck(next.note, 0);
-    return true;
+    return null;
+  };
+
+  /**
+   * No note could be started, so the window says that instead. Only for a draft with nothing to
+   * lose (added, or nothing typed): it goes, so there is never typed text behind the error.
+   */
+  const showDraftError = (error: AppError) => {
+    setDraft(null);
+    setDraftError(error);
   };
 
   /**
@@ -521,19 +535,23 @@ export function useAddNote(api: AddApi) {
       const cur = latestDraft.current;
       return cur !== null && (typed(cur) || edited());
     };
-    if (keeps()) {
-      setDraftError(null);
-      return;
-    }
+    if (keeps()) return;
     const first = notetypes.find((n) => n.id === curNotetype) ?? notetypes[0];
-    if (first) await start(first.id, undefined, keeps);
+    const error = first ? await start(first.id, undefined, keeps) : null;
+    if (error) showDraftError(error);
   };
 
-  /** The user picked a note type. The last pick wins; picking the one on screen stays on it. */
-  const pickNotetype = (id: NotetypeId) => {
+  /**
+   * The user picked a note type. The last pick wins; picking the one on screen stays on it. One
+   * that can't be read changes nothing: the draft stays, and `onFailed` says so.
+   */
+  const pickNotetype = (id: NotetypeId, onFailed: () => void) => {
     if (!draft || sending.current) return;
     if (id === draft.notetype.id) startRun.current++;
-    else void start(id, draft);
+    else
+      void start(id, draft).then((error) => {
+        if (error) onFailed();
+      });
   };
 
   /** Debounced `notes_fields_check`; stale answers are dropped. */
@@ -629,9 +647,9 @@ export function useAddNote(api: AddApi) {
       );
       // Core's notes_add records the type's last deck and the deck's last note type.
       remember(draft);
-      // Stored: when the next note can't load, `start` says so and this add still succeeded.
-      // The text on screen is added, so no draft is left to keep then.
-      if (!(await start(draft.notetype.id, draft))) setDraft(null);
+      // Stored: when the next note can't load, the window says so and this add still succeeded.
+      const error = await start(draft.notetype.id, draft);
+      if (error) showDraftError(error);
       return r;
     } finally {
       // Not before the next note: the added text is still on screen, and could be added twice.

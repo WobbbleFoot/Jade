@@ -16,6 +16,7 @@
   "add.loading": "Loading…",
   "add.noMatch": "No matches",
   "add.notetype": "Note type",
+  "add.notetypeFailed": "That note type couldn’t be opened. Your note is unchanged.",
   "add.preview": "Preview",
   "add.previewCards": "Card",
   "add.previewFailed": "The preview couldn’t be rendered.",

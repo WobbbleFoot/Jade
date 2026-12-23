@@ -31,7 +31,8 @@ for fixture in crates/testkit/fixtures/parity/*.json; do
   fi
 done
 [ "${#missing[@]}" -eq 0 ] || fail "no parity summary for: ${missing[*]} (see target/gates/g2-parity.log)"
-if grep -h "MISMATCH" "$SUMMARY"/*.txt | grep -qv "noted in OPEN_QUESTIONS"; then
+# Not `grep | grep -q`: with pipefail an early end of the second one reads as "no mismatch".
+if [ -n "$(grep -h "MISMATCH" "$SUMMARY"/*.txt | grep -v "noted in OPEN_QUESTIONS")" ]; then
   fail "unnoted parity mismatch (see target/gates/g2-parity.log)"
 fi
 [ "$replay_ok" -eq 1 ] || fail "parity fixtures mismatch (see target/gates/g2-parity.log)"

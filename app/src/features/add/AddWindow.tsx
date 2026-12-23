@@ -19,7 +19,7 @@ import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings
 import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { currentWindowKind } from "../../platform";
-import { useLeaveGuard } from "../../platform/leave";
+import { leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
@@ -133,6 +133,8 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   const [generation, setGeneration] = useState(0);
 
   const [occlusionEdited, setOcclusionEdited] = useState(false);
+  const [occlusionSaving, setOcclusionSaving] = useState(false);
+  const saving = a.adding || occlusionSaving;
   const occlusionEditedNow = useRef(occlusionEdited);
   useLayoutEffect(() => {
     occlusionEditedNow.current = occlusionEdited;
@@ -143,12 +145,12 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   const base = a.base.state === "ok" ? a.base.data : null;
   const shownFor = useRef<typeof base>(null);
   useEffect(() => {
-    if (!base || a.adding || shownFor.current === base) return;
+    if (!base || saving || shownFor.current === base) return;
     shownFor.current = base;
     void a.open(() => occlusionEditedNow.current);
-    // Only for new base data, or data that waited for an add.
+    // Only for new base data, or data that waited for a save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base, a.adding]);
+  }, [base, saving]);
 
   // Where the fields are, and the field the user was last in (its index in the draft).
   const fieldsRef = useRef<HTMLDivElement>(null);
@@ -171,9 +173,36 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
 
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
   // Closing the window (or quitting) with a note that isn't added yet asks first.
-  const leave = useLeaveGuard(occlusion ? occlusionEdited : a.draft !== null && typed(a.draft), {
-    busy: a.adding,
-  });
+  const leave = useLeaveGuard(
+    (occlusion && occlusionEdited) || (a.draft !== null && typed(a.draft)),
+    { busy: saving },
+  );
+  // In every view: whatever is on screen, a close that is held must be able to ask.
+  const question = (
+    <Alert
+      open={leave.open}
+      onOpenChange={(open) => {
+        if (!open) leave.keep();
+      }}
+      destructive
+      title={STRINGS.leave.title}
+      message={STRINGS.leave.body}
+      confirmLabel={STRINGS.leave.discard}
+      cancelLabel={STRINGS.leave.keep}
+      onConfirm={leave.discard}
+    />
+  );
+
+  const pickNotetype = (id: number) => {
+    const pick = () => {
+      a.pickNotetype(id, () => {
+        toast.show({ title: STRINGS.notetypeFailed, kind: "error" });
+      });
+    };
+    // Typed text goes along to the other note type; an image and its shapes can't.
+    if (occlusion && occlusionEdited && id !== a.draft?.notetype.id) leaving(pick);
+    else pick();
+  };
 
   const add = async () => {
     if (occlusion) return;
@@ -250,6 +279,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             </Button>
           }
         />
+        {question}
       </div>
     );
   }
@@ -257,6 +287,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     return (
       <div className="flex h-full w-full flex-1 flex-col bg-window">
         <Loading label={STRINGS.loading} />
+        {question}
       </div>
     );
   }
@@ -281,7 +312,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
               options={base.notetypes.map((n) => ({ value: String(n.id), label: n.name }))}
               value={String(d.notetype.id)}
               onValueChange={(v) => {
-                if (v !== null) a.pickNotetype(Number(v));
+                if (v !== null) pickNotetype(Number(v));
               }}
             />
           </div>
@@ -361,6 +392,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                   }}
                   onImage={(file) => storeOcclusionImage(file, api)}
                   onDirtyChange={setOcclusionEdited}
+                  onSavingChange={setOcclusionSaving}
                   onSaved={() => {
                     toast.show({ title: STRINGS.added, kind: "success" });
                     setGeneration((g) => g + 1);
@@ -441,18 +473,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           />
         </aside>
       )}
-      <Alert
-        open={leave.open}
-        onOpenChange={(open) => {
-          if (!open) leave.keep();
-        }}
-        destructive
-        title={STRINGS.leave.title}
-        message={STRINGS.leave.body}
-        confirmLabel={STRINGS.leave.discard}
-        cancelLabel={STRINGS.leave.keep}
-        onConfirm={leave.discard}
-      />
+      {question}
     </div>
   );
 }

@@ -299,7 +299,7 @@ describe("Decks page", () => {
     await user.click(row("Spanish"));
     await user.keyboard("{Control>}{Backspace}{/Control}");
     const alert = await screen.findByRole("alertdialog");
-    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
+    await user.click(within(alert).getByRole("button", { name: /Delete Deck/ }));
     const undo = await screen.findByRole("button", { name: "Undo" });
     await commands.decksAdd("Newer");
     await user.click(undo);
