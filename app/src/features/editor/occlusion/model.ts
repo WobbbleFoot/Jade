@@ -2,6 +2,7 @@
  * Pure image-occlusion editing model (P12.03b). Shapes use the core's normalised 0–1 coordinates
  * (`Occlusion`/`OcclusionShape` from the bindings). Everything not edited here (`angle`, `fill`,
  * `fs`) is carried through untouched so notes made elsewhere survive a round trip.
+ * As in Anki, an ellipse's `left`/`top` are the corner of its box, not its centre (IO-PARITY).
  * Grouping = sharing a cloze ordinal.
  */
 import type { Occlusion, OcclusionShape } from "../../../ipc/bindings";
@@ -71,10 +72,10 @@ export function boundsOf(s: OcclusionShape): Bounds {
   if ("ellipse" in s) {
     const { left, top, rx, ry } = s.ellipse;
     return {
-      left: num(left) - num(rx),
-      top: num(top) - num(ry),
-      right: num(left) + num(rx),
-      bottom: num(top) + num(ry),
+      left: num(left),
+      top: num(top),
+      right: num(left) + 2 * num(rx),
+      bottom: num(top) + 2 * num(ry),
     };
   }
   if ("polygon" in s) {
@@ -146,8 +147,8 @@ export function resizeShape(s: OcclusionShape, dw: number, dh: number): Occlusio
     return {
       ellipse: {
         ...s.ellipse,
-        left: round(b.left + w / 2),
-        top: round(b.top + h / 2),
+        left: round(b.left),
+        top: round(b.top),
         rx: round(w / 2),
         ry: round(h / 2),
       },
@@ -208,8 +209,8 @@ export function shapeFromDrag(
   if (kind === "ellipse")
     return {
       ellipse: {
-        left: round(l + w / 2),
-        top: round(t + h / 2),
+        left: round(l),
+        top: round(t),
         rx: round(w / 2),
         ry: round(h / 2),
       },
