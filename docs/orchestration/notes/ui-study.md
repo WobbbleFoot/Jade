@@ -219,3 +219,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - After navigation the focus is on the screen's `h1[tabindex=-1]`, not on body.
 - T1: anything from the card that reveals or moves focus must come on the private key port (`postKey`, trusted events only). Window messages are forgeable: data only. Tests: `connectKeyPort(el).submit(text)`.
 - The undo chip uses `session.lastAnswerStep()` as `onlyStep`; the fixture's n-th answer has step 100 + n.
+- Anything in the frame between a real event and `postKey` is read through `card-frame/native.ts`; card scripts can replace every built-in. Test attacks with real keys (`page.keyboard`), `trace: "off"` (the recorder runs inside the frame).
+- A card can move focus to the app with `parent.focus()` or a forged second `ready`; on type-in cards `useCardKeepsKeys` sends the keys back.
+- jsdom ignores `iframe.blur()`.

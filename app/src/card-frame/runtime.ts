@@ -6,6 +6,7 @@
  */
 import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
+import * as native from "./native";
 import {
   CARD_COLOR_KEYS,
   MAX_TYPED,
@@ -80,11 +81,13 @@ function runScripts(root: Element, doc: Document): void {
 }
 
 /** A key that puts text in a field: a character (AltGr's too) or a dead key, not a shortcut. */
-function typesText(e: KeyboardEvent, mac: boolean): boolean {
-  if (e.repeat || e.metaKey) return false;
+function typesText(k: ReturnType<typeof native.readKey>, mac: boolean): boolean {
+  if (k.repeat || k.metaKey) return false;
   // On macOS ⌥ types characters.
-  if ((e.ctrlKey || (e.altKey && !mac)) && !e.getModifierState("AltGraph")) return false;
-  return Array.from(e.key).length === 1 || e.key === "Dead" || e.key === "Process";
+  if ((k.ctrlKey || (k.altKey && !mac)) && !k.altGraph) return false;
+  // One character (two code units from U+D800 up); the named keys are longer, and ASCII.
+  const one = k.key.length === 1 || (k.key.length === 2 && k.key >= "\ud800");
+  return one || k.key === "Dead" || k.key === "Process";
 }
 
 /** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
@@ -447,60 +450,71 @@ export function createFrameRuntime({
     if (isSafeExternalUrl(link.href)) post({ v: 1, type: "link:open", url: link.href });
   }
 
+  /** `el` is the type-in box: read natively, as a card script may redefine everything else (T1). */
+  const isTypeBox = (el: unknown): boolean =>
+    native.localName(el) === "input" && native.elementId(el) === "typeans";
+
+  /** Sends what is in the box as the answer; only for a real ↩, on the private channel (T1). */
+  function submit(box: unknown): void {
+    postKey({ v: 1, type: "typeAnswer", value: native.inputText(box, MAX_TYPED), submit: true });
+  }
+
+  // T1: everything here is read through ./native.ts. Keep it so: a card script can replace any
+  // built-in looked up on the page, and what is sent on `postKey` acts on the app.
   function onKey(event: KeyboardEvent): void {
-    const t = event.target;
+    const target = native.eventTarget(event);
+    const k = native.readKey(event);
+    const name = native.localName(target);
     const editable =
-      t instanceof HTMLInputElement ||
-      t instanceof HTMLTextAreaElement ||
-      t instanceof HTMLSelectElement ||
-      (t instanceof HTMLElement && t.isContentEditable);
+      name === "input" ||
+      name === "textarea" ||
+      name === "select" ||
+      native.isContentEditable(target) === true;
     if (!editable) {
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
-      const idle = refused && doc.activeElement === doc.body;
-      const box = idle && typesText(event, current?.platform === "mac") ? typeBox() : null;
-      if (box) {
+      const idle = refused && native.activeElement(doc) === native.bodyOf(doc);
+      const box = idle && current?.side === "question" ? native.findIn(qa, "input#typeans") : null;
+      if (box && typesText(k, current?.platform === "mac")) {
         // Focused before the key's own default action, so the browser types it into the box.
         refused = false;
         heldKey = false;
-        box.focus({ preventScroll: true });
+        native.focusElement(box, { preventScroll: true });
+        return;
+      }
+      if (box && k.key === "Enter" && !k.repeat) {
+        submit(box);
         return;
       }
       postKey({
         v: 1,
         type: "key",
-        key: event.key,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        altKey: event.altKey,
-        shiftKey: event.shiftKey,
-        repeat: event.repeat,
+        key: k.key,
+        ctrlKey: k.ctrlKey,
+        metaKey: k.metaKey,
+        altKey: k.altKey,
+        shiftKey: k.shiftKey,
+        repeat: k.repeat,
       });
       return;
     }
-    if (!(t instanceof HTMLInputElement) || t.id !== "typeans") return;
-    // The Enter that accepts an input method's text is not an answer. WebKit sends it after the
-    // composition has ended, marked only by the legacy key code 229.
-    // eslint-disable-next-line @typescript-eslint/no-deprecated -- no other mark exists there
-    if (event.isComposing || event.keyCode === 229) return;
-    if (event.repeat && (heldKey || event.key === "Enter")) {
-      event.preventDefault();
+    // The Enter that accepts an input method's text is not an answer.
+    if (!isTypeBox(target) || k.composing) return;
+    if (k.repeat && (heldKey || k.key === "Enter")) {
+      native.preventDefault(event);
       return;
     }
     heldKey = false;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      // T1: it reveals and moves focus into the app, so only a real key press, on the private
-      // channel, may send it.
-      if (!isTrusted(event)) return;
-      postKey({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: true });
+    if (k.key === "Enter") {
+      native.preventDefault(event);
+      if (isTrusted(event)) submit(target);
     }
   }
 
   function onInput(event: Event): void {
-    const t = event.target;
-    if (t instanceof HTMLInputElement && t.id === "typeans")
-      post({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: false });
+    const target = native.eventTarget(event);
+    if (!isTypeBox(target)) return;
+    post({ v: 1, type: "typeAnswer", value: native.inputText(target, MAX_TYPED), submit: false });
   }
 
   doc.addEventListener("click", onClick);

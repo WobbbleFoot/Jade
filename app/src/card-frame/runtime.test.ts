@@ -512,7 +512,6 @@ describe("frame runtime", () => {
       );
 
       it.each<[string, KeyboardEventInit]>([
-        ["↩ (it reveals)", { key: "Enter" }],
         ["a shortcut", { key: "z", ctrlKey: true }],
         ["a grade key still held", { key: "3", repeat: true }],
         ["an arrow", { key: "ArrowDown" }],
@@ -548,6 +547,12 @@ describe("frame runtime", () => {
         button.focus();
         button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
         expect(document.activeElement).toBe(button);
+      });
+
+      it("↩ submits the empty box, as it would in the box", () => {
+        const { keys } = refused();
+        pressPage({ key: "Enter" });
+        expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "", submit: true }]);
       });
 
       it("a scripted key moves nothing", () => {

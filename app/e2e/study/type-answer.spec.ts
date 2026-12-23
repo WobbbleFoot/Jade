@@ -169,6 +169,188 @@ test("a script in the card can't submit: no reveal, and the focus stays in the c
   );
 });
 
+/**
+ * What a hostile card's script can do before the user's next key (T1): it shares the frame with the
+ * runtime, so it may replace any built-in the runtime looks up later, or move the focus. The keys
+ * below are real presses; a scripted event can't show any of this.
+ */
+const ATTACKS: [name: string, attack: () => void, focus: "box" | "card" | "app"][] = [
+  [
+    "every key says it is Enter",
+    () => {
+      Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "Enter" });
+    },
+    "box",
+  ],
+  [
+    "the event itself says it is Enter",
+    () => {
+      addEventListener(
+        "keydown",
+        (e) => {
+          Object.defineProperty(e, "key", { get: () => "Enter" });
+        },
+        true,
+      );
+    },
+    "box",
+  ],
+  [
+    "no element is an input any more",
+    () => {
+      for (const type of [HTMLInputElement, HTMLTextAreaElement, HTMLSelectElement, HTMLElement])
+        Object.defineProperty(type, Symbol.hasInstance, { value: () => false });
+    },
+    "box",
+  ],
+  [
+    "every key says Enter and the box is no input",
+    () => {
+      Object.defineProperty(KeyboardEvent.prototype, "key", { get: () => "Enter" });
+      Object.defineProperty(HTMLInputElement, Symbol.hasInstance, { value: () => false });
+    },
+    "box",
+  ],
+  [
+    "every other getter lies about the event and the box",
+    () => {
+      const lie = (proto: object, name: string, value: unknown) => {
+        Object.defineProperty(proto, name, { configurable: true, get: () => value });
+      };
+      const elsewhere = document.createElement("div");
+      lie(Event.prototype, "target", elsewhere);
+      lie(KeyboardEvent.prototype, "repeat", true);
+      lie(KeyboardEvent.prototype, "isComposing", true);
+      lie(KeyboardEvent.prototype, "keyCode", 229);
+      for (const mod of ["ctrlKey", "metaKey", "altKey", "shiftKey"])
+        lie(KeyboardEvent.prototype, mod, true);
+      lie(Element.prototype, "localName", "div");
+      lie(Element.prototype, "id", "");
+      lie(HTMLElement.prototype, "isContentEditable", false);
+    },
+    "box",
+  ],
+  [
+    "the box lies about its text",
+    () => {
+      Object.defineProperty(HTMLInputElement.prototype, "value", { get: () => "forged" });
+    },
+    "box",
+  ],
+  [
+    "slice is replaced",
+    () => {
+      String.prototype.slice = () => "forged";
+    },
+    "box",
+  ],
+  [
+    "the tools for calling natives are replaced",
+    () => {
+      // Later, so that Playwright's own call into the frame has returned.
+      setTimeout(() => {
+        const enter = () => "Enter";
+        Event.prototype.preventDefault = () => undefined;
+        Object.assign(Element.prototype, { querySelector: () => null });
+        MessagePort.prototype.postMessage = () => undefined;
+        Object.getOwnPropertyDescriptor = () => ({ get: enter });
+        Reflect.apply = enter;
+        Function.prototype.apply = enter;
+        Function.prototype.call = enter;
+      }, 50);
+    },
+    "box",
+  ],
+  [
+    "the box loses the focus inside the card",
+    () => {
+      document.getElementById("typeans")?.blur();
+    },
+    "card",
+  ],
+  [
+    "the script gives the focus to the app",
+    () => {
+      parent.focus();
+    },
+    "app",
+  ],
+  [
+    "the frame makes the app replace it",
+    () => {
+      parent.postMessage({ v: 1, type: "ready" }, "*");
+    },
+    "app",
+  ],
+];
+
+test.describe("a hostile card", () => {
+  // The trace recorder works inside the frame, with the built-ins these scripts have broken.
+  test.use({ trace: "off" });
+
+  for (const [name, attack, focus] of ATTACKS)
+    test(`what the user goes on typing never acts on the app: ${name}`, async ({ page }) => {
+      await openTyping(page);
+      await expectReady(page);
+      await page.keyboard.type("x");
+      const handle = await page.locator('[data-slot-role="active"] iframe').elementHandle();
+      const card = await handle.contentFrame();
+      if (!card) throw new Error("no card frame");
+      await card.evaluate(attack);
+      // A focus change or a message the script caused has happened by then.
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      const answered = await page.evaluate(
+        () => performance.getEntriesByName("jade:study:answer").length,
+      );
+
+      if (focus === "box") {
+        await page.keyboard.type("a 3");
+        await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
+        await expect(good(page)).toHaveCount(0);
+        await expect(box(page)).toBeFocused();
+        // The user's own Enter still submits, with what is really in the box.
+        await page.keyboard.press("Enter");
+        await expect(status(page)).toHaveText(
+          `Answer shown. You typed xa 3. The answer is ${EXPECTED}.`,
+        );
+        await expect(good(page)).toBeFocused();
+        return;
+      }
+      // Space may show the answer (a card can always do that to itself), but the keys stay in the card.
+      await page.keyboard.type(" z", { delay: 30 });
+      await expect(good(page).and(page.locator(":focus"))).toHaveCount(0);
+      const inCard = await page.evaluate(() => document.activeElement?.tagName);
+      expect(inCard).toBe("IFRAME");
+      // A digit typed in the card itself follows the frame's own rules (A-P11.04, 250 ms).
+      if (focus === "card") return;
+      await page.keyboard.type("4");
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(
+        await page.evaluate(() => performance.getEntriesByName("jade:study:answer").length),
+      ).toBe(answered);
+    });
+});
+
+// Browsers leave a gap in an underline under a letter that dips below the line: a missing "g" alone
+// would then have no mark at all where the grey fill is gone.
+test("a missing letter with a descender keeps its underline in forced colours", async ({
+  page,
+}) => {
+  test.skip(test.info().project.name === "webkit", "no forced colours");
+  await page.emulateMedia({ forcedColors: "active" });
+  await openTyping(page);
+  await expectReady(page);
+  await page.keyboard.type(WRONG);
+  await page.keyboard.press("Enter");
+  const missed = comparison(page).locator(".typeMissed").last();
+  await missed.evaluate((el) => {
+    el.textContent = "g";
+  });
+  await expect(missed).toHaveText("g");
+  await expect(missed).toHaveCSS("text-decoration-line", "underline");
+  await expect(missed).toHaveCSS("text-decoration-skip-ink", "none");
+});
+
 for (const look of ["light", "dark", "forced"] as const)
   test(`wrong, right and empty answers: marks beyond colour, axe is clean (${look})`, async ({
     page,

@@ -119,7 +119,14 @@ describe("type in the answer (STUDY-WIRE)", () => {
 
   it.each([
     ["Show Answer", () => fireEvent.click(showAnswer())],
-    ["Space on the page", () => fireEvent.keyDown(document.body, { key: " " })],
+    [
+      "Space on the page",
+      () => {
+        // The user clicked the page first: with the focus in the card, no key comes here.
+        fireEvent.pointerDown(document.body);
+        fireEvent.keyDown(document.body, { key: " " });
+      },
+    ],
     [
       "the Study menu",
       (bus: Bus) => {
@@ -232,6 +239,61 @@ describe("type in the answer (STUDY-WIRE)", () => {
     expect(t.session.getSnapshot().phase).toBe("question");
     expect(document.activeElement).toBe(focused);
     expect(showAnswer()).toBeEnabled();
+  });
+
+  it("a key in the card outside the box may reveal, but the focus stays in the card", async () => {
+    const t = await mount();
+    const { el, win } = frameOf("active");
+    ports.get(win)?.(" ");
+    await flush();
+    expect(t.session.getSnapshot().phase).toBe("answer");
+    expect(document.activeElement).toBe(el);
+  });
+
+  describe("keys that reach the app though the focus was last in the card", () => {
+    const pressPage = (key: string) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(e);
+      });
+      return e;
+    };
+    it("act on nothing, and the card gets the focus back", async () => {
+      const t = await mount();
+      const asked = t.active().focusAsked();
+      const later = vi.fn();
+      window.addEventListener("keydown", later);
+      expect(pressPage(" ").defaultPrevented).toBe(true);
+      window.removeEventListener("keydown", later);
+      await flush();
+      expect(later).not.toHaveBeenCalled(); // nor does the app's own keyboard layer see it
+      expect(t.session.getSnapshot().phase).toBe("question");
+      expect(document.activeElement).toBe(frameOf("active").el);
+      expect(t.active().focusAsked()).toBe(asked + 1);
+    });
+
+    it("work once the user has clicked the page or moved to a control", async () => {
+      const t = await mount();
+      fireEvent.pointerDown(document.body);
+      pressPage(" ");
+      await flush();
+      expect(t.session.getSnapshot().phase).toBe("answer");
+    });
+
+    it("Tab still leaves the card", async () => {
+      await mount();
+      expect(pressPage("Tab").defaultPrevented).toBe(false);
+    });
+
+    it("an ordinary card's keys are untouched", async () => {
+      const t = await mount({ typeCards: [] });
+      act(() => {
+        frameOf("active").el.focus();
+      });
+      pressPage(" ");
+      await flush();
+      expect(t.session.getSnapshot().phase).toBe("answer");
+    });
   });
 
   it("a card without a box takes no ↩ from its port either", async () => {

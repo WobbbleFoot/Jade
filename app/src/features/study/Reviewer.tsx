@@ -870,6 +870,56 @@ function revealText(typedAnswer: StudySnapshot["typedAnswer"]): string {
 }
 
 /**
+ * On a type-in card, what the user types belongs to the card (T1). A card script can still push the
+ * focus out to the app (`parent.focus()`, or making the host replace the frame), and the rest of the
+ * word would then grade, bury or delete. So while the focus was last put in the card and nothing
+ * here moved it (a press on the page, focus on a control), a key that arrives here does nothing but
+ * take the focus back. Tab may always leave.
+ */
+function useCardKeepsKeys(
+  on: boolean,
+  host: RefObject<HTMLDivElement | null>,
+  frame: RefObject<CardFrameHandle | null>,
+): void {
+  useEffect(() => {
+    if (!on) return;
+    const inCard = (el: EventTarget | null) =>
+      el instanceof HTMLIFrameElement && host.current?.contains(el) === true;
+    let typing = inCard(document.activeElement);
+    const listening = new AbortController();
+    const opts = { capture: true, signal: listening.signal };
+    document.addEventListener(
+      "focusin",
+      (e) => {
+        typing = inCard(e.target);
+      },
+      opts,
+    );
+    document.addEventListener(
+      "pointerdown",
+      () => {
+        typing = false;
+      },
+      opts,
+    );
+    // Capture on the window: before the reviewer's own keys and the app's shortcuts.
+    window.addEventListener(
+      "keydown",
+      (e) => {
+        if (!typing || e.key === "Tab") return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        frame.current?.focusTypeBox();
+      },
+      opts,
+    );
+    return () => {
+      listening.abort();
+    };
+  }, [on, host, frame]);
+}
+
+/**
  * What the reviewer's live region says (§7, P15.04g): loading, the reveal, and each card after the
  * first, naming the answer that brought it ("Good. Next card"; the session bar shows it by colour
  * only). Keyed per event, so one event is said once.
@@ -1149,14 +1199,19 @@ export function Reviewer({
 
   // STUDY-WIRE: revealed from the type-in box, focus is still in the card's frame. It goes to Good,
   // as from Show Answer (`useAnswerBarFocus`). Cards without a box keep it where it is.
-  const handOff = snap.phase === "answer" && typeCardShown(snap);
+  // Only for a real ↩ in the box (T1): after any other key in the card's frame the user may still be
+  // typing, and what they type must not reach the app.
+  const submitted = useRef(-1);
+  const { phase, shownSeq } = snap;
   useLayoutEffect(() => {
     const at = document.activeElement;
+    const handOff = phase === "answer" && submitted.current === shownSeq;
     if (handOff && at instanceof HTMLIFrameElement && hostRef.current?.contains(at))
       root.current
         ?.querySelector<HTMLElement>('[data-answer-bar] [data-rating="good"]')
         ?.focus({ preventScroll: true });
-  }, [handOff]);
+  }, [phase, shownSeq]);
+  useCardKeepsKeys(typeCardShown(snap), hostRef, frameRef);
 
   const current = snap.current;
   const studying = snap.phase === "question" || snap.phase === "answer";
@@ -1325,7 +1380,9 @@ export function Reviewer({
                 onTypeAnswer={(text, submit) => {
                   if (!typeCardShown(session.getSnapshot())) return;
                   session.type(text);
-                  if (submit && !limit.open && !sheetOpen) session.reveal();
+                  if (!submit || limit.open || sheetOpen) return;
+                  submitted.current = session.getSnapshot().shownSeq;
+                  session.reveal();
                 }}
                 sheetOpen={limit.open || sheetOpen}
                 frameRef={frameRef}
