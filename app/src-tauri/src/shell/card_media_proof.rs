@@ -240,7 +240,8 @@ fn a_card_plays_and_seeks_large_sounds() {
 }
 
 /// MEDIA-RESPONSE-CAP: a card asks 80 times for a 1 GiB file, as a picture and as a sound. The
-/// app answers in bounded parts, a few at a time, so its memory stays far from the 80 GiB.
+/// app answers in bounded parts, a few at a time, so its memory stays far from the 80 GiB. A small
+/// picture asked for behind them, as the next card would, still comes at once.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "opens a real webview"]
@@ -248,10 +249,11 @@ fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
     const HTML: &str = r#"<script>
       const kept = [];
       let ended = 0;
+      let picture = "not answered";
       const report = () => parent.postMessage(
-        { cardProbe: { ended, image: "-", stylesheet: "-", sound: "-" } }, "*",
+        { cardProbe: { ended, picture, image: "-", stylesheet: "-", sound: "-" } }, "*",
       );
-      const end = () => { ended += 1; if (ended === 80) report(); };
+      const end = () => { ended += 1; };
       for (let i = 0; i < 40; i += 1) {
         const image = new Image();
         image.onload = image.onerror = end;
@@ -262,6 +264,14 @@ fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
         sound.src = `huge.mp3?${i}`;
         kept.push(image, sound);
       }
+      setTimeout(() => {
+        const asked = performance.now();
+        const small = new Image();
+        small.onload = () => { picture = Math.round(performance.now() - asked); };
+        small.onerror = () => { picture = "refused"; };
+        small.src = "probe.gif";
+        kept.push(small);
+      }, 1000);
       setTimeout(report, 15000);
     </script>"#;
     let dir = TempDir::new("card-media-huge");
@@ -281,4 +291,48 @@ fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
         "nothing was answered: {seen}"
     );
     assert!(kib < 1024 * 1024, "{peak}");
+    assert!(
+        seen["picture"].as_u64().is_some_and(|ms| ms < 3000),
+        "a small picture waits behind the huge files: {seen}"
+    );
+}
+
+/// MEDIA-RESPONSE-CAP: jumping about in one large sound (92 MB) asks for nearly all of it each
+/// time, and the player drops the answer at the next jump. That must not count as a flood.
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_seeks_ten_times_in_a_large_sound_without_waiting() {
+    const HTML: &str = r#"<script>
+      const a = new Audio("whole.wav");
+      a.muted = true;
+      const next = (event) => new Promise((resolve, reject) => {
+        a.addEventListener(event, resolve, { once: true });
+        a.addEventListener("error", () => reject(new Error("error")), { once: true });
+      });
+      (async () => {
+        await next("canplay");
+        const waits = [];
+        for (let i = 0; i < 10; i += 1) {
+          const asked = performance.now();
+          a.currentTime = 1 + (i % 2) * 40 + i;
+          await next("seeked");
+          waits.push(Math.round(performance.now() - asked));
+        }
+        return waits;
+      })().catch(String).then((seeks) => parent.postMessage(
+        { cardProbe: { seeks, image: "-", stylesheet: "-", sound: "-" } }, "*",
+      ));
+    </script>"#;
+    let dir = TempDir::new("card-media-seeks");
+    let state = profile_with_large_media(&dir, &[large_wav("whole.wav", 60)]);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    println!("SUMMARY ten seeks in a 92 MB sound, ms each: {seen}");
+    let waits: Vec<u64> = seen["seeks"]
+        .as_array()
+        .unwrap_or_else(|| panic!("the seeks did not finish: {seen}"))
+        .iter()
+        .filter_map(Value::as_u64)
+        .collect();
+    assert_eq!(waits.len(), 10);
+    assert!(waits.iter().all(|ms| *ms < 2000), "{waits:?}");
 }
