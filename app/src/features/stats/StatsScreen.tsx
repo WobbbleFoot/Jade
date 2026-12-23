@@ -41,6 +41,7 @@ import {
   dueSearch,
   futureSpan,
   isEmpty,
+  overdueAsToday,
   pastSpan,
   RANGE_DAYS,
   retentionCutRows,
@@ -242,7 +243,7 @@ export function StatsScreen({
           <BarChart
             title={STRINGS.futureDue.title}
             xLabel={STRINGS.futureDue.xLabel}
-            data={binDays(dayCountData(g.futureDue, 0, future - 1, dayLabel))}
+            data={binDays(dayCountData(overdueAsToday(g.futureDue), 0, future - 1, dayLabel))}
             series={[{ key: "due", label: STRINGS.futureDue.cards, color: "chart-young" }]}
             headingLevel={2}
             timeAxis
