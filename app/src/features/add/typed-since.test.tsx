@@ -133,6 +133,33 @@ describe("typed while a note is being added", { timeout: 30_000 }, () => {
     expect(within(document.body).getByRole("button", { name: /\bverb$/ })).toBeInTheDocument();
   });
 
+  it.each(["loads", "can't load"])(
+    "text being composed when the next note %s keeps its field until it is done, and survives",
+    async (next) => {
+      let reads = 0;
+      const finish = await adding({
+        notetypesGet: (id) =>
+          ++reads === 1 || next === "loads"
+            ? commands.notetypesGet(id)
+            : Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+      });
+      const field = box("Back");
+      fireEvent.compositionStart(field);
+      append("Back", "に");
+      await finish(true);
+      // Added, but nothing on screen moves under the input method.
+      expect(added()).toEqual(["la casa", "the house"]);
+      expect(box("Back")).toBe(field);
+      expect(text()).toEqual(["la casa", "the houseに"]);
+      append("Back", "ほん");
+      fireEvent.compositionEnd(field);
+      await waitFor(() => {
+        expect(text()).toEqual(["", "にほん"]);
+      });
+      expect(screen.queryByRole("button", { name: "Try Again" })).toBeNull();
+    },
+  );
+
   it("closing the window meanwhile waits for the add, then asks about it", async () => {
     const finish = await adding();
     await waitFor(() => {

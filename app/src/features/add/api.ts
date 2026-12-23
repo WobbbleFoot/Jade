@@ -47,6 +47,8 @@ export const defaultApi: AddApi = commands;
 /** Config keys: the reference collection's current deck / note type. */
 export const CUR_DECK_KEY = "curDeck";
 export const CUR_NOTETYPE_KEY = "curModel";
+/** How long after a composition ends its text is surely in the draft. */
+const COMPOSED_MS = 50;
 /** The Default deck: where notes go when the current deck is filtered or gone (core's rule too). */
 const DEFAULT_DECK: DeckId = 1;
 /** Per note type: the deck its notes were last added to (core writes it on every add). */
@@ -449,6 +451,34 @@ export function useAddNote(api: AddApi) {
     [],
   );
   const stickyMemory = useRef<Record<string, StickyMemory>>({});
+  /** An input method is composing text (Japanese, Chinese, dead keys). */
+  const composing = useRef(false);
+  useEffect(() => {
+    const on = () => {
+      composing.current = true;
+    };
+    const off = () => {
+      composing.current = false;
+    };
+    window.addEventListener("compositionstart", on, true);
+    window.addEventListener("compositionend", off, true);
+    return () => {
+      window.removeEventListener("compositionstart", on, true);
+      window.removeEventListener("compositionend", off, true);
+    };
+  }, []);
+  /**
+   * Waits until no text is being composed: a field replaced under it would lose or split it. Then
+   * a moment more, for the field editor to take the text over (ProseMirror: 20 ms after the end).
+   */
+  const composed = async () => {
+    while (composing.current) {
+      await new Promise((resolve) => {
+        window.addEventListener("compositionend", resolve, { once: true });
+      });
+      await new Promise((resolve) => setTimeout(resolve, COMPOSED_MS));
+    }
+  };
   /** Counts starts, picks and adds: an answer for an older one is dropped. */
   const startRun = useRef(0);
   /** From sending a note until it is refused or the next one is on screen: no note type pick. */
@@ -506,6 +536,8 @@ export function useAddNote(api: AddApi) {
       api.notesNew(notetypeId).catch(thrown),
       wantsLastDeck ? api.configGetJson(lastDeckKey(notetypeId)).catch(thrown) : null,
     ]);
+    // The next note after an add takes the place of fields the user may be typing in.
+    if (keep?.notetype.id === notetypeId) await composed();
     // A newer start, pick or add came first.
     if (run !== startRun.current || drop?.()) return null;
     if (nt.status === "error" || note.status === "error" || !nt.data) {
