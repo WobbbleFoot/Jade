@@ -34,7 +34,7 @@
   "maintenance.checkDatabase.cancelledBody": "Your collection was not changed.",
   "maintenance.checkDatabase.cancelledTitle": "Check cancelled",
   "maintenance.checkDatabase.fixedTitle": "Fixed {n} {n, plural, one {problem} other {problems}}",
-  "maintenance.checkDatabase.integrityFailed": "The database file is damaged. Restore a backup from the Profiles window, or contact support.",
+  "maintenance.checkDatabase.integrityFailed": "The database file is damaged. Restore a backup from the Profiles window.",
   "maintenance.checkDatabase.intro": "Looks for and repairs problems in your collection. A backup is made first. This can take a minute on large collections.",
   "maintenance.checkDatabase.okBody": "Your collection is in good shape.",
   "maintenance.checkDatabase.okTitle": "No problems found",
