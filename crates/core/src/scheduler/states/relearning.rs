@@ -3,8 +3,8 @@
 //!
 //! Same step logic as learning, with `relearn_steps`, but graduation keeps the review data.
 //! SM-2: Good after the last step → the interval stored at the lapse; Easy → that + 1 day.
-//! FSRS: graduation uses FSRS's interval for the button, fuzzed here (the lapse interval was
-//! not), Easy at least the fuzzed Good + 1. Ease and lapses are never changed here (the lapse
+//! FSRS: graduation uses FSRS's interval for the button, rounded and then fuzzed here (the lapse
+//! interval was not), Easy at least the fuzzed Good + 1. Ease and lapses are never changed here (the lapse
 //! was counted when the review failed).
 
 use super::context::StateContext;
@@ -141,8 +141,10 @@ impl RelearnState {
             });
         }
         let (minimum, maximum) = ctx.min_and_max_review_intervals(1);
+        // The fuzz range is the rounded interval's (Anki states/relearning.rs:59, 108, 159).
+        let interval = item.interval.round().max(1.0);
         review_card_state(ReviewState {
-            scheduled_days: ctx.review_fuzz(ctx.fuzz_factor, item.interval, minimum, maximum),
+            scheduled_days: ctx.review_fuzz(ctx.fuzz_factor, interval, minimum, maximum),
             ..kept
         })
     }
@@ -154,9 +156,11 @@ impl RelearnState {
         let scheduled_days = match ctx.fsrs_next_states {
             Some(states) => {
                 let (minimum, maximum) = ctx.min_and_max_review_intervals(1);
+                // Good is not rounded here, Easy is (Anki states/relearning.rs:190-193).
                 let good = ctx.review_fuzz(ctx.fuzz_factor, states.good.interval, minimum, maximum);
                 let minimum = good.saturating_add(1).min(maximum);
-                ctx.review_fuzz(ctx.fuzz_factor, states.easy.interval, minimum, maximum)
+                let interval = states.easy.interval.round().max(1.0);
+                ctx.review_fuzz(ctx.fuzz_factor, interval, minimum, maximum)
             }
             None => self.review.scheduled_days.saturating_add(1),
         };
