@@ -1,13 +1,21 @@
 /** ASK-BEFORE-LOSING #64: an unsaved note type is not thrown away without asking. */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { commands } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { wouldLose } from "../../platform/leave";
+import { type FakeWindow, fakeWindow } from "../../platform/test-window";
 import type { NotetypesApi } from "./api";
 import { NotetypesManager } from "./NotetypesManager";
+
+let win: FakeWindow;
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => true,
+}));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win.api }));
 
 const user = userEvent.setup();
 const TITLE = "Discard your changes?";
@@ -15,6 +23,7 @@ const withApi = (over: Partial<NotetypesApi>): NotetypesApi => ({ ...commands, .
 
 beforeEach(() => {
   installMockIpc("?dataset=typical");
+  win = fakeWindow();
 });
 afterEach(() => {
   clearMocks();
@@ -153,4 +162,226 @@ it("a save that failed still counts as unsaved; one that worked doesn't", async 
   });
   await pick("Cloze");
   expect(await screen.findByRole("heading", { name: "Cloze" })).toBeInTheDocument();
+});
+
+/** Holds a call until `open`. */
+function gate() {
+  let open: () => void = () => undefined;
+  const passed = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const release = () =>
+    act(async () => {
+      open();
+      await Promise.resolve();
+    });
+  return { open: release, passed };
+}
+const closeWindow = () =>
+  act(async () => {
+    win.requestClose();
+    for (let i = 0; i < 30; i += 1) await Promise.resolve();
+  });
+const save = async () => {
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(win.listeners).toBe(1);
+  });
+};
+
+// Saving loads the editor anew, so what waited for the save must not go with the old one.
+describe("asked for while a save is running", () => {
+  const slowSave = async (ok: boolean) => {
+    const g = gate();
+    await edited({
+      notetypesUpdate: async (nt) => {
+        await g.passed;
+        return ok
+          ? commands.notetypesUpdate(nt)
+          : { status: "error", error: { kind: "Db", message: "x" } };
+      },
+    });
+    await save();
+    return g;
+  };
+
+  it("a close (the close button or Quit) happens once the save worked", async () => {
+    const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
+    const g = await slowSave(true);
+    await closeWindow();
+    expect(win.closed).toBe(false);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await g.open();
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
+    expect(cancelQuit).not.toHaveBeenCalled();
+    cancelQuit.mockRestore();
+  });
+
+  it("a close asks once the save failed, and Keep Editing drops a quit", async () => {
+    const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
+    const g = await slowSave(false);
+    await closeWindow();
+    await g.open();
+    await question();
+    expect(win.closed).toBe(false);
+    expect(cancelQuit).not.toHaveBeenCalled();
+    await answer("Keep Editing");
+    expect(cancelQuit).toHaveBeenCalledOnce();
+    await draftIsHere();
+    cancelQuit.mockRestore();
+  });
+
+  it("a pick happens once the save worked", async () => {
+    const g = await slowSave(true);
+    await pick("Cloze");
+    expect(screen.getByRole("heading", { name: "Basic" })).toBeInTheDocument();
+    await g.open();
+    expect(await screen.findByRole("heading", { name: "Cloze" })).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("a pick asks once the save failed", async () => {
+    const g = await slowSave(false);
+    await pick("Cloze");
+    await g.open();
+    await answer("Keep Editing");
+    await draftIsHere();
+  });
+
+  it("a close waits for the save's own question, one question at a time", async () => {
+    const g = gate();
+    let slow = false;
+    await edited({
+      notetypesCheckDraft: async (a, b) => {
+        // Renaming a field asks core too; only Save's check is slow.
+        if (slow) await g.passed;
+        const r = await commands.notetypesCheckDraft(a, b);
+        return r.status === "ok" ? { ...r, data: { ...r.data, schemaChange: true } } : r;
+      },
+    });
+    slow = true;
+    await save();
+    await closeWindow();
+    await g.open();
+    const own = await screen.findByRole("alertdialog");
+    expect(own).not.toHaveAccessibleName(TITLE);
+    await user.click(within(own).getByRole("button", { name: "Cancel" }));
+    await question();
+    expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+    expect(win.closed).toBe(false);
+  });
+});
+
+/** Confirms the open delete question. */
+const confirmDelete = async () => {
+  await user.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }),
+  );
+  await waitFor(() => {
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+};
+
+describe("a slow change to the list", () => {
+  it("a note type picked during a delete stays picked", async () => {
+    const g = gate();
+    const names = (await commands.notetypesNames()) as { data: { name: string }[] };
+    const third = names.data.map((n) => n.name).find((n) => n !== "Basic" && n !== "Cloze");
+    if (third === undefined) throw new Error("the fixture needs three note types");
+    renderThemed(
+      <NotetypesManager
+        api={withApi({
+          notetypesRemove: async (id) => {
+            await g.passed;
+            return commands.notetypesRemove(id);
+          },
+        })}
+      />,
+    );
+    await front();
+    await menu("Cloze", "Delete…");
+    await confirmDelete();
+    await pick(third);
+    await screen.findByRole("heading", { name: third });
+    await g.open();
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Actions for Cloze" })).toBeNull();
+    });
+    expect(screen.getByRole("heading", { name: third })).toBeInTheDocument();
+  });
+
+  it("a delete of the open one that is refused keeps its draft", async () => {
+    await edited({
+      notetypesRemove: () =>
+        Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
+    });
+    await menu("Basic", "Delete…");
+    await confirmDelete();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await draftIsHere();
+  });
+
+  it("an add that ends after its dialog was closed lists the type and keeps a draft", async () => {
+    const g = gate();
+    renderThemed(
+      <NotetypesManager
+        api={withApi({
+          notetypesClone: async (id, name) => {
+            await g.passed;
+            return commands.notetypesClone(id, name);
+          },
+        })}
+      />,
+    );
+    await front();
+    await menu("Cloze", "Duplicate…");
+    const dialog = await screen.findByRole("dialog");
+    const name = within(dialog).getByRole("textbox", { name: "Name" });
+    await user.clear(name);
+    // Sorts first: the open one stays open although it was never picked.
+    await user.type(name, "AAA");
+    await user.click(within(dialog).getByRole("button", { name: "Add" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await user.type(await front(), "2");
+    await g.open();
+    await screen.findByRole("button", { name: "Actions for AAA" });
+    await draftIsHere();
+  });
+
+  it("a rename that ends after its dialog was closed keeps a draft, and Save keeps the new name", async () => {
+    const g = gate();
+    let calls = 0;
+    const update = vi.fn<NotetypesApi["notetypesUpdate"]>(async (nt) => {
+      if (++calls === 1) await g.passed;
+      return commands.notetypesUpdate(nt);
+    });
+    renderThemed(<NotetypesManager api={withApi({ notetypesUpdate: update })} />);
+    await front();
+    await menu("Basic", "Rename…");
+    const dialog = await screen.findByRole("dialog");
+    const name = within(dialog).getByRole("textbox", { name: "Note type name" });
+    await user.clear(name);
+    await user.type(name, "Plain");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await user.type(await front(), "2");
+    await g.open();
+    expect(await screen.findByRole("heading", { name: "Plain" })).toBeInTheDocument();
+    expect(await front()).toHaveValue("Front2");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(update).toHaveBeenCalledTimes(2);
+    });
+    expect(update.mock.calls[1]?.[0].name).toBe("Plain");
+  });
 });

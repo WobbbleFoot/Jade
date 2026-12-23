@@ -31,6 +31,8 @@ export interface OcclusionNoteEditorProps {
   onSaved?: () => void;
   /** Whether the note differs from what it opened with. Pass a stable function (a state setter). */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Whether a save is on its way. Pass a stable function. */
+  onSavingChange?: (saving: boolean) => void;
 }
 
 export function OcclusionNoteEditor({
@@ -40,6 +42,7 @@ export function OcclusionNoteEditor({
   onImage,
   onSaved,
   onDirtyChange,
+  onSavingChange,
 }: OcclusionNoteEditorProps) {
   const key = target.kind === "edit" ? `e${String(target.noteId)}` : "add";
   const loaded = useLoad<ImageOcclusionNote>(key, async () =>
@@ -72,6 +75,7 @@ export function OcclusionNoteEditor({
       onImage={onImage}
       onSaved={onSaved}
       onDirtyChange={onDirtyChange}
+      onSavingChange={onSavingChange}
     />
   );
 }
@@ -84,6 +88,7 @@ function Form({
   onImage,
   onSaved,
   onDirtyChange,
+  onSavingChange,
 }: {
   note: ImageOcclusionNote;
   target: OcclusionTarget;
@@ -92,6 +97,7 @@ function Form({
   onImage: ((file: File) => Promise<string | null>) | undefined;
   onSaved: (() => void) | undefined;
   onDirtyChange: ((dirty: boolean) => void) | undefined;
+  onSavingChange: ((saving: boolean) => void) | undefined;
 }) {
   const [note, setNote] = useState(initial);
   const [busy, setBusy] = useState<"idle" | "saving" | "error" | "saved">("idle");
@@ -101,6 +107,11 @@ function Form({
     onDirtyChange?.(dirty);
     return () => onDirtyChange?.(false);
   }, [dirty, onDirtyChange]);
+  const saving = busy === "saving";
+  useEffect(() => {
+    onSavingChange?.(saving);
+    return () => onSavingChange?.(false);
+  }, [saving, onSavingChange]);
 
   const save = async () => {
     setBusy("saving");
@@ -130,7 +141,8 @@ function Form({
         }}
         onChange={(occlusions) => {
           setNote((n) => ({ ...n, occlusions }));
-          setBusy("idle");
+          // Drawing on during a save doesn't end the save.
+          setBusy((b) => (b === "saving" ? b : "idle"));
         }}
         onImage={(file) => {
           void (async () => {

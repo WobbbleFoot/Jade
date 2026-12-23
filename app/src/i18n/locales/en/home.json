@@ -65,6 +65,7 @@
   "home.summary.studyAll": "Study All",
   "home.summary.toReview": "to review",
   "home.summary.underOneMinute": "< 1 min",
+  "home.toast.addFailed": "Couldn’t open the Add window.",
   "home.toast.createFailed": "Couldn’t create the deck. Check the name and try again.",
   "home.toast.created": "Created “{name}”",
   "home.toast.defaultDeck": "The Default deck can’t be deleted.",

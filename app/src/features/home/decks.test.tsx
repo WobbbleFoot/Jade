@@ -299,7 +299,7 @@ describe("Decks page", () => {
     await user.click(row("Spanish"));
     await user.keyboard("{Control>}{Backspace}{/Control}");
     const alert = await screen.findByRole("alertdialog");
-    await user.click(within(alert).getByRole("button", { name: /Delete deck/ }));
+    await user.click(within(alert).getByRole("button", { name: /Delete Deck/ }));
     const undo = await screen.findByRole("button", { name: "Undo" });
     await commands.decksAdd("Newer");
     await user.click(undo);
@@ -490,15 +490,48 @@ describe("Decks page", () => {
     expect(row("Spanish")).toBeInTheDocument();
   });
 
-  it("offers Add cards on a deck row's menu and opens the Add window", async () => {
-    const { user, dispatched } = setup({ onOpenDeck: vi.fn() });
+  it.each([true, false])(
+    "Add cards on a deck row's menu: that deck is current before the Add window opens for it (works: %s)",
+    async (works) => {
+      const order: string[] = [];
+      const open = vi.spyOn(commands, "windowsOpen").mockImplementation((kind, id) => {
+        order.push(`open ${kind} ${String(id)}`);
+        return Promise.resolve({ status: "ok", data: null });
+      });
+      const api: HomeApi = {
+        ...commands,
+        decksSetCurrent: async (id) => {
+          const r = works
+            ? await commands.decksSetCurrent(id)
+            : { status: "error" as const, error: { kind: "Db" as const, message: "locked" } };
+          order.push(`current ${String(id)}`);
+          return r;
+        },
+      };
+      const { user } = setup({ api, onOpenDeck: vi.fn() });
+      await tree();
+      await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
+      const menu = await screen.findByRole("menu", { name: "Deck actions" });
+      await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
+      await waitFor(() => {
+        expect(order).toEqual(["current 1001", "open add 1001"]);
+      });
+      expect(store.currentDeckId).toBe(works ? 1001 : 1);
+      open.mockRestore();
+    },
+  );
+
+  it("says so when the Add window can't open", async () => {
+    const open = vi
+      .spyOn(commands, "windowsOpen")
+      .mockResolvedValue({ status: "error", error: { kind: "Internal", message: "x" } });
+    const { user } = setup({ onOpenDeck: vi.fn() });
     await tree();
     await user.pointer({ keys: "[MouseRight]", target: row("Japanese") });
     const menu = await screen.findByRole("menu", { name: "Deck actions" });
     await user.click(within(menu).getByRole("menuitem", { name: /Add Cards/ }));
-    await waitFor(() => {
-      expect(dispatched).toEqual(["openAdd"]);
-    });
+    expect((await screen.findAllByText("Couldn’t open the Add window.")).length).toBeGreaterThan(0);
+    open.mockRestore();
   });
 
   it("shows an error with retry", async () => {

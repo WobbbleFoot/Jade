@@ -188,6 +188,41 @@ fn add_reuses_identical_content_and_hashes_conflicts() {
     assert_eq!(err.kind, AppErrorKind::InvalidInput);
 }
 
+/// MEDIA-LATEX-UNUSED: a clash on a long name must give a name Jade accepts, or the card can't
+/// load the file and a full backup leaves it out.
+#[test]
+fn a_clashing_long_name_stays_within_the_limit() {
+    let dir = TempDir::new("longclash");
+    let mut col = open(&dir);
+    let trash = trash_folder(&col.paths().media_folder.clone());
+    // 114 bytes, two per letter: valid, but not with 41 more.
+    let name = format!("{}.mp3", "\u{e9}".repeat(55));
+    assert_eq!(col.add_media_file(&name, b"one").unwrap(), name);
+    let hashed = col.add_media_file(&name, b"two").unwrap();
+    assert!(
+        hashed.len() <= MAX_FILENAME_LENGTH,
+        "{} bytes",
+        hashed.len()
+    );
+    assert!(hashed.ends_with(&format!("-{}.mp3", sha1_hex(b"two"))));
+    let path = col.media_file_path(&hashed).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), b"two");
+    assert_eq!(col.add_media_file(&name, b"two").unwrap(), hashed);
+
+    // The same clash in the trash.
+    col.trash_media_files(std::slice::from_ref(&name)).unwrap();
+    col.add_media_file(&name, b"three").unwrap();
+    col.trash_media_files(std::slice::from_ref(&name)).unwrap();
+    let trashed: Vec<String> = std::fs::read_dir(&trash)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(trashed.len(), 2);
+    for name in trashed {
+        assert_eq!(normalize_filename(&name), Some(name));
+    }
+}
+
 #[test]
 fn file_path_rejects_traversal() {
     let dir = TempDir::new("path");

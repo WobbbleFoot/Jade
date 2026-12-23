@@ -13,6 +13,7 @@ import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
 import { Select } from "../../design/primitives/Select";
 import { TextField } from "../../design/primitives/TextField";
 import type { DeckId } from "../../ipc/bindings";
+import { useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import {
   defaultApi,
@@ -42,6 +43,54 @@ import { STRINGS } from "./strings";
 
 /** `failed`: an Add from this dialog failed (its error shows in the dialog until the next try). */
 type NameDialog = null | { kind: "add" | "clone" | "rename"; value: string; failed?: boolean };
+
+/**
+ * "Save changes?" before unsaved options are lost. While a save runs it still lands, so "your
+ * changes will be lost" is false, and what was asked for happens when it ends: the buttons wait,
+ * and Escape does nothing.
+ */
+function SaveQuestion({
+  open,
+  busy,
+  canSave = true,
+  onCancel,
+  onDiscard,
+  onSave,
+}: {
+  open: boolean;
+  busy: boolean;
+  /** False while there are no options on hand to save (they are being read, or can't be). */
+  canSave?: boolean;
+  onCancel: () => void;
+  onDiscard: () => void;
+  onSave: () => void;
+}) {
+  const s = STRINGS.guard;
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) onCancel();
+      }}
+      size="sm"
+      title={s.title}
+      description={s.body}
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={onDiscard}>
+            {s.discard}
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={onCancel}>
+            {s.cancel}
+          </Button>
+          <Button variant="primary" disabled={busy || !canSave} onClick={onSave}>
+            {s.save}
+          </Button>
+        </>
+      }
+    />
+  );
+}
 
 function PresetBar({
   c,
@@ -257,50 +306,23 @@ function PresetBar({
       />
 
       {onClose && (
-        <Dialog
+        <SaveQuestion
           open={guard}
-          onOpenChange={setGuard}
-          size="sm"
-          title={STRINGS.guard.title}
-          description={STRINGS.guard.body}
-          footer={
-            <>
-              {/* While a save runs it still lands, so "your changes will be lost" is false, and
-                  a guard Save closes the window when it ends: both wait for it. */}
-              <Button
-                variant="secondary"
-                disabled={c.busy !== null}
-                onClick={() => {
-                  c.discard();
-                  setGuard(false);
-                  onClose();
-                }}
-              >
-                {STRINGS.guard.discard}
-              </Button>
-              <Button
-                variant="secondary"
-                disabled={c.busy !== null}
-                onClick={() => {
-                  setGuard(false);
-                }}
-              >
-                {STRINGS.guard.cancel}
-              </Button>
-              <Button
-                variant="primary"
-                disabled={c.busy !== null}
-                onClick={() => {
-                  void c.save().then((ok) => {
-                    setGuard(false);
-                    if (ok) onClose();
-                  });
-                }}
-              >
-                {STRINGS.guard.save}
-              </Button>
-            </>
-          }
+          busy={c.busy !== null}
+          onCancel={() => {
+            setGuard(false);
+          }}
+          onDiscard={() => {
+            c.discard();
+            setGuard(false);
+            onClose();
+          }}
+          onSave={() => {
+            void c.save().then((ok) => {
+              setGuard(false);
+              if (ok) onClose();
+            });
+          }}
         />
       )}
     </div>
@@ -330,6 +352,46 @@ export function DeckOptions({
   onClose?: () => void;
 }) {
   const c = useDeckOptions(api, deckId, today);
+  // The steps and the FSRS parameters commit on blur.
+  const leave = useLeaveGuard(c.unsaved, {
+    busy: c.busy !== null,
+    onDiscard: c.discard,
+    commitsOnBlur: true,
+  });
+  const [saving, setSaving] = useState(false);
+  return (
+    <>
+      <OptionsView api={api} c={c} onClose={onClose} />
+      {/* Closing the window, or opening it for another deck (`leaving`), whatever is on screen. It
+          stays up while its own Save runs; a landed Save lets the request go on by itself. */}
+      <SaveQuestion
+        open={leave.open || saving}
+        busy={c.busy !== null}
+        canSave={c.loaded !== null}
+        onCancel={leave.keep}
+        onDiscard={leave.discard}
+        onSave={() => {
+          setSaving(true);
+          void c.save().then((ok) => {
+            setSaving(false);
+            if (!ok) leave.keep();
+          });
+        }}
+      />
+    </>
+  );
+}
+
+/** The options, or their loading or error view. */
+function OptionsView({
+  api,
+  c,
+  onClose,
+}: {
+  api: OptionsApi;
+  c: DeckOptionsController;
+  onClose: (() => void) | undefined;
+}) {
   const w = STRINGS.window;
   const title = useRef<HTMLHeadingElement>(null);
 

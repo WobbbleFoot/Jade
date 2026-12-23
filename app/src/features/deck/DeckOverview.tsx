@@ -8,7 +8,7 @@
  */
 import { Check, ChevronLeft } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useCommandBus } from "../../app-frame/useActionHandlers";
+import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
@@ -30,6 +30,7 @@ import { defaultApi as defaultFilteredApi, type FilteredApi } from "../filtered/
 import { errorSentence } from "../../i18n/errors";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { STRINGS as FILTERED } from "../filtered/strings";
+import { addCardsTo } from "../home/deck-actions";
 import { estimateOf, renamedFullName } from "../home/model";
 import { SCREEN } from "../home/layout";
 import { applyChanges, CommandError } from "../../ipc/queries";
@@ -270,18 +271,12 @@ export function DeckOverview({
   const done = load.state === "ok" && !emptyDeck && isDone(load.node);
   const okId = load.state === "ok";
 
-  /**
-   * Opens the Add window for this deck. The deck is made current first: the Add window starts on
-   * the current deck (its "add to current deck" preference), so this is the preselection.
-   */
-  const addCards = useCallback(async () => {
-    const r = await api.decksSetCurrent(deckId);
-    if (r.status === "error") {
-      toast.show({ title: STRINGS.empty.addFailed, kind: "error" });
-      return;
-    }
-    dispatch("openAdd");
-  }, [api, deckId, dispatch]);
+  const addCards = useCallback(() => {
+    void addCardsTo(api, deckId, STRINGS.empty.addFailed);
+  }, [api, deckId]);
+  // While this page is on show, a plain Add (⌘N, the toolbar, the menu) is for its deck, as in
+  // Anki, where opening a deck makes it current. A filtered deck holds no notes of its own.
+  useActionHandlers(load.state === "ok" && !load.node.filtered ? { openAdd: addCards } : {});
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
   useEffect(() => {
     if (!okId || done) return;
@@ -294,7 +289,7 @@ export function DeckOverview({
       )
         return;
       e.preventDefault();
-      if (emptyDeck) void addCards();
+      if (emptyDeck) addCards();
       else void study();
     };
     window.addEventListener("keydown", onKey);
@@ -465,7 +460,7 @@ export function DeckOverview({
             title={STRINGS.empty.title}
             description={STRINGS.empty.body}
             action={
-              <Button variant="primary" size="lg" onClick={() => void addCards()}>
+              <Button variant="primary" size="lg" onClick={addCards}>
                 {STRINGS.empty.addCards}
               </Button>
             }

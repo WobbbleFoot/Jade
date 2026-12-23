@@ -36,7 +36,7 @@ fn file(content: &str) -> TempFile {
 
 fn import(col: &mut Collection, content: &str, edit: impl FnOnce(&mut CsvMetadata)) -> ImportLog {
     let f = file(content);
-    let mut meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let mut meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     edit(&mut meta);
     col.import_csv(&f.0, meta, &JobContext::none())
         .unwrap()
@@ -179,7 +179,7 @@ fn writer_quotes_like_anki_export() {
 fn metadata_guesses_delimiter_html_and_mapping() {
     let mut col = col();
     let f = file("a,b|c\n\"x \"\"y\"\"\",<b>z</b>\n");
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     assert_eq!(meta.delimiter, CsvDelimiter::Pipe);
     assert!(meta.is_html);
     assert_eq!(meta.column_labels, s(&["", ""]));
@@ -194,7 +194,7 @@ fn metadata_guesses_delimiter_html_and_mapping() {
     assert_eq!(meta.notetype_id, Some(basic.id));
 
     let overridden = col
-        .get_csv_metadata(&f.0, Some(CsvDelimiter::Comma), None)
+        .get_csv_metadata(&f.0, Some(CsvDelimiter::Comma), None, None)
         .unwrap();
     assert_eq!(overridden.preview[0], s(&["a", "b|c"]));
 }
@@ -203,14 +203,69 @@ fn metadata_guesses_delimiter_html_and_mapping() {
 fn metadata_skips_special_columns_and_maps_labels() {
     let mut col = col();
     let f = file("#separator:Comma\n#columns:Tags,Back,Front\n#tags column:1\nt,b,f\n");
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     assert_eq!(meta.column_labels, s(&["Tags", "Back", "Front"]));
     assert_eq!(meta.field_columns, vec![Some(3), Some(2)]);
 
     let f = file("#separator:tab\n#tags column:1\n#notetype column:2\nt\tBasic\tq\ta\n");
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     assert_eq!(meta.notetype_id, None);
     assert_eq!(meta.notetype_column, Some(2));
+
+    // A picked note type replaces the column, whatever else is asked for again (Anki
+    // `csv/metadata.rs:223-227`); the column is then data like any other.
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap().id;
+    for delimiter in [None, Some(CsvDelimiter::Tab)] {
+        let meta = col
+            .get_csv_metadata(&f.0, delimiter, Some(basic), None)
+            .unwrap();
+        assert_eq!(meta.notetype_id, Some(basic));
+        assert_eq!(meta.notetype_column, None);
+        assert_eq!(meta.field_columns, vec![Some(2), Some(3)]);
+    }
+}
+
+/// The special columns the user chose go along when only the note type changes: the fields are
+/// mapped around them, so no later column is dropped (IMPORT-SAFETY r1 review).
+#[test]
+fn another_note_type_is_mapped_around_the_chosen_columns() {
+    // [row, the Tags column, the columns left for Front and Back]
+    for (row, tags, fields) in [
+        ("front\tt1\tback\n", 2, [1, 3]),
+        ("t1\tfront\tback\n", 1, [2, 3]),
+    ] {
+        let mut col = col();
+        let f = file(row);
+        let other = col
+            .get_notetype_by_name("Basic (and reversed card)")
+            .unwrap()
+            .unwrap();
+        let columns = CsvRoleColumns {
+            tags_column: Some(tags),
+            ..CsvRoleColumns::default()
+        };
+        let meta = col
+            .get_csv_metadata(&f.0, None, Some(other.id), Some(columns))
+            .unwrap();
+        assert_eq!(meta.tags_column, Some(tags));
+        assert_eq!(meta.field_columns, fields.map(Some), "{row}");
+        col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
+        let note = all_notes(&col).remove(0);
+        assert_eq!(note.fields, s(&["front", "back"]), "{row}");
+        assert_eq!(note.tags, s(&["t1"]), "{row}");
+    }
+}
+
+/// Given columns replace the header's, also where they say there is none.
+#[test]
+fn chosen_columns_replace_the_header_columns() {
+    let mut col = col();
+    let f = file("#separator:tab\n#tags column:3\n#notetype column:4\nq\ta\tt1\tBasic\n");
+    let meta = col
+        .get_csv_metadata(&f.0, None, None, Some(CsvRoleColumns::default()))
+        .unwrap();
+    assert_eq!((meta.tags_column, meta.notetype_column), (None, None));
+    assert_eq!(meta.field_columns, vec![Some(1), Some(2)]);
 }
 
 // --- import ---
@@ -394,7 +449,7 @@ fn match_scope_notetype_and_deck() {
 fn metadata_carries_match_scope_and_deck_name() {
     let mut col = col();
     let f = file("#match scope:notetype + deck\n#deck:Not Yet\nq\ta\n");
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     assert_eq!(meta.match_scope, CsvMatchScope::NotetypeAndDeck);
     assert_eq!(meta.deck_id, None);
     assert_eq!(meta.deck_name.as_deref(), Some("Not Yet"));
@@ -402,7 +457,7 @@ fn metadata_carries_match_scope_and_deck_name() {
     assert!(col.get_deck_by_name("Not Yet").unwrap().is_none());
 
     let f = file("#deck:Default\nq\ta\n");
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     assert_eq!(meta.deck_id, Some(DeckId(1)));
     assert_eq!(meta.deck_name, None);
     assert_eq!(meta.match_scope, CsvMatchScope::Notetype);
@@ -438,7 +493,7 @@ fn edited_metadata_wins_over_the_header() {
 fn import_is_one_undoable_op() {
     let mut col = col();
     let f = file("a\tb\nc\td\n");
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     let out = col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
     assert_eq!(out.op, Op::Import);
     assert_eq!(fields(&col).len(), 2);
@@ -450,7 +505,7 @@ fn import_is_one_undoable_op() {
 fn cancelled_import_rolls_back() {
     let mut col = col();
     let f = file("a\tb\nc\td\n");
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     let token = CancellationToken::new();
     token.cancel();
     let job = JobContext::new(token, |_| {});
@@ -464,7 +519,9 @@ fn non_utf8_is_import_failed() {
     let path = std::env::temp_dir().join(format!("jade-p0806-bad-{}.txt", std::process::id()));
     std::fs::write(&path, [0xff, 0xfe, 0x00, 0x41]).unwrap();
     let guard = TempFile(path);
-    let err = col.get_csv_metadata(&guard.0, None, None).unwrap_err();
+    let err = col
+        .get_csv_metadata(&guard.0, None, None, None)
+        .unwrap_err();
     assert_eq!(err.kind, crate::error::AppErrorKind::ImportFailed);
 }
 
@@ -684,7 +741,7 @@ fn undoing_the_import_removes_generated_cards() {
         "{THREE_HEAD}#guid column:1\n{}\tq\tback\ty\tz\n",
         cell(&guid)
     ));
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
     assert!(card_of(&col, nid, 2).is_some());
     col.undo().unwrap();
@@ -695,7 +752,7 @@ fn undoing_the_import_removes_generated_cards() {
         "{THREE_HEAD}#guid column:1\n{}\tq2\tback\ty\tz\n",
         cell(&guid2)
     ));
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     col.import_csv(&f.0, meta, &JobContext::none()).unwrap();
     assert!(card_of(&col, nid2, 2).is_some());
     col.undo().unwrap();
@@ -908,14 +965,14 @@ fn a_q6_numeric_ids_out_of_range_are_errors() {
     let f = file(&format!(
         "#separator:tab\n#notetype column:1\n{too_big}\tq\ta\n"
     ));
-    let meta = col.get_csv_metadata(&f.0, None, None).unwrap();
+    let meta = col.get_csv_metadata(&f.0, None, None, None).unwrap();
     let err = col.import_csv(&f.0, meta, &JobContext::none()).unwrap_err();
     assert_eq!(err.kind, crate::error::AppErrorKind::ImportFailed);
     let details = err.details.unwrap();
     assert_eq!(details["reason"], "idOutOfRange");
     assert!(details["object"].as_str().unwrap().starts_with("note type"));
     let f = file(&format!("#deck:{too_big}\nq\ta\n"));
-    assert!(col.get_csv_metadata(&f.0, None, None).is_err());
+    assert!(col.get_csv_metadata(&f.0, None, None, None).is_err());
 }
 
 #[test]
@@ -1532,4 +1589,73 @@ fn empty_first_cell_with_a_known_guid_is_skipped_like_anki() {
     assert!(log.updated.is_empty());
     assert_eq!(all_notes(&col), before);
     assert_eq!(three_fields(&col, nid), s(&["q", "back", "y", "z"]));
+}
+
+// --- the column numbers the import sheet gets and sends back (IMPORT-SAFETY) ---
+
+/// Also read by app/src/features/import/csv-contract.test.tsx, which makes the same edits in the
+/// import sheet and expects the same metadata. `JADE_UPDATE_FIXTURES=1` rewrites it.
+const CSV_COLUMNS: &str = "../testkit/fixtures/csv_columns.json";
+
+#[test]
+fn csv_columns_are_one_based_and_an_edited_mapping_fills_the_right_field() {
+    const CSV: &str = "#separator:tab\n#html:false\n\
+        #columns:Front\tBack\tTopic\tPlace\tKind\tKey\n#tags column:3\n\
+        el gato\tthe cat\tlang::es\tSpanish\tBasic (and reversed card)\tkey-1\n";
+    // One edit per target, as the sheet makes it: the column leaves its old target.
+    type Edit = fn(&mut CsvMetadata);
+    let edits: [(&str, u32, Edit); 5] = [
+        ("Front", 2, |m| m.field_columns = vec![Some(2), None]),
+        ("Tags", 4, |m| m.tags_column = Some(4)),
+        ("Deck", 4, |m| m.deck_column = Some(4)),
+        ("Note type", 5, |m| m.notetype_column = Some(5)),
+        ("ID", 6, |m| m.guid_column = Some(6)),
+    ];
+    let f = file(CSV);
+    let metadata = col().get_csv_metadata(&f.0, None, None, None).unwrap();
+    // Header directives and labels count from 1; the first two columns fill Front and Back.
+    assert_eq!(metadata.tags_column, Some(3));
+    assert_eq!(metadata.field_columns, [Some(1), Some(2)]);
+
+    let mut cases = Vec::new();
+    for (target, column, edit) in edits {
+        let mut col = col();
+        let mut meta = metadata.clone();
+        edit(&mut meta);
+        col.import_csv(&f.0, meta.clone(), &JobContext::none())
+            .unwrap();
+        let note = all_notes(&col).remove(0);
+        let deck = col.get_cards_of_note(note.id).unwrap()[0].deck_id;
+        let imported = (
+            note.fields.clone(),
+            note.tags.clone(),
+            deck_name_of(&col, deck),
+            col.get_notetype(note.notetype_id).unwrap().unwrap().name,
+        );
+        let expected = |fields: [&str; 2], tag: &str, deck: &str, notetype: &str| {
+            (s(&fields), s(&[tag]), deck.to_owned(), notetype.to_owned())
+        };
+        let plain = ["el gato", "the cat"];
+        let want = match target {
+            "Front" => expected(["the cat", ""], "lang::es", "Default", "Basic"),
+            "Tags" => expected(plain, "Spanish", "Default", "Basic"),
+            "Deck" => expected(plain, "lang::es", "Spanish", "Basic"),
+            "Note type" => expected(plain, "lang::es", "Default", "Basic (and reversed card)"),
+            _ => expected(plain, "lang::es", "Default", "Basic"),
+        };
+        assert_eq!(imported, want, "{target} from column {column}");
+        assert_eq!(note.guid == "key-1", target == "ID", "{target}");
+        cases.push(serde_json::json!({ "target": target, "column": column, "metadata": meta }));
+    }
+
+    let actual = serde_json::json!({ "csv": CSV, "metadata": metadata, "edits": cases });
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(CSV_COLUMNS);
+    if std::env::var_os("JADE_UPDATE_FIXTURES").is_some() {
+        let text = serde_json::to_string_pretty(&actual).unwrap() + "\n";
+        std::fs::write(&path, text).unwrap();
+    }
+    let committed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+            .unwrap_or_default();
+    assert_eq!(actual, committed, "the committed fixture is out of date");
 }

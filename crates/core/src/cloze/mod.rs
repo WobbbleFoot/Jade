@@ -26,6 +26,7 @@ use std::sync::LazyLock;
 use regex::{Captures, Regex};
 
 use crate::error::Result;
+use crate::latex::contains_latex;
 use crate::text::{encode_attribute, regex, strip_html_preserving_entities};
 
 pub(crate) mod image;
@@ -424,24 +425,26 @@ pub(crate) fn contains_cloze(text: &str) -> bool {
         .any(|node| matches!(node, TextOrCloze::Cloze(c) if c.ordinals.iter().any(|&o| o != 0)))
 }
 
-/// Anki's `expand_clozes_to_reveal_latex`: every cloze's text revealed, followed by its hint
-/// (if any), so LaTeX inside answers and hints is found when generating images (P12.04).
+/// Anki's `expand_clozes_to_reveal_latex` (`rslib/src/cloze.rs:434-446`): the question side,
+/// then the answer side, of every cloze number, so each LaTeX picture a card shows is found.
+/// Empty if `text` has no LaTeX.
+///
+/// **Deviation:** Anki also returns an empty string for a text with `{{c` but no numbered cloze
+/// (`[latex]\frac{{c}}{d}[/latex]`), so its Check Media calls that picture unused. Jade returns
+/// the text itself.
 pub(crate) fn expand_clozes_to_reveal_latex(text: &str) -> String {
-    fn walk(nodes: &[TextOrCloze<'_>], buf: &mut String) {
-        for node in nodes {
-            match node {
-                TextOrCloze::Text(text) => buf.push_str(text),
-                TextOrCloze::Cloze(cloze) => {
-                    walk(&cloze.nodes, buf);
-                    if let Some(hint) = cloze.hint {
-                        buf.push_str(hint);
-                    }
-                }
-            }
-        }
+    if !contains_latex(text) {
+        return String::new();
+    }
+    let ordinals = cloze_ordinals(text);
+    if ordinals.is_empty() {
+        return text.to_owned();
     }
     let mut buf = String::new();
-    walk(&parse_text_with_clozes(text), &mut buf);
+    for ord in ordinals {
+        buf.push_str(&reveal_cloze_text(text, ord, true));
+        buf.push_str(&reveal_cloze_text(text, ord, false));
+    }
     buf
 }
 

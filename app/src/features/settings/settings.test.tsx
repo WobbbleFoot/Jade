@@ -188,7 +188,17 @@ describe("Settings window", () => {
     await user.click(screen.getByRole("tab", { name: "Backups" }));
     expect(
       await screen.findByRole("region", { name: "Recent backups" }),
-    ).toHaveAccessibleDescription("To restore a backup, use Switch Profile › Restore from Backup.");
+    ).toHaveAccessibleDescription(
+      "To restore a backup, choose Switch Profile… › Backups › Restore…",
+    );
+  });
+
+  // APP-WORDS: "home" opens the Today screen (next-launch.test.tsx), so the choice says Today.
+  it("names the screen that On launch, show opens", async () => {
+    renderThemed(<SettingsWindow initialTab="general" />);
+    expect(await screen.findByRole("combobox", { name: "On launch, show" })).toHaveTextContent(
+      "Today",
+    );
   });
 
   // AW-SETTINGS (owner: "Move into an info hover…", "Hover, focus or click"): no explanation

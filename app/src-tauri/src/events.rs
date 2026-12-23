@@ -22,7 +22,7 @@ pub struct ProgressEvent {
 pub struct OpChangesEvent {
     pub changes: jade_core::OpChanges,
     pub op: jade_core::Op,
-    /// Label of the window that caused it (so it can skip its own echo).
+    /// Label of the window that caused it: it applies its own changes too, but skips what the caller already refreshed.
     pub origin_window: String,
 }
 

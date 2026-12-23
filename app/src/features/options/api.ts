@@ -2,7 +2,7 @@
  * IPC surface and state for the deck options screen. Edits are local drafts until Save (⌘S);
  * the backend owns every value, default and validation rule.
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   type AppError,
   commands,
@@ -15,8 +15,17 @@ import {
   events,
   type Progress,
 } from "../../ipc/bindings";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import { newJobId, type Result, useAsync } from "../maintenance/api";
-import { normalOf, sameInner, scriptUsage, subdecksOf, withNormal } from "./logic";
+import {
+  limitedOn,
+  moveDayLimits,
+  normalOf,
+  sameInner,
+  scriptUsage,
+  subdecksOf,
+  withNormal,
+} from "./logic";
 
 export type OptionsApi = Pick<
   typeof commands,
@@ -43,9 +52,9 @@ export type OptionsApi = Pick<
 export const defaultApi: OptionsApi = commands;
 
 /**
- * Today's day number, needed to write today-only limit overrides (`DayLimit.today`). No command
- * returns it yet (CCR in report P11.11); until then the default reports "unknown" and the
- * Today-only tab is read-only. Tests and the gallery inject a value.
+ * Today's day number, needed to write today-only limit overrides (`DayLimit.today`). The Deck
+ * Options window asks the scheduler; the default reports "unknown", which makes the Today-only
+ * tab read-only.
  */
 export type TodaySource = () => Promise<number | null>;
 export const UNKNOWN_TODAY: TodaySource = () => Promise.resolve(null);
@@ -119,6 +128,9 @@ function withWrites(data: Loaded, presets: readonly DeckConfig[], decks: readonl
 }
 
 /** Calls `fn`; a throw becomes an Internal error. */
+/** Another profile (or a restore) opened mid-save: what is left belongs to the closed collection. */
+const CLOSED: AppError = { kind: "NotFound", message: "the collection was closed" };
+
 const attempt = (fn: () => Promise<AppError | null>) =>
   fn().catch((x: unknown): AppError => ({ kind: "Internal", message: String(x) }));
 
@@ -243,6 +255,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const scriptOver = scriptDirty && scriptUsage(scriptText).over;
   const otherDirty = dirtyPresets.length > 0 || deckDirty;
   const dirty = otherDirty || scriptDirty;
+  /** Something would be lost: also edits kept while the options are read again, or can't be. */
+  const unsaved =
+    dirty || (loaded === null && (drafts.size > 0 || deckDraft !== null || scriptDraft !== null));
   /**
    * The Save button has nothing it may write: the only unsaved change is a script over the cap
    * (core would refuse it). With any other change, Save writes that and leaves the script.
@@ -306,6 +321,27 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       }
     });
 
+  // The study day rolled over while the options are open. Limits saved for yesterday are over; one
+  // set here and not saved yet is for "today", so it moves along.
+  const rollOver = useRef<() => Promise<void>>(() => Promise.resolve());
+  useEffect(() => {
+    rollOver.current = async () => {
+      const day = await today().catch(() => null);
+      if (day === null || !loaded) return;
+      const { deck: saved, today: before } = loaded;
+      setState((s) => (s.state === "ok" ? { state: "ok", data: { ...s.data, today: day } } : s));
+      if (before !== null) setDeckDraft((d) => d && moveDayLimits(d, before, day, saved));
+    };
+  });
+  useEffect(() => {
+    const listening = events.dayRolledOver.listen(() => void rollOver.current());
+    // No event bridge (tests, gallery): Save reads the day anyway.
+    listening.catch(() => undefined);
+    return () => {
+      listening.then((off: () => unknown) => off()).catch(() => undefined);
+    };
+  }, []);
+
   const editInner = (patch: Partial<DeckConfigInner>) => {
     if (!preset) return;
     setDrafts((m) =>
@@ -343,8 +379,11 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     const shownScript = savedScript;
     // A script over the cap is never sent; the rest still saves and the bar says so.
     const skipScript = draft !== null && scriptOver;
+    const collection = collectionEpoch();
+    const closed = () => collectionEpoch() !== collection;
     const writtenPresets: DeckConfig[] = [];
     const writtenDecks: Deck[] = [];
+    let sentDeck = deck;
     const out = {
       writeError: null as AppError | null,
       scriptError: null as AppError | null,
@@ -360,19 +399,29 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         // Every write's outcome is kept here and handled after: a write that landed before a
         // later one failed is saved, so its draft goes and it is not sent twice.
         out.writeError = await attempt(async () => {
+          // Today-only limits are for the day they are saved on, as in Anki (update.rs
+          // `update_day_limit`), and it may be another day by now.
+          if (deckDirty && loaded.today !== null && limitedOn(deck, loaded.today)) {
+            const day = await today();
+            if (day === null) return { kind: "Internal", message: "today is unknown" };
+            sentDeck = moveDayLimits(deck, loaded.today, day);
+          }
           for (const p of sentPresets) {
+            if (closed()) return CLOSED;
             const r = await api.decksConfigUpdate(p);
             if (r.status === "error") return r.error;
             writtenPresets.push(p);
           }
+          if (closed()) return CLOSED;
           if (deckDirty) {
-            const r = await api.decksUpdate(deck);
+            const r = await api.decksUpdate(sentDeck);
             if (r.status === "error") return r.error;
-            writtenDecks.push(deck);
+            writtenDecks.push(sentDeck);
           }
           if (subdecks) {
             for (const d of subdecksOf(deck, loaded.decks)) {
               if (normalOf(d)?.configId === selectedId) continue;
+              if (closed()) return CLOSED;
               const linked = withNormal(d, { configId: selectedId });
               const r = await api.decksUpdate(linked);
               if (r.status === "error") return r.error;
@@ -387,6 +436,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         if (out.writeError === null && draft !== null && !skipScript) {
           out.scriptError = await attempt(async () => {
             const now = await api.schedulerCustomScriptGet();
+            if (closed()) return CLOSED;
             if (now.status === "error") return now.error;
             if (now.data !== shownScript) {
               out.newer = now.data;
@@ -419,6 +469,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
           for (const p of rescheduled) {
+            if (closed()) break;
             const e = await rescheduleOne(p.id);
             if (e) {
               report(e);
@@ -485,7 +536,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         const written = new Set(writtenPresets.map((p) => p.id));
         const unsent = new Set(sentPresets.filter((p) => !written.has(p.id)).map((p) => p.id));
         const cleared = new Map([...sentDrafts].filter(([id]) => !unsent.has(id)));
-        const deckWritten = !deckDirty || writtenDecks.includes(deck);
+        const deckWritten = !deckDirty || writtenDecks.includes(sentDeck);
         // The edits stay (and the form stays mounted) until the saved options have landed; then
         // only what was written is cleared, in the same commit as the new data.
         await refresh((r) => {
@@ -614,6 +665,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     preset,
     useCount: server?.useCount ?? 0,
     dirty,
+    unsaved,
     rescheduleOnSave,
     setRescheduleOnSave,
     rescheduleProgress,

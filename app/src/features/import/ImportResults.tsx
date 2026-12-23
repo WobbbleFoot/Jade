@@ -62,7 +62,11 @@ export function ImportResults({
       ) : (
         <p className="text-reading text-label-2">{S.replacedBody(outcome.cards)}</p>
       )}
-      <LastBackup api={api} files={files} />
+      <ImportBackup
+        path={outcome.kind === "log" ? outcome.log.backupPath : undefined}
+        api={api}
+        files={files}
+      />
       <Footer>
         {onBrowse && ids.length > 0 && (
           <Button
@@ -139,15 +143,29 @@ function LogView({ log }: { log: ImportLog }) {
   );
 }
 
-function LastBackup({ api, files }: { api: TransferApi; files: FileBridge }) {
+/**
+ * The backup made before this import. `path` names it, and no other backup is ever shown in its
+ * place; a replaced collection reports none (`undefined`), and its backup is the newest one.
+ */
+function ImportBackup({
+  path,
+  api,
+  files,
+}: {
+  path: string | null | undefined;
+  api: TransferApi;
+  files: FileBridge;
+}) {
   const backups = useLoad("backups", () => api.exportListBackups());
   if (backups?.state !== "ok") return null;
-  const latest = backups.data.reduce<BackupInfo | null>(
-    (a, b) => (a === null || b.created > a.created ? b : a),
-    null,
-  );
-  if (!latest) return null;
-  const when = new Date(latest.created * 1000).toLocaleString(undefined, {
+  const newest = () =>
+    backups.data.reduce<BackupInfo | null>(
+      (a, b) => (a === null || b.created > a.created ? b : a),
+      null,
+    );
+  const backup = path === undefined ? newest() : backups.data.find((b) => b.path === path);
+  if (!backup) return null;
+  const when = new Date(backup.created * 1000).toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   });
@@ -161,7 +179,7 @@ function LastBackup({ api, files }: { api: TransferApi; files: FileBridge }) {
         size="sm"
         variant="plain"
         onClick={() => {
-          void files.reveal(latest.path);
+          void files.reveal(backup.path);
         }}
       >
         {S.reveal}

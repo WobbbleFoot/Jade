@@ -94,9 +94,9 @@ gates level="quick" paths="":
 deny:
     cargo deny check
 
-# Regenerate TypeScript IPC bindings (master only; CI fails on drift).
+# Regenerate TypeScript IPC bindings (master only; CI fails on drift). The drift test writes them.
 bindings:
-    cargo run -q -p jade-app --features dev-tools --bin export_bindings
+    JADE_WRITE_BINDINGS=1 cargo nextest run -p jade-app --lib -E 'test(=tests::bindings_are_up_to_date)'
 
 # Replay parity fixtures against the core (wired in P05.06b).
 parity:

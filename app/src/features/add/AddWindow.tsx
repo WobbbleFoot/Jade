@@ -5,7 +5,7 @@
  * Undo / Edit toast, and a History menu of the last 30 notes added.
  */
 import type { Editor } from "@tiptap/core";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
@@ -19,7 +19,7 @@ import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings
 import { toastOp } from "../../ipc/undo-offer";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { currentWindowKind } from "../../platform";
-import { useLeaveGuard } from "../../platform/leave";
+import { leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
@@ -132,15 +132,27 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   const [focusField, setFocusField] = useState<number | undefined>(0);
   const [generation, setGeneration] = useState(0);
 
-  // Start the first note once note types and decks are known.
+  const [occlusionEdited, setOcclusionEdited] = useState(false);
+  const [occlusionSaving, setOcclusionSaving] = useState(false);
+  const saving = a.adding || occlusionSaving;
+  const [dialogOpen, setDialogOpen] = useState(false);
+  // What the user has on hand that isn't in the draft.
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    pending.current = occlusionEdited || dialogOpen;
+  }, [occlusionEdited, dialogOpen]);
+
+  // Shows what the window was opened for, once note types and decks are known and each time they
+  // are read again (it was opened again). A note being added is left alone until that is over.
   const base = a.base.state === "ok" ? a.base.data : null;
+  const shownFor = useRef<typeof base>(null);
   useEffect(() => {
-    if (!base) return;
-    const first = base.notetypes.find((n) => n.id === base.curNotetype) ?? base.notetypes[0];
-    if (first) void a.start(first.id);
-    // Only when the base data (re)loads.
+    if (!base || saving || shownFor.current === base) return;
+    shownFor.current = base;
+    void a.open(() => pending.current);
+    // Only for new base data, or data that waited for a save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [base]);
+  }, [base, saving]);
 
   // Where the fields are, and the field the user was last in (its index in the draft).
   const fieldsRef = useRef<HTMLDivElement>(null);
@@ -163,10 +175,36 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
 
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
   // Closing the window (or quitting) with a note that isn't added yet asks first.
-  const [occlusionEdited, setOcclusionEdited] = useState(false);
-  const leave = useLeaveGuard(occlusion ? occlusionEdited : a.draft !== null && typed(a.draft), {
-    busy: a.adding,
-  });
+  const leave = useLeaveGuard(
+    (occlusion && occlusionEdited) || (a.draft !== null && typed(a.draft)),
+    { busy: saving },
+  );
+  // In every view: whatever is on screen, a close that is held must be able to ask.
+  const question = (
+    <Alert
+      open={leave.open}
+      onOpenChange={(open) => {
+        if (!open) leave.keep();
+      }}
+      destructive
+      title={STRINGS.leave.title}
+      message={STRINGS.leave.body}
+      confirmLabel={STRINGS.leave.discard}
+      cancelLabel={STRINGS.leave.keep}
+      onConfirm={leave.discard}
+    />
+  );
+
+  const pickNotetype = (id: number) => {
+    const pick = () => {
+      a.pickNotetype(id, () => {
+        toast.show({ title: STRINGS.notetypeFailed, kind: "error" });
+      });
+    };
+    // Typed text goes along to the other note type; an image and its shapes can't.
+    if (occlusion && occlusionEdited && id !== a.draft?.notetype.id) leaving(pick);
+    else pick();
+  };
 
   const add = async () => {
     if (occlusion) return;
@@ -243,6 +281,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
             </Button>
           }
         />
+        {question}
       </div>
     );
   }
@@ -250,6 +289,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     return (
       <div className="flex h-full w-full flex-1 flex-col bg-window">
         <Loading label={STRINGS.loading} />
+        {question}
       </div>
     );
   }
@@ -274,7 +314,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
               options={base.notetypes.map((n) => ({ value: String(n.id), label: n.name }))}
               value={String(d.notetype.id)}
               onValueChange={(v) => {
-                if (v !== null) a.pickNotetype(Number(v));
+                if (v !== null) pickNotetype(Number(v));
               }}
             />
           </div>
@@ -354,6 +394,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                   }}
                   onImage={(file) => storeOcclusionImage(file, api)}
                   onDirtyChange={setOcclusionEdited}
+                  onSavingChange={setOcclusionSaving}
                   onSaved={() => {
                     toast.show({ title: STRINGS.added, kind: "success" });
                     setGeneration((g) => g + 1);
@@ -380,6 +421,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
                 sticky={d.sticky}
                 onStickyChange={a.setSticky}
                 mediaApi={api}
+                onDialogChange={setDialogOpen}
                 fieldsKey={a.layoutRevision}
                 // After a move to changed fields the effect above places the focus.
                 focusField={d.movedFrom ? undefined : focusField}
@@ -434,18 +476,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           />
         </aside>
       )}
-      <Alert
-        open={leave.open}
-        onOpenChange={(open) => {
-          if (!open) leave.keep();
-        }}
-        destructive
-        title={STRINGS.leave.title}
-        message={STRINGS.leave.body}
-        confirmLabel={STRINGS.leave.discard}
-        cancelLabel={STRINGS.leave.keep}
-        onConfirm={leave.discard}
-      />
+      {question}
     </div>
   );
 }

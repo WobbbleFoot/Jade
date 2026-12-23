@@ -18,6 +18,7 @@ import { installMockIpc } from "../../ipc/mock/install";
 import { createCommandBus } from "../../platform";
 import { enterStep, watchLateEnterMarks } from "../../test/enter-marks";
 import type { FilteredApi } from "../filtered/api";
+import { peekStudyScope, requestStudyScope, resetStudyScope } from "../study/scope";
 import type { DeckApi } from "./api";
 import { DeckOverview } from "./DeckOverview";
 
@@ -69,6 +70,9 @@ function setup(
   const bus = createCommandBus();
   const dispatched: MenuAction[] = [];
   bus.subscribe((c) => dispatched.push(c.action));
+  /** What the window itself does for Add, under the page's own handler. */
+  const plainAdd = vi.fn();
+  bus.register("openAdd", plainAdd);
   const user = userEvent.setup();
   const ui = (
     <CommandBusContext.Provider value={bus}>
@@ -79,7 +83,7 @@ function setup(
   const { unmount } = renderThemed(
     client ? <IpcQueryProvider client={client}>{ui}</IpcQueryProvider> : ui,
   );
-  return { dispatched, user, unmount };
+  return { bus, plainAdd, dispatched, user, unmount };
 }
 
 beforeEach(() => {
@@ -261,6 +265,56 @@ describe("Deck overview", () => {
     await user.click(screen.getByRole("button", { name: "Browse Deck" }));
     expect((await screen.findAllByText("Couldn’t open this deck")).length).toBeGreaterThan(0);
     expect(dispatched).toEqual([]);
+  });
+
+  it("opening a deck's page writes nothing, and leaves Study's scope alone", async () => {
+    const setCurrent = vi.fn(commands.decksSetCurrent);
+    requestStudyScope("collection");
+    setup(dueDeck().id, { api: { ...commands, decksSetCurrent: setCurrent } });
+    await screen.findByRole("region", { name: "Cards due today" });
+    expect(setCurrent).not.toHaveBeenCalled();
+    expect([store.currentDeckId, store.undo]).toEqual([1, []]);
+    expect(peekStudyScope()).toBe("collection");
+    resetStudyScope();
+  });
+
+  it("a plain Add is this deck's Add Cards while its page is on show", async () => {
+    const open = vi.spyOn(commands, "windowsOpen");
+    const { bus, plainAdd, unmount } = setup(1004);
+    await screen.findByRole("region", { name: "Cards due today" });
+    act(() => {
+      bus.dispatch("openAdd", "keyboard");
+    });
+    await waitFor(() => {
+      expect(open.mock.calls).toEqual([["add", 1004]]);
+    });
+    expect(store.currentDeckId).toBe(1004);
+    expect(plainAdd).not.toHaveBeenCalled();
+    unmount();
+    bus.dispatch("openAdd", "keyboard");
+    expect(plainAdd).toHaveBeenCalledTimes(1);
+    open.mockRestore();
+  });
+
+  it("a plain Add stays the plain one on a filtered deck's page", async () => {
+    const api: DeckApi = {
+      ...commands,
+      studyDeckTree: async () => {
+        const r = await commands.studyDeckTree();
+        if (r.status === "error") return r;
+        const mark = (n: typeof r.data): typeof r.data => ({
+          ...n,
+          filtered: n.deckId === 1004,
+          children: n.children.map(mark),
+        });
+        return { status: "ok", data: mark(r.data) };
+      },
+    };
+    const { bus, plainAdd } = setup(1004, { api });
+    await screen.findByRole("button", { name: "Rebuild" });
+    bus.dispatch("openAdd", "keyboard");
+    expect(plainAdd).toHaveBeenCalledTimes(1);
+    expect(store.currentDeckId).toBe(1);
   });
 
   it("opens the Custom Study dialog from the Custom Study button (P12.02)", async () => {
@@ -493,17 +547,33 @@ describe("Deck overview", () => {
       expect(screen.queryByRole("button", { name: "Add Cards" })).not.toBeInTheDocument();
     });
 
-    it("Add cards makes this deck current, then opens the Add window", async () => {
-      const setCurrent = vi.fn(commands.decksSetCurrent);
-      const { user, dispatched } = setup(1, {
-        api: treeApi(() => 0, { decksSetCurrent: setCurrent }),
-      });
-      await user.click(await screen.findByRole("button", { name: "Add Cards" }));
-      await waitFor(() => {
-        expect(dispatched).toEqual(["openAdd"]);
-      });
-      expect(setCurrent).toHaveBeenCalledWith(1);
-    });
+    it.each([true, false])(
+      "Add cards makes this deck current, then opens the Add window for it (works: %s)",
+      async (works) => {
+        const order: string[] = [];
+        const open = vi.spyOn(commands, "windowsOpen").mockImplementation((kind, id) => {
+          order.push(`open ${kind} ${String(id)}`);
+          return ok(null);
+        });
+        const { user } = setup(1004, {
+          api: treeApi(() => 0, {
+            decksSetCurrent: async (id) => {
+              const r = works
+                ? await commands.decksSetCurrent(id)
+                : { status: "error" as const, error: { kind: "Db" as const, message: "locked" } };
+              order.push(`current ${String(id)}`);
+              return r;
+            },
+          }),
+        });
+        await user.click(await screen.findByRole("button", { name: "Add Cards" }));
+        await waitFor(() => {
+          expect(order).toEqual(["current 1004", "open add 1004"]);
+        });
+        expect(store.currentDeckId).toBe(works ? 1004 : 1);
+        open.mockRestore();
+      },
+    );
 
     it("Import… opens the import flow", async () => {
       const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
@@ -512,15 +582,17 @@ describe("Deck overview", () => {
     });
 
     it("Add cards is the first tab stop of the state and Return activates it", async () => {
-      const { user, dispatched } = setup(1, { api: treeApi(() => 0) });
+      const open = vi.spyOn(commands, "windowsOpen");
+      const { user } = setup(1, { api: treeApi(() => 0) });
       await screen.findByRole("button", { name: "Add Cards" });
       await user.tab(); // Back to Decks
       await user.tab();
       expect(screen.getByRole("button", { name: "Add Cards" })).toHaveFocus();
       await user.keyboard("{Enter}");
       await waitFor(() => {
-        expect(dispatched).toEqual(["openAdd"]);
+        expect(open.mock.calls).toEqual([["add", 1]]);
       });
+      open.mockRestore();
     });
   });
 });
@@ -658,7 +730,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       await user.click(
         await within(dialog).findByRole("radio", { name: "Review forgotten cards" }),
       );
-      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await user.click(within(dialog).getByRole("button", { name: "Build and Study" }));
       await waitFor(() => {
         expect(dispatched).toEqual(["studyNow"]);
       });
@@ -679,7 +751,7 @@ describe("filtered deck and custom study (characterisation, AW-REF-b)", () => {
       await user.click(screen.getByRole("button", { name: "Custom Study…" }));
       const dialog = await screen.findByRole("dialog", { name: "Custom Study" });
       expect(await within(dialog).findByText("12 new cards available")).toBeInTheDocument();
-      await user.click(within(dialog).getByRole("button", { name: "OK" }));
+      await user.click(within(dialog).getByRole("button", { name: "Change Limit" }));
       await waitFor(() => {
         expect(studyDeckTree.mock.calls.length).toBeGreaterThan(before);
       });

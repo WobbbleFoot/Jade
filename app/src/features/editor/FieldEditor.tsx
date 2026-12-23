@@ -84,6 +84,8 @@ export interface FieldEditorProps {
   /** Test/gallery override of the microphone environment (P12.06). */
   recorderEnv?: RecorderEnv | undefined;
   focusOnMount?: boolean | undefined;
+  /** Whether a dialog of this field (link, formula, recorder) is open. Pass a stable function. */
+  onDialogChange?: ((open: boolean) => void) | undefined;
   /**
    * Whether this field shows the format bar. The bar stays while its popovers and dialogs have
    * focus, so it follows "last focused field" rather than DOM focus. Uncontrolled by default.
@@ -446,6 +448,7 @@ export function FieldEditor({
   mediaApi,
   recorderEnv,
   focusOnMount,
+  onDialogChange,
   active,
   onActivate,
 }: FieldEditorProps) {
@@ -463,6 +466,12 @@ export function FieldEditor({
   const [math, setMath] = useState<boolean | null>(null);
   const [mediaError, setMediaError] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
+  const dialogOpen = linkOpen || math !== null || recordOpen;
+  useEffect(() => {
+    if (!dialogOpen) return;
+    onDialogChange?.(true);
+    return () => onDialogChange?.(false);
+  }, [dialogOpen, onDialogChange]);
   const latest = useRef({ onChange, otherFields, html, onActivate });
   useEffect(() => {
     latest.current = { onChange, otherFields, html, onActivate };
