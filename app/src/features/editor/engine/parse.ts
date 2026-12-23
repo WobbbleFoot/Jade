@@ -70,29 +70,47 @@ function textTokens(text: string, marks: JsonMark[]): JSONContent[] {
   return out;
 }
 
+/** How often each element (tag and attributes) occurred so far in the HTML being parsed. */
+type Seen = Map<string, number>;
+
+const elementKey = (m: JsonMark) => JSON.stringify([m.attrs?.["tag"], m.attrs?.["htmlAttrs"]]);
+
+/** The tags the format bar writes. They mean the same whether two of them are one or apart. */
+const FORMAT_TAGS: ReadonlySet<string> = new Set(["b", "i", "u", "s", "sub", "sup"]);
+
 /**
  * `depth` = source nesting depth, used by the serializer to break nesting ties. `run` tells the
- * element from an identical one that ends right before it (`before`, the last inline node so far):
- * 0, or 1 next to a 0. Without it `<kbd>Ctrl</kbd><kbd>C</kbd>` would be one mark over `CtrlC`.
+ * element from the identical ones in the field: the first is 0, the next 1, and so on. Without it
+ * `<kbd>Ctrl</kbd><kbd>C</kbd>` would be one mark over `CtrlC`, at once or when what stands between
+ * two of them is deleted. A plain `<b>` (or another format bar tag) is only told from one that ends
+ * right before it (`before`, the last inline node so far): 1 next to a 0, else 0, which is what the
+ * format bar gives new text, so bold set beside bold or over it stays one element.
  */
-function markFor(el: Element, depth: number, before: JSONContent | undefined): JsonMark | null {
+function markFor(
+  el: Element,
+  depth: number,
+  before: JSONContent | undefined,
+  seen: Seen,
+): JsonMark | null {
   const type = MARK_FOR_TAG[el.localName];
   if (type === undefined) return null;
   const mark = { type, attrs: { tag: el.localName, htmlAttrs: attrsOf(el), depth, run: 0 } };
-  const twin = before?.marks?.find((m) => m.attrs?.["depth"] === depth && sameMark(m, mark));
-  if (twin?.attrs?.["run"] === 0) mark.attrs.run = 1;
+  const key = elementKey(mark);
+  if (FORMAT_TAGS.has(el.localName) && el.attributes.length === 0) {
+    const twin = before?.marks?.find((m) => m.attrs?.["depth"] === depth && elementKey(m) === key);
+    if (twin?.attrs?.["run"] === 0) mark.attrs.run = 1;
+  } else {
+    mark.attrs.run = seen.get(key) ?? 0;
+    seen.set(key, mark.attrs.run + 1);
+  }
   return mark;
-}
-
-function sameMark(a: JsonMark, b: JsonMark): boolean {
-  const key = (m: JsonMark) => JSON.stringify([m.attrs?.["tag"], m.attrs?.["htmlAttrs"]]);
-  return a.type === b.type && key(a) === key(b);
 }
 
 /** Converts inline DOM nodes (no block elements among them) to inline JSON nodes, added to `out`. */
 function parseInline(
   nodes: readonly Node[],
   marks: JsonMark[],
+  seen: Seen,
   out: JSONContent[] = [],
 ): JSONContent[] {
   for (const node of nodes) {
@@ -115,14 +133,13 @@ function parseInline(
       out.push(withMarks({ type: "image", attrs: { htmlAttrs: attrsOf(el) } }, marks));
       continue;
     }
-    const mark = markFor(el, marks.length, out.at(-1));
+    const mark = markFor(el, marks.length, out.at(-1), seen);
     // Empty or block-holding formatting elements can't be marks: keep them verbatim.
     if (mark === null || el.childNodes.length === 0 || hasBlockDescendant(el)) {
       out.push(rawInline(el.outerHTML, marks));
       continue;
     }
-    const inner = marks.some((m) => sameMark(m, mark)) ? marks : [...marks, mark];
-    parseInline(Array.from(el.childNodes), inner, out);
+    parseInline(Array.from(el.childNodes), [...marks, mark], seen, out);
   }
   return out;
 }
@@ -143,7 +160,7 @@ function setAttr(node: JSONContent, name: string, value: unknown): void {
  * Converts a sequence of mixed inline/block DOM nodes to block JSON nodes: inline runs become
  * implicit paragraphs; whitespace-only runs next to blocks become `wsBefore`/`wsAfter`.
  */
-function parseBlocks(nodes: readonly Node[]): JSONContent[] {
+function parseBlocks(nodes: readonly Node[], seen: Seen): JSONContent[] {
   const hasBlocks = nodes.some(isBlockElement);
   const out: JSONContent[] = [];
   let run: Node[] = [];
@@ -155,7 +172,7 @@ function parseBlocks(nodes: readonly Node[]): JSONContent[] {
     if (hasBlocks && wsOnly) {
       pendingWs += run.map((n) => n.nodeValue ?? "").join("");
     } else {
-      out.push(implicitParagraph(parseInline(run, [])));
+      out.push(implicitParagraph(parseInline(run, [], seen)));
     }
     run = [];
   };
@@ -166,7 +183,7 @@ function parseBlocks(nodes: readonly Node[]): JSONContent[] {
       continue;
     }
     flush();
-    const block = parseBlock(node as Element);
+    const block = parseBlock(node as Element, seen);
     if (pendingWs !== "") setAttr(block, "wsBefore", pendingWs);
     pendingWs = "";
     out.push(block);
@@ -181,7 +198,7 @@ function parseBlocks(nodes: readonly Node[]): JSONContent[] {
   return out;
 }
 
-function parseList(el: Element): JSONContent {
+function parseList(el: Element, seen: Seen): JSONContent {
   const items: JSONContent[] = [];
   let pendingWs = "";
   for (const child of Array.from(el.childNodes)) {
@@ -191,7 +208,7 @@ function parseList(el: Element): JSONContent {
     }
     if (tagOf(child) !== "li") return rawBlock(el);
     const li = child as Element;
-    const content = parseBlocks(Array.from(li.childNodes));
+    const content = parseBlocks(Array.from(li.childNodes), seen);
     if (content[0]?.type !== "paragraph") content.unshift(implicitParagraph([]));
     const item: JSONContent = { type: "listItem", attrs: { htmlAttrs: attrsOf(li) }, content };
     if (pendingWs !== "") setAttr(item, "wsBefore", pendingWs);
@@ -205,21 +222,22 @@ function parseList(el: Element): JSONContent {
   return { type, attrs: { htmlAttrs: attrsOf(el) }, content: items };
 }
 
-function parseBlock(el: Element): JSONContent {
+function parseBlock(el: Element, seen: Seen): JSONContent {
   const tag = el.localName;
-  if (tag === "ul" || tag === "ol") return parseList(el);
+  if (tag === "ul" || tag === "ol") return parseList(el, seen);
   const children = Array.from(el.childNodes);
   const attrs = { tag, htmlAttrs: attrsOf(el) };
   if (TEXTBLOCK_TAGS.has(tag) && !children.some(isBlockElement)) {
-    return { type: "paragraph", attrs, content: parseInline(children, []) };
+    return { type: "paragraph", attrs, content: parseInline(children, [], seen) };
   }
-  if (CONTAINER_TAGS.has(tag)) return { type: "container", attrs, content: parseBlocks(children) };
+  if (CONTAINER_TAGS.has(tag))
+    return { type: "container", attrs, content: parseBlocks(children, seen) };
   return rawBlock(el);
 }
 
 /** Parses field HTML into a `doc` JSON tree for the field schema. */
 export function parseFieldHtml(html: string): JSONContent {
-  return { type: "doc", content: parseBlocks(Array.from(parseFragment(html).childNodes)) };
+  return { type: "doc", content: parseFieldBlocks(html) };
 }
 
 /**
@@ -227,5 +245,5 @@ export function parseFieldHtml(html: string): JSONContent {
  * Same mapping as {@link parseFieldHtml}.
  */
 export function parseFieldBlocks(html: string): JSONContent[] {
-  return parseBlocks(Array.from(parseFragment(html).childNodes));
+  return parseBlocks(Array.from(parseFragment(html).childNodes), new Map());
 }

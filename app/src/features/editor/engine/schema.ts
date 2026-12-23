@@ -60,8 +60,7 @@ const isString = (v: unknown): v is string => typeof v === "string";
 const isTag = (v: unknown): v is string | null =>
   v === null || (typeof v === "string" && /^[a-z][a-z0-9]*$/.test(v));
 const isWs = (v: unknown): v is string => typeof v === "string" && isWhitespace(v);
-const isDepth = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
-const isRun = (v: unknown): v is number => v === 0 || v === 1;
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 
 // An element with a carrier is the editor's own: what it shows is never read back as stored.
 const htmlAttrsSpec = (type: string) => ({
@@ -357,6 +356,17 @@ export const FieldRawBlock = Node.create({
 // attributes (`<span style=a><span style=b>`) survive; commands remove duplicates themselves.
 // Declaration order = nesting order when two marks cover exactly the same text.
 
+const pastedRuns = new WeakMap<Element, number>();
+
+/** The `run` of a pasted element: how many identical ones stand right before it. */
+function pastedRun(el: Element): number {
+  const before = el.previousSibling;
+  const twin = before instanceof Element && before.cloneNode().isEqualNode(el.cloneNode());
+  const run = twin ? (pastedRuns.get(before) ?? 0) + 1 : 0;
+  pastedRuns.set(el, run);
+  return run;
+}
+
 function elementMark(name: string, tags: readonly string[], fallbackTag: string) {
   const known = new Set(tags);
   return Mark.create({
@@ -369,13 +379,15 @@ function elementMark(name: string, tags: readonly string[], fallbackTag: string)
       depth: {
         default: 0,
         rendered: false,
-        parseHTML: (el: HTMLElement): number => carried(el, name, "depth", isDepth) ?? 0,
+        parseHTML: (el: HTMLElement): number => carried(el, name, "depth", isCount) ?? 0,
       },
       // Keeps the mark apart from an identical neighbour's (see `markFor` in parse.ts).
       run: {
         default: 0,
         rendered: false,
-        parseHTML: (el: HTMLElement): number => carried(el, name, "run", isRun) ?? 0,
+        parseHTML: (el: HTMLElement): number =>
+          carried(el, name, "run", isCount) ??
+          (name === "code" || name === "link" ? pastedRun(el) : 0),
       },
     }),
     // A link is only a link with a target; the carrier rule covers the editor's own links.

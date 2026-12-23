@@ -27,6 +27,9 @@ const FIELDS: [string][] = [
   ["<kbd><b>A</b></kbd><kbd><b>B</b> c</kbd>"],
   ["<b>a</b><b>b</b>"],
   ['<a href="#x">a</a><a href="#x">b</a>'],
+  ["<kbd><kbd>Ctrl</kbd><kbd>C</kbd></kbd>"],
+  ["<kbd><kbd>Ctrl</kbd>+<kbd>C</kbd></kbd>"],
+  ["<kbd><kbd>C</kbd></kbd>"],
 ];
 
 describe("neighbouring identical tags stay apart", () => {
@@ -59,5 +62,47 @@ describe("neighbouring identical tags stay apart", () => {
     editor.commands.setTextSelection({ from: 2, to: 3 });
     editor.commands.unsetMark("bold");
     expect(getFieldHtml(editor)).toBe("<b>a</b>b");
+  });
+
+  it.each([
+    [
+      "the middle of three keys",
+      "<kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd>",
+      "Shift",
+      "<kbd>Ctrl</kbd><kbd>C</kbd>",
+    ],
+    [
+      "the text between two keys",
+      "<kbd>Ctrl</kbd>+<kbd>C</kbd>",
+      "+",
+      "<kbd>Ctrl</kbd><kbd>C</kbd>",
+    ],
+    [
+      "a character with its own reading",
+      "<ruby><rb>東</rb><rb>京</rb><rb>都</rb><rt>とう</rt><rt>きょう</rt><rt>と</rt></ruby>",
+      "京",
+      "<ruby><rb>東</rb><rb>都</rb><rt>とう</rt><rt>きょう</rt><rt>と</rt></ruby>",
+    ],
+    [
+      "the middle of three pills",
+      '<span class="p">a</span><span class="p">x</span><span class="p">b</span>',
+      "x",
+      '<span class="p">a</span><span class="p">b</span>',
+    ],
+  ])("deleting %s leaves the outer ones apart", (_name, html, text, stored) => {
+    const editor = make(html);
+    let at = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.text === text) at = pos;
+    });
+    editor.view.dispatch(editor.state.tr.delete(at, at + text.length));
+    expect(getFieldHtml(editor)).toBe(stored);
+  });
+
+  it("bold on the words between two bold words makes one run, not bold in bold", () => {
+    const editor = make("<b>a</b> x <b>b</b>");
+    editor.commands.setTextSelection({ from: 2, to: 6 });
+    editor.commands.toggleBold();
+    expect(getFieldHtml(editor)).toBe("<b>a x b</b>");
   });
 });
