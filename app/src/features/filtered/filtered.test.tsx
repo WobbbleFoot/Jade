@@ -225,6 +225,22 @@ describe("where the keyboard starts (Name, or the selected study type)", () => {
   });
 });
 
+describe("FilteredDeckSheet wording", () => {
+  // PASS-B A9: "After Good 0 min" read as "straight away".
+  it("says what a delay of 0 does, on each of the three fields", async () => {
+    const user = userEvent.setup();
+    renderThemed(<FilteredDeckSheet open onOpenChange={() => undefined} deckId={0} />);
+    await user.click(
+      await screen.findByRole("switch", { name: new RegExp(STRINGS.sheet.reschedule) }),
+    );
+    for (const label of [STRINGS.sheet.again, STRINGS.sheet.hard, STRINGS.sheet.good])
+      expect(screen.getByRole("textbox", { name: label })).toHaveAccessibleDescription(
+        "0 sends the card back to its own deck.",
+      );
+    expect(screen.getAllByText("0 sends the card back to its own deck.")).toHaveLength(1);
+  });
+});
+
 describe("FilteredDeckSheet structure (DESIGN_SYSTEM §3 grouped form, §5.11)", () => {
   const OLD_TYPE =
     /(^|\s)(text-(footnote|subheadline|callout|headline|body|title-[123]|large-title|numeral-xl)|shadow-raised)(\s|$)/;

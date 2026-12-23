@@ -255,17 +255,20 @@ function SheetBody({
           />
         </FormField>
         {!config.reschedule && (
-          <fieldset className="flex flex-col">
-            <legend className="pb-2 text-ui text-label-2">{STRINGS.sheet.previewDelays}</legend>
-            {/* Grouped rows on the sheet (§3): the rows' 12 px padding is pulled out so their text
-                sits flush with the other labels; the hairlines between them run from that text
-                edge (inset), not edge to edge. */}
-            <div className={DELAY_ROWS}>
-              {delay(STRINGS.sheet.again, "previewAgainSecs")}
-              {delay(STRINGS.sheet.hard, "previewHardSecs")}
-              {delay(STRINGS.sheet.good, "previewGoodSecs")}
-            </div>
-          </fieldset>
+          // The hint describes each of the three fields: a field inside a FormField takes its help.
+          <FormField description={STRINGS.sheet.previewDelaysHint}>
+            <fieldset className="flex flex-col">
+              <legend className="pb-2 text-ui text-label-2">{STRINGS.sheet.previewDelays}</legend>
+              {/* Grouped rows on the sheet (§3): the rows' 12 px padding is pulled out so their text
+                  sits flush with the other labels; the hairlines between them run from that text
+                  edge (inset), not edge to edge. */}
+              <div className={DELAY_ROWS}>
+                {delay(STRINGS.sheet.again, "previewAgainSecs")}
+                {delay(STRINGS.sheet.hard, "previewHardSecs")}
+                {delay(STRINGS.sheet.good, "previewGoodSecs")}
+              </div>
+            </fieldset>
+          </FormField>
         )}
       </FormBody>
     );

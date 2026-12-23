@@ -85,6 +85,7 @@
   "filtered.sheet.noMatchLimit": "Only the first {limit, number} will be used.",
   "filtered.sheet.order": "Pick cards in this order",
   "filtered.sheet.previewDelays": "When cards come back in this deck",
+  "filtered.sheet.previewDelaysHint": "0 sends the card back to its own deck.",
   "filtered.sheet.reschedule": "Update the schedule from my answers in this deck",
   "filtered.sheet.rescheduleHint": "Turn off to look ahead or cram without changing when cards come back.",
   "filtered.sheet.save": "Build",
