@@ -64,15 +64,24 @@ export const UNKNOWN_TODAY: TodaySource = () => Promise.resolve(null);
 
 type DeckPatch = Parameters<typeof withNormal>[1];
 /** The edited settings of a preset, as `DeckPatch` for the deck. */
-interface PresetPatch {
-  name?: string;
-  inner?: Partial<DeckConfigInner>;
+type PresetPatch = Partial<DeckConfigInner> & { name?: string };
+
+function withPatch(preset: DeckConfig, patch: PresetPatch | undefined): DeckConfig {
+  if (!patch) return preset;
+  const { name = preset.name, ...inner } = patch;
+  return { ...preset, name, inner: { ...preset.inner, ...inner } };
 }
 
-const withPatch = (preset: DeckConfig, patch: PresetPatch | undefined): DeckConfig =>
-  patch
-    ? { ...preset, name: patch.name ?? preset.name, inner: { ...preset.inner, ...patch.inner } }
-    : preset;
+/**
+ * `patch` without the settings that have the same value in `other`; null when none are left. A
+ * setting put back to its stored value is no edit: kept, it would lie over a newer stored value.
+ */
+function without<T extends object>(patch: T | null | undefined, other: Partial<T>): T | null {
+  const left = Object.entries(patch ?? {}).filter(
+    ([k, v]) => JSON.stringify(v) !== JSON.stringify(other[k as keyof T]),
+  );
+  return left.length > 0 ? (Object.fromEntries(left) as T) : null;
+}
 
 export interface Loaded {
   deck: Deck;
@@ -120,10 +129,14 @@ const NO_NOTE: BarNote = { save: null, reschedule: false };
 
 export type Busy = null | "saving" | "adding" | "removing" | "rescheduling" | "reloading";
 
-/** Drafts still identical (same object) to the ones a write sent; later edits are new objects. */
-function withoutWritten<K, V>(now: ReadonlyMap<K, V>, written: ReadonlyMap<K, V>) {
+/** The drafts without what a write sent: only edits made since are left. */
+function withoutWritten<K, V extends object>(now: ReadonlyMap<K, V>, written: ReadonlyMap<K, V>) {
   const next = new Map(now);
-  for (const [k, v] of written) if (next.get(k) === v) next.delete(k);
+  for (const [k, sent] of written) {
+    const left = without(next.get(k), sent);
+    if (left) next.set(k, left);
+    else next.delete(k);
+  }
   return next;
 }
 
@@ -317,11 +330,17 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   useEffect(() => {
     if (readAt.current === wanted || unsaved || busy !== null) return;
     readAt.current = wanted;
+    // Nothing in them is unsaved now, and the values they match may be about to change. An edit
+    // made while the read runs starts anew.
+    /* eslint-disable react-hooks/set-state-in-effect -- once per read, and only if there are any */
+    if (drafts.size > 0) setDrafts((m) => (m === drafts ? new Map() : m));
+    if (deckDraft) setDeckDraft((d) => (d === deckDraft ? null : d));
+    /* eslint-enable react-hooks/set-state-in-effect */
     void refreshScriptAsync();
     void refresh((r) => {
       if (r.status === "ok") setStale(false);
     });
-  }, [wanted, unsaved, busy, refresh, refreshScriptAsync]);
+  }, [wanted, unsaved, busy, drafts, deckDraft, refresh, refreshScriptAsync]);
 
   const editScript = (text: string) => {
     // The stored text as it is now is no change at all. Anything else is a draft, which keeps
@@ -385,6 +404,17 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       }
     });
 
+  // A sync sends no `op_changes`, only its state.
+  useEffect(() => {
+    const listening = events.syncState.listen(({ payload }) => {
+      if (payload.status !== "syncing") setElsewhere((n) => n + 1);
+    });
+    listening.catch(() => undefined);
+    return () => {
+      listening.then((off: () => unknown) => off()).catch(() => undefined);
+    };
+  }, []);
+
   // The study day rolled over while the options are open. Limits saved for yesterday are over; one
   // set here and not saved yet is for "today", so it moves along.
   const rollOver = useRef<() => Promise<void>>(() => Promise.resolve());
@@ -408,23 +438,35 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     };
   }, []);
 
-  const editInner = (patch: Partial<DeckConfigInner>) => {
-    if (!preset) return;
-    const { id } = preset;
+  // While a save runs, the stored values are about to change: a setting put back then is an edit.
+  const landing = busy === "saving" || busy === "rescheduling";
+  const editPreset = (patch: PresetPatch) => {
+    if (!server) return;
+    const { id, name, inner } = server.config;
     setDrafts((m) => {
-      const d = m.get(id);
-      return new Map(m).set(id, { ...d, inner: { ...d?.inner, ...patch } });
+      const draft = { ...m.get(id), ...patch };
+      const left = landing ? draft : without(draft, { ...inner, name });
+      const next = new Map(m);
+      if (left) next.set(id, left);
+      else next.delete(id);
+      return next;
     });
   };
 
+  const editInner = (patch: Partial<DeckConfigInner>) => {
+    editPreset(patch);
+  };
+
   const rename = (name: string) => {
-    if (!preset) return;
-    const { id } = preset;
-    setDrafts((m) => new Map(m).set(id, { ...m.get(id), name }));
+    editPreset({ name });
   };
 
   const editDeck = (patch: DeckPatch) => {
-    setDeckDraft((d) => ({ ...d, ...patch }));
+    const saved = loaded && !landing ? normalOf(loaded.deck) : null;
+    setDeckDraft((d) => {
+      const draft = { ...d, ...patch };
+      return saved ? without(draft, saved) : draft;
+    });
   };
 
   const select = (id: DeckConfigId) => {
@@ -612,7 +654,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         // only what was written is cleared, in the same commit as the new data.
         await refresh((r) => {
           setDrafts((m) => withoutWritten(m, cleared));
-          if (deckWritten) setDeckDraft((d) => (d === sentDeckDraft ? null : d));
+          if (deckWritten && sentDeckDraft) setDeckDraft((d) => without(d, sentDeckDraft));
           if (r.status === "ok") {
             setStale(false);
             return;
