@@ -168,18 +168,24 @@ impl ProfileStore {
         Ok(())
     }
 
-    /// Renames a profile folder and its index entries. The caller ensures it is not open.
-    pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+    /// Whether `old` may be renamed to `new`; changes nothing.
+    pub fn check_rename(&self, old: &str, new: &str) -> Result<(), AppError> {
         self.require(old)?;
-        let new = validate_name(new)?;
-        if old == new {
-            return Ok(());
-        }
+        validate_name(new)?;
         // A case-only rename of the same profile is allowed.
         if let Some(existing) = self.find(new)?
             && existing != old
         {
             return Err(already_exists(new));
+        }
+        Ok(())
+    }
+
+    /// Renames a profile folder and its index entries. The caller ensures it is not open.
+    pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+        self.check_rename(old, new)?;
+        if old == new {
+            return Ok(());
         }
         let from = self.profiles_dir().join(old);
         let to = self.profiles_dir().join(new);
@@ -189,7 +195,10 @@ impl ProfileStore {
                 .profiles_dir()
                 .join(format!(".rename-{}", std::process::id()));
             fs::rename(&from, &tmp)?;
-            fs::rename(&tmp, &to)?;
+            // The list hides the temporary name: never leave the profile there.
+            fs::rename(&tmp, &to).inspect_err(|_| {
+                let _ = fs::rename(&tmp, &from);
+            })?;
         } else {
             fs::rename(&from, &to)?;
         }
@@ -202,7 +211,11 @@ impl ProfileStore {
             Some(stamp) => index.last_opened.insert(new.to_owned(), stamp),
             None => index.last_opened.remove(new),
         };
-        self.write_index(&index)
+        // The folder has its new name: the rename is done, whatever happens to the index.
+        if let Err(err) = self.write_index(&index) {
+            eprintln!("could not update {INDEX_FILE}: {}", err.message);
+        }
+        Ok(())
     }
 
     /// Deletes a profile and all its data. The caller ensures it is not open.

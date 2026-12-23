@@ -1,6 +1,6 @@
-//! A damaged or missing collection is never touched or replaced (DAMAGED-WAY-OUT A). Each kind of
-//! damage at the SQLite level is in core's `storage/open_data_safety.rs`; here it is what a launch
-//! and the user meet.
+//! A damaged or missing collection is never touched or replaced (DAMAGED-WAY-OUT A), and
+//! switching, renaming and quitting survive failures (C). Each kind of damage at the SQLite level
+//! is in core's `storage/open_data_safety.rs`; here it is what a launch and the user meet.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -222,4 +222,149 @@ fn the_profile_that_failed_to_open_is_not_moved_or_deleted() {
     st.create("Fresh").unwrap();
     st.open("Fresh").unwrap();
     st.remove(DEFAULT_PROFILE).unwrap();
+}
+
+/// Makes every backup of `name` fail: its folder can't be created.
+fn block_backups(dir: &TempDir, name: &str) {
+    let backups = folder(dir, name).join(BACKUP_DIR);
+    let _ = std::fs::remove_dir_all(&backups);
+    std::fs::write(backups, "in the way").unwrap();
+}
+
+fn undo_is_there(st: &AppState) -> bool {
+    st.with_col_blocking(|col| Ok(col.undo_status().undo.is_some()))
+        .unwrap()
+}
+
+#[test]
+fn a_failed_backup_does_not_stop_a_quit() {
+    let dir = TempDir::new("quit");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    add_notes(&st, 5);
+    block_backups(&dir, DEFAULT_PROFILE);
+    st.close().unwrap();
+    // The final checkpoint ran, the lock is free and the notes are there.
+    let wal = folder(&dir, DEFAULT_PROFILE).join("collection.db-wal");
+    assert!(!wal.exists());
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    assert!(has_deck(&st));
+}
+
+#[test]
+fn a_failed_backup_does_not_stop_a_switch_or_a_rename() {
+    let dir = TempDir::new("switch");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    add_notes(&st, 5);
+    block_backups(&dir, DEFAULT_PROFILE);
+
+    st.rename(DEFAULT_PROFILE, "Main").unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+    assert!(has_deck(&st));
+
+    st.open("Second").unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    // The first one was closed: its lock is free and its notes are saved.
+    let other = launch(&dir);
+    other.open("Main").unwrap();
+    assert!(has_deck(&other));
+}
+
+// A page of notes nobody has read yet is damaged: the collection opens, its backup fails.
+#[test]
+fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
+    let dir = used_profile("broken-notes");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    let db = profile.join("collection.db");
+    let mut bytes = std::fs::read(&db).unwrap();
+    let text = b"The answerThe answer";
+    let at = bytes.windows(text.len()).position(|w| w == text).unwrap();
+    let page = at / 4096 * 4096;
+    bytes[page..page + 4096].fill(0xA5);
+    std::fs::write(&db, bytes).unwrap();
+    let backups = files(&profile.join(BACKUP_DIR));
+
+    let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
+    let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
+    st.open_on_launch().unwrap();
+    st.with_col_blocking(|col| col.add_deck("Later").map(|_| ()))
+        .unwrap();
+    st.with_profile_blocking(|_, folder, col| col.maybe_backup(folder, false))
+        .expect_err("the page can't be read");
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    assert_eq!(files(&profile.join(BACKUP_DIR)), backups);
+}
+
+#[test]
+fn a_profile_that_cannot_be_opened_leaves_the_current_one_open() {
+    let dir = used_profile("switch-damaged");
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    add_notes(&st, 5);
+    let damaged = folder(&dir, DEFAULT_PROFILE);
+    std::fs::write(damaged.join("collection.db"), "Not a database.").unwrap();
+    let before = files(&damaged);
+
+    let err = st.open(DEFAULT_PROFILE).unwrap_err();
+    assert_eq!(reason(&err), "damaged");
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    // It was never closed: Undo still has its history.
+    assert!(undo_is_there(&st));
+    assert_eq!(files(&damaged), before);
+    // Next time the app opens the one that worked.
+    st.close().unwrap();
+    assert_eq!(launch(&dir).open_on_launch().unwrap(), "Second");
+}
+
+#[test]
+fn a_refused_rename_leaves_the_profile_open() {
+    let dir = TempDir::new("rename");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Taken").unwrap();
+    add_notes(&st, 5);
+    for bad in ["Taken", "a/b", ""] {
+        st.rename(DEFAULT_PROFILE, bad).unwrap_err();
+        assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+        assert!(undo_is_there(&st), "closed and reopened for {bad:?}");
+    }
+}
+
+// `profiles.json` only says which profile to open next: failing to write it stops nothing.
+#[test]
+fn an_unwritable_index_does_not_close_the_profile() {
+    let dir = TempDir::new("index");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    add_notes(&st, 5);
+    std::fs::create_dir(dir.path().join(format!("{INDEX_FILE}.tmp"))).unwrap();
+
+    st.rename(DEFAULT_PROFILE, "Main").unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+    assert!(has_deck(&st));
+    st.open("Second").unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+}
+
+// "user" → "User" goes through a temporary name, which the profile list hides.
+#[test]
+fn a_failed_case_rename_puts_the_folder_back() {
+    let dir = TempDir::new("case");
+    let st = launch(&dir);
+    st.create("user").unwrap();
+    st.open("user").unwrap();
+    add_notes(&st, 5);
+    // A file, so not a profile. On macOS and Windows this is the same name and nothing is written.
+    let _ = std::fs::write(folder(&dir, "User"), "in the way");
+    if folder(&dir, "user").is_dir() && folder(&dir, "User").is_file() {
+        st.rename("user", "User").unwrap_err();
+        assert_eq!(st.current().unwrap().as_deref(), Some("user"));
+        assert!(has_deck(&st));
+    }
 }

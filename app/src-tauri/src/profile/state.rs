@@ -130,7 +130,8 @@ impl AppState {
         Ok(name)
     }
 
-    /// Closes the current profile (with backup) and opens `name`. A no-op if already open.
+    /// Opens `name`, then closes the profile that was open, with a backup. A no-op if already
+    /// open. A failure leaves the current profile open.
     ///
     /// A profile that was used before never gets a new, empty collection: if its file is gone or
     /// can't be opened this fails, `details.reason` says why, and the file is left as it is.
@@ -139,8 +140,35 @@ impl AppState {
         if slot.open.as_ref().is_some_and(|p| p.name == name) {
             return Ok(());
         }
-        // Validate and lock the target before closing the current one, so a failure leaves the
-        // current profile open.
+        self.open_into(&mut slot, name)
+    }
+
+    fn open_into(&self, slot: &mut Slot, name: &str) -> Result<(), AppError> {
+        let next = match self.open_profile(name) {
+            Ok(next) => next,
+            Err(err) => {
+                // Without `reason` there is no such profile.
+                let known = err
+                    .details
+                    .as_ref()
+                    .is_some_and(|d| d["reason"].is_string());
+                if slot.open.is_none() && known {
+                    slot.failed = Some(name.to_owned());
+                }
+                return Err(err);
+            }
+        };
+        slot.failed = None;
+        if let Some(previous) = slot.open.replace(next) {
+            log_failed("close the previous profile", self.close_profile(previous));
+        }
+        // Only decides which profile the next launch opens.
+        let marked = self.0.store.mark_opened(name, self.0.clock.now_secs().0);
+        log_failed("remember the open profile", marked);
+        Ok(())
+    }
+
+    fn open_profile(&self, name: &str) -> Result<OpenProfile, AppError> {
         let dir = self.0.store.dir(name)?;
         if !dir.is_dir() {
             return Err(AppError::not_found(format!("no profile named \"{name}\""))
@@ -150,39 +178,35 @@ impl AppState {
             Some(_) => err,
             None => err.with_details(serde_json::json!({ "reason": "unreadable" })),
         })?;
-        if let Some(current) = slot.open.take() {
-            self.close_profile(current)?;
-        }
         let col = CollectionBuilder::new(self.0.store.collection_path(name)?)
             .clock(self.0.clock.clone())
             .create(self.0.store.is_new(name)?)
-            .build()
-            .inspect_err(|_| slot.failed = Some(name.to_owned()))?;
-        self.0.store.mark_opened(name, self.0.clock.now_secs().0)?;
-        *slot = Slot {
-            open: Some(OpenProfile {
-                name: name.to_owned(),
-                col,
-                _lock: lock,
-            }),
-            failed: None,
-        };
-        Ok(())
+            .build()?;
+        Ok(OpenProfile {
+            name: name.to_owned(),
+            col,
+            _lock: lock,
+        })
     }
 
-    /// Closes the open collection with a backup (quit / switch). A no-op if none is open.
+    /// Closes the open collection with a backup (quit). A no-op if none is open.
     pub fn close(&self) -> Result<(), AppError> {
-        let current = self.slot()?.open.take();
-        match current {
+        // Held until the profile is closed, so nothing meets its lock half way.
+        let mut slot = self.slot()?;
+        match slot.open.take() {
             Some(open) => self.close_profile(open),
             None => Ok(()),
         }
     }
 
+    /// Always closes. A failed backup is only logged: the periodic check tries again soon after
+    /// the profile is next opened.
     fn close_profile(&self, mut open: OpenProfile) -> Result<(), AppError> {
-        let backups = self.0.store.backup_dir(&open.name)?;
-        std::fs::create_dir_all(&backups)?;
-        open.col.maybe_backup(&backups, false)?;
+        let backup = self.0.store.backup_dir(&open.name).and_then(|backups| {
+            std::fs::create_dir_all(&backups)?;
+            open.col.maybe_backup(&backups, false)
+        });
+        log_failed("back up before closing", backup);
         let OpenProfile { col, _lock, .. } = open;
         col.close()
         // `_lock` drops here, after the collection is closed.
@@ -195,8 +219,8 @@ impl AppState {
 
     /// The way out of a collection that can't be opened needs its files, and the backups
     /// beside them, where they are.
-    fn refuse_failed(&self, name: &str) -> Result<(), AppError> {
-        if self.slot()?.failed.as_deref() != Some(name) {
+    fn refuse_failed(slot: &Slot, name: &str) -> Result<(), AppError> {
+        if slot.failed.as_deref() != Some(name) {
             return Ok(());
         }
         Err(
@@ -205,36 +229,48 @@ impl AppState {
         )
     }
 
-    /// Renames a profile. Renaming the open profile closes and reopens it.
+    /// Renames a profile. Renaming the open profile closes and reopens it; a refused name
+    /// doesn't.
     pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
-        self.refuse_failed(old)?;
-        let was_open = self.current()?.as_deref() == Some(old);
-        if was_open {
-            self.close()?;
+        let mut slot = self.slot()?;
+        Self::refuse_failed(&slot, old)?;
+        self.0.store.check_rename(old, new)?;
+        if old == new {
+            return Ok(());
         }
+        let Some(open) = slot.open.take_if(|p| p.name == old) else {
+            return self.0.store.rename(old, new);
+        };
+        log_failed("close the profile to rename", self.close_profile(open));
         let renamed = self.0.store.rename(old, new);
-        if was_open {
-            let reopen = if renamed.is_ok() { new } else { old };
-            self.open(reopen)?;
-        }
+        let name = if renamed.is_ok() { new } else { old };
+        self.open_into(&mut slot, name)?;
         renamed
     }
 
     /// Deletes a profile. The open profile cannot be removed (switch first).
     pub fn remove(&self, name: &str) -> Result<(), AppError> {
-        if self.current()?.as_deref() == Some(name) {
+        let slot = self.slot()?;
+        if slot.open.as_ref().is_some_and(|p| p.name == name) {
             return Err(
                 AppError::conflict("cannot remove the open profile; switch first")
                     .with_details(serde_json::json!({ "profile": name })),
             );
         }
-        self.refuse_failed(name)?;
+        Self::refuse_failed(&slot, name)?;
         let dir = self.0.store.dir(name)?;
         // Another process may have it open.
         if dir.is_dir() {
             drop(CollectionLock::acquire(&dir)?);
         }
         self.0.store.remove(name)
+    }
+}
+
+/// For steps whose failure must not stop a switch, a rename or a quit.
+fn log_failed<T>(step: &str, result: Result<T, AppError>) {
+    if let Err(err) = result {
+        eprintln!("could not {step}: {}", err.message);
     }
 }
 

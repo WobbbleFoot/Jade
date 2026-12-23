@@ -2,7 +2,7 @@
 //!
 //! - [`store`]: profile folders under the app-data dir plus `profiles.json` (last used).
 //! - [`lock`]: an OS file lock so two processes never open one collection.
-//! - [`state`]: [`AppState`], the Tauri-managed `Mutex<Option<OpenProfile>>`, and
+//! - [`state`]: [`AppState`], the Tauri-managed open profile behind a `Mutex`, and
 //!   [`with_col`] which runs core calls on `spawn_blocking`.
 //! - [`ops`]: [`mutate`] (with_col + `op_changes` broadcast) and the command pattern.
 

@@ -135,3 +135,10 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
+## DAMAGED-WAY-OUT-1 (commits 1 and 2 of the plan)
+- Opening goes through core `SqliteStorage::open_collection`: size check without SQLite, then reads only (`open_checked`), then pragmas and migrations, then `start` (checkpoint-on-close and the checkpointer). Anything new that writes on open belongs after `open_checked`.
+- `details.reason` on open errors: `missing | damaged | inUse | newer | unreadable`. Map a new SQLite call in the open path with `open_error`, or a busy file or full disk is reported as damage.
+- `CollectionBuilder::create(false)` = "there was a collection here". The shell passes `ProfileStore::is_new` (not in `profiles.json`, no `backups/` content). `create`/`rename` in the store drop a stale `lastOpened` stamp, or a re-created profile would be refused.
+- `AppState` guards a `Slot { open, failed }`. `failed` is only set while nothing is open; commits 4 and 5 can keep the error beside the name there.
+- `open_into` opens the target before it closes the current profile. Backup, close and index failures are logged (`log_failed`), never returned from a switch or rename. `close` holds the slot until the lock is free.
+- SQLite traps: an empty main file makes SQLite delete the `-wal`; the first read plays back and deletes a `-journal`; dropping the last connection checkpoints the `-wal`; with a `-wal`, a truncated main file still opens (the size comes from the wal).
