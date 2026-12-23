@@ -4,7 +4,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
-import { type AppError, commands, type DayLimit, type DeckId, events } from "../../ipc/bindings";
+import { type AppError, commands, type DayLimit, type DeckId } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { type FakeWindow, fakeWindow } from "../../platform/test-window";
@@ -66,7 +66,9 @@ const closed = () =>
 /** The window is asked for again, for `deck`. */
 const openFor = async (deck: DeckId | null) => {
   vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(deck));
-  await act(() => emit("window_target_changed", null));
+  act(() => {
+    win.emit("window_target_changed");
+  });
   await settle();
 };
 async function openWindow(deck = "Spanish") {
@@ -164,6 +166,58 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
     act(finish);
     await closed();
     expect(asking()).toBeNull();
+  });
+
+  it("Escape while the question's own Save runs does nothing: the window closes in sight", async () => {
+    let finish: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const real = commands.decksConfigUpdate;
+    vi.spyOn(commands, "decksConfigUpdate").mockImplementation(async (...args) => {
+      await gate;
+      return real(...args);
+    });
+    const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
+    await openWindow();
+    await userEvent.click(await timer());
+    await close();
+    await answer("Save");
+    await userEvent.keyboard("{Escape}");
+    await settle();
+    expect(within(await question()).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(win.closed).toBe(false);
+    act(finish);
+    await closed();
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  it("asks on the error screen too, for edits kept behind it", async () => {
+    await openWindow();
+    await userEvent.click(await timer());
+    await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add Preset" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: "Preset" })).not.toHaveTextContent("Default");
+    });
+    // The preset goes, but the options can't be read again.
+    vi.spyOn(commands, "decksGetAll").mockResolvedValue(failed);
+    await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete Preset…" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Preset" }));
+    await screen.findByRole("button", { name: "Try Again" });
+    await close();
+    expect(within(await question()).getByRole("button", { name: "Save" })).toBeDisabled();
+    await answer("Cancel");
+    await waitFor(() => {
+      expect(asking()).toBeNull();
+    });
+    expect(win.closed).toBe(false);
+    await close();
+    await answer("Don’t Save");
+    await closed();
   });
 
   // These fields commit when they lose focus, which closing doesn't do by itself.
@@ -340,6 +394,17 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
 
+  // The shell tells one window; a listener for any window would hear Add's too.
+  it("another window opened again changes nothing here", async () => {
+    await openWindow();
+    const target = vi.spyOn(commands, "windowsTarget");
+    store.currentDeckId = C;
+    await act(() => emit("window_target_changed", null));
+    await settle();
+    expect(target).not.toHaveBeenCalled();
+    await heading("Spanish");
+  });
+
   it("asked for a third deck while the question is open: goes to the last one", async () => {
     await openWindow();
     await overrideDeck();
@@ -352,13 +417,13 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
 
   it("a deck asked for before the page listens isn't lost", async () => {
     let listening: () => void = () => undefined;
-    const real = events.windowTargetChanged.listen;
-    vi.spyOn(events.windowTargetChanged, "listen").mockImplementation(async (cb) => {
+    const real = win.api.listen;
+    win.api.listen = async (event, handler) => {
       await new Promise<void>((resolve) => {
         listening = resolve;
       });
-      return real(cb);
-    });
+      return real(event, handler);
+    };
     const target = vi.spyOn(commands, "windowsTarget").mockResolvedValue(ok(A));
     renderThemed(<DeckOptionsWindow />);
     await settle();
