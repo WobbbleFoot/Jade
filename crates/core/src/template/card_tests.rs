@@ -231,7 +231,7 @@ fn type_in_placeholders() {
     let r = col.render_card(cards[0], FULL).unwrap();
     assert_eq!(
         r.question_html,
-        "F<input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\">"
+        "F<center><input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" style=\"font-size: 20px;\"></center>"
     );
     assert_eq!(
         r.answer_html,
@@ -250,7 +250,7 @@ fn type_in_unknown_field_and_cloze() {
     );
     let cards = add(&mut col, nt, &["{{c1::x}} {{c1::x}}"]);
     let r = col.render_card(cards[0], FULL).unwrap();
-    assert!(r.question_html.ends_with("<input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\">"));
+    assert!(r.question_html.ends_with("<center><input type=\"text\" id=\"typeans\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" style=\"font-size: 20px;\"></center>"));
     assert_eq!(
         r.answer_html,
         "<code id=\"typeans\" data-expected=\"x\" data-font=\"\" data-size=\"0\"></code>"
@@ -491,8 +491,8 @@ fn nc_matches_anki_non_combining() {
 }
 
 #[test]
-fn sequence_matcher_matches_python_difflib() {
-    // Expected values from CPython 3 `difflib.SequenceMatcher(None, a, b).get_opcodes()`.
+fn sequence_matcher_opcodes() {
+    // Under 200 characters. Longer texts: `typed_answer_tests.rs`, `long_answers_match_real_anki`.
     assert_eq!(
         opcodes_for_test("qabxcd", "abycdf"),
         vec![
@@ -508,7 +508,7 @@ fn sequence_matcher_matches_python_difflib() {
     assert_eq!(
         opcodes_for_test(&a, &b),
         vec![("equal", 0, 250, 0, 250), ("replace", 250, 251, 250, 251)],
-        "autojunk: popular characters are only found by extension"
+        "popular characters are matched"
     );
 }
 
