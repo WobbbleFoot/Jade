@@ -3,10 +3,14 @@
 //! parameters are invisible to the TS bindings.
 //! Signatures are contract (`docs/contracts/ipc.md`); changing one is a CCR.
 
-use jade_core::AppError;
+use jade_core::dbcheck::CheckDatabaseOutput;
+use jade_core::progress::Progress;
+use jade_core::{AppError, OpOutput};
 use tauri::State;
 
-use crate::profile::{AppState, JobRegistry, mutate, mutate_job, with_col};
+use super::import::{after_backup, announce};
+use crate::profile::jobs::emit_progress;
+use crate::profile::{AppState, JobRegistry, mutate, with_col};
 
 /// Check Database. (core step P12.07a)
 #[tauri::command]
@@ -17,9 +21,28 @@ pub async fn maintenance_check_database(
     jobs: State<'_, JobRegistry>,
     job_id: u32,
 ) -> Result<jade_core::ops::OpOutput<jade_core::dbcheck::CheckDatabaseOutput>, AppError> {
-    mutate_job(&window, &state, &jobs, job_id, move |col, job| {
-        col.check_database(job)
-    })
+    let send = emit_progress::<tauri::Wry, _>(&window, job_id);
+    let out = check_after_backup(&state, &jobs, job_id, send).await?;
+    announce(&window, &out);
+    Ok(out)
+}
+
+/// The check may delete and rewrite rows, and rebuilds the file (`VACUUM`), which undo can't take
+/// back: no backup, no check.
+async fn check_after_backup(
+    state: &AppState,
+    jobs: &JobRegistry,
+    job_id: u32,
+    send: impl Fn(&Progress) + Send + Sync + 'static,
+) -> Result<OpOutput<CheckDatabaseOutput>, AppError> {
+    after_backup(
+        state,
+        jobs,
+        job_id,
+        send,
+        || Ok(()),
+        |col, job, _| col.check_database(job),
+    )
     .await
 }
 
@@ -85,6 +108,59 @@ mod tests {
         .expect("check");
         assert!(out.output.integrity_ok);
         assert!(!jobs.is_running(5));
+    }
+
+    fn backups(st: &AppState) -> usize {
+        st.with_profile_blocking(|_, folder, _| jade_core::backup::list_backups(folder))
+            .expect("backups")
+            .len()
+    }
+
+    /// Something for the check to repair: a tag no note uses.
+    fn unused_tag(st: &AppState) {
+        st.with_col_blocking(|col| {
+            let mut note = jade_core::notes::Note {
+                notetype_id: col.get_notetype_names()?[0].id,
+                fields: vec!["q".into(), "a".into()],
+                tags: vec!["gone".into()],
+                ..Default::default()
+            };
+            col.add_note(&mut note, jade_core::ids::DeckId(1))?;
+            col.remove_notes(&[note.id])
+        })
+        .expect("tag");
+    }
+
+    fn tags(st: &AppState) -> usize {
+        st.with_col_blocking(|col| Ok(col.tag_tree()?.len()))
+            .expect("tags")
+    }
+
+    #[test]
+    fn check_database_is_backed_up_first() {
+        let dir = TempDir::new("cmd-maint-backup");
+        let st = open_state(&dir);
+        unused_tag(&st);
+        assert_eq!((backups(&st), tags(&st)), (0, 1));
+        let out = block(check_after_backup(&st, &JobRegistry::new(), 7, |_| {})).expect("check");
+        assert_eq!(out.output.problems, [("dbcheck.tagsRemoved".to_owned(), 1)]);
+        assert_eq!((backups(&st), tags(&st)), (1, 0));
+    }
+
+    #[test]
+    fn a_failed_backup_stops_the_check_before_any_repair() {
+        let dir = TempDir::new("cmd-maint-backup-fails");
+        let st = open_state(&dir);
+        unused_tag(&st);
+        let folder = st
+            .with_profile_blocking(|_, folder, _| Ok(folder.to_path_buf()))
+            .expect("folder");
+        // A file where the backup folder belongs.
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::write(&folder, "x").expect("block the folder");
+        let err = block(check_after_backup(&st, &JobRegistry::new(), 7, |_| {})).unwrap_err();
+        assert_eq!(err.kind, jade_core::AppErrorKind::Io, "{}", err.message);
+        assert_eq!(tags(&st), 1, "nothing repaired");
     }
 
     #[test]
