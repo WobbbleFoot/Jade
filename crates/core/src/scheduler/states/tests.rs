@@ -318,6 +318,46 @@ fn relearning_steps_and_graduation() {
     );
 }
 
+/// ANALYSIS §7 (RULE), §8.3: a card leaving relearning under FSRS is fuzzed around its rounded
+/// interval, as in Anki (states/relearning.rs:59, 108, 159, 193; fixture `load_balancer`,
+/// `fsrs_relearning/*`). 5.4 days: the range is 4–6, not 4–7; 3.6 days: 3–5, not 2–5.
+#[test]
+fn fsrs_relearning_exit_is_fuzzed_around_the_rounded_interval() {
+    use crate::cards::FsrsMemoryState;
+    use crate::scheduler::fsrs::model::{FsrsItemState, FsrsNextStates};
+    let config = DeckConfigInner {
+        relearn_steps: Vec::new(),
+        ..DeckConfigInner::default()
+    };
+    let days = |interval: f32, easy: f32, factor: f32| {
+        let item = |interval| FsrsItemState {
+            memory: FsrsMemoryState {
+                stability: interval,
+                difficulty: 5.0,
+            },
+            interval,
+        };
+        let mut ctx = ctx(&config);
+        ctx.fuzz_factor = Some(factor);
+        ctx.fsrs_next_states = Some(FsrsNextStates {
+            again: item(interval),
+            hard: item(interval),
+            good: item(interval),
+            easy: item(easy),
+        });
+        let states = relearn(1, 600, review(1, 0, 2.3, 1)).next_states(&ctx);
+        outcomes(&states).map(|state| match state {
+            CardState::Normal(NormalState::Review(r)) => r.scheduled_days,
+            other => panic!("{other:?}"),
+        })
+    };
+    // Easy's minimum is one more than the fuzzed *unrounded* Good, as in Anki (:190-192): 5.4 at
+    // 0.9 gives 7, so Easy is picked from 8–11.
+    assert_eq!(days(5.4, 9.45, 0.9), [6, 6, 6, 11]);
+    assert_eq!(days(3.6, 7.5, 0.0), [3, 3, 3, 6]);
+    assert_eq!(days(3.6, 7.5, 0.99), [5, 5, 5, 10]);
+}
+
 /// ANALYSIS §6.2: relearning that lost its steps (preset changed) returns to Review.
 #[test]
 fn relearning_without_steps_returns_to_review() {
