@@ -394,9 +394,11 @@ impl Collection {
 /// collection first). Returns the media files restored.
 ///
 /// A-FIX-IMPORT-1: refuses (`AppErrorKind::Conflict`, details `{reason: "noVerifiedBackup"}`)
-/// unless `backup` is the file the caller's forced backup just wrote: it must exist, open as a
-/// package and have been written at or after `not_before`. The existing collection is then left
-/// untouched. A `col_path` that does not exist yet has nothing to protect and skips the check.
+/// unless `backup` is the file the caller just wrote: its forced backup, or the raw copy
+/// ([`crate::backup::keep_closed_copy`]) of a collection that can't be backed up. It must exist,
+/// open as a package unless it is a raw copy, and have been written at or after `not_before`. The
+/// existing collection is then left untouched. A `col_path` that does not exist yet, with nothing
+/// beside it, has nothing to protect and skips the check.
 pub fn import_colpkg(
     colpkg: &Path,
     col_path: &Path,
