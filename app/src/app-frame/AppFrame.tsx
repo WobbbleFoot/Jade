@@ -36,6 +36,7 @@ import { cx } from "../design/primitives/cx";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { detectPlatform, isTauriRuntime, type Platform } from "../design/theme";
 import { commands, type MenuAction } from "../ipc/bindings";
+import { useCollectionEpoch } from "../ipc/collection-epoch";
 import { NARROW_QUERY } from "../design/breakpoints";
 import { useNarrowWindow } from "./useNarrowWindow";
 import {
@@ -62,6 +63,7 @@ import {
   initialNavigation,
   MAX_HISTORY,
   navigate,
+  reopened,
   replace,
   routeKey,
   sameRoute,
@@ -423,6 +425,31 @@ export function AppFrame({
     stopFollow.current?.();
     stopFollow.current = followHeading(page);
   }, [nav, scrollMemory]);
+  // A profile switch or a restore (FRESH-SCREENS b). The state changes while rendering, so no
+  // screen of the closed collection is ever mounted on the new one (a deck page makes its deck
+  // current as it opens). It never goes through `move`: nothing here can be kept, so nothing asks.
+  const epoch = useCollectionEpoch();
+  const [seenEpoch, setSeenEpoch] = useState(epoch);
+  if (seenEpoch !== epoch) {
+    setSeenEpoch(epoch);
+    setNav(reopened);
+    setWaitingFor(null);
+    setPaletteOpen(false);
+    setCardInfoId(undefined);
+    // Import stays: a restore runs in it, and its result is still to come.
+    if (overlay !== "import") setOverlayState(null);
+  }
+  const settledEpoch = useRef(epoch);
+  useLayoutEffect(() => {
+    if (settledEpoch.current === epoch) return;
+    settledEpoch.current = epoch;
+    if (overlayNow.current !== "import") overlayNow.current = null;
+    // A change still waiting, or a Study start reading its deck, never lands.
+    moves.current += 1;
+    cancelScreenChange();
+    pending.current = null;
+    settleEntry.current = true;
+  }, [epoch]);
   const move = (
     update: (state: NavigationState) => NavigationState,
     direction: ScreenDirection,
@@ -909,7 +936,7 @@ export function AppFrame({
         className="flex min-h-0 flex-1 flex-col overflow-auto"
       >
         <Screen
-          key={screenKey(nav, route)}
+          key={`${String(epoch)}/${screenKey(nav, route)}`}
           screen={route.screen}
           param={route.param}
           registry={screenRegistry}
