@@ -1,7 +1,7 @@
 //! Schema operation tests (P02.08, ANALYSIS §11, §23).
 
 use super::*;
-use crate::ids::DeckId;
+use crate::ids::{CardId, DeckId};
 use crate::notes::Note;
 use crate::time::FixedClock;
 
@@ -786,4 +786,79 @@ fn changing_the_notetype_without_a_last_deck_puts_new_cards_in_default() {
     assert_eq!(ords(&col, nid), [0, 1]);
     assert_eq!(card_deck(&col, nid, 0), DeckId::DEFAULT);
     assert_eq!(card_deck(&col, nid, 1), DeckId::DEFAULT);
+}
+
+// NOTETYPE-SAFE: a draft loaded before the stored note type changed (undo, another window) must
+// not be saved over it, and cards without a card type outlive card type edits.
+
+/// "ABC": fields A, B, C, card types per field; one note a/b/c.
+fn abc(col: &mut Collection, clock: &FixedClock) -> (NotetypeId, NoteId) {
+    let mut nt = Notetype {
+        name: "ABC".into(),
+        fields: vec![field("A"), field("B"), field("C")],
+        templates: ["A", "B", "C"]
+            .map(|f| template(&format!("Card {f}"), &format!("{f}: {{{{{f}}}}}")))
+            .into(),
+        ..Notetype::default()
+    };
+    for t in &mut nt.templates {
+        t.config.a_format = "{{FrontSide}}".into();
+    }
+    let ntid = col.add_notetype(nt).unwrap().output;
+    let nid = add(col, ntid, &["a", "b", "c"]);
+    clock.advance_secs(10);
+    (ntid, nid)
+}
+
+/// Gives the note a reviewed card at ord 3, one past the three card types, as an `.apkg` import
+/// can (ANALYSIS §20.1, orphan cards).
+fn orphan(col: &mut Collection, nid: NoteId) -> CardId {
+    let mut card = col.get_cards_of_note(nid).unwrap().remove(0);
+    card.id = CardId(0);
+    card.template_idx = 3;
+    card.reps = 7;
+    col.add_card(&mut card).unwrap();
+    card.id
+}
+
+fn ord_and_reps(col: &Collection, nid: NoteId, cid: CardId) -> Option<(u16, u32)> {
+    let cards = col.get_cards_of_note(nid).unwrap();
+    let card = cards.into_iter().find(|c| c.id == cid)?;
+    Some((card.template_idx, card.reps))
+}
+
+/// Anki removes only cards of ords `0..previous_len` (rslib/src/notetype/schemachange.rs:37),
+/// so the card keeps its history and becomes the added card type's.
+#[test]
+fn reveals_bug_adding_a_card_type_deletes_a_card_without_one() {
+    let (mut col, clock) = col_with_clock();
+    let (ntid, nid) = abc(&mut col, &clock);
+    let cid = orphan(&mut col, nid);
+    let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+    let mut added = template("Card 4", "{{A}} {{B}}");
+    added.config.a_format = "{{FrontSide}}".into();
+    nt.templates.push(added);
+    assert_eq!(col.notetype_update_card_removals(&nt).unwrap(), 0);
+    col.update_notetype(nt).unwrap();
+    assert_eq!(ord_and_reps(&col, nid, cid), Some((3, 7)));
+    assert_eq!(ords(&col, nid), [0, 1, 2, 3]);
+}
+
+#[test]
+fn reveals_bug_reordering_or_removing_card_types_deletes_a_card_without_one() {
+    for remove in [false, true] {
+        let (mut col, clock) = col_with_clock();
+        let (ntid, nid) = abc(&mut col, &clock);
+        let cid = orphan(&mut col, nid);
+        let mut nt = col.get_notetype(ntid).unwrap().unwrap();
+        if remove {
+            nt.templates.remove(0);
+        } else {
+            nt.templates.swap(0, 1);
+        }
+        let counted = col.notetype_update_card_removals(&nt).unwrap();
+        assert_eq!(counted, u32::from(remove));
+        col.update_notetype(nt).unwrap();
+        assert_eq!(ord_and_reps(&col, nid, cid), Some((3, 7)), "{remove}");
+    }
 }

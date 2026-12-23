@@ -312,6 +312,10 @@ impl Collection {
                 for mut card in self.get_cards_of_note(nid)? {
                     let old = usize::from(card.template_idx);
                     match template_map.iter().position(|o| *o == Some(old)) {
+                        // No card type had this ord (an import can leave such a card): kept, and a
+                        // card type added at its ord takes it over, as in Anki, which removes only
+                        // ords `0..previous_len` (schemachange.rs:37).
+                        None if old >= original.templates.len() => {}
                         None => removed.push(card.id),
                         Some(new_idx) => {
                             let new_ord = u16::try_from(new_idx)
