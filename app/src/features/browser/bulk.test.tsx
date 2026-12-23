@@ -23,6 +23,7 @@ import {
 } from "./BulkDialogs";
 import { ACTIONS } from "./actions-strings";
 import { selectionIds, tagList, validDueDays } from "./bulk";
+import { BROWSER_VIEW_KEY } from "./view-prefs";
 
 // The build's feature switches (V1-HIDE-c): the shipped values unless a test turns sync on.
 const flags = vi.hoisted(() => ({ sync: false, plugins: false }));
@@ -106,6 +107,8 @@ afterEach(() => {
     toast.dismiss();
   });
   clearMocks();
+  // Browse remembers cards or notes: the next test starts on cards again.
+  localStorage.removeItem(BROWSER_VIEW_KEY);
 });
 
 // A-V1-HIDE-SCOPE: the Change Note Type dialog names a full sync only when the build has sync.
