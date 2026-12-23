@@ -429,6 +429,31 @@ describe("KEYS-GUARD: keys the page owns", () => {
   });
 });
 
+describe("KEYS-GUARD: page keys on a layout that moves the letters", () => {
+  it("Dvorak: Ctrl+X in a text field stays Cut; Ctrl+B and Ctrl+F are where they are typed", () => {
+    const bus = createCommandBus();
+    const browse = vi.fn();
+    const find = vi.fn();
+    bus.register("openBrowse", browse);
+    bus.register("find", find);
+    const off = installKeyboardShortcuts(bus, window, { platform: "linux", nativeMenu: true });
+    const input = document.createElement("input");
+    document.body.append(input);
+    const cut = press({ key: "x", code: "KeyB", ctrlKey: true }, input);
+    input.remove();
+    expect(cut.defaultPrevented).toBe(false);
+    expect(browse).not.toHaveBeenCalled();
+    press({ key: "b", code: "KeyN", ctrlKey: true });
+    expect(browse).toHaveBeenCalledOnce();
+    press({ key: "f", code: "KeyY", ctrlKey: true });
+    expect(find).toHaveBeenCalledOnce();
+    // Cyrillic: the B key types и.
+    press({ key: "и", code: "KeyB", ctrlKey: true });
+    off();
+    expect(browse).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("KEYS-GUARD: a menu item that can't run here says so", () => {
   it("reports an action nothing handles, and not one a sheet stopped", async () => {
     const bus = createCommandBus();

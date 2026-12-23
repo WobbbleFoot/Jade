@@ -424,6 +424,32 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     nothingRan();
   });
 
+  it("Ctrl+F and Ctrl+Alt+T in a dialog do nothing to the list behind it (KEYS-GUARD)", async () => {
+    const { s, api } = spies();
+    const grid = await withSelection(api);
+    fireEvent.keyDown(grid, { key: "A", ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Add Tags" });
+    const box = within(dialog).getByRole("textbox", { name: /Tags/ });
+    await userEvent.type(box, "verb");
+    expect(fireEvent.keyDown(box, { key: "f", code: "KeyF", ctrlKey: true })).toBe(true);
+    expect(box).toHaveFocus();
+    expect(fireEvent.keyDown(box, { key: "t", code: "KeyT", ctrlKey: true, altKey: true })).toBe(
+      true,
+    );
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add Tags" }));
+    await waitFor(() => {
+      expect(s.browserAddTags).toHaveBeenCalledWith(expect.any(Array), "verb");
+    });
+    // From the list they still work.
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    fireEvent.keyDown(grid, { key: "f", code: "KeyF", ctrlKey: true });
+    expect(screen.getByRole("combobox", { name: "Search cards" })).toHaveFocus();
+    fireEvent.keyDown(grid, { key: "t", code: "KeyT", ctrlKey: true, altKey: true });
+    expect(await screen.findByRole("grid", { name: "Notes" })).toBeInTheDocument();
+  });
+
   it("a key something in the window already took is not a bulk action too (KEYS-GUARD)", async () => {
     const { s, api } = spies();
     const grid = await withSelection(api);

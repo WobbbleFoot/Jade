@@ -93,6 +93,38 @@ describe("frame keys are least-privilege (A-P11.04, ADR-0006)", () => {
     });
   });
 
+  it("allows Browse and Find too, which change nothing (KEYS-GUARD): exactly their own chord", () => {
+    for (const [letter, action] of [
+      ["b", "openBrowse"],
+      ["f", "find"],
+    ] as const) {
+      expect(frameActionForKey(key(letter, { ctrl: true }), "linux")).toBe(action);
+      expect(frameActionForKey(key(letter, { ctrl: true }), "win")).toBe(action);
+      expect(frameActionForKey(key(letter, { meta: true }), "mac")).toBe(action);
+      // On macOS Control+B and Control+F move the caret.
+      expect(frameActionForKey(key(letter, { ctrl: true }), "mac")).toBeNull();
+      for (const platform of ["linux", "win", "mac"] as const) {
+        const mod = platform === "mac" ? { meta: true } : { ctrl: true };
+        expect(frameActionForKey(key(letter, { ...mod, shift: true }), platform)).toBeNull();
+        expect(frameActionForKey({ ...key(letter, mod), altKey: true }, platform)).toBeNull();
+      }
+    }
+  });
+
+  it("matches the key's place where the layout types no 1-7 or Latin letter (KEYS-GUARD)", () => {
+    const ctrl = (typed: string, code: string) => ({ ...key(typed, { ctrl: true }), code });
+    // French AZERTY, then a Persian layout.
+    expect(frameActionForKey(ctrl("&", "Digit1"), "linux")).toBe("flagRed");
+    expect(frameActionForKey(ctrl("۷", "Digit7"), "linux")).toBe("flagPurple");
+    expect(frameActionForKey(ctrl("и", "KeyB"), "linux")).toBe("openBrowse");
+    // The code opens nothing the typed key may not do: undo, redo, answers, delete.
+    expect(frameActionForKey(ctrl("я", "KeyZ"), "linux")).toBeNull();
+    expect(frameActionForKey(ctrl("н", "KeyY"), "linux")).toBeNull();
+    expect(frameActionForKey(ctrl("Backspace", "Backspace"), "linux")).toBeNull();
+    for (const code of ["Digit1", "Digit2", "Digit3", "Digit4", "Space"])
+      expect(frameActionForKey({ ...key("&"), code }, "linux")).toBeNull();
+  });
+
   it("drops every other modified chord from the frame", () => {
     for (const platform of ["mac", "win", "linux"] as const) {
       const seen = MENU_ACTIONS.flatMap((action) => {
@@ -108,7 +140,7 @@ describe("frame keys are least-privilege (A-P11.04, ADR-0006)", () => {
         const got = frameActionForKey(pressed, platform);
         return got === null ? [] : [got];
       });
-      expect(seen).toEqual(Object.keys(FLAG_ACTIONS));
+      expect(seen).toEqual(["find", ...Object.keys(FLAG_ACTIONS), "openBrowse"]);
     }
     expect(frameActionForKey({ ...key("e"), altKey: true }, "linux")).toBeNull();
     expect(frameActionForKey(key("e", { ctrl: true }), "linux")).toBeNull();

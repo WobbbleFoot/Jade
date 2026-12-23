@@ -305,8 +305,10 @@ export function useBulkActions({
     const mod = e.metaKey || e.ctrlKey;
     if (!mod || none) return false;
     // Text being edited, or a dialog over the list, has its own use for the key (KEYS-GUARD). Keys
-    // pressed in this component's dialogs get here too: React bubbles them out of the portal.
+    // pressed in this component's dialogs get here too, and those from the inspector's popovers:
+    // React bubbles them out of the portal.
     if (e.defaultPrevented || isEditableTarget(e.target) || modalOpen()) return false;
+    if (!e.currentTarget.contains(e.target as Node)) return false;
     const key = e.key.toLowerCase();
     const code = e.code;
     const run = (fn: () => void) => {

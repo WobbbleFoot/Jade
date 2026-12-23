@@ -304,9 +304,15 @@ describe("StudyScreen Card Info Edit", { timeout: 30_000 }, () => {
 
   function setup() {
     const { handlers } = buildMockHandlers("typical");
+    const notesRemove = vi.fn(handlers.notesRemove);
+    const bury = vi.fn(handlers.schedulerBuryOrSuspend);
     mockCommands({
       ...handlers,
-      // The fake queue's card ids are not in the mock collection: answer with a real card's figures.
+      notesRemove,
+      schedulerBuryOrSuspend: bury,
+      // The fake queue's cards and notes are not in the mock collection: answer with real ones.
+      notesGet: async () =>
+        handlers.notesGet({ id: (await handlers.statsCard({ cardId: REAL_CARD })).noteId }),
       statsCard: () => handlers.statsCard({ cardId: REAL_CARD }),
     });
     const bus = createCommandBus();
@@ -318,7 +324,14 @@ describe("StudyScreen Card Info Edit", { timeout: 30_000 }, () => {
         <ToastViewport label="Notifications" closeLabel="Close" />
       </CommandBusContext.Provider>,
     );
-    return { off, calls: f.calls, answers: f.answers, user: userEvent.setup() };
+    return {
+      off,
+      calls: f.calls,
+      answers: f.answers,
+      notesRemove,
+      bury,
+      user: userEvent.setup(),
+    };
   }
   const settled = () =>
     act(async () => {
@@ -378,6 +391,51 @@ describe("StudyScreen Card Info Edit", { timeout: 30_000 }, () => {
     await settled();
     expect(t.answers).toEqual([]);
     expect(screen.queryByRole("button", { name: /^Good, in / })).not.toBeInTheDocument();
+    t.off();
+  });
+
+  // KEYS-GUARD with the real sheets. jsdom has no `isContentEditable`, so the rich field isn't a
+  // text field here: what stops the key in this test is the open sheet alone.
+  it("Ctrl+Backspace in the Edit sheet's field doesn't delete the note being studied", async () => {
+    const t = setup();
+    await settled();
+    await t.user.keyboard("e");
+    const sheet = await screen.findByRole("dialog", { name: "Edit Note" });
+    const box = await within(sheet).findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    act(() => {
+      box.focus();
+    });
+    await t.user.keyboard("{Control>}{Backspace}{/Control}");
+    await settled();
+    expect(t.notesRemove).not.toHaveBeenCalled();
+    await t.user.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    // The same key with the sheet gone does delete it.
+    await t.user.keyboard("{Control>}{Backspace}{/Control}");
+    await waitFor(() => {
+      expect(t.notesRemove).toHaveBeenCalledOnce();
+    });
+    t.off();
+  });
+
+  it("- with Card Info open doesn't bury the card behind it (KEYS-GUARD)", async () => {
+    const t = setup();
+    await settled();
+    await t.user.keyboard("i");
+    await screen.findByRole("dialog", { name: "Card Info" });
+    await t.user.keyboard("-");
+    await settled();
+    expect(t.bury).not.toHaveBeenCalled();
+    await t.user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await t.user.keyboard("-");
+    await waitFor(() => {
+      expect(t.bury).toHaveBeenCalledOnce();
+    });
     t.off();
   });
 

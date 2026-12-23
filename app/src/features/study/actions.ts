@@ -64,6 +64,8 @@ const ALIASES: Readonly<Record<string, MenuAction>> = { z: "undo", Z: "undo", F5
 
 export interface ActionKey {
   key: string;
+  /** The physical key (`KeyboardEvent.code`): digits and non-Latin layouts are matched by it. */
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
@@ -84,7 +86,7 @@ export function reviewerActionForKey(
     if (alias && (e.key !== "Z" || e.shiftKey)) return alias;
   }
   if (aliasesOnly) return null;
-  const event = { ...e, code: "" };
+  const event = { ...e, code: e.code ?? "" };
   for (const action of MENU_ACTIONS) {
     const shortcut = actionShortcut(action, platform);
     if (shortcut && matchesShortcut(shortcut, event, platform)) return action;
@@ -109,15 +111,24 @@ const FRAME_FORBIDDEN: readonly MenuAction[] = [
 ];
 
 /**
- * The menu action for a key that arrived from the card frame. Card JS can forge these (ADR-0006),
- * so: never undo, redo or delete, which reach beyond the card on screen, and no Ctrl/Meta/Alt
- * chords (those belong to the app's own keyboard layer) but the seven flags. No native menu takes
- * those from a focused card any more (KEYS-GUARD), and a flag can be undone.
+ * The Ctrl/Meta/Alt chords the frame may send: the seven flags, which can be undone, and Browse and
+ * Find, which change nothing. No native menu takes these from a focused card (KEYS-GUARD).
+ */
+const FRAME_CHORDS: ReadonlySet<MenuAction> = new Set<MenuAction>([
+  ...(Object.keys(FLAG_ACTIONS) as MenuAction[]),
+  "openBrowse",
+  "find",
+]);
+
+/**
+ * The menu action for a key that arrived from the card frame. Treated as if card JS could forge
+ * these (ADR-0006), so: never undo, redo or delete, which reach beyond the card on screen, and no
+ * Ctrl/Meta/Alt chord (those belong to the app's own keyboard layer) but `FRAME_CHORDS`.
  */
 export function frameActionForKey(e: ActionKey, platform: Platform): MenuAction | null {
   const action = reviewerActionForKey(e, platform);
   if (action === null) return null;
-  if (e.ctrlKey || e.metaKey || e.altKey) return action in FLAG_ACTIONS ? action : null;
+  if (e.ctrlKey || e.metaKey || e.altKey) return FRAME_CHORDS.has(action) ? action : null;
   return FRAME_FORBIDDEN.includes(action) ? null : action;
 }
 

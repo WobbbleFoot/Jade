@@ -71,11 +71,12 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Open dialogs, alerts and sheets, without the command palette. One that is closing (Base UI marks
- * it `data-closed` until its exit animation ends) no longer counts.
+ * Open dialogs, alerts and sheets, without the command palette and without popovers, which cover
+ * nothing (`data-popover`: Popover and InfoHover; Base UI gives them the same role). One that is
+ * closing (Base UI marks it `data-closed` until its exit animation ends) no longer counts.
  */
 const MODAL =
-  '[role="dialog"]:not([data-command-palette]):not([data-closed]), [role="alertdialog"]:not([data-closed])';
+  '[role="dialog"]:not([data-command-palette], [data-popover], [data-closed]), [role="alertdialog"]:not([data-closed])';
 
 /** A dialog, alert or sheet is open in this window (`MODAL`). */
 export const modalOpen = (): boolean => document.querySelector(MODAL) !== null;

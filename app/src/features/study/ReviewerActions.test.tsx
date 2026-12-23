@@ -222,6 +222,23 @@ describe("Reviewer actions", () => {
     });
   });
 
+  it("Browse, Find and an AZERTY flag chord work with the card focused (KEYS-GUARD)", async () => {
+    const t = await mount();
+    const ran = vi.fn();
+    t.bus.register("openBrowse", ({ action }) => ran(action));
+    t.bus.register("find", ({ action }) => ran(action));
+    const send = connectKeyPort(
+      document.querySelector<HTMLIFrameElement>('[data-slot-role="active"] iframe'),
+    );
+    send("b", { ctrlKey: true, code: "KeyB" });
+    send("f", { ctrlKey: true, code: "KeyF" });
+    expect(ran.mock.calls).toEqual([["openBrowse"], ["find"]]);
+    send("&", { ctrlKey: true, code: "Digit1" });
+    await waitFor(() => {
+      expect(t.calls).toEqual(["flag:red:1"]);
+    });
+  });
+
   it("no key from the card frame reaches the card behind a sheet (KEYS-GUARD)", async () => {
     const t = await mount();
     const send = connectKeyPort(

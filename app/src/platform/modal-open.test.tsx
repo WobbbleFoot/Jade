@@ -1,7 +1,9 @@
 /** KEYS-GUARD: a sheet on its way out no longer stops keys and menu items; one still open does. */
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { Alert, Dialog } from "../design/primitives/Dialog";
-import { createCommandBus, modalOpen } from "./bus";
+import { InfoHover } from "../design/primitives/InfoHover";
+import { Popover } from "../design/primitives/Popover";
+import { createCommandBus, dialogName, modalOpen } from "./bus";
 
 /** Holds every exit animation, as a browser does while one plays (jsdom has none). */
 let finish: () => void = () => undefined;
@@ -73,6 +75,41 @@ it("a dialog still open behind a closing one counts", async () => {
   expect(front).toBeInTheDocument();
   expect(modalOpen()).toBe(false);
   act(finish);
+});
+
+it.each([
+  [
+    "an ⓘ bubble",
+    <InfoHover key="i" label="About" defaultOpen>
+      Why
+    </InfoHover>,
+  ],
+  [
+    "a popover",
+    <Popover key="p" label="About" defaultOpen trigger={<button type="button">Open</button>}>
+      Why
+    </Popover>,
+  ],
+])("%s covers nothing: keys and menu items still work with it open", async (_, open) => {
+  const bus = createCommandBus();
+  const ran = vi.fn();
+  bus.register("commandPalette", ran);
+  const { rerender } = render(open);
+  // Base UI gives it the same role as a sheet.
+  expect(await screen.findByRole("dialog", { name: "About" })).toBeInTheDocument();
+  expect(modalOpen()).toBe(false);
+  expect(dialogName()).toBe("");
+  expect(bus.dispatch("commandPalette", "keyboard")).toBe(true);
+  expect(ran).toHaveBeenCalledOnce();
+  // In a sheet, the sheet counts.
+  rerender(
+    <Dialog open title="Sheet">
+      {open}
+    </Dialog>,
+  );
+  await screen.findByRole("dialog", { name: "About" });
+  expect(modalOpen()).toBe(true);
+  expect(dialogName()).toBe("Sheet");
 });
 
 it("a closing alert doesn't count either", async () => {

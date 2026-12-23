@@ -634,7 +634,7 @@ function CardStage({
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
-  onKey: (key: StudyKey & { shiftKey: boolean }) => void;
+  onKey: (key: StudyKey & { shiftKey: boolean; code?: string }) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
 }) {

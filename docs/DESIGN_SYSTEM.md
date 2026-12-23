@@ -493,7 +493,7 @@ Look: each slide has a `display` headline, one `lead` sentence and one primary p
 
 Shortcuts are defined once with a `Mod` key abstraction and rendered with the right glyphs (⌘⌥⇧⌃ vs Ctrl+Alt+Shift).
 
-**Who gets a key (KEYS-GUARD).** While a sheet, dialog or alert is open, a key, menu item or palette entry never acts on what it covers; only zoom, actions that open another window and Custom Study (which says what to close first) still run. In a text field, bare keys and Mod keys that act on a card (flags, Delete Note) edit the text. A Mod key that a screen also uses (`pageKey` in `actions.json`: Mod+B, Mod+F, Mod+1–7, Mod+Backspace) goes to the screen first, so its native menu item shows no shortcut on macOS and Linux; tooltips, the ••• menus and the palette still show it.
+**Who gets a key (KEYS-GUARD).** While a sheet, dialog or alert is open, a key, menu item or palette entry never acts on what it covers; only zoom, actions that open another window and Custom Study (which says what to close first) still run. A popover or an ⓘ bubble covers nothing, so it stops no key. In a text field, bare keys and Mod keys that act on a card (flags, Delete Note) edit the text. With the card itself focused, the reviewer's bare keys, the flags, Browse and Find work, and in its type-in box only Browse and Find; Delete Note, Undo and Redo never come from the card. A letter key is the letter typed, whatever the layout; the key's place counts only for digits, with Alt held, and where the layout types no Latin letter. A Mod key that a screen also uses (`pageKey` in `actions.json`: Mod+B, Mod+F, Mod+1–7, Mod+Backspace) goes to the screen first, so its native menu item shows no shortcut on macOS and Linux; tooltips, the ••• menus and the palette still show it.
 
 ---
 
