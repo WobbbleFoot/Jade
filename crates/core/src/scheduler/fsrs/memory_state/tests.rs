@@ -250,6 +250,10 @@ fn memory_state_for_card_falls_back_to_sm2() {
     assert_eq!(col.memory_state_for_card(&card).unwrap(), Some(expected));
     let new = add_card(&mut col, CardType::New, CardQueue::New);
     assert_eq!(col.memory_state_for_card(&new).unwrap(), None);
+    // A review card with interval 0 is a new card given a due date (Anki memory_state.rs:417).
+    let mut unseen = card.clone();
+    unseen.interval = 0;
+    assert_eq!(col.memory_state_for_card(&unseen).unwrap(), None);
     col.set_bool(BoolKey::Fsrs, false).unwrap();
     assert_eq!(col.memory_state_for_card(&card).unwrap(), None);
 }

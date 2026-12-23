@@ -249,7 +249,8 @@ impl Collection {
     }
 
     /// The state used for scheduling a card that has none stored: its history, else SM-2
-    /// values for a non-new card (ANALYSIS §8.3); new cards → `None`.
+    /// values (ANALYSIS §8.3). `None` for new cards and cards with interval 0, such as a new
+    /// card given a due date (Anki `Card::set_memory_state`, fsrs/memory_state.rs:417).
     pub(crate) fn memory_state_with_sm2_fallback(
         &self,
         card: &Card,
@@ -259,7 +260,7 @@ impl Collection {
         if let Some(state) = self.compute_memory_state(card, config, fsrs)? {
             return Ok(Some(state));
         }
-        if card.ctype == CardType::New {
+        if card.ctype == CardType::New || card.interval == 0 {
             return Ok(None);
         }
         let ease = if card.ease_factor == 0 {

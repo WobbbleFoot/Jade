@@ -250,7 +250,8 @@ impl Collection {
     /// The card's memory state (stored, or derived from history/SM-2 when missing).
     ///
     /// A card without a stored state gets one from its revlog, else from its SM-2 ease and
-    /// interval (ANALYSIS §8.3); new cards have none. `None` when FSRS is off.
+    /// interval (ANALYSIS §8.3); new cards and cards with interval 0 have none. `None` when
+    /// FSRS is off.
     pub fn memory_state_for_card(&mut self, card: &Card) -> Result<Option<FsrsMemoryState>> {
         if !self.get_bool(BoolKey::Fsrs)? {
             return Ok(None);
