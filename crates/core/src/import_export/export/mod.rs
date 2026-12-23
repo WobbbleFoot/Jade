@@ -34,6 +34,7 @@ use super::package::tempfile::TempFile;
 use super::{ExportAnkiPackageOptions, ExportScope};
 use crate::cards::{Card, CardData, CardQueue, CardType};
 use crate::collection::Collection;
+use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
 use crate::error::{AppError, Result};
@@ -141,7 +142,17 @@ impl Collection {
             .map(|p| p.config)
             .collect();
         set.revlog = self.all_revlog()?;
-        set.extras = Some(super::foreign::read_own_extras(self.storage.db())?);
+        let mut extras = super::foreign::read_own_extras(self.storage.db())?;
+        // Collections restored from Anki before OLD-PACKAGES can lack the key and run with FSRS on;
+        // in the package a missing key means off, as in Anki.
+        let fsrs = BoolKey::Fsrs;
+        if !extras.config.iter().any(|(key, ..)| key == fsrs.as_str()) {
+            let on = self.get_bool(fsrs)?;
+            extras
+                .config
+                .push((fsrs.as_str().into(), 0, 0, on.to_string()));
+        }
+        set.extras = Some(extras);
         if include_media {
             set.media = self.all_media_names()?;
         }

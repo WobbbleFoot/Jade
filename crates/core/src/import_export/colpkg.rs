@@ -18,6 +18,7 @@ use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
 use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_temp};
 use crate::collection::{CollectionBuilder, CollectionPaths};
+use crate::config::BoolKey;
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
@@ -180,6 +181,12 @@ fn build_collection(
     col.close()
 }
 
+/// The stored JSON text of a config key.
+fn config_value<'a>(extras: &'a CollectionExtras, key: &str) -> Option<&'a str> {
+    let row = extras.config.iter().find(|(k, ..)| k == key)?;
+    Some(&row.3)
+}
+
 fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras) -> Result<()> {
     let db = col.storage.db();
     let tx = db.unchecked_transaction()?;
@@ -191,6 +198,17 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
                 rusqlite::params![key, usn, mtime, value],
             )?;
         }
+    }
+    let put_config = |key: &str, value: &str| {
+        tx.execute(
+            "INSERT OR REPLACE INTO config VALUES (?1, 0, 0, ?2)",
+            [key, value],
+        )
+    };
+    // Anki stores `fsrs` only once the user has switched it and reads a missing key as off
+    // (`config/bool.rs` `get_config_bool`); Jade reads it as on, so an SM-2 user's is written out.
+    if config_value(extras, BoolKey::Fsrs.as_str()).is_none() {
+        put_config(BoolKey::Fsrs.as_str(), "false")?;
     }
     if !extras.tags.is_empty() {
         tx.execute("DELETE FROM tags", [])?;

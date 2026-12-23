@@ -27,6 +27,8 @@ mod export;
 mod foreign;
 #[cfg(test)]
 mod media_name_parity_tests;
+#[cfg(test)]
+mod old_packages_tests;
 mod other_store;
 pub(crate) mod package;
 #[cfg(test)]
