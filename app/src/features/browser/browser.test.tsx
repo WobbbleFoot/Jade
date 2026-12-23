@@ -8,6 +8,7 @@ import {
   type BrowserColumnInfo,
   commands,
   type DeckTreeNode,
+  type TagTreeNode,
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { BrowserApi } from "./api";
@@ -16,9 +17,11 @@ import { BROWSER_VIEW_KEY } from "./view-prefs";
 import {
   combineFor,
   completions,
+  deckNames,
   defaultColumns,
   idsToFetch,
   sidebarNodes,
+  tagNames,
   termId,
   termOf,
   termsFor,
@@ -95,6 +98,35 @@ describe("model", () => {
     expect(termOf(deckSection?.children?.[0]?.children?.[0]?.id ?? "")).toEqual({
       deck: "Lang::ES",
     });
+  });
+
+  /** IMPORT-LIMITS: 100 levels is the deepest tree the core sends (`MAX_NESTING`). */
+  it("walks the deepest deck and tag trees the core sends", () => {
+    let decks: DeckTreeNode[] = [];
+    let tags: TagTreeNode[] = [];
+    for (let level = 100; level >= 1; level--) {
+      const flags = { collapsed: false, filtered: false };
+      decks = [{ deckId: level, name: "a", level: level - 1, ...flags, children: decks }];
+      const fullName = Array.from({ length: level }, () => "a").join("::");
+      tags = [{ name: "a", fullName, collapsed: false, children: tags }];
+    }
+    const root = { deckId: 0, name: "", level: 0, collapsed: false, filtered: false };
+    const deepest = Array.from({ length: 100 }, () => "a").join("::");
+    expect(deckNames({ ...root, children: decks }).at(-1)).toBe(deepest);
+    expect(tagNames(tags).at(-1)).toBe(deepest);
+    const nodes = sidebarNodes({
+      saved: {},
+      decks: { ...root, children: decks },
+      notetypes: [],
+      tags,
+    });
+    const leafId = (section: string) => {
+      let node = nodes.find((n) => n.id === `section:${section}`);
+      while (node?.children?.[0]) node = node.children[0];
+      return node?.id ?? "";
+    };
+    expect(termOf(leafId("decks"))).toEqual({ deck: deepest });
+    expect(termOf(leafId("tags"))).toEqual({ tag: deepest });
   });
 
   it("pages rows: whole pages, skipping cached ids, never the whole result", () => {

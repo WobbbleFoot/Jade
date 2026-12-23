@@ -533,10 +533,19 @@ impl CsvImporter<'_> {
                 // A-Q20: `A::::B` is created as `A::B`; report the cleanup. A filtered deck's
                 // name gets a new normal deck made unique with `+`, as Anki's `add_deck_inner`.
                 let native = crate::decks::NativeDeckName::from_human_name(&name)?;
-                if native.human_name() != name {
+                let flat = native.flattened();
+                if flat.is_some() || native.human_name() != name {
                     self.renamed_decks = self.renamed_decks.saturating_add(1);
                 }
-                Some(col.add_normal_deck_inner(native)?)
+                // A name with too many levels: an earlier import may have made the flat deck.
+                let known = match &flat {
+                    Some(flat) => col.deck_id_by_name_or_id(&flat.human_name())?,
+                    None => None,
+                };
+                match known {
+                    Some(id) => Some(id),
+                    None => Some(col.add_normal_deck_inner(flat.unwrap_or(native))?),
+                }
             }
         };
         self.decks.insert(name, id);

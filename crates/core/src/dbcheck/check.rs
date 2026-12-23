@@ -405,8 +405,9 @@ impl Collection {
         Ok(())
     }
 
-    /// Decks with unreadable JSON are reset to a normal deck; normal decks linked to a missing
-    /// preset are relinked to preset 1; Default and missing parents are recreated.
+    /// Decks with unreadable JSON are reset to a normal deck; names with too many levels are
+    /// flattened (`limits::MAX_NESTING`); normal decks linked to a missing preset are relinked to
+    /// preset 1; Default and missing parents are recreated.
     fn check_decks(&mut self, tally: &mut Tally) -> Result<()> {
         let now = self.now_secs();
         let mut fixed = 0;
@@ -421,6 +422,15 @@ impl Collection {
             self.storage
                 .put_deck(&name, &recovered_deck(DeckId(id), now))?;
             fixed += 1;
+        }
+        for (name, mut deck) in self.storage.get_all_decks()? {
+            if let Some(flat) = name.flattened() {
+                let flat = self.unique_deck_name(flat, Some(deck.id))?;
+                deck.mtime = now;
+                deck.usn = Usn::PENDING;
+                self.storage.put_deck(&flat, &deck)?;
+                fixed += 1;
+            }
         }
         tally.add(keys::DECKS_FIXED, fixed);
 
@@ -1030,8 +1040,10 @@ impl Collection {
 
     // ---- tags -----------------------------------------------------------------------------
 
-    /// Registers every tag used by a note and drops registry rows no note uses.
+    /// Registers every tag used by a note and drops registry rows no note uses. Tags with too many
+    /// levels are flattened first.
     fn check_tags(&mut self, tally: &mut Tally) -> Result<()> {
+        tally.add(keys::TAGS_REMOVED, self.flatten_deep_tags()?);
         let mut used = Vec::new();
         {
             let mut stmt = self

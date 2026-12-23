@@ -21,11 +21,13 @@ use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
+use crate::limits::flatten_levels;
 use crate::media::{
     add_hash_suffix_to_file_stem, file_sha1, normalize_filename, sha1_digest_hex, sha1_hex,
     validate_filename, windows_device_safe_name,
 };
 use crate::progress::JobContext;
+use crate::tags::TAG_LEVEL_SEPARATOR;
 use crate::text::rewrite_media_refs;
 use crate::time::{SystemClock, TimestampSecs};
 
@@ -97,8 +99,9 @@ pub(crate) fn verify_fresh_backup(
 
 /// Builds the restored collection at `path`. Notes referencing a media file the Windows device
 /// fallback renamed (`renamed`: package name → stored name) get the new name in their fields,
-/// mtime now, usn -1 and a recomputed sort field and checksum; every other row is copied as it
-/// is.
+/// mtime now, usn -1 and a recomputed sort field and checksum. Deck names and tags with too many
+/// levels (`limits::MAX_NESTING`) are flattened, with mtime now and usn -1. Every other row is
+/// copied as it is.
 fn build_collection(
     path: &Path,
     media_folder: &Path,
@@ -126,9 +129,22 @@ fn build_collection(
         for preset in &set.presets {
             col.storage.put_deck_config(preset)?;
         }
+        let mut deep_decks = Vec::new();
         for deck in &set.decks {
             let name = NativeDeckName::from_human_name(&deck.name)?;
-            col.storage.put_deck(&name, deck)?;
+            match name.flattened() {
+                Some(flat) => deep_decks.push((flat, deck)),
+                None => col.storage.put_deck(&name, deck)?,
+            }
+        }
+        // Names with too many levels are flattened, a local change. Last, so that every other
+        // deck keeps its name.
+        for (flat, deck) in deep_decks {
+            let flat = col.unique_deck_name(flat, Some(deck.id))?;
+            let mut deck = deck.clone();
+            deck.mtime = col.now_secs();
+            deck.usn = Usn::PENDING;
+            col.storage.put_deck(&flat, &deck)?;
         }
         if set.decks.iter().all(|d| d.id.0 != 1) {
             col.storage.ensure_default_deck(col.now_secs())?;
@@ -144,6 +160,17 @@ fn build_collection(
                 let note = note.to_mut();
                 note.tags = col.register_tags(&note.tags)?;
                 note.usn = set.notes[i].usn;
+            }
+            if note.tags.iter().any(|tag| flat_tag(tag).is_some()) {
+                let now = col.now_secs();
+                let note = note.to_mut();
+                for tag in &mut note.tags {
+                    if let Some(flat) = flat_tag(tag) {
+                        *tag = flat;
+                    }
+                }
+                note.mtime = now;
+                note.usn = Usn::PENDING;
             }
             if let Some(fields) = rewritten_fields(&note.fields, renamed) {
                 let now = col.now_secs();
@@ -180,6 +207,11 @@ fn build_collection(
     col.close()
 }
 
+/// The flat form of a tag with too many levels (`limits::MAX_NESTING`).
+fn flat_tag(tag: &str) -> Option<String> {
+    flatten_levels(tag, TAG_LEVEL_SEPARATOR)
+}
+
 fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras) -> Result<()> {
     let db = col.storage.db();
     let tx = db.unchecked_transaction()?;
@@ -194,10 +226,21 @@ fn restore_extras(col: &crate::collection::Collection, extras: &CollectionExtras
     }
     if !extras.tags.is_empty() {
         tx.execute("DELETE FROM tags", [])?;
+        let mut deep_tags = Vec::new();
         for (tag, usn, collapsed, config) in &extras.tags {
+            if let Some(flat) = flat_tag(tag) {
+                deep_tags.push(flat);
+                continue;
+            }
             tx.execute(
                 "INSERT INTO tags VALUES (?1, ?2, ?3, ?4)",
                 rusqlite::params![tag, usn, collapsed, config],
+            )?;
+        }
+        for flat in deep_tags {
+            tx.execute(
+                "INSERT OR IGNORE INTO tags VALUES (?1, ?2, 0, NULL)",
+                rusqlite::params![flat, Usn::PENDING.0],
             )?;
         }
     } else {

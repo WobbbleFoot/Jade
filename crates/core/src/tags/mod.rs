@@ -11,6 +11,7 @@ use crate::ops::{Op, OpChanges, OpOutput};
 
 mod registry;
 
+pub(crate) use registry::TAG_LEVEL_SEPARATOR;
 use registry::{PrefixRenames, normalize_tag_name, reparented_name, unicase_eq};
 
 /// Toggled by "Mark note".
