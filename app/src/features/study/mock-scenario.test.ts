@@ -1,6 +1,5 @@
 // The study mock scenario drives a realistic reviewer loop over the shared mock store.
 import { buildMockHandlers } from "../../ipc/mock/install";
-import { mockTypedAnswer } from "../../ipc/mock/scenarios/study";
 
 describe("study mock scenario", () => {
   it("Again moves a card to learning; Good removes it from today's queue", async () => {
@@ -43,27 +42,28 @@ describe("study mock scenario", () => {
   });
 });
 
-// STUDY-WIRE: the mock's comparison has the core's shape, so the screens built on it are realistic.
-describe("mock typed answer", () => {
-  const answer = (expected: string, nc = false) =>
-    `<code id="typeans" data-expected="${expected}"${nc ? " data-nc" : ""}></code>`;
-
+// STUDY-WIRE: the Typing deck's wrong answers are the core's own output, copied from its tests.
+describe("typed answers in the mock (?typeAnswer=1)", () => {
   it.each([
-    ["perro", "perro", false, [{ good: "perro" }]],
-    ["perro", "", false, [{ missed: "perro" }]],
-    ["mañana", "manana", true, [{ good: "mañana" }]],
-    ["mariposa", "maripsa", false, [{ good: "marip" }, { missed: "o" }, { good: "sa" }]],
-    ["casa", "cana", false, [{ good: "ca" }, { bad: "n" }, { missed: "s" }, { good: "a" }]],
-  ])("%s, typed %j (nc %s)", (expected, typed, nc, tokens) => {
-    expect(mockTypedAnswer(answer(expected, nc), typed).tokens).toEqual(tokens);
-  });
-
-  it("shows a dash per missing letter and escapes both texts", () => {
-    const { html } = mockTypedAnswer(answer("a&lt;b"), "a");
-    expect(html).toBe(
-      '<code id="typeans"><span class="typeGood">a</span><span class="typeMissed">--</span>' +
-        '<br><span id="typearrow">&darr;</span><br>' +
-        '<span class="typeGood">a</span><span class="typeMissed">&lt;b</span></code>',
-    );
+    ["wrong", "y ahora qe vamosa hacer", 9, "vamos</span><span class=typeMissed>-</span>"],
+    ["right", "¿Y ahora qué vamos a hacer?", 1, "<span class=typeGood>¿Y ahora qué"],
+    ["empty", "", 1, "<code id=typeans>¿Y ahora qué vamos a hacer?</code>"],
+  ])("%s", async (_name, typed, tokens, html) => {
+    vi.stubGlobal("location", { search: "?typeAnswer=1" });
+    try {
+      const { handlers, store } = buildMockHandlers("typical");
+      const card = store.cards.find((c) => c.deckId === store.currentDeckId);
+      const rendered = await handlers.renderCard({
+        cardId: card?.id ?? 0,
+        options: { browser: false, partial: false },
+      });
+      expect(rendered.questionHtml).toContain('id="typeans"');
+      const out = await handlers.renderTypedAnswer({ answerHtml: rendered.answerHtml, typed });
+      expect(out.tokens).toHaveLength(tokens);
+      expect(out.html).toContain(html);
+      expect(out.html).not.toContain("data-expected");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

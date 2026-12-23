@@ -17,5 +17,6 @@ export const ipcStudyApi: StudyApi = {
         : false;
     return { leeched };
   },
+  typedAnswer: (answerHtml, typed) => call("renderTypedAnswer", answerHtml, typed),
   customScript: () => call("schedulerCustomScriptGet"),
 };

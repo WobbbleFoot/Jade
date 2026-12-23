@@ -26,9 +26,20 @@ it("a refused answer keeps the AppError kind", async () => {
 it.each([
   ["studyQueuedCards", () => ipcStudyApi.queuedCards(3)],
   ["renderCard", () => ipcStudyApi.render(1)],
+  [
+    "renderTypedAnswer",
+    () => ipcStudyApi.typedAnswer?.("<b>a</b>", "x") ?? Promise.resolve("not connected"),
+  ],
   ["schedulerCustomScriptGet", () => ipcStudyApi.customScript?.() ?? Promise.resolve("")],
 ] as const)("%s errors reject with CommandError", async (name, run) => {
   const error = { kind: "NotFound", message: "gone" } as const;
   vi.spyOn(commands, name).mockResolvedValue({ status: "error", error });
   await expect(run()).rejects.toMatchObject({ appError: error });
+});
+
+it("sends the answer's HTML and the typed text to the core, and returns what it gives (STUDY-WIRE)", async () => {
+  const data = { html: "<b>filled</b>", tokens: [{ good: "a" }] };
+  const spy = vi.spyOn(commands, "renderTypedAnswer").mockResolvedValue({ status: "ok", data });
+  await expect(ipcStudyApi.typedAnswer?.("<b>a</b>", "x")).resolves.toEqual(data);
+  expect(spy.mock.calls[0]?.slice(0, 2)).toEqual(["<b>a</b>", "x"]);
 });

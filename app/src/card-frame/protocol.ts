@@ -154,6 +154,11 @@ type Obj = Partial<
 >;
 
 const MAX_STRING = 1_000_000;
+/**
+ * The longest typed answer the host accepts, in UTF-16 units; a longer one is dropped. Card scripts
+ * can forge it, and the core's comparison is quadratic (STUDY-WIRE).
+ */
+export const MAX_TYPED = 10_000;
 const isObj = (x: unknown): x is Obj => typeof x === "object" && x !== null && !Array.isArray(x);
 const isStr = (x: unknown, max = MAX_STRING): x is string =>
   typeof x === "string" && x.length <= max;
@@ -297,7 +302,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
           }
         : null;
     case "typeAnswer":
-      return isStr(data.value, 10_000) && typeof data.submit === "boolean"
+      return isStr(data.value, MAX_TYPED) && typeof data.submit === "boolean"
         ? { v: 1, type: "typeAnswer", value: data.value, submit: data.submit }
         : null;
     case "audio:start":

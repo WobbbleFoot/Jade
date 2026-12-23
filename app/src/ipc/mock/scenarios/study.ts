@@ -201,25 +201,54 @@ const TYPE_INPUT =
  * and `{{type:nc:Back}}`. The last card is ordinary.
  */
 const TYPE_CARDS: [front: string, back: string, shape: "stock" | "imported" | "plain"][] = [
+  ["And what do we do now?", "¿Y ahora qué vamos a hacer?", "stock"],
+  ["coffee", "café", "imported"],
   ["dog", "perro", "stock"],
-  ["tomorrow", "mañana", "imported"],
-  ["butterfly", "mariposa", "stock"],
   ["house", "casa", "plain"],
 ];
 
-const escapeText = (s: string): string =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
 function renderTypeCard([front, back, shape]: (typeof TYPE_CARDS)[number]) {
   if (shape === "plain")
-    return { questionHtml: front, answerHtml: `${front}<hr id="answer">${back}` };
+    return { questionHtml: front, answerHtml: `${front}<hr id=answer>${back}` };
   const nc = shape === "imported" ? " data-nc" : "";
-  const place = `<code id="typeans" data-expected="${escapeText(back)}"${nc}></code>`;
+  const place = `<code id="typeans" data-expected="${back}"${nc} data-font="Arial" data-size="20"></code>`;
   return {
     questionHtml: `${front}\n\n${TYPE_INPUT}`,
-    answerHtml: `${front}\n\n<hr id="answer">\n\n${place}`,
+    answerHtml: `${front}\n\n<hr id=answer>\n\n${place}`,
   };
 }
+
+/**
+ * Comparisons as the core gives them, letter by letter, which the base mock can't (it compares
+ * whole texts): the HTML is from `crates/core/src/template/typed_answer_tests.rs`
+ * (`dashes_only_for_pure_insertions`, `nc_ignores_marks_and_shows_them_as_expected`), and the
+ * tokens are the same runs in the core's order. Keyed by the typed text.
+ */
+const CORE_ANSWERS: Readonly<Record<string, { inner: string; tokens: DiffToken[] }>> = {
+  "y ahora qe vamosa hacer": {
+    inner:
+      "<span class=typeBad>y</span><span class=typeGood> ahora q</span>" +
+      "<span class=typeBad>e</span><span class=typeGood> vamos</span>" +
+      "<span class=typeMissed>-</span><span class=typeGood>a hacer</span>" +
+      "<span class=typeMissed>-</span><br><span id=typearrow>&darr;</span><br>" +
+      "<span class=typeMissed>¿Y</span><span class=typeGood> ahora q</span>" +
+      "<span class=typeMissed>ué</span><span class=typeGood> vamos</span>" +
+      "<span class=typeMissed> </span><span class=typeGood>a hacer</span>" +
+      "<span class=typeMissed>?</span>",
+    tokens: [
+      { bad: "y" },
+      { missed: "¿Y" },
+      { good: " ahora q" },
+      { bad: "e" },
+      { missed: "ué" },
+      { good: " vamos" },
+      { missed: " " },
+      { good: "a hacer" },
+      { missed: "?" },
+    ],
+  },
+  cafe: { inner: "<span class=typeGood>café</span>", tokens: [{ good: "café" }] },
+};
 
 /** `?typeAnswer=1`: adds a "Typing" deck (three typed cards, one ordinary) and makes it current. */
 function addTypeDeck(store: MockStore): void {
@@ -252,73 +281,6 @@ function addTypeDeck(store: MockStore): void {
     });
   });
   store.currentDeckId = TYPE_DECK;
-}
-
-const unmark = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "");
-
-/**
- * Stands in for the core's `render_typed_answer` (the real rules and their tests are in
- * `crates/core/src/template/typeanswer.rs`): a longest-common-subsequence diff in the reference's
- * markup, enough to show right, wrong and missing letters.
- */
-export function mockTypedAnswer(
-  answerHtml: string,
-  typed: string,
-): { html: string; tokens: DiffToken[] } {
-  const place = /<code id="typeans" data-expected="([^"]*)"( data-nc)?><\/code>/.exec(answerHtml);
-  if (!place) return { html: answerHtml, tokens: [] };
-  const expected = (place[1] ?? "")
-    .replace(/&quot;/g, '"')
-    .replace(/&gt;/g, ">")
-    .replace(/&lt;/g, "<")
-    .replace(/&amp;/g, "&");
-  const fold = place[2] ? unmark : (s: string) => s;
-  const a = Array.from(fold(typed));
-  const shown = Array.from(expected);
-  const b = shown.map(fold);
-  const fill = (inner: string) =>
-    answerHtml.replace(place[0], () => `<code id="typeans">${inner}</code>`);
-  const span = (cls: string, text: string) =>
-    text && `<span class="${cls}">${escapeText(text)}</span>`;
-  if (typed === "") return { html: fill(escapeText(expected)), tokens: [{ missed: expected }] };
-  if (a.join("") === b.join(""))
-    return { html: fill(span("typeGood", expected)), tokens: [{ good: expected }] };
-  const common = (i: number, j: number): number =>
-    i === a.length || j === b.length
-      ? 0
-      : a[i] === b[j]
-        ? 1 + common(i + 1, j + 1)
-        : Math.max(common(i + 1, j), common(i, j + 1));
-  const tokens: DiffToken[] = [];
-  let typedLine = "";
-  let expectedLine = "";
-  for (let i = 0, j = 0; i < a.length || j < b.length;) {
-    let good = "";
-    while (i < a.length && j < b.length && a[i] === b[j]) {
-      good += shown[j] ?? "";
-      i += 1;
-      j += 1;
-    }
-    let bad = "";
-    let missed = "";
-    while ((i < a.length || j < b.length) && !(a[i] === b[j] && i < a.length)) {
-      if (i < a.length && (j === b.length || common(i + 1, j) >= common(i, j + 1))) {
-        bad += a[i] ?? "";
-        i += 1;
-      } else {
-        missed += shown[j] ?? "";
-        j += 1;
-      }
-    }
-    if (good) tokens.push({ good });
-    if (bad) tokens.push({ bad });
-    if (missed) tokens.push({ missed });
-    const dashes = bad ? "" : "-".repeat(Array.from(missed).length);
-    typedLine += span("typeGood", good) + span("typeBad", bad) + span("typeMissed", dashes);
-    expectedLine += span("typeGood", good) + span("typeMissed", missed);
-  }
-  const arrow = '<br><span id="typearrow">&darr;</span><br>';
-  return { html: fill(`${typedLine}${arrow}${expectedLine}`), tokens };
 }
 
 export const studyScenario: Scenario = (store) => {
@@ -387,6 +349,16 @@ export const studyScenario: Scenario = (store) => {
         const typed = TYPE_CARDS.find(([front]) => front === note?.fields[0]);
         const plain = base.renderCard(args) as RenderedCard;
         return typed && card?.deckId === TYPE_DECK ? { ...plain, ...renderTypeCard(typed) } : plain;
+      },
+      renderTypedAnswer: async (args: Parameters<typeof base.renderTypedAnswer>[0]) => {
+        const out = await base.renderTypedAnswer(args);
+        const core = CORE_ANSWERS[args.typed];
+        if (!core) return out;
+        const code = `<code id=typeans>${core.inner}</code>`;
+        return {
+          html: out.html.replace(/<code id=typeans>.*?<\/code>/, () => code),
+          tokens: core.tokens,
+        };
       },
     }),
     studyQueuedCards: ({ fetchLimit }) => {

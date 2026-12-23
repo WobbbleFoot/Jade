@@ -20,12 +20,12 @@ import type {
   AppError,
   CardAnswer,
   CardId,
-  DiffToken,
   QueueCounts,
   QueuedCard,
   QueuedCards,
   Rating,
   RenderedCard,
+  TypedAnswer,
 } from "../../ipc/bindings";
 import { hasTypeBox } from "../../card-frame/protocol";
 import { AnswerTimer } from "./answer-timer";
@@ -50,11 +50,6 @@ export interface StudyApi {
 
 export interface AnswerResult {
   leeched: boolean;
-}
-
-export interface TypedAnswer {
-  html: string;
-  tokens: DiffToken[];
 }
 
 /** The answer has a place for the comparison (the core's `<code id="typeans" data-expected=…>`). */

@@ -856,12 +856,15 @@ function handleStudyKey(
 /** The reveal in words: right, or what was typed and the answer. Plain text from the tokens. */
 function revealText(typedAnswer: StudySnapshot["typedAnswer"]): string {
   const say = STUDY_STRINGS.announce;
-  if (!typedAnswer) return say.answer;
-  const { tokens, typed } = typedAnswer;
+  const tokens = typedAnswer?.tokens ?? [];
   const expected = tokens.map((token) => token.good ?? token.missed ?? "").join("");
-  if (expected.trim() === "") return say.answer;
-  if (tokens.every((token) => token.good !== undefined)) return say.answerCorrect;
-  return typed.trim() === "" ? say.answerBlank(expected) : say.answerTyped(typed, expected);
+  // Nothing was compared, or the field has no text to say (only a picture).
+  if (!typedAnswer || expected.trim() === "") return say.answer;
+  const [only] = tokens.length === 1 ? tokens : [];
+  if (only?.good !== undefined) return say.answerCorrect;
+  // The whole answer is missing: nothing usable was typed.
+  if (only) return say.answerBlank(expected);
+  return say.answerTyped(typedAnswer.typed, expected);
 }
 
 /**

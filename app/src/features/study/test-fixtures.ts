@@ -11,8 +11,9 @@ import type {
   QueuedCard,
   QueuedCards,
   RenderedCard,
+  TypedAnswer,
 } from "../../ipc/bindings";
-import type { StudyApi, TypedAnswer } from "./session";
+import type { StudyApi } from "./session";
 
 const reviewState = (days: number): CardState => ({
   normal: {

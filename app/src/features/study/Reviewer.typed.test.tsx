@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import type { RenderPayload } from "../../card-frame/protocol";
 import { renderThemed } from "../../design/testing";
+import type { TypedAnswer } from "../../ipc/bindings";
 import { createCommandBus } from "../../platform";
 import { Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
@@ -162,6 +163,48 @@ describe("type in the answer (STUDY-WIRE)", () => {
     await flush();
     expect(t.compared.map((c) => c.typed)).toEqual(["mine"]);
     expect(t.answers).toHaveLength(0);
+  });
+
+  // The comparison is quadratic, so a script must not be able to hand the core a huge text.
+  it("a forged text over 10,000 characters is dropped: not kept, compared or revealed", async () => {
+    const t = await mount();
+    typeIn(frameOf("active").win, "mine");
+    typeIn(frameOf("active").win, "x".repeat(10_001));
+    typeIn(frameOf("active").win, "x".repeat(10_001), true);
+    await flush();
+    expect(t.session.getSnapshot().phase).toBe("question");
+    fireEvent.click(showAnswer());
+    await flush();
+    expect(t.compared.map((c) => c.typed)).toEqual(["mine"]);
+  });
+
+  // The core's rules for the tokens (STUDY-WIRE A1 report).
+  it.each<[string, string, TypedAnswer["tokens"], string]>([
+    ["nothing to compare", "x", [], "Answer shown"],
+    [
+      "one good run, whatever its case or marks",
+      "cafe",
+      [{ good: "café" }],
+      "Answer shown. Correct.",
+    ],
+    [
+      "one missed run: nothing usable typed",
+      "\u0301",
+      [{ missed: "é" }],
+      "Answer shown. The answer is é.",
+    ],
+    [
+      "wrong: the expected text is good + missed, the typed text what was sent",
+      "PARI",
+      [{ good: "Pari" }, { missed: "s" }],
+      "Answer shown. You typed PARI. The answer is Paris.",
+    ],
+  ])("status from the tokens: %s", async (_name, typed, tokens, text) => {
+    const t = await mount();
+    t.api.typedAnswer = (html) => Promise.resolve({ html, tokens });
+    typeIn(frameOf("active").win, typed, true);
+    await flush();
+    expect(status().textContent).toBe(text);
   });
 
   it("a card without a box can't reveal itself with a forged message", async () => {

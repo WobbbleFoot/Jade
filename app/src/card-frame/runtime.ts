@@ -8,6 +8,7 @@ import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
   CARD_COLOR_KEYS,
+  MAX_TYPED,
   type FrameAvTag,
   type FrameToHost,
   type HostToFrame,
@@ -446,14 +447,14 @@ export function createFrameRuntime({
     heldKey = false;
     if (event.key === "Enter") {
       event.preventDefault();
-      post({ v: 1, type: "typeAnswer", value: t.value, submit: true });
+      post({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: true });
     }
   }
 
   function onInput(event: Event): void {
     const t = event.target;
     if (t instanceof HTMLInputElement && t.id === "typeans")
-      post({ v: 1, type: "typeAnswer", value: t.value, submit: false });
+      post({ v: 1, type: "typeAnswer", value: t.value.slice(0, MAX_TYPED), submit: false });
   }
 
   doc.addEventListener("click", onClick);

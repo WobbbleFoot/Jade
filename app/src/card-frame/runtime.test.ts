@@ -2,7 +2,7 @@
 import type { AudioBackend } from "./audio-queue";
 import frameHtml from "./frame.html?raw";
 import { AudioQueue } from "./audio-queue";
-import type { FrameToHost, RenderPayload } from "./protocol";
+import { type FrameToHost, MAX_TYPED, parseFrameMessage, type RenderPayload } from "./protocol";
 import { classesFor, createFrameRuntime, defaultFontFamily, withReplayButtons } from "./runtime";
 
 const base: RenderPayload = {
@@ -428,6 +428,19 @@ describe("frame runtime", () => {
         value: "",
         submit: false,
       });
+    });
+
+    it("trims a huge text to what the host accepts, so it can still be submitted", () => {
+      const { render, posted } = setup();
+      render({ html: BOX });
+      type("x".repeat(MAX_TYPED + 5));
+      press({ key: "Enter" });
+      const sent = answers(posted);
+      expect(sent).toHaveLength(2);
+      for (const m of sent) {
+        expect(m).toMatchObject({ value: "x".repeat(MAX_TYPED) });
+        expect(parseFrameMessage(m)).toEqual(m);
+      }
     });
 
     it("a card without a box posts nothing about typing", () => {
