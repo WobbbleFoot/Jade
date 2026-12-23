@@ -184,14 +184,16 @@ export function createFrameRuntime({
 
   /** A table or code line that runs past the card's edge, where it would be cut off, scrolls instead. */
   function scrollWide(): void {
-    if (doc.body.scrollWidth <= doc.body.clientWidth) return;
+    // A right-to-left card overflows to the left, which only the element with that direction counts.
+    if ([doc.body, qa].every((el) => el.scrollWidth <= el.clientWidth)) return;
     const card = doc.body.getBoundingClientRect();
     const range = doc.createRange();
     for (const el of Array.from(qa.querySelectorAll<HTMLElement>("table, pre"))) {
       if (el.parentElement?.closest("[data-jade-scroll]")) continue;
       range.selectNodeContents(el);
-      const { left, right } = range.getBoundingClientRect();
-      if (left >= card.left && right <= card.right) continue;
+      const { left, right, width } = range.getBoundingClientRect();
+      // No width: hidden, and `[data-jade-scroll]` would show it.
+      if (width === 0 || (left >= card.left && right <= card.right)) continue;
       el.dataset["jadeScroll"] = "";
       el.tabIndex = 0; // the keyboard can scroll it
     }

@@ -93,7 +93,7 @@ async function show(page: Page, card: Card): Promise<Frame> {
   const safe = (v: unknown) => JSON.stringify(v).replaceAll("</", "<\\/");
   await page.route("**/__card-base/top.html", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body: `<!doctype html><html style="color-scheme:${payload.theme}"><body style="margin:0"><script>
 window.__heights = [];
 const f = document.createElement("iframe");
@@ -235,36 +235,83 @@ test("replay icons are 40 px, lists and code start at the edge, a long word wrap
   );
 });
 
-test("a wide table and a long code line scroll inside the card; ones that fit are untouched", async ({
-  page,
-}) => {
-  const cells = (n: number) => `<tr>${"<td>column</td>".repeat(n)}</tr>`;
+const cells = (n: number, word = "column") => `<tr>${`<td>${word}</td>`.repeat(n)}</tr>`;
+
+/** Whether each element scrolls sideways, to both its ends, and takes the keyboard. */
+const scrollers = (frame: Frame, ids: string[]) =>
+  frame.evaluate(
+    (all) =>
+      all.map((id) => {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        const before = el.scrollLeft;
+        // The end is on the left in a right-to-left table.
+        el.scrollLeft = getComputedStyle(el).direction === "rtl" ? -1e6 : 1e6;
+        return { moved: el.scrollLeft !== before, tab: el.tabIndex };
+      }),
+    ids,
+  );
+const SCROLLS = { moved: true, tab: 0 };
+
+for (const fontScale of [1, 1.5])
+  test(`a wide table and a long code line scroll inside the card; ones that fit are untouched (zoom ${fontScale})`, async ({
+    page,
+  }) => {
+    const frame = await show(page, {
+      // `mid` fits the card at size 1 and not at 1.5.
+      html: `<table id="wide">${cells(30)}</table><pre id="long">${"code ".repeat(80)}</pre><table id="mid">${cells(8)}</table><table id="small">${cells(2)}</table><pre id="short">x</pre>`,
+      css: ANKI_BASIC_CSS,
+      fontScale,
+    });
+    expect(await scrollers(frame, ["wide", "long"])).toEqual([SCROLLS, SCROLLS]);
+    const ends = await frame.evaluate(() =>
+      ["wide", "long"].map((id) => {
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById(id) ?? document.body);
+        return (
+          range.getBoundingClientRect().right <= document.body.getBoundingClientRect().right + 1
+        );
+      }),
+    );
+    expect(ends).toEqual([true, true]);
+    expect(await styleOf(frame, "#mid", "display")).toBe(fontScale === 1 ? "table" : "block");
+    // Nothing is left past the card's edge.
+    expect(await frame.evaluate(() => document.body.scrollWidth - document.body.clientWidth)).toBe(
+      0,
+    );
+    expect(await styleOf(frame, "#small", "display")).toBe("table");
+    expect(await styleOf(frame, "#short", "overflow-x")).toBe("visible");
+    expect(await heights(page)).toEqual([expect.any(Number)]);
+  });
+
+test("a hidden table or code block stays hidden next to a wide one", async ({ page }) => {
   const frame = await show(page, {
-    html: `<table id="wide">${cells(30)}</table><pre id="long">${"code ".repeat(80)}</pre><table id="small">${cells(2)}</table><pre id="short">x</pre>`,
+    html: `<table id="wide">${cells(30)}</table><pre id="attr" hidden>solution</pre><table id="rule" class="secret">${cells(2)}</table><div style="display: none"><pre id="inside">solution</pre></div>`,
+    css: `${ANKI_BASIC_CSS} table.secret { display: none; }`,
+  });
+  expect(await scrollers(frame, ["wide"])).toEqual([SCROLLS]);
+  for (const id of ["attr", "rule", "inside"]) {
+    expect(await boxOf(frame, `#${id}`), id).toMatchObject({ width: 0, height: 0 });
+    expect(await frame.locator(`#${id}`).getAttribute("data-jade-scroll"), id).toBeNull();
+  }
+});
+
+test("a wide table and a code line scroll on a right-to-left card", async ({ page }) => {
+  const frame = await show(page, {
+    html: `<p>\u0645\u0631\u062d\u0628\u0627</p><table id="wide">${cells(30, "\u0639\u0645\u0648\u062f")}</table><pre id="long">${"\u0643\u0644\u0645\u0629 ".repeat(150)}</pre><table id="small">${cells(2)}</table>`,
     css: ANKI_BASIC_CSS,
   });
-  const ends = await frame.evaluate(() =>
-    ["wide", "long"].map((id) => {
-      const el = document.getElementById(id);
-      if (!el) return null;
-      el.scrollLeft = 1e6;
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return {
-        reaches:
-          range.getBoundingClientRect().right <= document.body.getBoundingClientRect().right + 1,
-        moved: el.scrollLeft > 0,
-        tab: el.tabIndex,
-      };
-    }),
-  );
-  expect(ends).toEqual([
-    { reaches: true, moved: true, tab: 0 },
-    { reaches: true, moved: true, tab: 0 },
-  ]);
+  expect(await styleOf(frame, "#qa", "direction")).toBe("rtl");
+  expect(await scrollers(frame, ["wide", "long"])).toEqual([SCROLLS, SCROLLS]);
   expect(await styleOf(frame, "#small", "display")).toBe("table");
-  expect(await styleOf(frame, "#short", "overflow-x")).toBe("visible");
-  expect(await heights(page)).toEqual([expect.any(Number)]);
+});
+
+test("a table in a deck's own scrolling box is left alone", async ({ page }) => {
+  const frame = await show(page, {
+    html: `<div style="overflow-x: auto"><table id="own">${cells(30)}</table></div>`,
+    css: ANKI_BASIC_CSS,
+  });
+  expect(await styleOf(frame, "#own", "display")).toBe("table");
 });
 
 const COLORS = {
@@ -297,6 +344,21 @@ test("night colours win over a deck's day colours, and not over its night ones",
   frame = await show(page, { html, css: ANKI_BASIC_CSS, colors: COLORS });
   expect(await styleOf(frame, "body", "background-color")).toBe("rgb(255, 255, 255)");
   expect(await styleOf(frame, ".latex", "filter")).toBe("none");
+});
+
+test("night colours edited in a Jade note type's own night block win", async ({ page }) => {
+  const css = STOCK_CSS.replace("var(--jade-card-bg, #1c1c1e)", "#000000").replace(
+    "var(--jade-card-fg, #f5f5f7)",
+    "#ffcc00",
+  );
+  const html = "Front";
+  let frame = await show(page, { html, css, theme: "dark", colors: COLORS });
+  expect(await styleOf(frame, "body", "background-color")).toBe("rgb(0, 0, 0)");
+  expect(await styleOf(frame, "body", "color")).toBe("rgb(255, 204, 0)");
+  // Unedited, the stock night block follows the app.
+  frame = await show(page, { html, css: STOCK_CSS, theme: "dark", colors: COLORS });
+  expect(await styleOf(frame, "body", "background-color")).toBe(COLORS.bg);
+  expect(await styleOf(frame, "body", "color")).toBe(COLORS.fg);
 });
 
 const SHOTS: Record<string, Card> = {
