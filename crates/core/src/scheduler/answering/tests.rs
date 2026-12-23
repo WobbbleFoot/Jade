@@ -492,8 +492,33 @@ fn answer_result_reports_leeches_at_threshold_and_halfway_repeats() {
     assert!(!answer(&mut col, id, Rating::Again).output.leeched);
 }
 
+/// ANALYSIS §9.1, §9.2 (RULE): an interday learning answer uses the review limit, so a rebuilt
+/// queue holds one review less (Anki answering/mod.rs:432; fixture `answer_effects`).
+#[test]
+fn interday_learning_answer_uses_the_review_limit() {
+    let clock = FixedClock::at_secs(NOW);
+    let mut col = col_at(&clock);
+    set_preset(&mut col, |c| c.reviews_per_day = 2);
+    let day = today(&col);
+    let learning = add_card(&mut col, CardType::Learn, CardQueue::DayLearn, day);
+    for _ in 0..3 {
+        add_card(&mut col, CardType::Review, CardQueue::Review, day);
+    }
+    let counts = col.get_queued_cards(10, false).unwrap().counts;
+    assert_eq!((counts.learning, counts.review), (1, 1));
+    col.clear_study_queues();
+
+    answer(&mut col, learning.id, Rating::Good);
+    let common = deck_common(&col, DeckId(1));
+    assert_eq!((common.new_studied, common.review_studied), (0, 1));
+    let counts = col.get_queued_cards(10, false).unwrap().counts;
+    assert_eq!((counts.learning, counts.review), (0, 1));
+}
+
 /// ANALYSIS §10: siblings that are new / review / interday learning are buried (queue −2)
-/// per the preset's bury options; others are left alone.
+/// per the preset's bury options, except in the queues gathered before the answered card's
+/// (Anki bury_and_suspend.rs:132-165; fixture `answer_effects`): a new card never buries
+/// reviews or interday learning.
 #[test]
 fn siblings_are_buried_per_preset() {
     let clock = FixedClock::at_secs(NOW);

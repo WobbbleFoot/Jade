@@ -155,7 +155,11 @@ impl Collection {
             timing.days_elapsed,
             StudiedDelta {
                 new: i32::from(original.queue == CardQueue::New),
-                review: i32::from(original.queue == CardQueue::Review),
+                // Interday learning uses the review limit (ANALYSIS §9.1; Anki :432).
+                review: i32::from(matches!(
+                    original.queue,
+                    CardQueue::Review | CardQueue::DayLearn
+                )),
                 learning: 0,
                 millis: i32::try_from(taken_millis).unwrap_or(i32::MAX),
             },

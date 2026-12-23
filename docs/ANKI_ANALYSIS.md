@@ -483,7 +483,7 @@ When a deck is selected for study:
 
 ### 9.2 Limits are a tree
 
-**RULE.** Each deck has new/review limits from its preset, possibly overridden for this deck or for today, minus what was already studied today (counters in `decks.common`). When studying deck X, a card can be taken only if **its own deck and every ancestor up to X** still have room; taking it decrements all of them. Limits of X's *parents* are ignored unless "apply all parent limits" is enabled. The limit counters reset when `last_day_studied != today`.
+**RULE.** Each deck has new/review limits from its preset, possibly overridden for this deck or for today, minus what was already studied today (counters in `decks.common`). When studying deck X, a card can be taken only if **its own deck and every ancestor up to X** still have room; taking it decrements all of them. Limits of X's *parents* are ignored unless "apply all parent limits" is enabled. The limit counters reset when `last_day_studied != today`. An answer counts by the queue the card was in: New → new, Review **and interday learning** → review, intraday learning and previews → nothing [`scheduler/answering/mod.rs:428-434`; `answer_effects.json`].
 
 ### 9.3 Sorting
 
