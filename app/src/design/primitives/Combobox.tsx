@@ -145,8 +145,8 @@ function VirtualOptions({
   useEffect(() => {
     scrollToRef.current = virtual.scrollToIndex;
   });
-  if (items.length === 0) return null;
   const { start, end } = virtual.range;
+  // Mounted (and empty) with no match too: `useVirtualRows` listens to this one scroll element.
   return (
     <div role="presentation" ref={scrollRef} className={COMBOBOX_SCROLL} data-virtual="">
       <div role="presentation" className="relative" style={{ height: virtual.totalHeight }}>

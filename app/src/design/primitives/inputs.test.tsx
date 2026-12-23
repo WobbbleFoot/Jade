@@ -438,6 +438,28 @@ describe("Combobox", () => {
     expect(rendered[0]).toHaveAttribute("aria-setsize", "5000");
   });
 
+  it("a windowed list still scrolls after a search with no match (LIST-CLICKS, finding 63)", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 5000 }, (_, i) => ({
+      value: String(i),
+      label: `Deck ${String(i)}`,
+    }));
+    renderThemed(
+      <Combobox aria-label="Deck" options={many} emptyLabel="None" triggerLabel="Show decks" />,
+    );
+    const input = screen.getByRole("combobox", { name: "Deck" });
+    await user.type(input, "zz");
+    expect(await screen.findByText("None")).toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, "deck");
+    await screen.findByRole("option", { name: "Deck 0" });
+    const scroller = screen.getByRole("listbox").querySelector("[data-virtual]");
+    if (!scroller) throw new Error("no windowed list");
+    scroller.scrollTop = 32 * 1000;
+    fireEvent.scroll(scroller);
+    expect(await screen.findByRole("option", { name: "Deck 1000" })).toBeInTheDocument();
+  });
+
   it("pops in with scale only when motion is allowed", () => {
     expect(COMBOBOX_POPUP).toContain("motion-reduce:scale-100");
   });
