@@ -18,7 +18,7 @@ import { buildMockHandlers } from "../ipc/mock/install";
 import App from "../App";
 import { peekStudyScope } from "../features/study/scope";
 import { tauriFiles } from "../features/import/api";
-import { IpcQueryProvider } from "../ipc/queries";
+import { applyProfileSwitch, createQueryClient, IpcQueryProvider } from "../ipc/queries";
 import { type CommandBus, createCommandBus } from "../platform";
 import { resetDeepLinks } from "../platform/deeplinks";
 import { AppFrame } from "./AppFrame";
@@ -143,6 +143,21 @@ afterEach(() => {
 });
 
 describe("a file opened from outside", () => {
+  it("its finished import goes at a profile switch, and the same file opens again", async () => {
+    await running();
+    await arrive(fileLink("/home/me/Spanish.apkg"));
+    const dialog = await sheet();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Import" }));
+    expect(await within(dialog).findByText("Import complete")).toBeInTheDocument();
+    act(() => {
+      applyProfileSwitch(createQueryClient());
+    });
+    expect(screen.getByRole("dialog", { name: "Import" })).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: "Choose File…" })).toBeInTheDocument();
+    await arrive(fileLink("/home/me/Spanish.apkg"));
+    expect(await within(dialog).findByText("Spanish.apkg")).toBeInTheDocument();
+  });
+
   it("first launch: a queued .apkg opens the Import sheet at that file, once", async () => {
     store.deepLinks.push(fileLink("/home/me/My Deck (1).apkg"));
     launch();

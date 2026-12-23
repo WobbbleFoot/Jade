@@ -1014,6 +1014,9 @@ export function AppFrame({
               initialPath: importFile,
               onTaken: (taken: boolean) => {
                 importTaken.current = taken;
+                // The sheet has no file: the one it was opened at is done with, so the same file
+                // can be handed over again.
+                if (!taken) setImportFile(null);
                 // The picker was cancelled: a file that arrived meanwhile fills the sheet.
                 if (!taken)
                   void import("../platform/deeplinks").then((m) => {
