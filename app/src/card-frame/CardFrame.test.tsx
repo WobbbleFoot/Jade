@@ -144,6 +144,23 @@ describe("CardFrame", () => {
       expect(iframe.style.opacity).toBe("");
     });
 
+    it("with keepPrevious the card before stays on screen until the new one is drawn", () => {
+      const { iframe, sent, fromFrame, rerender } = mount();
+      fromFrame({ v: 1, type: "ready" });
+      const show = (html: string) => {
+        const next = { ...card, questionHtml: html };
+        rerender(
+          <CardFrame card={next} side="question" theme="light" platform="mac" keepPrevious />,
+        );
+      };
+      show("one");
+      expect(iframe.style.opacity).toBe("0");
+      fromFrame({ v: 1, type: "drawn", seq: seqOf(sent), height: 100, answerTop: null });
+      show("two");
+      expect(iframe.style.opacity).toBe("");
+      expect(iframe).toHaveAttribute("data-ready", "false");
+    });
+
     it("a card with the same content in a new object stays visible", () => {
       const { iframe, sent, fromFrame, rerender } = mount();
       fromFrame({ v: 1, type: "ready" });

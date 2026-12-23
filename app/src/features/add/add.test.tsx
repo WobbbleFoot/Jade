@@ -301,6 +301,47 @@ describe("Add window", { timeout: 30_000 }, () => {
     expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
   });
 
+  // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the note has a formula.
+  it("keeps one preview frame while the note is typed, and renders each change in it", async () => {
+    const render = vi.fn(commands.renderNotePreview);
+    renderAdd({ api: withApi({ renderNotePreview: render }) });
+    await typeInto("Front", "hola");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    const frame = await within(panel).findByTitle("Preview of Card 1");
+    for (const text of ["h", "he", "hel"]) {
+      await typeInto("Back", text);
+      expect(within(panel).getByTitle("Preview of Card 1")).toBe(frame);
+    }
+    await waitFor(() => {
+      expect(render.mock.lastCall?.[0].fields).toEqual(["hola", "hel"]);
+    });
+    expect(within(panel).getByTitle("Preview of Card 1")).toBe(frame);
+  });
+
+  it("a preview that fails after one that worked shows the error, not the old card", async () => {
+    let fail = false;
+    renderAdd({
+      api: withApi({
+        renderNotePreview: (...args) =>
+          fail
+            ? Promise.resolve({ status: "error", error: { kind: "Internal", message: "x" } })
+            : commands.renderNotePreview(...args),
+      }),
+    });
+    await typeInto("Front", "hola");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    await within(panel).findByTitle("Preview of Card 1");
+    fail = true;
+    await typeInto("Back", "h");
+    expect(await within(panel).findByRole("alert")).toBeInTheDocument();
+    expect(within(panel).queryByTitle("Preview of Card 1")).toBeNull();
+    fail = false;
+    await typeInto("Back", "he");
+    expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
+  });
+
   it("switching to Cloze explains a missing cloze", async () => {
     renderAdd();
     const front = await findField("Front");

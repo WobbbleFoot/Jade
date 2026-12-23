@@ -46,11 +46,17 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
   const ords = previewOrdinals(notetype, note);
   const [pick, setPick] = useState(0);
   const ord = ords[Math.min(pick, ords.length - 1)] ?? 0;
-  const key = JSON.stringify([note.fields, ord]);
-  const [card] = useAsync(
+  const [card, , setCard, refresh] = useAsync(
     () => api.renderNotePreview(note, ord, { browser: false, partial: false, fillEmpty: true }),
-    true,
+    false,
   );
+  // MATHJAX: one frame for the whole note, given each new card. A new frame per change would load
+  // MathJax again at every key press.
+  useEffect(() => {
+    void refresh((r) => {
+      if (r.status === "error") setCard({ state: "error", error: r.error });
+    });
+  }, [note, ord, refresh, setCard]);
   const nameFor = (o: number) =>
     notetype.config.kind === "cloze"
       ? `Cloze ${String(o + 1)}`
@@ -79,8 +85,8 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
           </p>
         ) : card.state === "ok" ? (
           <CardFrame
-            key={key}
             card={card.data}
+            keepPrevious
             side="answer"
             theme={resolved.scheme}
             platform={resolved.platform}
@@ -417,7 +423,7 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
           className="flex min-h-0 w-[clamp(18rem,40%,32rem)] shrink-0 flex-col border-s border-separator bg-content"
         >
           <Preview
-            key={[d.notetype.id, a.layoutRevision, ...d.note.fields].join("\u001f")}
+            key={`${String(d.notetype.id)}-${String(a.layoutRevision)}`}
             api={api}
             notetype={d.notetype}
             note={d.note}

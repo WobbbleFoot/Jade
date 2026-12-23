@@ -483,7 +483,7 @@ export function createFrameRuntime({
       if (item) queue.play([item]);
       return;
     }
-    const link = target?.closest<HTMLAnchorElement>("a[href]");
+    const link = target?.closest<HTMLAnchorElement | SVGAElement>("a[href]");
     if (!link) return;
     const href = link.getAttribute("href") ?? "";
     if (href.startsWith("#")) {
@@ -496,7 +496,9 @@ export function createFrameRuntime({
       return;
     }
     event.preventDefault();
-    if (isSafeExternalUrl(link.href)) post({ v: 1, type: "link:open", url: link.href });
+    // `\href` in a formula makes an SVG link, whose `href` is an object (MATHJAX).
+    const url = typeof link.href === "string" ? link.href : href;
+    if (isSafeExternalUrl(url)) post({ v: 1, type: "link:open", url });
   }
 
   function onKey(event: KeyboardEvent): void {

@@ -196,6 +196,21 @@ test.describe("the frame under the shipped CSP", () => {
     await expect(formulas(page)).not.toHaveAttribute("tabindex");
   });
 
+  test("a \\href in a formula goes through the link filter @security", async ({
+    page,
+    baseURL,
+  }) => {
+    await openFrame(page, baseURL);
+    await show(
+      page,
+      String.raw`<p id="web">\(\href{https://example.org/x}{good}\)</p><p id="js">\(\href{javascript:alert(1)}{bad}\)</p>`,
+    );
+    await card(page).locator("#js a").click();
+    await card(page).locator("#web a").click();
+    const links = async () => (await messages(page)).filter((m) => m.type === "link:open");
+    await expect.poll(links).toEqual([{ v: 1, type: "link:open", url: "https://example.org/x" }]);
+  });
+
   test("bad TeX, an unknown \\require and an endless macro stay on the card @security", async ({
     page,
     baseURL,
@@ -258,6 +273,52 @@ test.describe("in the app", () => {
     await expect(page.frameLocator("iframe").locator("mjx-container > svg").first()).toBeVisible(
       shown,
     );
+  });
+
+  /** Counts the frame documents and MathJax files the page asks for from here on. */
+  function countLoads(page: Page) {
+    const urls: string[] = [];
+    page.on("request", (r) => urls.push(r.url()));
+    return () => ({
+      frames: urls.filter((u) => u.includes("frame.html")).length,
+      mathjax: mathjaxRequests(urls).length,
+    });
+  }
+
+  test("Add: typing with the preview open keeps one frame and loads MathJax once", async ({
+    page,
+  }) => {
+    await openApp(page, { query: "window=add" });
+    const loads = countLoads(page);
+    await page.getByRole("textbox", { name: "Front" }).click();
+    await page.keyboard.type("\\(x^2\\)");
+    await page.getByRole("button", { name: "Preview", exact: true }).click();
+    const preview = page.frameLocator("iframe");
+    await expect(preview.locator("mjx-container > svg").first()).toBeVisible(shown);
+    await page.getByRole("textbox", { name: "Back" }).click();
+    await page.keyboard.type("so \\(y^2\\)", { delay: 60 });
+    await expect(preview.locator(".back")).toContainText("so");
+    await expect(preview.locator(".back mjx-container > svg")).toBeVisible(shown);
+    expect(loads()).toEqual({ frames: 1, mathjax: 1 });
+  });
+
+  test("Browse: moving between formula cards keeps one frame and loads MathJax once", async ({
+    page,
+  }) => {
+    await openApp(page, { query: "math=1" });
+    await goTo(page, "browse");
+    await page.getByRole("combobox", { name: "Search cards" }).fill("deck:Maths");
+    await page.keyboard.press("Enter");
+    const grid = page.getByRole("grid", { name: "Cards" });
+    await grid.getByText("Area of a circle").first().click();
+    const loads = countLoads(page);
+    await page.getByRole("tab", { name: "Preview" }).click();
+    const preview = page.frameLocator("iframe");
+    await expect(preview.getByText("Area of a circle")).toBeVisible(shown);
+    await expect(preview.locator("mjx-container > svg")).toHaveCount(1, shown);
+    await grid.getByText(/ax\^2/).first().click();
+    await expect(preview.locator("mjx-container > svg")).toHaveCount(2, shown);
+    expect(loads()).toEqual({ frames: 1, mathjax: 1 });
   });
 
   test("Browse: the card preview", async ({ page }) => {

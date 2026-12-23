@@ -304,6 +304,22 @@ describe("frame runtime", () => {
     ]);
   });
 
+  // MATHJAX: `\href` in a formula makes an SVG link, whose `href` property is not a string.
+  it("an SVG link goes through the same filter", () => {
+    const { render, posted } = setup();
+    render({
+      html: '<svg><a href="https://example.org/x"><g/></a><a href="javascript:void 0"><g/></a><a href="https://"><g/></a></svg>',
+    });
+    for (const g of document.querySelectorAll("g")) {
+      const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+      g.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+    }
+    expect(posted.filter((m) => m.type === "link:open")).toEqual([
+      { v: 1, type: "link:open", url: "https://example.org/x" },
+    ]);
+  });
+
   // CARD-MEDIA-BASE: with the media base set, the browser would take `#x` to another document.
   describe("# links stay in the card", () => {
     /** Renders `html`, clicks its first link and reports what scrolled. */
