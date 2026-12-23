@@ -4,11 +4,13 @@ crates/core/src/backup/job.rs: pub fn start_backup(&mut self, backup_folder: &Pa
 crates/core/src/backup/job.rs: pub fn start_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<BackupJob>>
 crates/core/src/backup/mod.rs: pub use crate::config::BackupLimits;
 crates/core/src/backup/mod.rs: pub use job::BackupJob;
+crates/core/src/backup/mod.rs: pub use raw_copy::keep_closed_copy;
 crates/core/src/backup/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct BackupInfo { pub path: String, pub created: TimestampSecs, pub size_bytes: u64, }
 crates/core/src/backup/mod.rs: pub fn maybe_backup(&mut self, backup_folder: &Path, force: bool) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn maybe_backup_with( &mut self, backup_folder: &Path, force: bool, limits: BackupLimits, ) -> Result<Option<PathBuf>>
 crates/core/src/backup/mod.rs: pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>>
 crates/core/src/backup/raw_copy.rs: pub fn keep_raw_copy(&self, folder: &Path) -> Result<PathBuf>
+crates/core/src/backup/raw_copy.rs: pub fn keep_closed_copy( col_path: &Path, folder: &Path, now: TimestampSecs, ) -> Result<Option<PathBuf>>
 crates/core/src/brand.rs: pub const APP_NAME: &str = "Jade";
 crates/core/src/brand.rs: pub const APP_ID: &str = "io.github.wobbblefoot.athena";
 crates/core/src/browser/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum BrowserMode { Cards, Notes, }
@@ -70,6 +72,7 @@ crates/core/src/collection/mod.rs: pub fn build(self) -> Result<Collection>
 crates/core/src/collection/mod.rs: #[derive(Debug)] pub struct Collection { }
 crates/core/src/collection/mod.rs: pub fn open(path: impl AsRef<Path>, clock: Arc<dyn Clock>) -> Result<Self>
 crates/core/src/collection/mod.rs: pub fn new_in_memory(clock: FixedClock) -> Result<Self>
+crates/core/src/collection/mod.rs: pub fn close_without_checkpoint(self) -> Result<()>
 crates/core/src/collection/mod.rs: pub fn close(self) -> Result<()>
 crates/core/src/collection/mod.rs: pub fn clock(&self) -> &dyn Clock
 crates/core/src/collection/mod.rs: pub fn now_millis(&self) -> TimestampMillis
