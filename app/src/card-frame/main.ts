@@ -5,7 +5,8 @@
 import { createAudioBackend } from "./audio-player";
 import * as native from "./native";
 import type { FrameToHost } from "./protocol";
-import { createFrameRuntime, type MathJaxLike } from "./runtime";
+import { createFrameRuntime } from "./runtime";
+import { createMathLoader } from "./mathjax";
 import { mediaUrl } from "./media-url";
 import { installImageOcclusion } from "./image-occlusion";
 
@@ -38,7 +39,7 @@ const runtime = createFrameRuntime({
   post,
   postKey: sendOnKeyPort,
   audio,
-  mathJax: () => (window as unknown as { MathJax?: MathJaxLike }).MathJax,
+  math: createMathLoader(document),
 });
 
 window.addEventListener("message", (event) => {

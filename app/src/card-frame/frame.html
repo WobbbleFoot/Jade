@@ -48,6 +48,11 @@
         /* No gap under g, p, y or ¿: a missing letter must always have its mark. */
         text-decoration-skip-ink: none;
       }
+      /* The page hides its overflow, so a formula wider than the card scrolls by itself (MATHJAX). */
+      mjx-container[display="true"] {
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
     </style>
   </head>
   <body>

@@ -535,6 +535,40 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     expect(renderCard).toHaveBeenCalled();
   });
 
+  // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the card has a formula.
+  it("the preview keeps its frame from row to row, and shows no old card when one fails", async () => {
+    const w = world();
+    const card = {
+      questionHtml: "q",
+      answerHtml: "a",
+      css: "",
+      questionAvTags: [],
+      answerAvTags: [],
+      notetypeKind: "normal" as const,
+      ord: 0,
+      templateName: "Card 1",
+      latexMissing: false,
+    };
+    const renderCard = vi.fn<BrowserApi["renderCard"]>((id) =>
+      id === 3 ? Promise.resolve(FAILED) : ok({ ...card, answerHtml: `a${String(id)}` }),
+    );
+    w.api.renderCard = renderCard;
+    const { grid, inspector } = await mount(w);
+    fireEvent.click(within(inspector).getByRole("tab", { name: "Preview" }));
+    await settle();
+    const frame = inspector.querySelector("iframe");
+    expect(frame).not.toBeNull();
+    grid.focus();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    await settle();
+    expect(renderCard.mock.lastCall?.[0]).toBe(2);
+    expect(inspector.querySelector("iframe")).toBe(frame);
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    await settle();
+    expect(renderCard.mock.lastCall?.[0]).toBe(3);
+    expect(inspector.querySelector("iframe")).toBeNull();
+  });
+
   it("hiding the window saves what is waiting", async () => {
     const w = world();
     await mount(w);

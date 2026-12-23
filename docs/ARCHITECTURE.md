@@ -44,7 +44,7 @@
 | Command palette | `cmdk` | ⌘K. |
 | Icons | **Lucide** (ISC) | Clean, consistent line icons. SF Symbols may not be used. |
 | Font | System stack first (SF on macOS), **Inter Variable** bundled for Windows/Linux | SF Pro may not be bundled. |
-| Math | MathJax **3.x** (pinned) inside the card iframe | Anki 26.09.4 ships MathJax ^3.1.2. Stay on 3 for identical rendering even though 4.x exists. |
+| Math | MathJax **3.2.2** (pinned) inside the card iframe, the single-file SVG build `tex-svg-full` | Anki 26.09.4 ships MathJax 3.2.2. Stay on 3 for identical rendering even though 4.x exists. Anki's reviewer uses the CHTML build; ours is SVG because its glyphs are in the script: no font files, no CSP change, no late font swap. Deck CSS written for CHTML internals (`mjx-c`) does not match. The frame loads the file on the first card with a formula (`card-frame/mathjax.ts`); G7 caps it on its own line. |
 | i18n | `i18next` (UI) + `fluent`-style message ids in core errors | |
 | Sync server | `axum` + `sqlx` (Postgres) + S3-compatible media store | Self-hostable via Docker. |
 | Tests | `cargo nextest`, `proptest`, `insta` snapshots; Vitest + Testing Library; Playwright (UI against mocked IPC); `tauri-driver` WebDriver smoke tests on Linux/Windows | |

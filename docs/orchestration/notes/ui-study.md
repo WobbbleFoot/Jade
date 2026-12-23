@@ -228,3 +228,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `type-ahead.ts` is a document-level key recorder: whoever closes the palette must disarm it (AppFrame's layout effect does). A swallowed Escape in one test can come from the test before.
 - A testing-library DOM dump in a CI log is cut at a fixed length: compare where it is cut with local dumps of known states to learn the page's state.
 - Under load WebKit can run a whole fade with 0 or 1 frames: `probeCard` counts it as a miss of the fade's length.
+
+## MATHJAX
+
+- MATHJAX: in `card-frame/`, name an asset with `new URL("pkg/file.js", import.meta.url)`, not `?url`: a `?url` module lives in node_modules, so the `startup` chunk group would take it and tie the frame to the app's chunk.
+- A Playwright page that loads the card frame under a CSP needs the `local-network-access` permission in Chromium, or the frame never says `ready`.
+- MATHJAX fix: a host that shows a changing card keeps one `CardFrame` and passes the new `card`; a `key` per card reloads MathJax each time. For re-reads use `useAsync(fn, false)` with `refresh` in an effect.

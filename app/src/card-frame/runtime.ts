@@ -6,6 +6,7 @@
  */
 import { AudioQueue, type AudioBackend } from "./audio-queue";
 import { FRAME_STRINGS } from "./frame-strings";
+import type { MathLoader } from "./mathjax";
 import * as native from "./native";
 import {
   CARD_COLOR_KEYS,
@@ -14,6 +15,7 @@ import {
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
+  hasMath,
   isSafeExternalUrl,
   parseHostMessage,
   sanitizeCardColors,
@@ -21,12 +23,6 @@ import {
 
 /** Replay-button marker emitted by the renderer in place of an AV tag: `[anki:play:q:0]`. */
 const PLAY_MARKER = /\[anki:play:([qa]):(\d+)\]/g;
-
-/** Minimal MathJax 3 surface; MathJax is loaded into the frame when bundled (see report). */
-export interface MathJaxLike {
-  typesetPromise?: (elements?: Element[]) => Promise<unknown>;
-  typesetClear?: (elements?: Element[]) => void;
-}
 
 export interface FrameRuntimeDeps {
   doc: Document;
@@ -36,7 +32,8 @@ export interface FrameRuntimeDeps {
   /** Test seam; defaults to `event.isTrusted` (true only for real user input). */
   isTrusted?: (event: Event) => boolean;
   audio: AudioBackend;
-  mathJax?: () => MathJaxLike | undefined;
+  /** Loads MathJax for the first card with a formula (MATHJAX). */
+  math?: MathLoader;
 }
 
 /**
@@ -94,13 +91,19 @@ function typesText(k: NativeKey, mac: boolean): boolean {
 
 const linkAt = (at: unknown) => (native.closest(at, "a[href]") ?? null) as Element | null;
 
+/**
+ * A link's full address. `\href` in a formula makes an SVG link, which has only what was written
+ * (MATHJAX).
+ */
+const addressOf = (link: Element): unknown =>
+  native.linkAddress(link) ?? native.attribute(link, "href");
+
 /** A link and the address it had when the user reached it. */
 interface Chosen {
   link: Element;
   url: unknown;
 }
-const choose = (link: Element | null): Chosen | null =>
-  link && { link, url: native.linkAddress(link) };
+const choose = (link: Element | null): Chosen | null => link && { link, url: addressOf(link) };
 
 /**
  * The events of one Tab, newest first: its keydown (or the frame getting the focus), then what the
@@ -176,7 +179,7 @@ export function createFrameRuntime({
   postKey,
   isTrusted = (e) => e.isTrusted,
   audio,
-  mathJax,
+  math,
 }: FrameRuntimeDeps) {
   const queue = new AudioQueue(audio, post);
   /** Tears down the running reveal fade (cancels animations, unwraps text runs). */
@@ -187,6 +190,8 @@ export function createFrameRuntime({
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
   let awaiting: RenderPayload | null = null;
+  /** The render that waits for MathJax to load; what was on screen stays there meanwhile. */
+  let waiting: RenderPayload | null = null;
   /** The box just took focus: a key still held from the previous card must not type into it. */
   let heldKey = false;
   /**
@@ -212,8 +217,7 @@ export function createFrameRuntime({
   let activeBefore: unknown = null;
   /** Where it landed: `chosen` once the keyup shows that it was a Tab. */
   let entering: Chosen | null = null;
-  const isChosen = (link: Element) =>
-    chosen?.link === link && chosen.url === native.linkAddress(link);
+  const isChosen = (link: Element) => chosen?.link === link && chosen.url === addressOf(link);
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -261,6 +265,7 @@ export function createFrameRuntime({
       post({ v: 1, type: "drawn", seq: p.seq, ...size });
       releaseFade?.(size.height);
       if (p.autoplay && !p.lookOnly && p.avTags.length > 0) queue.play(p.avTags);
+      if (p.mathAhead) void math?.load();
       return;
     }
     if (size.height === lastHeight) return;
@@ -374,7 +379,60 @@ export function createFrameRuntime({
       : null;
   }
 
-  function render(p: RenderPayload): void {
+  /**
+   * Typesets the formulas in the render task, so no frame shows their source. Returns a promise only
+   * when a formula needs an asynchronous step (the first `\require{physics}`).
+   */
+  function typeset(): Promise<unknown> | undefined {
+    const mj = math?.api();
+    if (!mj) return undefined;
+    // A formula wider than the card scrolls (frame.html); WebKit gives a scroller no tab stop.
+    const reachable = () => {
+      for (const el of qa.querySelectorAll<HTMLElement>('mjx-container[display="true"]'))
+        if (el.scrollWidth > el.clientWidth) el.tabIndex = 0;
+    };
+    const clear = () => {
+      mj.typesetClear();
+      mj.texReset();
+    };
+    clear();
+    try {
+      mj.typeset([qa]);
+      reachable();
+      return undefined;
+    } catch {
+      clear();
+      return mj.typesetPromise([qa]).then(reachable, () => undefined);
+    }
+  }
+
+  function render(next: RenderPayload): void {
+    let p = next;
+    if (waiting) {
+      // It replaces a render that was never drawn, so it is a new card or side if that one was.
+      p = {
+        ...next,
+        lookOnly: (next.lookOnly ?? false) && (waiting.lookOnly ?? false),
+        keepTyped: (next.keepTyped ?? false) && (waiting.keepTyped ?? false),
+        autoplay: next.lookOnly ? waiting.autoplay : next.autoplay,
+      };
+      waiting = null;
+    }
+    if (!math || math.api() || !hasMath(p.html)) {
+      draw(p);
+      return;
+    }
+    if (!p.lookOnly) queue.stop();
+    awaiting = null;
+    waiting = p;
+    void math.load().then(() => {
+      if (waiting !== p) return;
+      waiting = null;
+      draw(p);
+    });
+  }
+
+  function draw(p: RenderPayload): void {
     chosen = entering = tab = null;
     const oldBox = typeBox();
     const oldSide = current?.side;
@@ -409,8 +467,6 @@ export function createFrameRuntime({
       else doc.documentElement.style.removeProperty(`--jade-card-${k}`);
     }
     qa.style.setProperty("zoom", String(p.fontScale));
-    const mj = mathJax?.();
-    mj?.typesetClear?.([qa]);
     qa.innerHTML = withReplayButtons(p.html);
     const box = typeBox();
     // Kept while one question replaces another (the card was edited): the user is still typing.
@@ -427,10 +483,11 @@ export function createFrameRuntime({
       if (typed?.focused) box.focus({ preventScroll: true });
     }
     runScripts(qa, doc);
+    const typesetting = hasMath(p.html) ? typeset() : undefined;
     if (reveal) startReveal();
     const settle = () => {
       // A newer render replaced this one while it was settling: it acks for itself.
-      if (current !== p) return;
+      if (current !== p || waiting) return;
       awaiting = p;
       reportSize();
     };
@@ -440,7 +497,7 @@ export function createFrameRuntime({
     const fonts = (doc as Partial<Pick<Document, "fonts">>).fonts;
     const waits: Promise<unknown>[] = images.map(imageSettled);
     if (fonts?.status === "loading") waits.push(fonts.ready);
-    if (mj?.typesetPromise) waits.push(mj.typesetPromise([qa]).catch(() => undefined));
+    if (typesetting) waits.push(typesetting);
     if (waits.length === 0) {
       settle();
       return;
@@ -496,7 +553,7 @@ export function createFrameRuntime({
       return;
     }
     // Never on the window channel, which a card script can post on.
-    const url = native.linkAddress(link);
+    const url = addressOf(link);
     if (byUser && typeof url === "string" && isSafeExternalUrl(url))
       postKey({ v: 1, type: "link:open", url });
   }

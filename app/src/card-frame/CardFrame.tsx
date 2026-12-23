@@ -18,6 +18,7 @@ import {
   type FrameToHost,
   type HostToFrame,
   type RenderPayload,
+  hasMath,
   hasTypeBox,
   parseFrameMessage,
   sanitizeCardColors,
@@ -136,6 +137,7 @@ export function buildRenderPayload(
     side,
     ord: card.ord,
     avTags: toFrameAvTags(side === "question" ? card.questionAvTags : card.answerAvTags),
+    ...(side === "question" && hasMath(answerHtml) && { mathAhead: true }),
     ...opts,
   };
 }
@@ -178,6 +180,11 @@ export interface CardFrameProps {
    */
   replayQuestion?: boolean;
   mediaBase?: string;
+  /**
+   * Leave the card before on screen until the new one is drawn: for a preview of one note while it
+   * is typed. Off elsewhere, where the card before is another card.
+   */
+  keepPrevious?: boolean;
   /** Accessible name of the frame. */
   title?: string;
   className?: string;
@@ -212,6 +219,7 @@ export function CardFrame({
   autoplay = true,
   replayQuestion = false,
   mediaBase = defaultMediaBase(),
+  keepPrevious = false,
   title = FRAME_STRINGS.frameTitle,
   className,
   onHeight,
@@ -444,9 +452,10 @@ export function CardFrame({
 
   // The one "this card is drawn" signal (`data-ready`): the frame acknowledged the render for
   // exactly what is being asked of it now. While it is false the previous side stays on screen
-  // (no flash on a reveal), but never the pixels of a previous card.
+  // (no flash on a reveal), but never the pixels of a previous card, unless `keepPrevious`.
   const isDrawn = booted && drawn?.seq === rendering.seq;
-  const showing = !tainted && drawn !== null && sameRenderedCard(drawn.card, card);
+  const showing =
+    !tainted && drawn !== null && (keepPrevious || sameRenderedCard(drawn.card, card));
 
   return (
     <iframe
