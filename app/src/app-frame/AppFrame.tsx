@@ -39,6 +39,7 @@ import { commands, type MenuAction, type NoteId } from "../ipc/bindings";
 import { useCollectionEpoch } from "../ipc/collection-epoch";
 import { call } from "../ipc/queries";
 import { NARROW_QUERY } from "../design/breakpoints";
+import type { ImportLink } from "../platform/deeplinks";
 import { leaving, wouldLose } from "../platform/leave";
 import { useNarrowWindow } from "./useNarrowWindow";
 import {
@@ -269,15 +270,15 @@ export function AppFrame({
     if (overlayNow.current === null) go();
     else leaving(go);
   };
-  /** The file the Import sheet was opened at from outside; `importTaken`: it can't take another. */
-  const [importFile, setImportFile] = useState<string | null>(null);
+  /** What the Import sheet was opened at from outside; `importTaken`: it can't take another. */
+  const [importLink, setImportLink] = useState<ImportLink | null>(null);
   const importTaken = useRef(false);
-  /** Import at `file` (DEEPLINK-WIRE): an open sheet with no file yet takes it, nothing else gives way. */
-  const openImportAt = (file: string): boolean => {
+  /** Import at `link` (DEEPLINK-WIRE): an open sheet with no file yet takes it, nothing else gives way. */
+  const openImportAt = (link: ImportLink): boolean => {
     const onShow = overlayNow.current === "import";
     if (onShow ? importTaken.current : inTheWay() !== null) return false;
     importTaken.current = true;
-    setImportFile(file);
+    setImportLink(link);
     if (!onShow) {
       setPaletteOpen(false);
       setOverlay("import");
@@ -710,7 +711,7 @@ export function AppFrame({
         if (overlayNow.current === "import") return; // on show already, maybe with a file
         replaceOverlay("import", () => {
           importTaken.current = false;
-          setImportFile(null);
+          setImportLink(null);
         });
       },
     }),
@@ -1108,12 +1109,13 @@ export function AppFrame({
             {...(overlay === "export" &&
               exportNotes && { target: { kind: "notes", noteIds: exportNotes } })}
             {...(overlay === "import" && {
-              initialPath: importFile,
+              initialPath: importLink?.kind === "import" ? importLink.file : null,
+              refused: importLink?.kind === "refused" ? importLink.name : null,
               onTaken: (taken: boolean) => {
                 importTaken.current = taken;
                 // The sheet has no file: the one it was opened at is done with, so the same file
                 // can be handed over again.
-                if (!taken) setImportFile(null);
+                if (!taken) setImportLink(null);
                 // The picker was cancelled: a file that arrived meanwhile fills the sheet.
                 if (!taken)
                   void import("../platform/deeplinks").then((m) => {
@@ -1153,7 +1155,7 @@ export function AppFrame({
         onSampleCreated={(deckId) => {
           go("deck", String(deckId));
         }}
-        links={{ inTheWay, onImportFile: openImportAt, onStudy: studyFromLink }}
+        links={{ inTheWay, onImport: openImportAt, onStudy: studyFromLink }}
       />
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
     </div>

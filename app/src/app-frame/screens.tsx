@@ -426,6 +426,8 @@ export interface OverlayProps {
   onBrowse?: ((search: string) => void) | undefined;
   /** The file the Import sheet starts with, or takes while it has none (DEEPLINK-WIRE). */
   initialPath?: string | null | undefined;
+  /** What the Import sheet says it can't import, by name, until a file is chosen. */
+  refused?: string | null | undefined;
   /** The Import sheet can't take a file now: its user is choosing one, or it has one. */
   onTaken?: ((taken: boolean) => void) | undefined;
 }

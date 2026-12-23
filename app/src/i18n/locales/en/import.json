@@ -131,6 +131,7 @@
   "import.import.notUtf8": "This text file isn’t saved as UTF-8, so it can’t be read. Save it as UTF-8 in the app you made it with, then try again.",
   "import.import.pickBody": "Shared decks (.apkg), collection backups (.colpkg) and text files (.csv, .tsv, .txt).",
   "import.import.pickTitle": "Import a file",
+  "import.import.refused": "“{name}” can’t be imported. Choose an .apkg, .colpkg, .csv, .tsv or .txt file.",
   "import.import.replace": "Replace Collection",
   "import.import.replaceWarning": "Importing a collection package replaces every deck, note and review on this device with the file’s contents. A backup of your current collection is made first.",
   "import.import.replaceWarningTitle": "Replace your whole collection?",
