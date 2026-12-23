@@ -117,4 +117,33 @@ describe("occlusion model", () => {
     expect(h.present.map((i) => i.ordinal)).toEqual([1, 1, 1, 3]);
     expect(undo(initHistory(a)).present).toEqual(a);
   });
+
+  // IO-PARITY: Anki stores an ellipse by the corner of its box, like a rectangle.
+  describe("ellipses, stored as Anki stores them", () => {
+    const anki = { left: 0.5, top: 0.25, rx: 0.0625, ry: 0.125, angle: "1250", fill: "#00ff00" };
+
+    it("left and top are the box's corner", () => {
+      expect(boundsOf({ ellipse: anki })).toEqual({
+        left: 0.5,
+        top: 0.25,
+        right: 0.625,
+        bottom: 0.5,
+      });
+    });
+
+    it("a drag stores the corner it started from", () => {
+      expect(shapeFromDrag("ellipse", 0.2, 0.2, 0.6, 0.4)).toEqual({
+        ellipse: { left: 0.2, top: 0.2, rx: 0.2, ry: 0.1 },
+      });
+    });
+
+    it("resizing keeps the corner; moving keeps the size, angle and colour", () => {
+      expect(resizeShape({ ellipse: anki }, 0.1, 0.1)).toEqual({
+        ellipse: { ...anki, rx: 0.1125, ry: 0.175 },
+      });
+      expect(moveShape({ ellipse: anki }, 0.1, 0.1)).toEqual({
+        ellipse: { ...anki, left: 0.6, top: 0.35 },
+      });
+    });
+  });
 });

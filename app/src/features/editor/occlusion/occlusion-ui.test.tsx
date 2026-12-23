@@ -72,6 +72,14 @@ describe("OcclusionEditor", () => {
     expect(screen.getByRole("button", { name: /^Ellipse 2, group 2/ })).toBeInTheDocument();
   });
 
+  it("draws an ellipse inside the box whose corner is stored (IO-PARITY)", () => {
+    const shape = { ellipse: { left: 0.5, top: 0.25, rx: 0.125, ry: 0.25 } };
+    setup([{ ordinal: 1, shapes: [shape] }]);
+    const oval = document.querySelector("ellipse");
+    expect(oval?.getAttribute("cx")).toBe("0.625");
+    expect(oval?.getAttribute("cy")).toBe("0.5");
+  });
+
   it("moves a mask with the arrow keys and resizes with Alt", async () => {
     const f = setup();
     const m = screen.getByRole("button", { name: /^Rectangle 1, group/ });
