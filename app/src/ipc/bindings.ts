@@ -259,6 +259,8 @@ export const commands = {
 	schedulerCustomScriptGet: (options?: InvokeOptions) => typedError<string, AppError>(__TAURI_INVOKE("scheduler_custom_script_get", undefined, options)),
 	/**  Saves the custom scheduling script. (core step P14.02) */
 	schedulerCustomScriptSet: (script: string, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("scheduler_custom_script_set", { script }, options)),
+	/**  Today's day number. (CCR-8) */
+	schedulerToday: (options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("scheduler_today", undefined, options)),
 	/**
 	 *  Next cards with states and counts; `scope` is the current deck or the whole collection
 	 *  ("Study All", A-P11.01, CCR-29). (core step P05.04)
@@ -375,8 +377,12 @@ export const commands = {
 	syncWhoami: (options?: InvokeOptions) => typedError<SyncIdentity | null, AppError>(__TAURI_INVOKE("sync_whoami", undefined, options)),
 	/**  Local versus server counts for the full-sync dialog. */
 	syncFullSyncSummary: (options?: InvokeOptions) => typedError<FullSyncSummary, AppError>(__TAURI_INVOKE("sync_full_sync_summary", undefined, options)),
-	/**  Opens the window, or focuses it (unminimising and showing it) if it is already open. */
-	windowsOpen: (window: WindowKind, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window }, options)),
+	/**
+	 *  Opens the window, or focuses it (unminimising and showing it) if it is already open. `deck` is
+	 *  the deck it is opened for (Add, Deck Options), if one was named: its page reads it with
+	 *  `windows_target`, again at each `window_target_changed` event.
+	 */
+	windowsOpen: (window: WindowKind, deck: DeckId | null, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_open", { window, deck }, options)),
 	/**
 	 *  Sync on close (SYNC-CLOSE-BG-b): the main page asks to run its incremental close sync behind a
 	 *  hidden window (`background`), or to be shown again (a full sync started, or destroying failed).
@@ -390,6 +396,11 @@ export const commands = {
 	 *  waiting for its close is dropped, so closing the main window later doesn't end the app.
 	 */
 	windowsCancelQuit: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_cancel_quit", undefined, options)),
+	/**
+	 *  The deck this window was last opened for (`windows_open`), or null when none was named. Listen
+	 *  for `window_target_changed` before the first call, so no change is missed.
+	 */
+	windowsTarget: (options?: InvokeOptions) => typedError<DeckId | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
 };
 
 /** Events */
@@ -403,6 +414,7 @@ export const events = {
 	profileSwitched: makeEvent<ProfileSwitchedEvent, ProfileSwitchedEvent>("profile_switched"),
 	progress: makeEvent<ProgressEvent, ProgressEvent>("progress"),
 	syncState: makeEvent<SyncStateEvent, SyncStateEvent>("sync_state"),
+	windowTargetChanged: makeEvent<WindowTargetChangedEvent, WindowTargetChangedEvent>("window_target_changed"),
 };
 
 /* Constants */
@@ -2343,6 +2355,12 @@ export type WindowKind = "main" | "add" | "browse" | "noteTypes" | "settings" | 
 /**  The About window: version, licence, source offer, credits, notices (P16.01). */
 "about";
 
+/**
+ *  An open window was opened again and should read what to show (`windows_target`), OPTIONS-WINDOW
+ *  b. Sent to that window only.
+ */
+export type WindowTargetChangedEvent = null;
+
 export type WorkloadPoint = {
 	desiredRetention: number | null,
 	/**  Average reviews per day. */
@@ -2503,6 +2521,7 @@ export type MockCommandHandlers = {
     schedulerFsrsSimulate: (args: { request: SimulateWorkloadRequest; jobId: number }) => WorkloadPoint[] | Promise<WorkloadPoint[]>,
     schedulerCustomScriptGet: () => string | Promise<string>,
     schedulerCustomScriptSet: (args: { script: string }) => OpOutput<null> | Promise<OpOutput<null>>,
+    schedulerToday: () => number | Promise<number>,
     studyQueuedCards: (args: { scope: StudyScope; fetchLimit: number; intradayLearningOnly: boolean }) => QueuedCards | Promise<QueuedCards>,
     studyCounts: (args: { scope: StudyScope }) => QueueCounts | Promise<QueueCounts>,
     studyDeckTree: () => DeckTreeNodeWithCounts | Promise<DeckTreeNodeWithCounts>,
@@ -2553,9 +2572,10 @@ export type MockCommandHandlers = {
     syncRegister: (args: { serverUrl: string; username: string; password: string }) => null | Promise<null>,
     syncWhoami: () => SyncIdentity | null | Promise<SyncIdentity | null>,
     syncFullSyncSummary: () => FullSyncSummary | Promise<FullSyncSummary>,
-    windowsOpen: (args: { window: WindowKind }) => null | Promise<null>,
+    windowsOpen: (args: { window: WindowKind; deck: DeckId | null }) => null | Promise<null>,
     windowsCloseSyncBackground: (args: { background: boolean }) => boolean | Promise<boolean>,
     windowsCancelQuit: () => null | Promise<null>,
+    windowsTarget: () => DeckId | null | Promise<DeckId | null>,
 };
 
 /**
@@ -2693,6 +2713,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "scheduler_fsrs_simulate": return mockCommandHandler(mockHandlers.schedulerFsrsSimulate, "scheduler_fsrs_simulate", args);
             case "scheduler_custom_script_get": return mockCommandHandler(mockHandlers.schedulerCustomScriptGet, "scheduler_custom_script_get", args);
             case "scheduler_custom_script_set": return mockCommandHandler(mockHandlers.schedulerCustomScriptSet, "scheduler_custom_script_set", args);
+            case "scheduler_today": return mockCommandHandler(mockHandlers.schedulerToday, "scheduler_today", args);
             case "study_queued_cards": return mockCommandHandler(mockHandlers.studyQueuedCards, "study_queued_cards", args);
             case "study_counts": return mockCommandHandler(mockHandlers.studyCounts, "study_counts", args);
             case "study_deck_tree": return mockCommandHandler(mockHandlers.studyDeckTree, "study_deck_tree", args);
@@ -2746,6 +2767,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "windows_open": return mockCommandHandler(mockHandlers.windowsOpen, "windows_open", args);
             case "windows_close_sync_background": return mockCommandHandler(mockHandlers.windowsCloseSyncBackground, "windows_close_sync_background", args);
             case "windows_cancel_quit": return mockCommandHandler(mockHandlers.windowsCancelQuit, "windows_cancel_quit", args);
+            case "windows_target": return mockCommandHandler(mockHandlers.windowsTarget, "windows_target", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

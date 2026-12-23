@@ -480,6 +480,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // No native window to hide: a close sync in the browser keeps its overlay (SYNC-CLOSE-BG-b).
     windowsCloseSyncBackground: () => false,
     windowsCancelQuit: () => null,
+    windowsTarget: () => null,
 
     // Undo
     collectionUndo: () => {
@@ -898,6 +899,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       }),
     schedulerCustomScriptGet: () =>
       (store.config.get("cardStateCustomizer") as string | undefined) ?? "",
+    schedulerToday: () => TODAY,
     schedulerCustomScriptSet: ({ script }) => {
       // Same cap and error kind as core (`scheduler/custom.rs` MAX_CUSTOM_SCRIPT_BYTES).
       if (new TextEncoder().encode(script).length > 100 * 1024) {

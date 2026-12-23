@@ -2,6 +2,7 @@
 //! `crate::shell::windows`; this is the thin IPC adapter.
 
 use jade_core::AppError;
+use jade_core::ids::DeckId;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -37,11 +38,17 @@ impl WindowKind {
     ];
 }
 
-/// Opens the window, or focuses it (unminimising and showing it) if it is already open.
+/// Opens the window, or focuses it (unminimising and showing it) if it is already open. `deck` is
+/// the deck it is opened for (Add, Deck Options), if one was named: its page reads it with
+/// `windows_target`, again at each `window_target_changed` event.
 #[tauri::command]
 #[specta::specta]
-pub async fn windows_open(app: tauri::AppHandle, window: WindowKind) -> Result<(), AppError> {
-    crate::shell::windows::open_or_focus(&app, window)
+pub async fn windows_open(
+    app: tauri::AppHandle,
+    window: WindowKind,
+    deck: Option<DeckId>,
+) -> Result<(), AppError> {
+    crate::shell::windows::open_for(&app, window, deck)
         .map(|_| ())
         .map_err(|err| AppError::internal(format!("could not open the {window:?} window: {err}")))
 }
@@ -70,4 +77,16 @@ pub async fn windows_cancel_quit(window: tauri::Window) -> Result<(), AppError> 
     use tauri::Manager;
     crate::shell::close::cancel_quit(window.app_handle(), window.label());
     Ok(())
+}
+
+/// The deck this window was last opened for (`windows_open`), or null when none was named. Listen
+/// for `window_target_changed` before the first call, so no change is missed.
+#[tauri::command]
+#[specta::specta]
+pub async fn windows_target(window: tauri::Window) -> Result<Option<DeckId>, AppError> {
+    use tauri::Manager;
+    Ok(crate::shell::windows::target(
+        window.app_handle(),
+        window.label(),
+    ))
 }

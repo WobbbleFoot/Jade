@@ -138,6 +138,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         scheduler::scheduler_fsrs_simulate,
         scheduler::scheduler_custom_script_get,
         scheduler::scheduler_custom_script_set,
+        scheduler::scheduler_today,
         study::study_queued_cards,
         study::study_counts,
         study::study_deck_tree,
@@ -191,5 +192,6 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         windows::windows_open,
         windows::windows_close_sync_background,
         windows::windows_cancel_quit,
+        windows::windows_target,
     ]
 }

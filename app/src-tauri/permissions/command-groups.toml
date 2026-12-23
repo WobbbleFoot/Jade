@@ -18,6 +18,11 @@ description = "The windows that ask before unsaved work is lost (main, Add, Note
 permissions = ["allow-windows-cancel-quit"]
 
 [[set]]
+identifier = "cmds-window-target"
+description = "The windows opened for a deck (Add, Deck Options) read which one. Only their own (by window label)."
+permissions = ["allow-windows-target"]
+
+[[set]]
 identifier = "cmds-sync-close"
 description = "Main window only: hide main for its background close sync. Granted at launch only while sync is on (src/features.rs, V1-HIDE-a)."
 permissions = ["allow-windows-close-sync-background"]
@@ -75,7 +80,7 @@ permissions = ["allow-decks-add", "allow-decks-remove", "allow-decks-rename", "a
 [[set]]
 identifier = "cmds-deck-config"
 description = "Deck option presets."
-permissions = ["allow-decks-config-add", "allow-decks-config-all", "allow-decks-config-for-deck", "allow-decks-config-remove", "allow-decks-config-update", "allow-decks-set-current", "allow-decks-update"]
+permissions = ["allow-decks-config-add", "allow-decks-config-all", "allow-decks-config-for-deck", "allow-decks-config-remove", "allow-decks-config-update", "allow-decks-set-current", "allow-decks-update", "allow-scheduler-today"]
 
 [[set]]
 identifier = "cmds-notetype-admin"

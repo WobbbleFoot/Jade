@@ -313,6 +313,21 @@ pub(crate) mod tests {
         assert_eq!(holders, expected);
     }
 
+    /// OPTIONS-WINDOW b: only the windows opened for a deck read their target, and only Deck
+    /// Options asks for the scheduler's day.
+    #[test]
+    fn window_targets_and_today_reach_only_the_windows_that_use_them() {
+        let holders = |cmd: &str| -> Vec<String> {
+            per_window()
+                .into_iter()
+                .filter(|(_, cmds)| cmds.contains(cmd))
+                .map(|(w, _)| w)
+                .collect()
+        };
+        assert_eq!(holders("windows_target"), ["add", "deck-options", "main"]);
+        assert_eq!(holders("scheduler_today"), ["deck-options", "main"]);
+    }
+
     /// MENU-ZOOM: View > Zoom sets the zoom of the window's own webview, so every window (main
     /// and each secondary one) holds `core:webview:allow-set-webview-zoom`, and that is the ONLY
     /// `core:webview:` permission any capability grants (no webview creation, no reparenting, no

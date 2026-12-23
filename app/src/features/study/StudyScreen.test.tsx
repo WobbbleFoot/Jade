@@ -114,7 +114,7 @@ describe("StudyScreen actions", () => {
       t.bus.dispatch("openDeckOptions", "keyboard");
     });
     await waitFor(() => {
-      expect(t.windowsOpen).toHaveBeenCalledWith({ window: "deckOptions" });
+      expect(t.windowsOpen).toHaveBeenCalledWith({ window: "deckOptions", deck: null });
     });
     expect(screen.queryByText(/isn.t available yet/)).not.toBeInTheDocument();
     t.off();

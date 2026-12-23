@@ -5,11 +5,16 @@
 //! Chrome per platform: macOS overlay title bar with inset traffic lights and the sidebar
 //! material; Windows 11 Mica; Linux opaque native decorations.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use jade_core::ids::DeckId;
 use tauri::{AppHandle, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_specta::Event;
 
 use super::actions::catalogue;
 use crate::commands::windows::WindowKind;
-use crate::events::MenuAction;
+use crate::events::{MenuAction, WindowTargetChangedEvent};
 
 /// Fixed geometry of a window kind (logical pixels).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,6 +110,51 @@ pub(crate) fn on_loop<R: Runtime, T: Send + 'static>(
     })?;
     // A loop that ends before running the task drops it, and the sender with it: no endless wait.
     rx.recv().map_err(|_| tauri::Error::FailedToReceiveMessage)
+}
+
+/// What each window was last opened for (OPTIONS-WINDOW b): the deck named by whoever opened it, or
+/// nothing. Tauri-managed. Not `curDeck`: Study's queue follows that, and a plain "Add Note" has to
+/// differ from "Add cards to this deck".
+#[derive(Debug, Default)]
+pub struct Targets(Mutex<HashMap<WindowKind, DeckId>>);
+
+impl Targets {
+    fn set(&self, kind: WindowKind, deck: Option<DeckId>) {
+        if let Ok(mut targets) = self.0.lock() {
+            match deck {
+                Some(deck) => targets.insert(kind, deck),
+                None => targets.remove(&kind),
+            };
+        }
+    }
+
+    fn get(&self, kind: WindowKind) -> Option<DeckId> {
+        self.0.lock().ok()?.get(&kind).copied()
+    }
+}
+
+/// Opens or focuses the window of `kind` for `deck` (`None`: no deck was named). The target is
+/// stored first, so a new page finds it; a page already open is told to read it again.
+pub fn open_for<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: WindowKind,
+    deck: Option<DeckId>,
+) -> tauri::Result<WebviewWindow<R>> {
+    if let Some(targets) = app.try_state::<Targets>() {
+        targets.set(kind, deck);
+    }
+    let already_open = app.get_webview_window(label(kind)).is_some();
+    let window = open_or_focus(app, kind)?;
+    if already_open {
+        WindowTargetChangedEvent.emit_to(app, label(kind))?;
+    }
+    Ok(window)
+}
+
+/// The deck the window labelled `caller` was last opened for.
+pub fn target<R: Runtime>(app: &AppHandle<R>, caller: &str) -> Option<DeckId> {
+    let kind = WindowKind::ALL.into_iter().find(|k| label(*k) == caller)?;
+    app.try_state::<Targets>()?.get(kind)
 }
 
 /// Opens the window of `kind`, or brings the existing one to the front.
@@ -506,6 +556,7 @@ mod tests {
             .build(effect_free(crate::app_context()))
             .unwrap();
         app.manage(super::super::close::Watch::default());
+        app.manage(Targets::default());
         tauri_specta::Builder::<tauri::test::MockRuntime>::new()
             .events(crate::events::all())
             .mount_events(&app);
@@ -618,6 +669,41 @@ mod tests {
             close::quit_pending(handle),
             "the app exits once main is destroyed"
         );
+    }
+
+    /// OPTIONS-WINDOW b: opening a window for a deck leaves the deck for its page to read. A page
+    /// already open is told, it alone; "no deck named" clears the last one.
+    #[test]
+    fn a_window_reads_the_deck_it_was_opened_for() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use tauri::Listener;
+        let app = mock_app();
+        let handle = app.handle();
+        assert_eq!(target(handle, "add"), None);
+        let count = |window: WebviewWindow<tauri::test::MockRuntime>| {
+            let seen = Arc::new(AtomicUsize::new(0));
+            let counter = seen.clone();
+            window.listen("window_target_changed", move |_| {
+                counter.fetch_add(1, SeqCst);
+            });
+            seen
+        };
+        let add = count(open_for(handle, WindowKind::Add, Some(DeckId(7))).unwrap());
+        let options = count(open_for(handle, WindowKind::DeckOptions, Some(DeckId(9))).unwrap());
+        assert_eq!(target(handle, "add"), Some(DeckId(7)));
+        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
+        assert_eq!(target(handle, "browse"), None);
+        assert_eq!(target(handle, "nowhere"), None);
+        assert_eq!(add.load(SeqCst), 0, "a new page reads it when it loads");
+
+        open_for(handle, WindowKind::Add, Some(DeckId(8))).unwrap();
+        assert_eq!(target(handle, "add"), Some(DeckId(8)));
+        open_for(handle, WindowKind::Add, None).unwrap();
+        assert_eq!(target(handle, "add"), None);
+        assert_eq!(add.load(SeqCst), 2, "an open page is told each time");
+        assert_eq!(options.load(SeqCst), 0, "and no other window is");
+        assert_eq!(target(handle, "deck-options"), Some(DeckId(9)));
     }
 
     /// OPTIONS-WINDOW b: Quit asks Deck Options, Add and Note Types, one at a time, then main. A
