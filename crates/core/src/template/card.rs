@@ -244,6 +244,9 @@ static TYPE_RESULT: LazyLock<Regex> = LazyLock::new(|| {
 /// The question/answer separator, matched as exactly this text (Anki).
 const ANSWER_RULE: &str = "<hr id=answer>";
 
+/// The size Anki gives a new field, in px.
+const DEFAULT_FONT_SIZE: &str = "20";
+
 /// Anki's `typeAnsAnswerFilter` (qt/aqt/reviewer.py:753-795).
 pub(super) fn fill_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer {
     let Some(caps) = TYPE_RESULT.captures(answer_html) else {
@@ -263,10 +266,19 @@ pub(super) fn fill_typed_answer(answer_html: &str, typed: &str) -> TypedAnswer {
     } else {
         ""
     };
-    // The font is still escaped from the attribute it was read from.
+    // The font is still escaped from the attribute it was read from. Fields Jade recovers or
+    // imports can have no font and size 0, which would hide the comparison.
+    let family = match &caps[4] {
+        "" => String::new(),
+        font => format!("font-family: '{font}'; "),
+    };
+    let size = match &caps[5] {
+        "0" => DEFAULT_FONT_SIZE,
+        size => size,
+    };
     let block = format!(
-        "{rule}\n<div style=\"font-family: '{}'; font-size: {}px\">{}</div>",
-        &caps[4], &caps[5], result.html
+        "{rule}\n<div style=\"{family}font-size: {size}px\">{}</div>",
+        result.html
     );
     let html = answer_html.replace(ANSWER_RULE, "");
     TypedAnswer {

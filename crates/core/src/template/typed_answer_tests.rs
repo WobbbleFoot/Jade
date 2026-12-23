@@ -378,6 +378,24 @@ fn field_font_is_escaped() {
     );
 }
 
+/// Jade itself makes fields with size 0 and no font (Check Database's recovered note type, legacy
+/// import): `0px` would hide the comparison, so it gets Anki's default size for a new field.
+#[test]
+fn missing_field_size_and_font_stay_visible() {
+    let style = |font: &str, size: &str| {
+        let html = format!(
+            "<code id=\"typeans\" data-expected=\"x\" data-font=\"{font}\" data-size=\"{size}\"></code>"
+        );
+        let out = render_typed_answer(&html, "x").html;
+        out.split('"').nth(1).unwrap().to_owned()
+    };
+    assert_eq!(style("Arial", "0"), "font-family: 'Arial'; font-size: 20px");
+    assert_eq!(style("", "9"), "font-size: 9px");
+    assert_eq!(style("", "0"), "font-size: 20px");
+    // Every stored value stays as Anki writes it.
+    assert_eq!(style("Arial", "1"), "font-family: 'Arial'; font-size: 1px");
+}
+
 /// Anki's own unit tests (`rslib/src/typeanswer.rs:264-440`), as (expected, typed, nc, HTML).
 #[test]
 fn ankis_own_cases() {
