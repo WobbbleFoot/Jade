@@ -57,6 +57,9 @@ const LINK =
 const TERM = "text-ui text-label-2";
 const VALUE = "text-reading text-label [overflow-wrap:anywhere]";
 const DIMMED = "aria-disabled:bg-fill-3 aria-disabled:text-label-disabled";
+/** The question tile's inset and its frame's least height; the placeholder adds up the same two. */
+const QUESTION_INSET = "py-3";
+const QUESTION_MIN = "min-h-32";
 /** One stat row inside the statistics tile; inset hairlines between rows (§2.3), no boxes. */
 const ROW = "py-3";
 
@@ -185,7 +188,7 @@ export function CardDetail({
       // Same shape as the loaded fragment, so the button keeps its place (and focus) between cards.
       <>
         <div role="status" aria-label={STRINGS.card.loading}>
-          <Skeleton className="h-40 w-full rounded-xl" />
+          <Skeleton className={`box-content w-full rounded-xl ${QUESTION_INSET} ${QUESTION_MIN}`} />
         </div>
         <div>
           <Button variant="primary" aria-disabled className={DIMMED}>
@@ -246,7 +249,7 @@ export function CardDetail({
     });
     body = (
       <>
-        <Tile padding="none" className="overflow-hidden py-3">
+        <Tile padding="none" className={`overflow-hidden ${QUESTION_INSET}`}>
           <CardFrame
             card={rendered.load.data}
             side={answer ? "answer" : "question"}
@@ -254,7 +257,7 @@ export function CardDetail({
             platform={resolved.platform}
             autoplay={false}
             title={answer ? STRINGS.card.answerTitle : STRINGS.card.questionTitle}
-            className="min-h-32"
+            className={QUESTION_MIN}
             onKey={(k) => {
               if (!k.ctrlKey && !k.metaKey && !k.altKey && !k.shiftKey) arrow(k.key);
             }}

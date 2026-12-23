@@ -31,8 +31,9 @@ export function ProfilesWindow({
       defaultValue={initialTab}
       className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col bg-window"
     >
+      {/* The band draws the one hairline, so the tab list's own is off (as in Settings). */}
       <div className="border-b border-separator px-5 pt-3">
-        <TabList label={STRINGS.window.tabs}>
+        <TabList label={STRINGS.window.tabs} className="border-b-0!">
           <Tab value="profiles">{STRINGS.tabs.profiles}</Tab>
           <Tab value="backups">{STRINGS.tabs.backups}</Tab>
         </TabList>
