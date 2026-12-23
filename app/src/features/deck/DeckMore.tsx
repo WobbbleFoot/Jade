@@ -12,6 +12,7 @@ import { IconButton } from "../../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
 import { TextField } from "../../design/primitives/TextField";
 import type { DeckId } from "../../ipc/bindings";
+import { leaving, useLeaveGuard } from "../../platform/leave";
 import { DeckDescription } from "../options/extras/DeckDescription";
 import { STRINGS } from "./strings";
 
@@ -158,13 +159,19 @@ export interface DescriptionSheetProps {
 export function DescriptionSheet({ open, onOpenChange, deckId }: DescriptionSheetProps) {
   // The editor mounts with each opening and reports its draft from there (clean at first).
   const [dirty, setDirty] = useState(false);
-  const [asking, setAsking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // One question for the sheet (Done, Escape) and for its window (close, Quit).
+  const leave = useLeaveGuard(open && dirty, { busy: open && saving });
   return (
     <>
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (!next && dirty) setAsking(true);
+          if (!next && dirty)
+            leaving(() => {
+              setDirty(false);
+              onOpenChange(false);
+            });
           else onOpenChange(next);
         }}
         size="lg"
@@ -175,20 +182,26 @@ export function DescriptionSheet({ open, onOpenChange, deckId }: DescriptionShee
           </DialogClose>
         }
       >
-        {open && <DeckDescription deckId={deckId} onDirtyChange={setDirty} titled={false} />}
+        {open && (
+          <DeckDescription
+            deckId={deckId}
+            onDirtyChange={setDirty}
+            onSavingChange={setSaving}
+            titled={false}
+          />
+        )}
       </Dialog>
       <Alert
-        open={asking}
-        onOpenChange={setAsking}
+        open={leave.open}
+        onOpenChange={(next) => {
+          if (!next) leave.keep();
+        }}
         title={STRINGS.description.discardTitle}
         message={STRINGS.description.discardMessage}
         confirmLabel={STRINGS.description.discard}
         cancelLabel={STRINGS.description.keepEditing}
         destructive
-        onConfirm={() => {
-          setAsking(false);
-          onOpenChange(false);
-        }}
+        onConfirm={leave.discard}
       />
     </>
   );
