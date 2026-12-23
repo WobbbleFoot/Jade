@@ -297,6 +297,57 @@ describe("OcclusionNoteEditor", () => {
     expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
   });
 
+  it("Try Again loads again and opens the note, with the focus on the picture", async () => {
+    let answer: (r: unknown) => void = () => undefined;
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "error", error: { kind: "Db", message: "x" } })
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api({ notesGetImageOcclusion: get as never })}
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try Again" }, { timeout: 10_000 }),
+    );
+    expect(get).toHaveBeenCalledTimes(2);
+    // Loading: the old error is gone before the answer is there.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    act(() => {
+      answer({ status: "ok", data: note });
+    });
+    expect(await screen.findByRole("textbox", { name: "Header" })).toHaveValue("H");
+    expect(screen.getByRole("group", { name: "Image with occlusion masks" })).toHaveFocus();
+  });
+
+  it("a retry that fails shows the error again, and its Try Again works", async () => {
+    const failed = { status: "error", error: { kind: "Db", message: "x" } };
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValue({ status: "ok", data: note });
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api({ notesGetImageOcclusion: get as never })}
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try Again" }, { timeout: 10_000 }),
+    );
+    await waitFor(() => {
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load");
+      expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
+    });
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("textbox", { name: "Header" })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
   it("nothing can be drawn or typed during a save; a failed one gives the note back", async () => {
     let finish: () => void = () => undefined;
     const update = () =>

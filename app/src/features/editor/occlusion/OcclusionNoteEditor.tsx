@@ -3,10 +3,11 @@
  * (P12.03b). The core owns the occlusion text format (P12.03a); this component only sends
  * `ImageOcclusionNote`. Default export so `OcclusionNoteEditorLazy` can `React.lazy` it.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { commands, type ImageOcclusionNote, type NoteId, type DeckId } from "../../../ipc/bindings";
 import { editorMediaUrl } from "../media";
 import { Button } from "../../../design/primitives/Button";
+import { EmptyState } from "../../../design/primitives/EmptyState";
 import { FormField } from "../../../design/primitives/Field";
 import { Spinner } from "../../../design/primitives/Spinner";
 import { TextField } from "../../../design/primitives/TextField";
@@ -45,30 +46,52 @@ export function OcclusionNoteEditor({
   onDirtyChange,
   onSavingChange,
 }: OcclusionNoteEditorProps) {
-  const key = target.kind === "edit" ? `e${String(target.noteId)}` : "add";
+  const [attempt, setAttempt] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  /** Set by Try Again: focus needs a new place once the retry has an answer. */
+  const retried = useRef(false);
+  // Each press is a new key, so it loads again and shows the loading state, not the old error.
+  const key = `${target.kind === "edit" ? `e${String(target.noteId)}` : "add"}:${String(attempt)}`;
   const loaded = useLoad<ImageOcclusionNote>(key, async () =>
     target.kind === "edit"
       ? api.notesGetImageOcclusion(target.noteId)
       : { status: "ok", data: target.note },
   );
-  const [attempt, setAttempt] = useState(0);
+  const state = loaded?.state ?? "loading";
+  // The pressed button is gone by then: go to the picture, or to the new Try Again if it failed
+  // again. Focus the user has moved elsewhere meanwhile stays there.
+  useEffect(() => {
+    if (!retried.current || state === "loading") return;
+    retried.current = false;
+    const at = document.activeElement;
+    if (at !== null && at !== document.body) return;
+    const el = root.current;
+    const next = el?.querySelector<SVGElement>("svg[tabindex]") ?? el?.querySelector("button");
+    next?.focus({ preventScroll: true });
+  }, [state]);
   if (!loaded || loaded.state === "loading") return <Spinner />;
   if (loaded.state === "error")
     return (
-      <div role="alert" className="flex flex-col items-start gap-2 text-reading text-label-2">
-        <p>{S.loadFailed}</p>
-        <Button
-          onClick={() => {
-            setAttempt(attempt + 1);
-          }}
-        >
-          {S.retry}
-        </Button>
+      <div ref={root} role="alert" className="flex w-full flex-1 flex-col justify-center">
+        <EmptyState
+          title={S.loadFailed}
+          action={
+            <Button
+              onClick={() => {
+                retried.current = true;
+                setAttempt(attempt + 1);
+              }}
+            >
+              {S.retry}
+            </Button>
+          }
+        />
       </div>
     );
   return (
     <Form
-      key={`${key}:${String(attempt)}`}
+      key={key}
+      rootRef={root}
       note={loaded.data}
       target={target}
       api={api}
@@ -82,6 +105,7 @@ export function OcclusionNoteEditor({
 }
 
 function Form({
+  rootRef,
   note: initial,
   target,
   api,
@@ -91,6 +115,7 @@ function Form({
   onDirtyChange,
   onSavingChange,
 }: {
+  rootRef: RefObject<HTMLDivElement | null>;
   note: ImageOcclusionNote;
   target: OcclusionTarget;
   api: OcclusionApi;
@@ -131,7 +156,7 @@ function Form({
   };
 
   return (
-    <div className="flex min-h-0 flex-col gap-3">
+    <div ref={rootRef} className="flex min-h-0 flex-col gap-3">
       {/* Read-only during a save: what is drawn then would be in neither note. */}
       <div className="flex min-h-0 flex-col gap-3" inert={saving}>
         <OcclusionEditor
