@@ -41,20 +41,30 @@ async function openTyping(page: Page, theme: "light" | "dark" | "system" = "ligh
 const WRONG = "y ahora qe vamosa hacer";
 const EXPECTED = "¿Y ahora qué vamos a hacer?";
 
-/** The next typed card is up, its box empty and with the keyboard. */
+/**
+ * The keyboard is with the card. WebKit lets no script focus the box itself in a frame the user has
+ * not acted in: there the frame has the focus, and the first key typed goes into the box.
+ */
+async function expectReady(page: Page, value = "") {
+  await expect(page.locator('[data-slot-role="active"] iframe')).toBeFocused();
+  await expect(box(page)).toHaveValue(value);
+  if (test.info().project.name === "chromium") await expect(box(page)).toBeFocused();
+}
+
+/** The next typed card is up, its box empty and ready to be typed in. */
 async function nextBox(page: Page, front: string) {
   await expect(frame(page).getByText(front)).toBeVisible();
-  await expect(box(page)).toBeFocused();
-  await expect(box(page)).toHaveValue("");
+  await expectReady(page);
 }
 
 test("the first typed card has the keyboard: digits and spaces are typed, ↩ compares", async ({
   page,
 }) => {
   await openTyping(page);
-  await expect(box(page)).toBeFocused();
+  await expectReady(page);
   await page.keyboard.type("3 cosas");
   await expect(box(page)).toHaveValue("3 cosas");
+  await expect(box(page)).toBeFocused();
   // Neither the digit nor the space reached the reviewer.
   await expect(page.getByRole("button", { name: "Show Answer" })).toBeEnabled();
   await box(page).fill(EXPECTED);
@@ -69,6 +79,7 @@ test("a session on the keyboard: type, ↩, 3, and the next card's box is ready"
   page,
 }) => {
   await openTyping(page);
+  await expectReady(page);
   await page.keyboard.type(WRONG);
   await page.keyboard.press("Enter");
   // The core's own output for this answer, dashes included.
@@ -109,6 +120,7 @@ test("a session on the keyboard: type, ↩, 3, and the next card's box is ready"
 
 test("Show Answer reads the box, and a theme change keeps what was typed", async ({ page }) => {
   await openTyping(page, "system");
+  await expectReady(page);
   await page.keyboard.type("ahora");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(frame(page).locator("body")).toHaveClass(/nightMode/);
@@ -132,7 +144,7 @@ for (const look of ["light", "dark", "forced"] as const)
       ["empty", "", null],
     ] as const;
     for (const [state, typed, next] of answers) {
-      await expect(box(page)).toBeFocused();
+      await expectReady(page);
       if (typed) await page.keyboard.type(typed);
       await page.keyboard.press("Enter");
       await expect(comparison(page)).toBeVisible();

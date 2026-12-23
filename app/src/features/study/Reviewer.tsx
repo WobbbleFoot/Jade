@@ -698,6 +698,8 @@ function CardStage({
       const at = document.activeElement;
       const free =
         focusIsLost() ||
+        // The screen's heading: where opening Study puts focus, not a control anyone is using.
+        at?.matches('h1[tabindex="-1"]') === true ||
         at?.closest("[data-answer-bar]") != null ||
         hostRef.current?.closest("[data-screen-scroller]")?.contains(at);
       if (free) frameRef.current?.focusTypeBox();

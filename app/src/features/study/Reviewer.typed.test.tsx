@@ -239,6 +239,21 @@ describe("type in the answer (STUDY-WIRE)", () => {
       expect(t.active().focusAsked()).toBe(1);
     });
 
+    // The app puts focus on a new screen's hidden heading (seen in the e2e run): nobody is using it.
+    it("from the screen's heading, where opening Study left it", async () => {
+      const heading = document.createElement("h1");
+      heading.tabIndex = -1;
+      const t = await mount({
+        before: () => {
+          document.body.append(heading);
+          heading.focus();
+        },
+      });
+      expect(t.active().focusAsked()).toBe(1);
+      expect(document.activeElement).toBe(frameOf("active").el);
+      heading.remove();
+    });
+
     it("not away from a control the user is on", async () => {
       const t = await mount({
         before: () => {

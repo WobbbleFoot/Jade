@@ -430,6 +430,96 @@ describe("frame runtime", () => {
       });
     });
 
+    // WebKit refuses script focus in a frame the user has not acted in (seen in the e2e run). A key
+    // press is an act: the first one that types something takes the box and lands in it.
+    describe("where the browser refuses the focus", () => {
+      const refused = () => {
+        const s = setup();
+        s.setTrusted(true);
+        s.render({ html: `<p id="p">x</p>${BOX}` });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        s.rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        expect(document.activeElement).toBe(document.body);
+        return s;
+      };
+      const pressPage = (init: KeyboardEventInit) => {
+        const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+        document.body.dispatchEvent(e);
+        return e;
+      };
+
+      it.each([["a"], ["3"], [" "], ["ñ"], ["Dead"]])(
+        "the first key that types (%j) goes to the box, not to the host",
+        (key) => {
+          const { keys } = refused();
+          // Not prevented: the browser itself then types it into the box that now has the focus.
+          expect(pressPage({ key }).defaultPrevented).toBe(false);
+          expect(document.activeElement).toBe(box());
+          expect(keys).toEqual([]);
+        },
+      );
+
+      it.each<[string, KeyboardEventInit]>([
+        ["↩ (it reveals)", { key: "Enter" }],
+        ["a shortcut", { key: "z", ctrlKey: true }],
+        ["a grade key still held", { key: "3", repeat: true }],
+        ["an arrow", { key: "ArrowDown" }],
+      ])("%s still goes to the host", (_name, init) => {
+        const { keys } = refused();
+        pressPage(init);
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+      });
+
+      it("⌥ with a letter types on macOS, and is a shortcut elsewhere", () => {
+        const mac = refused();
+        pressPage({ key: "å", altKey: true });
+        expect(document.activeElement).toBe(box());
+        expect(mac.keys).toEqual([]);
+        const { keys, render, rt } = refused();
+        render({ html: BOX, platform: "win", seq: 2 });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        pressPage({ key: "f", altKey: true });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+      });
+
+      it("Space on a focused button in the card still presses it", () => {
+        const { render, rt } = refused();
+        render({ html: `<button id="b">Hint</button>${BOX}`, seq: 2 });
+        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        rt.receive({ v: 1, type: "focus" });
+        no.mockRestore();
+        const button = document.getElementById("b") as HTMLButtonElement;
+        button.focus();
+        button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        expect(document.activeElement).toBe(button);
+      });
+
+      it("a scripted key moves nothing", () => {
+        const { setTrusted, keys } = refused();
+        setTrusted(false);
+        pressPage({ key: "a" });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toEqual([]);
+      });
+
+      it("ends with a click elsewhere in the card, and with the next render", () => {
+        const { keys } = refused();
+        document.getElementById("p")?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+        pressPage({ key: "a" });
+        expect(document.activeElement).toBe(document.body);
+        expect(keys).toHaveLength(1);
+        const again = refused();
+        again.render({ html: "<p>Other</p>", seq: 2 });
+        pressPage({ key: "a" });
+        expect(again.keys).toHaveLength(1);
+      });
+    });
+
     it("trims a huge text to what the host accepts, so it can still be submitted", () => {
       const { render, posted } = setup();
       render({ html: BOX });

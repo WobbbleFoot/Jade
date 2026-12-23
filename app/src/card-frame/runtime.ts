@@ -79,6 +79,14 @@ function runScripts(root: Element, doc: Document): void {
   }
 }
 
+/** A key that puts text in a field: a character (AltGr's too) or a dead key, not a shortcut. */
+function typesText(e: KeyboardEvent, mac: boolean): boolean {
+  if (e.repeat || e.metaKey) return false;
+  // On macOS ⌥ types characters.
+  if ((e.ctrlKey || (e.altKey && !mac)) && !e.getModifierState("AltGraph")) return false;
+  return Array.from(e.key).length === 1 || e.key === "Dead" || e.key === "Process";
+}
+
 /** How long `drawn` waits for images, fonts and MathJax before giving up on them. */
 const SETTLE_MS = 1500;
 
@@ -157,6 +165,8 @@ export function createFrameRuntime({
   let awaiting: RenderPayload | null = null;
   /** The box just took focus: a key still held from the previous card must not type into it. */
   let heldKey = false;
+  /** The box was to have the focus but the browser refused: the next typing key takes it there. */
+  let refused = false;
 
   // Before the note's CSS, so the note wins (stdHtml puts user stylesheets after the standard one, :722-725).
   const defaultFont = doc.createElement("style");
@@ -319,6 +329,7 @@ export function createFrameRuntime({
 
   function render(p: RenderPayload): void {
     const oldBox = typeBox();
+    if (!p.keepTyped) refused = false;
     const typed = oldBox && {
       value: oldBox.value,
       start: oldBox.selectionStart,
@@ -423,6 +434,15 @@ export function createFrameRuntime({
     if (!editable) {
       // F4: scripted `dispatchEvent` keys are never forwarded; only real input reaches the host.
       if (!isTrusted(event)) return;
+      const idle = refused && doc.activeElement === doc.body;
+      const box = idle && typesText(event, current?.platform === "mac") ? typeBox() : null;
+      if (box) {
+        // Focused before the key's own default action, so the browser types it into the box.
+        refused = false;
+        heldKey = false;
+        box.focus({ preventScroll: true });
+        return;
+      }
       postKey({
         v: 1,
         type: "key",
@@ -458,6 +478,9 @@ export function createFrameRuntime({
   }
 
   doc.addEventListener("click", onClick);
+  doc.addEventListener("pointerdown", () => {
+    refused = false;
+  });
   doc.addEventListener("keydown", onKey);
   doc.addEventListener("input", onInput);
 
@@ -484,6 +507,8 @@ export function createFrameRuntime({
           if (!box) break;
           heldKey = true;
           box.focus({ preventScroll: true });
+          // WebKit does not let a script focus anything in a frame the user has not acted in.
+          refused = doc.activeElement !== box;
           break;
         }
       }
