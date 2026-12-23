@@ -26,7 +26,7 @@ pub async fn export_apkg(
     .await
 }
 
-/// Exports a .colpkg. (core step P08.05)
+/// Exports a .colpkg; returns the media files left out for their names. (core step P08.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn export_colpkg(
@@ -37,7 +37,7 @@ pub async fn export_colpkg(
     include_media: bool,
     legacy: bool,
     job_id: u32,
-) -> Result<(), AppError> {
+) -> Result<Vec<String>, AppError> {
     with_col_job(&window, &state, &jobs, job_id, move |col, job| {
         col.export_colpkg(std::path::Path::new(&out_path), include_media, legacy, job)
     })

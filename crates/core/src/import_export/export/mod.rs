@@ -39,7 +39,6 @@ use crate::deckconfig::DeckConfig;
 use crate::decks::{Deck, DeckKind, NativeDeckName};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, DeckConfigId, DeckId, NoteId, NotetypeId};
-use crate::media::validate_filename;
 use crate::notes::{Note, join_fields, join_tags};
 use crate::notetype::Notetype;
 use crate::progress::JobContext;
@@ -96,6 +95,16 @@ struct ExportSet {
     media: Vec<String>,
 }
 
+/// The media folder's files, for a full export.
+#[derive(Default)]
+struct FolderMedia {
+    /// Names a package can carry.
+    names: Vec<String>,
+    /// Files whose name can't go into a package; a name that isn't text is shown as close as
+    /// possible.
+    left_out: Vec<String>,
+}
+
 impl Collection {
     pub(super) fn export_apkg_file(
         &mut self,
@@ -110,20 +119,14 @@ impl Collection {
 
     /// The whole collection as a `.colpkg` (same layout as an `.apkg`; ANALYSIS §20.1): every
     /// note type, deck and preset, scheduling and revlog, and with `include_media` every file
-    /// in the media folder.
+    /// in the media folder. Returns the media files left out ([`FolderMedia::left_out`]).
     pub(crate) fn export_colpkg_file(
         &mut self,
         out_path: &Path,
         include_media: bool,
         legacy: bool,
         job: &JobContext,
-    ) -> Result<()> {
-        // First, so a badly named file stops the export before any work.
-        let media = if include_media {
-            self.all_media_names()?
-        } else {
-            Vec::new()
-        };
+    ) -> Result<Vec<String>> {
         let options = ExportAnkiPackageOptions {
             scope: ExportScope::WholeCollection,
             with_scheduling: true,
@@ -170,8 +173,14 @@ impl Collection {
             None => extras.config.push((sched_ver.into(), 0, 0, "2".into())),
         }
         set.extras = Some(extras);
-        set.media = media;
-        self.write_package(out_path, &set, legacy, job)
+        let media = if include_media {
+            self.folder_media()?
+        } else {
+            FolderMedia::default()
+        };
+        set.media = media.names;
+        self.write_package(out_path, &set, legacy, job)?;
+        Ok(media.left_out)
     }
 
     /// The stored `other` blobs of every exported note type, deck and preset.
@@ -208,33 +217,37 @@ impl Collection {
         Ok(out)
     }
 
-    /// Every media filename in the media folder (none for media-less collections). A file whose
-    /// name is not in normal form stops the export with `reason: "mediaCheckRequired"`, as Anki's
-    /// `MediaCheckRequired` (`import_export/package/media.rs:217-225, :237-240`): left out, it
-    /// would be missing from what the user takes for a full copy. Files Check Media doesn't touch
-    /// (Jade's temporaries, names that aren't text) are left out.
-    fn all_media_names(&self) -> Result<Vec<String>> {
+    /// The files in the media folder (none for media-less collections), without Jade's own
+    /// temporaries. A name that is not in normal form can't go into a package. Anki stops there
+    /// and asks for a media check (`import_export/package/media.rs:217-225, :237-240`), which
+    /// renames every such file. Jade's check keeps one that a template, the CSS or a field still
+    /// names (ANALYSIS §15), so a stop could last for good: the export goes on and says which
+    /// files it left out.
+    fn folder_media(&self) -> Result<FolderMedia> {
+        let mut media = FolderMedia::default();
         let Ok(folder) = self.media_folder() else {
-            return Ok(Vec::new());
+            return Ok(media);
         };
         let entries = match std::fs::read_dir(&folder) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(media),
             Err(e) => return Err(e.into()),
         };
-        let mut names = Vec::new();
         for entry in entries {
             let entry = entry?;
             if !entry.file_type()?.is_file() {
                 continue;
             }
             let file_name = entry.file_name();
-            let Some(name) = file_name
-                .to_str()
-                .filter(|n| !n.ends_with(MEDIA_TEMP_SUFFIX))
-            else {
+            let Some(name) = file_name.to_str() else {
+                media
+                    .left_out
+                    .push(file_name.to_string_lossy().into_owned());
                 continue;
             };
+            if name.ends_with(MEDIA_TEMP_SUFFIX) {
+                continue;
+            }
             // Apple systems may store a name decomposed and open it composed (Anki
             // `filename_if_normalized`, `media/files.rs:131-163`).
             let name = if cfg!(target_vendor = "apple") {
@@ -242,18 +255,16 @@ impl Collection {
             } else {
                 name.into()
             };
-            if validate_filename(&name).is_err() {
-                return Err(AppError::invalid_input(
-                    "the media folder has a file name that can't be exported; run Check Media",
-                )
-                .with_details(serde_json::json!({ "reason": "mediaCheckRequired" })));
-            }
-            if self.media_file_path(&name).is_ok() {
-                names.push(name.into_owned());
-            }
+            let list = if self.media_file_path(&name).is_ok() {
+                &mut media.names
+            } else {
+                &mut media.left_out
+            };
+            list.push(name.into_owned());
         }
-        names.sort();
-        Ok(names)
+        media.names.sort();
+        media.left_out.sort();
+        Ok(media)
     }
 
     fn write_package(

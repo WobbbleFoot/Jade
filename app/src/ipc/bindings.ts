@@ -349,8 +349,8 @@ export const commands = {
 	importColpkg: (path: string, jobId: number, options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("import_colpkg", { path, jobId }, options)),
 	/**  Exports an .apkg. (core step P08.04) */
 	exportApkg: (outPath: string, options: ExportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_apkg", { outPath, options, jobId }, _options)),
-	/**  Exports a .colpkg. (core step P08.05) */
-	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
+	/**  Exports a .colpkg; returns the media files left out for their names. (core step P08.05) */
+	exportColpkg: (outPath: string, includeMedia: boolean, legacy: boolean, jobId: number, options?: InvokeOptions) => typedError<string[], AppError>(__TAURI_INVOKE("export_colpkg", { outPath, includeMedia, legacy, jobId }, options)),
 	/**  Exports notes as TSV; `job_id` gives progress and cancel (CCR-17). (core step P08.06) */
 	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, jobId: number | null, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options, jobId }, _options)),
 	/**  Forces a backup; returns its path. (core step P08.05) */
@@ -1394,7 +1394,7 @@ export type ImportLog = {
 	foundNotes: number,
 	/**
 	 *  Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
-	 *  negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+	 *  negative counters clamped, fractional and out-of-range values replaced, Easy Days lists reset, deck names cleaned up (A-Q20), note
 	 *  field counts fixed.
 	 */
 	fixedValues: number,
@@ -2540,7 +2540,7 @@ export type MockCommandHandlers = {
     importCsv: (args: { path: string; metadata: CsvMetadata; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,
-    exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => null | Promise<null>,
+    exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => string[] | Promise<string[]>,
     exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions; jobId: number | null }) => number | Promise<number>,
     exportBackupNow: () => string | null | Promise<string | null>,
     exportListBackups: () => BackupInfo[] | Promise<BackupInfo[]>,

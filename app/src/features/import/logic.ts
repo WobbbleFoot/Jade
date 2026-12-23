@@ -145,20 +145,11 @@ export function idOutOfRange(error: AppError): string | null {
   return typeof d["object"] === "string" ? d["object"] : "";
 }
 
-function hasReason(error: AppError, reason: string): boolean {
-  const d = error.details;
-  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
-  return d["reason"] === reason;
-}
-
 /** A merge that met a cloze type on one side only (the core's `notetypeKindMergeConflict`). */
 export function isKindMergeConflict(error: AppError): boolean {
-  return hasReason(error, "notetypeKindMergeConflict");
-}
-
-/** A full export stopped by a media file whose name Check Media has to fix first. */
-export function isMediaCheckRequired(error: AppError): boolean {
-  return hasReason(error, "mediaCheckRequired");
+  const d = error.details;
+  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
+  return d["reason"] === "notetypeKindMergeConflict";
 }
 
 /** Notes worth opening in the Browser after an import (added and updated). */

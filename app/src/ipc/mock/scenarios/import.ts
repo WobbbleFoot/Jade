@@ -78,6 +78,6 @@ export const importScenario: Scenario = (store) => ({
   exportColpkg: async ({ outPath, jobId }) => {
     check(outPath);
     await report(jobId, "progress.writingFile", 1);
-    return null;
+    return [];
   },
 });

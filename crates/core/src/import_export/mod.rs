@@ -294,14 +294,15 @@ impl Collection {
         self.export_apkg_file(out_path, &options, job)
     }
 
-    /// Exports the whole collection (+ media) as `.colpkg`.
+    /// Exports the whole collection (+ media) as `.colpkg`. Returns the media files left out
+    /// because a package can't carry their names; Check Media renames most of them.
     pub fn export_colpkg(
         &mut self,
         out_path: &Path,
         include_media: bool,
         legacy: bool,
         job: &JobContext,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         self.export_colpkg_file(out_path, include_media, legacy, job)
     }
 
