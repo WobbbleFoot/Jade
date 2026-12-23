@@ -33,6 +33,7 @@ beforeAll(async () => {
     import("./ProfilesSheet"),
     import("../features/import/ImportSheet"),
     import("../features/import/ExportSheet"),
+    import("../features/filtered/CustomStudyDialog"),
     import("../features/onboarding/OnboardingHost"),
     import("../features/filtered/CustomStudyDialog"),
   ]);
@@ -378,7 +379,10 @@ describe("something else is open", () => {
     await running({ route: { screen: "deck", param: "1001" } });
     dispatch("customStudy");
     await screen.findByRole("dialog", { name: /Custom Study/ });
-    dispatch("goToday");
+    // From a control: under an open sheet a menu item no longer leaves the screen (KEYS-GUARD).
+    act(() => {
+      bus.dispatch("goToday", "program");
+    });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });

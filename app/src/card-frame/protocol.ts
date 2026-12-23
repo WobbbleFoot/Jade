@@ -88,7 +88,8 @@ export type FrameToHost =
   | { v: 1; type: "link:open"; url: string }
   /**
    * A real (trusted) key pressed while the frame has focus and no text field is focused (P11.04),
-   * so the reviewer stays keyboard-complete after a click into the card. F4: sent ONLY over the
+   * so the reviewer stays keyboard-complete after a click into the card; from the type-answer box
+   * only Mod+B and Mod+F (KEYS-GUARD). F4: sent ONLY over the
    * frame's private MessagePort (handed over in the first `ready`); a `key` posted on the window
    * is forgeable by card JS and the host ignores it.
    */
@@ -96,6 +97,8 @@ export type FrameToHost =
 
 export interface FrameKey {
   key: string;
+  /** The physical key (`KeyboardEvent.code`); the frame always sends it, v1 does not require it. */
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
@@ -133,6 +136,7 @@ type Obj = Partial<
     | "index"
     | "url"
     | "key"
+    | "code"
     | "ctrlKey"
     | "metaKey"
     | "altKey"
@@ -307,9 +311,10 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         ? { v: 1, type: "link:open", url: data.url }
         : null;
     case "key": {
-      const { key, ctrlKey, metaKey, altKey, shiftKey, repeat } = data;
+      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat } = data;
       if (
         !isStr(key, 32) ||
+        (code !== undefined && !isStr(code, 32)) ||
         typeof ctrlKey !== "boolean" ||
         typeof metaKey !== "boolean" ||
         typeof altKey !== "boolean" ||
@@ -317,7 +322,18 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         typeof repeat !== "boolean"
       )
         return null;
-      return { v: 1, type: "key", key, ctrlKey, metaKey, altKey, shiftKey, repeat };
+      const msg: FrameToHost = {
+        v: 1,
+        type: "key",
+        key,
+        ctrlKey,
+        metaKey,
+        altKey,
+        shiftKey,
+        repeat,
+      };
+      if (code !== undefined) msg.code = code;
+      return msg;
     }
     default:
       return null;

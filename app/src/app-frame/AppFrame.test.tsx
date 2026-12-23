@@ -303,7 +303,7 @@ describe("AppFrame navigation (DESIGN_SYSTEM §4)", () => {
     const user = userEvent.setup();
     renderFrame();
     await user.click(screen.getByRole("button", { name: "Sync" }));
-    expect(await screen.findAllByText("Sync isn’t available yet.")).not.toHaveLength(0);
+    expect(await screen.findAllByText("Sync isn’t available here.")).not.toHaveLength(0);
   });
 
   it("has no Sync button in a build without sync (v1, A-V1-NO-SYNC-PLUGINS)", () => {
