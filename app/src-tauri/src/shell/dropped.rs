@@ -3,9 +3,12 @@
 //! Tauri's native handler takes every file drop, so the page never sees one. The shell remembers
 //! the files of each window's last drop and tells that window their names and the drop point; the
 //! page asks for the ones a field takes by index. It never names a path, so it can only add files
-//! the user dropped on that very window, and each drop only once.
+//! of a drop on that very window, and each drop only once. That does not mean the user chose the
+//! file by name: a link or `file://` address dragged from a web page may arrive as a dropped file
+//! too, so that page can suggest which file. Only the user's drop adds it.
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -15,6 +18,10 @@ use tauri_specta::Event;
 
 use crate::events::FilesDroppedEvent;
 use crate::profile::{AppState, with_col};
+
+/// The largest media file a field takes, dropped or picked: it is held in memory whole. Also
+/// the reference's limit for one media file (rslib/src/sync/media/mod.rs:27).
+pub const MAX_MEDIA_FILE_BYTES: u32 = 100 * 1024 * 1024;
 
 /// The files of each window's last drop, by window label. Tauri-managed.
 #[derive(Debug, Default)]
@@ -115,6 +122,38 @@ async fn add_dropped(
     Ok(stored)
 }
 
+/// Reads a file of at most [`MAX_MEDIA_FILE_BYTES`].
+fn read_file(path: &Path) -> Result<Vec<u8>, AppError> {
+    let limit = u64::from(MAX_MEDIA_FILE_BYTES);
+    let file = std::fs::File::open(path).map_err(unreadable)?;
+    if file.metadata().map_err(unreadable)?.len() > limit {
+        return Err(too_large());
+    }
+    read_at_most(file, limit)
+}
+
+/// Reads all of `source`, but never more than one byte over `limit`: a file can grow after its
+/// size was checked, and some files don't tell their size.
+fn read_at_most(source: impl Read, limit: u64) -> Result<Vec<u8>, AppError> {
+    let mut data = Vec::new();
+    source
+        .take(limit + 1)
+        .read_to_end(&mut data)
+        .map_err(unreadable)?;
+    if data.len() as u64 > limit {
+        return Err(too_large());
+    }
+    Ok(data)
+}
+
+fn unreadable(err: std::io::Error) -> AppError {
+    AppError::invalid_input(format!("could not read the file: {err}"))
+}
+
+fn too_large() -> AppError {
+    AppError::invalid_input("the file is too large")
+}
+
 /// Copies one file into the media folder. It is read before the collection is locked.
 async fn add_file(state: &AppState, path: PathBuf) -> Result<String, AppError> {
     let name = file_name(&path);
@@ -123,8 +162,7 @@ async fn add_file(state: &AppState, path: PathBuf) -> Result<String, AppError> {
             if !path.is_file() {
                 return Err(AppError::invalid_input("not a file"));
             }
-            std::fs::read(&path)
-                .map_err(|err| AppError::invalid_input(format!("could not read the file: {err}")))
+            read_file(&path)
         })
         .await?;
     with_col(state, move |col| col.add_media_file(&name, &data)).await
@@ -195,6 +233,33 @@ mod tests {
                 Ok(())
             })
             .unwrap();
+    }
+
+    /// A file over the limit is refused by its size, and the files after it are still added.
+    #[test]
+    fn a_huge_file_adds_nothing_and_the_rest_goes_on() {
+        let (home, desk) = (TempDir::new("drop-home4"), TempDir::new("drop-desk4"));
+        let state = profile(&home);
+        let dropped = DroppedFiles::default();
+        let huge = desk.path().join("huge.mp4");
+        std::fs::File::create(&huge)
+            .unwrap()
+            .set_len(u64::from(MAX_MEDIA_FILE_BYTES) + 1) // sparse
+            .unwrap();
+        let paths = [huge, file(&desk, "cat.png", b"cat")];
+        let id = dropped.offer("add", &paths, 0, 0).unwrap().drop_id;
+        assert_eq!(
+            add(&state, &dropped, "add", id, &[0, 1]).unwrap(),
+            [None, Some("cat.png".to_owned())]
+        );
+    }
+
+    /// A source that never ends stops one byte over the limit; exactly the limit is fine.
+    #[test]
+    fn reading_stops_at_the_limit() {
+        assert_eq!(read_at_most(&b"12345"[..], 5).unwrap(), b"12345");
+        assert!(read_at_most(&b"123456"[..], 5).is_err());
+        assert!(read_at_most(std::io::repeat(0), 5).is_err());
     }
 
     /// Only the window it was dropped on may take a drop, once, and only its last one.
