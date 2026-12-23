@@ -84,6 +84,9 @@ tauri-plugin-window-state = "2.5"
 # v2_8 exposes UserMediaPermissionRequest; v2_38 set_enable_webrtc (SEC-CARD-NET, shell/webrtc.rs).
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "2.0", features = ["v2_8", "v2_38"] }
+# The size GTK gives back is the one it takes (WINDOW-LINUX, shell/window_size.rs). MIT; already built
+# by tauri (same 0.18.2), so nothing new in the tree.
+gtk = "0.18"
 keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 
 # Tests drive `Webview::on_message` and the plugin hooks through Tauri's mock runtime, so the
