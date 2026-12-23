@@ -1,6 +1,6 @@
 // STUDY-WIRE A2: "type in the answer" in the reviewer (DESIGN_SYSTEM §5.3, ADR-0006). The frame is
 // played by posted messages, as the real one sends them.
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import type { RenderPayload } from "../../card-frame/protocol";
@@ -8,6 +8,7 @@ import { connectKeyPort } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import type { TypedAnswer } from "../../ipc/bindings";
 import { createCommandBus } from "../../platform";
+import { ipcReviewerActions, type ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
 import { fakeApi } from "./test-fixtures";
@@ -68,14 +69,23 @@ function wire(win: Window) {
   };
 }
 
-async function mount({ typeCards = [1, 2, 3], before = () => undefined } = {}) {
+async function mount({
+  typeCards = [1, 2, 3],
+  before = () => undefined,
+  actionsApi,
+}: { typeCards?: number[]; before?: () => void; actionsApi?: ReviewerActionsApi } = {}) {
   const f = fakeApi(3);
   for (const id of typeCards) f.typeCards.add(id);
   const session = new StudySession(f.api);
   const bus = createCommandBus();
   const utils = renderThemed(
     <CommandBusContext.Provider value={bus}>
-      <Reviewer session={session} deckName="Spanish" onExit={vi.fn()} />
+      <Reviewer
+        session={session}
+        deckName="Spanish"
+        onExit={vi.fn()}
+        {...(actionsApi && { actionsApi })}
+      />
     </CommandBusContext.Provider>,
   );
   const frames = [...document.querySelectorAll("iframe")].map((el) => {
@@ -298,6 +308,26 @@ describe("type in the answer (STUDY-WIRE)", () => {
       expect(t.session.getSnapshot().phase).toBe("answer");
     });
 
+    it("work on the error screen: no card is left to take them", async () => {
+      const t = await mount();
+      cardHasFocus();
+      t.api.fail.answer = true;
+      act(() => {
+        t.session.reveal();
+      });
+      await flush();
+      act(() => {
+        t.session.answer("good");
+      });
+      await flush();
+      expect(t.session.getSnapshot().phase).toBe("error");
+      const later = vi.fn();
+      window.addEventListener("keydown", later);
+      expect(pressPage("Escape").defaultPrevented).toBe(false);
+      window.removeEventListener("keydown", later);
+      expect(later).toHaveBeenCalledOnce();
+    });
+
     it("Tab still leaves the card", async () => {
       await mount();
       cardHasFocus();
@@ -370,6 +400,92 @@ describe("type in the answer (STUDY-WIRE)", () => {
       });
       expect(screen.getByRole("button", { name: "End Session" })).toHaveFocus();
       expect(t.active().focusAsked()).toBe(0);
+    });
+
+    describe("on the card that comes after an action from the ••• menu", () => {
+      const more = () => screen.getByRole("button", { name: "More actions" });
+      const buryApi = (f: { current: Awaited<ReturnType<typeof mount>> | null }) =>
+        ({
+          ...ipcReviewerActions,
+          schedulerBuryOrSuspend: () => {
+            f.current?.queue.shift();
+            return Promise.resolve({
+              status: "ok",
+              data: { output: null, op: "bury", changes: {}, undoStep: 1 },
+            });
+          },
+        }) as unknown as ReviewerActionsApi;
+      const start = async () => {
+        const f: Parameters<typeof buryApi>[0] = { current: null };
+        const t = await mount({ actionsApi: buryApi(f) });
+        f.current = t;
+        return t;
+      };
+      const bury = async () => {
+        const menu = await screen.findByRole("menu", { name: "More actions" });
+        return within(menu).getByRole("menuitem", { name: /^Bury Card/ });
+      };
+      const nextCard = async (t: Awaited<ReturnType<typeof mount>>, seq: number) => {
+        await waitFor(() => {
+          expect(screen.queryByRole("menu")).toBeNull();
+          expect(t.session.getSnapshot()).toMatchObject({ phase: "question" });
+          expect(t.session.getSnapshot().shownSeq).toBeGreaterThan(seq);
+        });
+        t.active().draw();
+        await flush();
+      };
+
+      it("picked with the mouse", async () => {
+        const t = await start();
+        const user = userEvent.setup();
+        await user.click(more());
+        await user.click(await bury());
+        await nextCard(t, 1);
+        await waitFor(() => {
+          expect(document.activeElement).toBe(frameOf("active").el);
+        });
+      });
+
+      it("picked with the keyboard", async () => {
+        const t = await start();
+        const user = userEvent.setup();
+        act(() => {
+          screen.getByRole("button", { name: "End Session" }).focus();
+        });
+        while (document.activeElement !== more()) await user.tab();
+        await user.keyboard("{Enter}");
+        const item = await bury();
+        act(() => {
+          item.focus();
+        });
+        await user.keyboard("{Enter}");
+        await nextCard(t, 1);
+        await waitFor(() => {
+          expect(document.activeElement).toBe(frameOf("active").el);
+        });
+      });
+
+      it("but not away from a control the user reached with Tab, nor from a text field", async () => {
+        const t = await start();
+        const user = userEvent.setup();
+        act(() => {
+          screen.getByRole("button", { name: "End Session" }).focus();
+        });
+        await user.tab();
+        const reached = document.activeElement;
+        expect(reached).not.toBe(frameOf("active").el);
+        await act(() => t.session.start());
+        await nextCard(t, 1);
+        expect(document.activeElement).toBe(reached);
+
+        const field = document.createElement("input");
+        document.body.append(field);
+        await user.click(field);
+        await act(() => t.session.start());
+        await nextCard(t, 2);
+        expect(field).toHaveFocus();
+        field.remove();
+      });
     });
 
     // The palette that ran "Study Now", or the time-limit sheet, may still have the focus when the

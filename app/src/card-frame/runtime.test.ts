@@ -791,6 +791,25 @@ describe("frame runtime", () => {
       expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "いぬ", submit: true }]);
     });
 
+    // The comparison is with the first field, and the reference reads the first box whichever one
+    // was used (ts/reviewer/index.ts:213).
+    it("with two boxes the first one is the answer, also for input and Enter in the second", () => {
+      const { render, posted, keys, setTrusted } = setup();
+      setTrusted(true);
+      render({ html: `${BOX}<input type="text" id="typeans">` });
+      const [first, second] = [...document.querySelectorAll<HTMLInputElement>("#typeans")];
+      if (!first || !second) throw new Error("no boxes");
+      type("uno");
+      second.value = "dos";
+      second.dispatchEvent(new Event("input", { bubbles: true }));
+      expect(answers(posted).at(-1)).toMatchObject({ value: "uno", submit: false });
+      second.value = "";
+      second.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+      expect(keys).toEqual([{ v: 1, type: "typeAnswer", value: "uno", submit: true }]);
+    });
+
     it("a grade key still held when the box takes focus is not typed into it", () => {
       const { rt, render } = setup();
       render({ html: BOX });
@@ -1175,6 +1194,20 @@ describe("frame runtime", () => {
       expect(press(F).defaultPrevented).toBe(true);
       expect(keys).toMatchObject([B, F]);
       expect(posted.filter((m) => m.type === "key")).toEqual([]);
+    });
+
+    // F5 replays the audio (§5.3), and R is a letter in the box. The page must not reload.
+    it("a real, bare F5 in the box goes to the host and does nothing else", () => {
+      const { press, keys, setTrusted } = box();
+      const F5 = { key: "F5", code: "F5" };
+      expect(press(F5).defaultPrevented).toBe(false);
+      expect(keys).toEqual([]);
+      setTrusted(true);
+      for (const mod of ["ctrlKey", "metaKey", "altKey", "shiftKey"]) press({ ...F5, [mod]: true });
+      press(F5, "other");
+      expect(keys).toEqual([]);
+      expect(press(F5).defaultPrevented).toBe(true);
+      expect(keys).toMatchObject([{ type: "key", ...F5 }]);
     });
 
     it("every other key there edits the text, and other fields keep all of theirs", () => {
