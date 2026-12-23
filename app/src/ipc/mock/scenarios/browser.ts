@@ -4,7 +4,7 @@
  * override here to add richer data, error cases or latency for this feature's screens.
  */
 import type { SearchTerm } from "../../bindings";
-import type { MockStore } from "../base";
+import { fail, type MockStore } from "../base";
 import type { Scenario } from "./types";
 
 const FLAG_NUMBER = {
@@ -39,12 +39,40 @@ function idList(text: string, prefix: "cid" | "nid"): number[] | null {
   return m?.[1] ? m[1].split(",").map(Number) : null;
 }
 
+const STATES = /^(new|learn|review|due|suspended|buried|buried-manually|buried-sibling)$/;
+
+/** Refuses the plainest searches core can't parse, with its error kind (`SearchError`). */
+function checkSearch(text: string): void {
+  const plain = text.replace(/\\./g, "");
+  const bare = plain.replace(/"[^"]*"/g, "");
+  const count = (c: string) => bare.split(c).length - 1;
+  const state = /(?:^|[\s(-])is:([^\s)]*)/.exec(bare)?.[1];
+  if (
+    bare.includes('"') ||
+    count("(") !== count(")") ||
+    /^\s*(and|or)(\s|$)|(^|\s)(and|or)\s*$/i.test(bare) ||
+    (state !== undefined && !STATES.test(state))
+  )
+    fail("SearchError", "invalid search");
+}
+
+/** `cid:1 -is:suspended` (Toggle Suspend): that card's or note's cards that aren't suspended. */
+function notSuspended(store: MockStore, text: string): number[] | null {
+  const m = /^(cid|nid):(\d+) -is:suspended$/.exec(text);
+  if (!m) return null;
+  const id = Number(m[2]);
+  return store.cards
+    .filter((c) => (m[1] === "cid" ? c.id : c.noteId) === id && c.queue !== "suspended")
+    .map((c) => c.id);
+}
+
 /** Search text that makes `browserSearchPage` pretend the collection has 50 000 matches. */
 export const WORST_CASE_SEARCH = "__50k__";
 const WORST_CASE_TOTAL = 50_000;
 
 /** Every match of `search`, in the order the page and index-of mocks share. */
 function allMatches(store: MockStore, search: string, mode: "cards" | "notes"): number[] {
+  checkSearch(search);
   // `cid:` / `nid:` lists (the Browser's bulk actions and Find Duplicates search by id).
   const cids = idList(search, "cid");
   const nids = idList(search, "nid");
@@ -111,6 +139,9 @@ const browserPaging = (store: MockStore) => ({
 export const browserScenario: Scenario = (store) => ({
   ...browserPaging(store),
   searchCards: ({ text }) => {
+    checkSearch(text);
+    const live = notSuspended(store, text);
+    if (live) return live;
     const cids = idList(text, "cid");
     if (cids) return store.cards.filter((c) => cids.includes(c.id)).map((c) => c.id);
     const nids = idList(text, "nid");
@@ -128,6 +159,7 @@ export const browserScenario: Scenario = (store) => ({
       .map((c) => c.id);
   },
   searchNotes: ({ text }) => {
+    checkSearch(text);
     const cids = idList(text, "cid");
     if (cids) {
       const nids = new Set(store.cards.filter((c) => cids.includes(c.id)).map((c) => c.noteId));

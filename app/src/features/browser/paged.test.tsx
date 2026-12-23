@@ -61,6 +61,12 @@ async function firstNotetype(): Promise<Notetype> {
 const withApi = (over: Partial<BrowserApi>): BrowserApi => ({
   ...commands,
   ...noteFakes,
+  // Toggle Suspend asks core about the active card (BROWSE-WIRE #70). These made-up cards aren't
+  // in the mock's store; none is suspended unless a test says so.
+  searchCards: (text, order) => {
+    const id = /^cid:(\d+) -is:suspended$/.exec(text)?.[1];
+    return id === undefined ? commands.searchCards(text, order) : ok([Number(id)]);
+  },
   ...over,
 });
 const ERR = (kind: AppError["kind"]): AppError => ({ kind, message: "boom" });
@@ -415,6 +421,11 @@ describe("paged selection is safe (apple-designer, binding)", { timeout: 20_000 
       return { status: "ok" as const, data: order(r) };
     });
     const s = {
+      // Toggle Suspend asks core about the active card (BROWSE-WIRE #70).
+      searchCards: vi.fn((text: string) => {
+        const id = Number(/^cid:(\d+) -is:suspended$/.exec(text)?.[1]);
+        return ok(suspended.has(id) ? [] : [id]);
+      }),
       schedulerBuryOrSuspend: vi.fn((ids: number[]) => {
         for (const id of ids) suspended.add(id);
         return op(ids.length);

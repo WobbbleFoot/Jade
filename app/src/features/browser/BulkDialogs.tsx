@@ -124,7 +124,7 @@ export function DeckDialog({
 }: Base & { api: BulkApi; onConfirm: (deckName: string) => void }) {
   const s = ACTIONS.deckDialog;
   const [tree] = useAsync(() => api.decksTree(), open);
-  const names = tree.state === "ok" ? deckNames(tree.data) : [];
+  const names = tree.state === "ok" ? deckNames(tree.data, true) : [];
   const [deck, setDeck] = useState<string | null>(null);
   return (
     <Dialog
@@ -470,6 +470,9 @@ export function NotetypeDialog({
     setTemplates(nt.templates.map((_, i) => (i < from.templates.length ? i : null)));
   };
 
+  // Core maps card types only between two normal note types. With cloze on either side the cards
+  // keep their numbers, and a normal target deletes the ones it has no card type for.
+  const cloze = [from, to].some((nt) => nt?.config.kind === "cloze");
   const lostFields = from
     ? from.fields.filter((_, i) => !fields.includes(i)).map((f) => f.name)
     : [];
@@ -518,7 +521,7 @@ export function NotetypeDialog({
           disabled={!from || !to || toId === null}
           busy={busy}
           onConfirm={() => {
-            if (toId !== null) onConfirm(toId, fields, templates);
+            if (toId !== null) onConfirm(toId, fields, cloze ? null : templates);
           }}
         />
       }
@@ -555,28 +558,36 @@ export function NotetypeDialog({
                   )}
                 </SheetGroup>
               </section>
-              <section aria-labelledby="bulk-nt-templates" className="flex flex-col">
-                <h3 id="bulk-nt-templates" className={FORM_SECTION_HEADER}>
-                  {s.templates}
-                </h3>
-                <SheetGroup>
-                  {to.templates.map((t, i) =>
-                    mapRow(
-                      `bulk-nt-t${String(i)}`,
-                      t.name,
-                      templates[i] ?? null,
-                      from.templates,
-                      (v) => {
-                        setTemplates((a) => a.map((x, j) => (j === i ? v : x)));
-                      },
-                    ),
-                  )}
-                </SheetGroup>
-              </section>
+              {!cloze && (
+                <section aria-labelledby="bulk-nt-templates" className="flex flex-col">
+                  <h3 id="bulk-nt-templates" className={FORM_SECTION_HEADER}>
+                    {s.templates}
+                  </h3>
+                  <SheetGroup>
+                    {to.templates.map((t, i) =>
+                      mapRow(
+                        `bulk-nt-t${String(i)}`,
+                        t.name,
+                        templates[i] ?? null,
+                        from.templates,
+                        (v) => {
+                          setTemplates((a) => a.map((x, j) => (j === i ? v : x)));
+                        },
+                      ),
+                    )}
+                  </SheetGroup>
+                </section>
+              )}
               <div role="status" className="flex flex-col gap-1 text-reading text-label-2">
-                <p className={lostTemplates.length > 0 ? "text-warning-text" : undefined}>
-                  {s.willDelete(lostTemplates)}
-                </p>
+                {cloze && to.config.kind !== "cloze" ? (
+                  <p className="text-warning-text">{s.clozeAbove(to.templates.length)}</p>
+                ) : (
+                  <p
+                    className={!cloze && lostTemplates.length > 0 ? "text-warning-text" : undefined}
+                  >
+                    {s.willDelete(cloze ? [] : lostTemplates)}
+                  </p>
+                )}
                 {lostFields.length > 0 && (
                   <p className="text-warning-text">{s.fieldLost(lostFields)}</p>
                 )}

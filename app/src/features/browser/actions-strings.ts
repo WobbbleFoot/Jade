@@ -112,6 +112,7 @@ export const ACTIONS = {
       names.length === 0
         ? t("browser.actions.notetypeDialog.willDeleteNone")
         : t("browser.actions.notetypeDialog.willDelete", { names: quoted(names) }),
+    clozeAbove: (n: number) => t("browser.actions.notetypeDialog.clozeAbove", { n }),
     fieldLost: (names: readonly string[]) =>
       names.length === 0
         ? ""
