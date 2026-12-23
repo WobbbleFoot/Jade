@@ -47,13 +47,13 @@
     outline-style: solid;
   }
 
-  /* ── Editor fields (P15.04f): the rich and plain note fields, the LaTeX box and the CodeMirror
-     editors (HTML source, card template) draw their edge and their focus as a ring only, and the
-     element that has focus hides its own outline. ── */
-  :where(.field-editor, div:has(> .cm-editor)) {
+  /* ── Fields (P15.04f, P15.06): the text field frame, text areas, the rich and plain note fields,
+     the LaTeX box and the CodeMirror editors (HTML source, card template) draw their edge and their
+     focus as a ring only, and the element that has focus hides its own outline. ── */
+  :where(.focus-ring-within, textarea, .field-editor, div:has(> .cm-editor)) {
     outline: var(--hairline) solid ButtonBorder;
   }
-  :where(.field-editor, div:has(> .cm-editor)):is(:focus-visible, :has(:focus-visible)) {
+  :where(textarea, .field-editor, div:has(> .cm-editor)):is(:focus-visible, :has(:focus-visible)) {
     outline: var(--focus-ring-width) solid Highlight;
   }
 

@@ -459,6 +459,21 @@ for (const scheme of ["light", "dark"] as const) {
       await expectEditorFrame(page, plain, plain, "plain field");
     });
 
+    test("text fields: edge and focus ring (P15.06)", async ({ page }) => {
+      const frameOf = (field: Locator) => page.locator(".focus-ring-within", { has: field });
+      await openForced(page, "text-field", scheme);
+      const field = page.getByRole("textbox", { name: "Deck name" });
+      await expectEditorFrame(page, frameOf(field), field, "text field");
+      const area = page.getByRole("textbox", { name: "Comment" });
+      await expectEditorFrame(page, area, area, "text area");
+      await openForced(page, "search-field", scheme);
+      const search = page.locator('input[type="search"]').first();
+      await expectEditorFrame(page, frameOf(search), search, "search field");
+      await openForced(page, "stepper-slider", scheme);
+      const stepper = page.getByRole("textbox").first();
+      await expectEditorFrame(page, frameOf(stepper), stepper, "stepper");
+    });
+
     test("card template editor: edge and focus ring (P15.04f)", async ({ page }) => {
       await openForced(page, "notetypes", scheme);
       await page.getByRole("tab", { name: "Cards" }).click();
