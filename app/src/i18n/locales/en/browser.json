@@ -171,7 +171,7 @@
   "browser.sidebar.decks": "Decks",
   "browser.sidebar.editedToday": "Edited Today",
   "browser.sidebar.flags": "Flags",
-  "browser.sidebar.hint": "Option-click to narrow the search (AND), Command-click to widen it (OR).",
+  "browser.sidebar.hint": "{platform, select, mac{Option-click to narrow the search (AND), Command-click to widen it (OR).} other{Alt-click to narrow the search (AND), Ctrl-click to widen it (OR).}}",
   "browser.sidebar.label": "Browser sidebar",
   "browser.sidebar.notetypes": "Note Types",
   "browser.sidebar.saved": "Saved Searches",

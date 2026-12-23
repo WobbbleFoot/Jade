@@ -624,7 +624,7 @@ fn refuse_op_leaves_the_stack_alone_when_it_is_on_top_and_undoes_anything_else()
     col.transact(Op::AnswerCard, |c| c.add_deck("Answered"))
         .unwrap();
     let before = col.undo_status();
-    let err = col.undo_refusing(Some(&Op::AnswerCard)).unwrap_err();
+    let err = col.undo_refusing(Some(&Op::AnswerCard), None).unwrap_err();
     assert_eq!(err.kind, AppErrorKind::Conflict);
     assert_eq!(
         err.details,
@@ -635,7 +635,7 @@ fn refuse_op_leaves_the_stack_alone_when_it_is_on_top_and_undoes_anything_else()
     assert!(col.get_deck_by_name("Answered").unwrap().is_some());
     // Another op on top: undone as usual.
     col.add_deck("Other").unwrap();
-    let out = col.undo_refusing(Some(&Op::AnswerCard)).unwrap();
+    let out = col.undo_refusing(Some(&Op::AnswerCard), None).unwrap();
     assert_ne!(out.op, Op::AnswerCard);
     assert!(col.get_deck_by_name("Other").unwrap().is_none());
     // Redo mirrors it: the redo top is the plain add-deck op, so it goes through; then an
@@ -650,4 +650,157 @@ fn refuse_op_leaves_the_stack_alone_when_it_is_on_top_and_undoes_anything_else()
     assert_eq!(col.undo_status(), redo_before);
     // No refuse op: unchanged behaviour.
     col.redo_refusing(None).unwrap();
+}
+
+// ---- UNDO-STEP: every entry has its own number (Anki: rslib/src/undo/mod.rs `counter`) --------
+
+/// An undo of `step` only is refused as "not the latest", and neither data nor stacks change.
+fn assert_not_latest(col: &mut Collection, step: Option<u32>) {
+    let (before, status) = (dump(col), col.undo_status());
+    let err = col.undo_refusing(None, step).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "notLatest" }))
+    );
+    assert_eq!(dump(col), before);
+    assert_eq!(col.undo_status(), status);
+}
+
+#[test]
+fn only_step_undoes_that_entry_or_nothing() {
+    let mut col = col();
+    let a = col.add_deck("A").unwrap().undo_step;
+    let b = col.add_deck("B").unwrap().undo_step;
+    assert!(a.is_some() && b > a, "numbers grow: {a:?}, {b:?}");
+    assert_not_latest(&mut col, a);
+    col.undo_refusing(None, b).unwrap();
+    assert!(col.get_deck_by_name("B").unwrap().is_none());
+    // Its entry is gone: pressed again, the same button doesn't undo A.
+    assert_not_latest(&mut col, b);
+    col.undo_refusing(None, a).unwrap();
+    // Nothing left to undo is "not the latest" too.
+    assert_not_latest(&mut col, a);
+}
+
+#[test]
+fn an_op_without_an_entry_has_no_step() {
+    let mut col = col();
+    let first = col.add_deck("A").unwrap();
+    assert!(first.map(|_| ()).undo_step.is_some(), "map keeps it");
+    // Nothing changed.
+    let id = col.get_deck_by_name("A").unwrap().unwrap().id;
+    assert_eq!(col.rename_deck(id, "A").unwrap().undo_step, None);
+    // Part of another op: only the outer op has an entry.
+    let mut inner = Some(0);
+    let outer = col
+        .transact(Op::Import, |col| {
+            inner = col.add_deck("Nested")?.undo_step;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(inner, None);
+    assert!(outer.undo_step.is_some());
+    assert_eq!(col.undo().unwrap().undo_step, None);
+    let skipped = col.transact(Op::SkipUndo, |col| col.add_deck("S")).unwrap();
+    assert_eq!(skipped.undo_step, None);
+}
+
+#[test]
+fn a_redone_entry_has_a_new_step_and_plain_undo_still_reverts_it() {
+    let mut col = col();
+    let old = col.add_deck("A").unwrap().undo_step;
+    col.undo().unwrap();
+    let new = col.redo().unwrap().undo_step;
+    assert!(new > old);
+    assert_not_latest(&mut col, old);
+    col.undo().unwrap();
+    col.redo().unwrap();
+    col.undo().unwrap();
+    assert!(col.get_deck_by_name("A").unwrap().is_none());
+}
+
+#[test]
+fn a_step_is_never_used_again() {
+    let mut col = col();
+    let cleared = col.add_deck("A").unwrap().undo_step;
+    col.clear_undo();
+    let next = col.add_deck("B").unwrap().undo_step;
+    assert!(next > cleared);
+    // Another collection (profile switch, restore) goes on counting: an old toast can't hit it.
+    let mut other = self::col();
+    assert!(other.add_deck("C").unwrap().undo_step > next);
+    assert_not_latest(&mut other, next);
+}
+
+#[test]
+fn refuse_op_and_only_step_both_apply() {
+    let mut col = col();
+    let step = col
+        .transact(Op::AnswerCard, |c| c.add_deck("Answered"))
+        .unwrap()
+        .undo_step;
+    let err = col.undo_refusing(Some(&Op::AnswerCard), step).unwrap_err();
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "refusedOp" }))
+    );
+    col.add_deck("Other").unwrap();
+    let err = col.undo_refusing(Some(&Op::AnswerCard), step).unwrap_err();
+    assert_eq!(
+        err.details,
+        Some(serde_json::json!({ "reason": "notLatest" }))
+    );
+    assert_eq!(col.undo_status().undo, Some(Op::AddDeck));
+}
+
+/// The Add window's pins (A-Q25): saved between an op and its toast's Undo.
+#[test]
+fn a_config_write_without_undo_leaves_both_stacks_and_is_kept_by_undo() {
+    let mut col = col();
+    let step = col.add_deck("A").unwrap().undo_step;
+    col.add_deck("B").unwrap();
+    col.undo().unwrap();
+    let status = col.undo_status();
+    assert!(status.undo.is_some() && status.redo.is_some());
+
+    let out = col
+        .set_config_json_no_undo("pins", serde_json::json!([1]))
+        .unwrap();
+    assert!(out.changes.config && out.changes.mtime, "windows refresh");
+    assert_eq!(out.undo_step, None);
+    assert_eq!(col.undo_status(), status);
+    let again = col
+        .set_config_json_no_undo("pins", serde_json::json!([1]))
+        .unwrap();
+    assert!(again.changes.is_empty());
+    assert!(
+        col.set_config_json_no_undo("", serde_json::json!(1))
+            .is_err()
+    );
+
+    col.redo().unwrap();
+    col.undo().unwrap();
+    assert_not_latest(&mut col, step.map(|s| s + 1));
+    col.undo_refusing(None, step).unwrap();
+    assert_eq!(
+        col.get_config_json("pins").unwrap(),
+        Some(serde_json::json!([1]))
+    );
+}
+
+#[test]
+fn a_failed_op_leaves_both_stacks_and_their_steps() {
+    let mut col = col();
+    let step = col.add_deck("A").unwrap().undo_step;
+    col.add_deck("B").unwrap();
+    col.undo().unwrap();
+    let status = col.undo_status();
+    let failed: Result<OpOutput<()>> = col.transact(Op::AddNote, |col| {
+        col.add_deck("Gone")?;
+        Err(AppError::conflict("refused"))
+    });
+    assert!(failed.is_err());
+    assert_eq!(col.undo_status(), status);
+    col.undo_refusing(None, step).unwrap();
 }

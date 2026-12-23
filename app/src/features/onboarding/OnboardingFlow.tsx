@@ -53,7 +53,7 @@ export function OnboardingFlow({
   const [failed, setFailed] = useState(false);
 
   const finish = async (choice: OnboardingChoice) => {
-    await api.configSetJson(ONBOARDING_DONE_KEY, true).catch(() => null);
+    await api.configSetJson(ONBOARDING_DONE_KEY, true, true).catch(() => null);
     setStep(0);
     onClose(choice);
   };

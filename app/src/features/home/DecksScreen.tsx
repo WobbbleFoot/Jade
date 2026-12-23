@@ -25,6 +25,8 @@ import type {
   OpChanges,
 } from "../../ipc/bindings";
 import { CommandError } from "../../ipc/queries";
+import { toastOp } from "../../ipc/undo-offer";
+import { showUndoRefused } from "../../app-frame/undo-refusal";
 import { defaultApi, type HomeApi } from "./api";
 import { decksKey, settleOp, useWarmQuery } from "./warm";
 import { COUNT_COLUMN, DeckList } from "./DeckList";
@@ -120,13 +122,14 @@ export function DecksScreen({
       return;
     }
     await settle(r.data.changes);
-    toast.undoable(STRINGS.toast.deleted(name, r.data.output), {
+    toastOp(r.data, STRINGS.toast.deleted(name, r.data.output), {
       label: STRINGS.toast.undo,
-      onUndo: () => {
+      onUndo: (step) => {
         void (async () => {
-          const u = await api.collectionUndo(null);
+          const u = await api.collectionUndo(null, step);
           if (u.status === "error") {
-            toast.show({ title: STRINGS.toast.undoFailed, kind: "error" });
+            if (!showUndoRefused(u.error))
+              toast.show({ title: STRINGS.toast.undoFailed, kind: "error" });
             return;
           }
           await settle(u.data.changes);
@@ -158,12 +161,14 @@ export function DecksScreen({
       return;
     }
     await settle(r.data.changes);
-    toast.undoable(STRINGS.toast.moved(idx.get(id)?.node.name ?? ""), {
+    toastOp(r.data, STRINGS.toast.moved(idx.get(id)?.node.name ?? ""), {
       label: STRINGS.toast.undo,
-      onUndo: () => {
-        void api
-          .collectionUndo(null)
-          .then((u) => (u.status === "ok" ? settle(u.data.changes) : refresh()));
+      onUndo: (step) => {
+        void api.collectionUndo(null, step).then((u) => {
+          if (u.status === "ok") return settle(u.data.changes);
+          showUndoRefused(u.error);
+          return refresh();
+        });
       },
     });
   };

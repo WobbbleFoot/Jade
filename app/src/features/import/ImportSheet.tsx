@@ -7,7 +7,6 @@ import { FileUp, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
-import { Sheet } from "../../design/primitives/Dialog";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { cx } from "../../design/primitives/cx";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -32,7 +31,7 @@ import {
   type ImportKind,
 } from "./logic";
 import { ImportResults } from "./ImportResults";
-import { Footer, JobProgress, Problem, useLoad } from "./shared";
+import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
 import { STRINGS } from "./strings";
 
 const S = STRINGS.import;
@@ -41,14 +40,14 @@ const C = STRINGS.common;
 export interface ImportProps {
   /** A file to start with (drag-and-drop, File → Import with a path, double-clicked file). */
   initialPath?: string | null;
+  /** Whether `initialPath` can't fill the sheet: the user is choosing a file, or it has one. */
+  onTaken?: (taken: boolean) => void;
   api?: TransferApi;
   files?: FileBridge;
   /** Opens the Browser on these notes. */
   onBrowse?: (noteIds: NoteId[]) => void;
   /** Closes the surrounding sheet. */
   onClose?: () => void;
-  /** Called after another step replaced the one on screen, before paint. */
-  onStep?: () => void;
 }
 
 /** What a finished import produced. */
@@ -59,54 +58,53 @@ export function ImportSheet({
   onOpenChange,
   ...props
 }: ImportProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const content = useRef<HTMLDivElement>(null);
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} title={S.title} size="lg">
-      <div ref={content} className="contents">
-        <ImportFlow
-          {...props}
-          onClose={() => {
-            onOpenChange(false);
-          }}
-          // The pressed button left with its step: focus goes to the sheet, so Tab goes on inside
-          // it, and a held Enter presses nothing in the new step (WCAG 2.4.3).
-          onStep={() => {
-            if (document.activeElement === document.body)
-              content.current
-                ?.closest<HTMLElement>('[role="dialog"]')
-                ?.focus({ preventScroll: true });
-          }}
-        />
-      </div>
-    </Sheet>
+    <StepSheet open={open} onOpenChange={onOpenChange} title={S.title} size="lg">
+      <ImportFlow
+        {...props}
+        onClose={() => {
+          onOpenChange(false);
+        }}
+      />
+    </StepSheet>
   );
 }
 
 /** The sheet's content, usable on its own (tests, gallery). */
 export function ImportFlow({
   initialPath = null,
+  onTaken,
   api = defaultApi,
   files = tauriFiles,
   onBrowse,
   onClose,
-  onStep,
 }: ImportProps) {
-  const [path, setPath] = useState<string | null>(initialPath);
+  const [picked, setPath] = useState<string | null>(null);
+  // A file handed over while the sheet waits for one (DEEPLINK-WIRE) fills it as a pick does.
+  const path = picked ?? initialPath;
   const { job, run, cancel, reset } = useJob<ImportOutcome>(api);
-  const step = `${job.state} ${path ?? ""}`;
-  const shownStep = useRef(step);
-  useLayoutEffect(() => {
-    if (shownStep.current === step) return;
-    shownStep.current = step;
-    onStep?.();
-  }, [step, onStep]);
+  useStepFocus(`${job.state} ${path ?? ""}`);
   const kind = path ? detectKind(path) : null;
+  /** A picker can outlive the sheet it was opened from: then its answer is nobody's. */
+  const alive = useRef(true);
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const choose = async () => {
-    const picked = await files.pickImport(S.pickBody);
-    if (picked) {
+    onTaken?.(true);
+    let file: string | null = null;
+    try {
+      file = await files.pickImport(S.pickBody);
+    } finally {
+      if (alive.current) onTaken?.((file ?? path) !== null);
+    }
+    if (file && alive.current) {
       reset();
-      setPath(picked);
+      setPath(file);
     }
   };
   const chooseButton = (primary: boolean) => (

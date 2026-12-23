@@ -42,7 +42,9 @@ import {
   MENU_ACTIONS,
   actionShortcut,
   actionTitle,
+  dialogName,
   featureEnabled,
+  modalOpen,
   shortcutToString,
 } from "../platform";
 import menuTable from "../platform/actions.json";
@@ -251,6 +253,21 @@ export function AppFrame({
   const setOverlay = (next: OverlayId | null) => {
     overlayNow.current = next;
     setOverlayState(next);
+  };
+  /** The file the Import sheet was opened at from outside; `importTaken`: it can't take another. */
+  const [importFile, setImportFile] = useState<string | null>(null);
+  const importTaken = useRef(false);
+  /** Import at `file` (DEEPLINK-WIRE): an open sheet with no file yet takes it, nothing else gives way. */
+  const openImportAt = (file: string): boolean => {
+    const onShow = overlayNow.current === "import";
+    if (onShow ? importTaken.current : inTheWay() !== null) return false;
+    importTaken.current = true;
+    setImportFile(file);
+    if (!onShow) {
+      setPaletteOpen(false);
+      setOverlay("import");
+    }
+    return true;
   };
   /** The card the Card Info sheet was opened on (from Insights), if any. */
   const [cardInfoId, setCardInfoId] = useState<number | undefined>(undefined);
@@ -515,6 +532,22 @@ export function AppFrame({
       });
   };
   /**
+   * What a link from outside waits for (`DeepLinkRoutes`): a sheet asked for counts before it shows,
+   * but not Custom Study once its deck is left (it shows nothing then).
+   */
+  const inTheWay = (): string | null => {
+    const id = overlayNow.current;
+    if (id !== null && (id !== "customStudy" || customStudyDeck !== undefined))
+      return overlayName(id);
+    return modalOpen() ? dialogName() : null;
+  };
+  /** A study link: from Study it is a new session in place of the one on show, on its deck. */
+  const studyFromLink = (deckId: number | null) => {
+    setPaletteOpen(false);
+    const inStudy = pending.current === null && currentRoute(navNow.current).screen === "study";
+    study(deckId, inStudy ? entryKey(navNow.current) : null);
+  };
+  /**
    * Opens Study on `param`; with `replaceKey`, in place of that entry while it is on show and no
    * change away from it waits (the user is leaving: neither entry is touched).
    */
@@ -601,6 +634,9 @@ export function AppFrame({
     }),
     ...(overlayRegistry.import && {
       import: () => {
+        if (overlayNow.current === "import") return; // on show already, maybe with a file
+        importTaken.current = false;
+        setImportFile(null);
         setOverlay("import");
       },
     }),
@@ -942,6 +978,17 @@ export function AppFrame({
             open
             deckId={overlay === "customStudy" ? customStudyDeck : routeDeck}
             cardId={cardInfoId}
+            {...(overlay === "import" && {
+              initialPath: importFile,
+              onTaken: (taken: boolean) => {
+                importTaken.current = taken;
+                // The picker was cancelled: a file that arrived meanwhile fills the sheet.
+                if (!taken)
+                  void import("../platform/deeplinks").then((m) => {
+                    m.openWaitingLinks();
+                  });
+              },
+            })}
             onOpenDeck={(id) => {
               go("deck", String(id));
             }}
@@ -976,6 +1023,7 @@ export function AppFrame({
         onSampleCreated={(deckId) => {
           go("deck", String(deckId));
         }}
+        links={{ inTheWay, onImportFile: openImportAt, onStudy: studyFromLink }}
       />
       <ToastViewport label={STRINGS.toast.region} closeLabel={STRINGS.toast.close} />
     </div>

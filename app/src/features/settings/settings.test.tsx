@@ -248,7 +248,11 @@ describe("Settings window", () => {
     renderThemed(<SettingsWindow api={withApi({ configSetJson: set })} initialTab="study" />);
     await userEvent.click(await screen.findByRole("switch", { name: "Show answer timer" }));
     await waitFor(() => {
-      expect(set).toHaveBeenCalledWith(UI_PREFS_KEY, expect.objectContaining({ showTimer: true }));
+      expect(set).toHaveBeenCalledWith(
+        UI_PREFS_KEY,
+        expect.objectContaining({ showTimer: true }),
+        true,
+      );
     });
   });
 
@@ -269,6 +273,7 @@ describe("Settings window", () => {
       expect(set).toHaveBeenCalledWith(
         UI_PREFS_KEY,
         expect.objectContaining({ studyFocus: false }),
+        true,
       );
     });
     expect(focus).not.toBeChecked();

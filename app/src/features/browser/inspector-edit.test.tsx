@@ -136,16 +136,16 @@ function world(n = 3, noteOf: (card: number) => number = (card) => card) {
   >(async (note) => {
     order.push(`update ${String(note.id)} ${note.fields[0] ?? ""}`);
     notes.set(note.id, structuredClone(note));
-    return ok({ output: null, changes: NOTE_CHANGES, op: "updateNote" as const });
+    return ok({ output: null, changes: NOTE_CHANGES, op: "updateNote" as const, undoStep: 1 });
   });
   const opDone = (name: string) => {
     order.push(name);
-    return ok({ output: 1, changes: NOTE_CHANGES, op: "updateNote" as const });
+    return ok({ output: 1, changes: NOTE_CHANGES, op: "updateNote" as const, undoStep: 1 });
   };
   const browserToggleMark = vi.fn(() => opDone("mark"));
   const collectionUndo = vi.fn(() => {
     order.push("undo");
-    return ok({ output: null, changes: NOTE_CHANGES, op: "updateNote" as const });
+    return ok({ output: null, changes: NOTE_CHANGES, op: "updateNote" as const, undoStep: 1 });
   });
   const api: BrowserApi = {
     ...commands,
@@ -395,7 +395,7 @@ describe(
         w.order.push("mark");
         const note = w.notes.get(1);
         if (note) w.notes.set(1, { ...note, tags: ["marked"] });
-        return ok({ output: 1, changes: NOTE_CHANGES, op: "updateNote" as const });
+        return ok({ output: 1, changes: NOTE_CHANGES, op: "updateNote" as const, undoStep: 1 });
       });
       typeInto(front(), "before op");
       fireEvent.keyDown(inspector, { key: "K", ctrlKey: true, shiftKey: true });

@@ -9,7 +9,7 @@
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
  */
-import { refuseOpFor } from "../../app-frame/undo-refusal";
+import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { cx } from "../../design/primitives/cx";
@@ -17,6 +17,7 @@ import { Alert, Sheet } from "../../design/primitives/Dialog";
 import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { toast } from "../../design/primitives/toast-store";
 import { commands, type Note, type NoteId, type Notetype } from "../../ipc/bindings";
+import { toastOp } from "../../ipc/undo-offer";
 import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import { EDIT_STRINGS as S } from "./edit-strings";
@@ -150,12 +151,12 @@ function Form({
     fields.some((f, i) => f !== initial.note.fields[i]) ||
     tags.join(" ") !== initial.note.tags.join(" ");
 
-  const undo = async () => {
-    const r = await api.collectionUndo(refuseOpFor(secondary));
+  const undo = async (step: number) => {
+    const r = await api.collectionUndo(refuseOpFor(secondary), step);
     if (r.status === "ok") {
       onSaved?.();
       toast.show({ title: S.undone, kind: "success" });
-    } else {
+    } else if (!showUndoRefused(r.error)) {
       toast.show({ title: S.undoFailed, kind: "error" });
     }
   };
@@ -176,17 +177,17 @@ function Form({
       return;
     }
     onSaved?.();
-    toast.show({
-      id: "edit-note",
-      title: S.saved,
-      kind: "success",
-      action: {
+    toastOp(
+      r.data,
+      S.saved,
+      {
         label: S.undo,
-        onAction: () => {
-          void undo();
+        onUndo: (step) => {
+          void undo(step);
         },
       },
-    });
+      { id: "edit-note", kind: "success" },
+    );
     onClose();
   };
 

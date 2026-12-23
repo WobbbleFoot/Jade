@@ -16,7 +16,7 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useEffect, useRef } from "react";
 import type { WindowKind } from "../ipc/bindings";
-import { DECLINED, isEditableTarget } from "../platform/bus";
+import { DECLINED, isEditableTarget, modalOpen } from "../platform/bus";
 import { useCommandBus } from "./useActionHandlers";
 
 /**
@@ -24,11 +24,6 @@ import { useCommandBus } from "./useActionHandlers";
  * commands-browse; `undo-windows.test.ts` keeps the two in step). The others can't undo.
  */
 export const UNDO_WINDOWS = ["main", "add", "browse"] as const satisfies readonly WindowKind[];
-
-/** A dialog, alert or sheet is open (Study's `modalOpen`, Reviewer.tsx). */
-const modalOpen = (): boolean =>
-  document.querySelector('[role="dialog"]:not([data-command-palette]), [role="alertdialog"]') !==
-  null;
 
 /** The press belongs to something else: a text field, a frame, an open dialog. */
 function notOurs(): boolean {

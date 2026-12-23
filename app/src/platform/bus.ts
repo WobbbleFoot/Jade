@@ -74,11 +74,18 @@ export function isEditableTarget(target: EventTarget | null): boolean {
  * Open dialogs, alerts and sheets, without the command palette. One that is closing (Base UI marks
  * it `data-closed` until its exit animation ends) no longer counts.
  */
-export const MODAL =
+const MODAL =
   '[role="dialog"]:not([data-command-palette]):not([data-closed]), [role="alertdialog"]:not([data-closed])';
 
 /** A dialog, alert or sheet is open in this window (`MODAL`). */
 export const modalOpen = (): boolean => document.querySelector(MODAL) !== null;
+
+/** The title of the dialog in front ("" for none). */
+export function dialogName(): string {
+  const dialog = [...document.querySelectorAll(MODAL)].at(-1);
+  const title = document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "");
+  return title?.textContent ?? dialog?.getAttribute("aria-label") ?? "";
+}
 
 /**
  * What a key, menu item or palette entry may still do under an open sheet (KEYS-GUARD): zoom, open

@@ -134,7 +134,7 @@ describe("runCardAction over the mock backend", () => {
     const t = target();
     expect(await runCardAction(ipcReviewerActions, "buryCard", t)).toMatchObject({
       reload: true,
-      undoable: true,
+      undoStep: expect.any(Number) as number,
       message: "Card buried until tomorrow",
     });
     expect(t.card.queue).toBe("userBuried");
@@ -212,7 +212,7 @@ describe("runCardAction over the mock backend", () => {
     expect(await runCardAction(api, "toggleMark", t)).toMatchObject({
       message: "Mark removed",
       reload: false,
-      undoable: true,
+      undoStep: expect.any(Number) as number,
     });
     expect(removeTags).toHaveBeenCalledWith([t.noteId], "marked");
     expect(addTags).not.toHaveBeenCalled();

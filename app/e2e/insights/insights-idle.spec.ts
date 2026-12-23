@@ -145,7 +145,7 @@ test("Insights: Dashboard, Deck, Card Detail and the card frame do no work at re
   await page.getByRole("grid", { name: "Card map" }).getByRole("gridcell").first().click();
   await cardFrameSettled(page, "question");
   expect(await expectIdle(page, "card question"), "the card frame was measured").toBe(1);
-  await page.getByRole("button", { name: "Show answer" }).click();
+  await page.getByRole("button", { name: "Show Answer" }).click();
   await cardFrameSettled(page, "answer");
   expect(await expectIdle(page, "card answer"), "the card frame was measured").toBe(1);
 

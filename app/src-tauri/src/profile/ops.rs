@@ -102,6 +102,7 @@ mod tests {
             output: (),
             changes: jade_core::OpChanges::none(),
             op: jade_core::Op::AddDeck,
+            undo_step: None,
         };
         assert!(op_changes_event(&out, "main").is_none());
     }

@@ -106,7 +106,7 @@ describe("Profiles", () => {
     renderThemed(<ProfilesWindow api={withApi({ ...base, profilesRemove: remove })} />);
     await userEvent.click(await screen.findByRole("button", { name: "Delete Work" }));
     expect(remove).not.toHaveBeenCalled();
-    await userEvent.click(await screen.findByRole("button", { name: "Delete profile" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete Profile" }));
     await waitFor(() => {
       expect(remove).toHaveBeenCalledWith("Work");
     });
@@ -179,7 +179,7 @@ describe("Backups", () => {
       await screen.findByText(/backup of the current state is made first/),
     ).toBeInTheDocument();
     expect(calls).toEqual([]);
-    await userEvent.click(screen.getByRole("button", { name: "Replace my cards" }));
+    await userEvent.click(screen.getByRole("button", { name: "Replace My Cards" }));
     await waitFor(() => {
       expect(onRestored).toHaveBeenCalled();
     });
@@ -191,7 +191,7 @@ describe("Backups", () => {
     const api = withApi({ exportBackupNow: fail, importColpkg: restore });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
-    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     expect(await screen.findByText(/nothing was restored/)).toBeInTheDocument();
     expect(restore).not.toHaveBeenCalled();
   });
@@ -199,7 +199,7 @@ describe("Backups", () => {
   it("reports a failed restore", async () => {
     renderThemed(<ProfilesWindow api={withApi({ importColpkg: fail })} initialTab="backups" />);
     await userEvent.click(await firstRestore());
-    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
   });
 
@@ -209,7 +209,7 @@ describe("Backups", () => {
     const api = withApi({ importColpkg: restore, jobsNewId });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
-    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     await waitFor(() => {
       expect(restore).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg", 1_048_900);
     });
@@ -225,7 +225,7 @@ describe("Backups", () => {
     });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
-    await userEvent.click(await screen.findByRole("button", { name: "Replace my cards" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
     expect(backup).toHaveBeenCalledTimes(1);
     expect(restore).not.toHaveBeenCalled();
