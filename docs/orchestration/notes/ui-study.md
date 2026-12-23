@@ -241,3 +241,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Reference app for fixtures: `<main checkout>/.claude/tmp/anki-26.09.4/python tools/parity/gen_io_package.py <out> shapes`. After a wanted rendering change, run the io_tests with `JADE_EXPORT_DIR` and copy `io_shapes_cards.json`.
 - The brand gate also reads comments in `app/src` (tests exempt): write "the reference app".
 - `slot.sh rust` mounts the worktree at a fixed path: no absolute `cd` in a script run through it.
+
+## STUDY-JOIN
+
+- `session.refreshQueue()` is the only way to read queue and options again; `optionsVersion`/`optionsRead` mark a held card's options as old. `session.test.ts` waits exactly 10 microtasks: a `Promise.all` or an extra `await` on the answer path fails it.
+- `boxOwnsKeys` in `runtime.ts` (K1): a new way for the user to leave the box must end it there too.
+- `trackKeyboardFocus().reachedWithTab(el)`: only Tab counts, not a menu handing the focus back.
+- Real-webview proofs run locally with a display: `vite build`, then `nextest -p jade-app --lib --run-ignored only -E 'test(/card_media_proof/)'`. The built frame's CSS is reordered: match rules, not text.
+- Gallery pictures are `@visual`: `PW_VISUAL=1 … --update-snapshots -g <section>`.
