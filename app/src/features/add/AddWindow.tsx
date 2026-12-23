@@ -26,6 +26,7 @@ import { NoteEditor } from "../editor/NoteEditor";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
 import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
 import { type AddApi, defaultApi, typed, useAddNote } from "./api";
+import { type HeldKeys, holdKeys } from "./held-keys";
 import { STRINGS } from "./strings";
 
 const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
@@ -126,6 +127,12 @@ export interface AddWindowProps {
   onShowDuplicates?: (search: string) => void;
 }
 
+/** What is typed while a note is being added, and the field it goes to once the note is in. */
+interface Held {
+  keys: HeldKeys;
+  field?: number;
+}
+
 export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWindowProps) {
   const a = useAddNote(api);
   const [preview, setPreview] = useState(false);
@@ -173,6 +180,19 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.layoutRevision]);
 
+  const held = useRef<Held | null>(null);
+  /** Counts the adds that ended, whatever came of them. */
+  const [ended, setEnded] = useState(0);
+  // After the effects that show the next note's fields, or the changed ones.
+  useEffect(() => {
+    const now = held.current;
+    const root = fieldsRef.current;
+    held.current = null;
+    if (now?.field !== undefined && root) focusFieldBox(root, now.field);
+    now?.keys.release();
+  }, [ended]);
+  useEffect(() => () => held.current?.keys.drop(), []);
+
   const occlusion = a.draft !== null && isOcclusionNotetype(a.draft.notetype);
   // Closing the window (or quitting) with a note that isn't added yet asks first.
   const leave = useLeaveGuard(
@@ -207,7 +227,17 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
   };
 
   const add = async () => {
-    if (occlusion) return;
+    const root = fieldsRef.current;
+    if (occlusion || held.current || !root) return;
+    const hold: Held = { keys: holdKeys(root) };
+    held.current = hold;
+    try {
+      await addNote(hold);
+    } finally {
+      setEnded((n) => n + 1);
+    }
+  };
+  const addNote = async (hold: Held) => {
     const sticky = a.draft?.sticky ?? [];
     const r = await a.add();
     if (!r) return;
@@ -247,8 +277,12 @@ export function AddWindow({ api = defaultApi, onEdit, onShowDuplicates }: AddWin
       );
     }
     // Focus returns to the first non-sticky field (DESIGN_SYSTEM §5.4).
-    const next = sticky.findIndex((s) => !s);
-    setFocusField(next < 0 ? 0 : next);
+    const next = Math.max(
+      sticky.findIndex((s) => !s),
+      0,
+    );
+    hold.field = next;
+    setFocusField(next);
     setGeneration((g) => g + 1);
   };
 
