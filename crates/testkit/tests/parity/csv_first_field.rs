@@ -116,7 +116,7 @@ pub fn csv_first_field() {
             ));
             let content = format!("{}{}\n", header.replace("{html}", html), row.join("\t"));
             std::fs::write(&path, content).unwrap();
-            let mut meta = col.get_csv_metadata(&path, None, None).unwrap();
+            let mut meta = col.get_csv_metadata(&path, None, None, None).unwrap();
             meta.dupe_resolution = resolution;
             meta.field_columns = columns.clone();
             let out = col.import_csv(&path, meta, &JobContext::none());

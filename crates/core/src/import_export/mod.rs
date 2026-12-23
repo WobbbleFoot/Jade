@@ -123,6 +123,8 @@ pub struct ImportLog {
     pub dropped_other: u32,
     /// The backup taken before this import (CCR-17). Core can't take it (no backup folder in
     /// the import API); the app layer runs `maybe_backup(.., true)` first and fills this in.
+    // In commands/import.rs `after_backup`, which builds it off the collection lock with
+    // `start_backup(.., true)`. (`///` lines here are copied into the TypeScript bindings.)
     pub backup_path: Option<String>,
 }
 
@@ -244,6 +246,18 @@ pub struct CsvMetadata {
     pub deck_name: Option<String>,
 }
 
+/// The special columns of a CSV import, counted from 1 (`None`: no such column). Given to
+/// `get_csv_metadata` they replace the header's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct CsvRoleColumns {
+    pub tags_column: Option<u32>,
+    pub deck_column: Option<u32>,
+    pub notetype_column: Option<u32>,
+    pub guid_column: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
@@ -269,7 +283,8 @@ impl Collection {
         package::PackageReader::open(path).map(|reader| reader.version())
     }
 
-    /// Imports an `.apkg` (automatic backup first; progress + cancel).
+    /// Imports an `.apkg` (progress + cancel). Makes no backup: the caller takes one first (see
+    /// [`ImportLog::backup_path`]).
     pub fn import_apkg(
         &mut self,
         path: &Path,
@@ -302,15 +317,17 @@ impl Collection {
 
     /// Reads a CSV's header and preview and proposes a mapping (ANALYSIS §20.2).
     ///
-    /// `delimiter`/`notetype_id` override the header and auto-detection. Column numbers are
-    /// 1-based. Reads only; nothing is created.
+    /// `delimiter`/`notetype_id`/`columns` override the header and auto-detection; the fields are
+    /// mapped around the special columns. Column numbers are 1-based. Reads only; nothing is
+    /// created.
     pub fn get_csv_metadata(
         &mut self,
         path: &Path,
         delimiter: Option<CsvDelimiter>,
         notetype_id: Option<NotetypeId>,
+        columns: Option<CsvRoleColumns>,
     ) -> Result<CsvMetadata> {
-        self.csv_metadata(path, delimiter, notetype_id)
+        self.csv_metadata(path, delimiter, notetype_id, columns)
     }
 
     /// Imports a CSV with the given mapping as one undoable op. Duplicates match existing

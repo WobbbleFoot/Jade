@@ -97,6 +97,7 @@ fn frame_urls() -> Vec<Url> {
             for path in [
                 "",
                 "frame.html",
+                "script-sandbox.html",
                 "demo.plugin/__frame.html",
                 "a.js",
                 "x%20y.png",

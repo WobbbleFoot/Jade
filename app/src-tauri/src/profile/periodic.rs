@@ -7,10 +7,10 @@
 //!
 //! On rollover it unburies (core `unbury_if_day_rolled_over`) and emits `day_rolled_over`,
 //! so the UI refetches counts and rebuilds queues (queries.ts invalidates `["study"]`).
-//! It also asks core `start_backup` every [`BACKUP_CHECK_SECS`]; core enforces the 30-minute
-//! policy and "only if changed". Under the collection lock that only snapshots the database
-//! file; the tick then runs the returned job on a thread named "backup", so commands are not
-//! blocked while the `.colpkg` is built (PERF-BACKUP). A not-yet-implemented backup (stub) is
+//! It also asks core `start_backup` every [`BACKUP_CHECK_SECS`]; core enforces the interval saved
+//! in Settings › Backups and "only if changed". Under the collection lock that only snapshots the
+//! database file; the tick then runs the returned job on a thread named "backup", so commands are
+//! not blocked while the `.colpkg` is built (PERF-BACKUP). A not-yet-implemented backup (stub) is
 //! ignored.
 
 use std::thread::JoinHandle;
@@ -247,6 +247,42 @@ mod tests {
         let (again, none) = p.tick_start(&st);
         assert!(!again.backed_up && none.is_none());
         drop(dir);
+    }
+
+    // BACKUP-SETTINGS: the numbers Settings saves (`config_set_preferences` makes this same core
+    // call) decide when the watcher backs up and which files it leaves on disk.
+    #[test]
+    fn the_watcher_follows_the_saved_backup_settings() {
+        let (_dir, clock, st) = setup("periodic-backup-settings");
+        let mut p = Periodic::new();
+        st.with_col_blocking(|c| {
+            let mut prefs = c.get_preferences()?;
+            prefs.backups.minimum_interval_mins = 60;
+            prefs.backups.daily = 0;
+            prefs.backups.weekly = 0;
+            prefs.backups.monthly = 0;
+            c.set_preferences(prefs).map(|_| ())
+        })
+        .unwrap();
+        let mut backed_up_after = |secs: i64, name: &str| {
+            clock.advance_secs(secs);
+            st.with_col_blocking(|c| c.add_deck(name).map(|_| ()))
+                .unwrap();
+            let (outcome, job) = p.tick_start(&st);
+            if let Some(job) = job {
+                job.run(&JobContext::none()).unwrap();
+            }
+            outcome.backed_up
+        };
+        assert!(backed_up_after(0, "A"), "none yet");
+        assert!(!backed_up_after(31 * 60, "B"), "31 minutes is too soon");
+        assert!(backed_up_after(29 * 60, "C"), "an hour is not");
+        // Three days on, only the new one is left: nothing is kept past yesterday.
+        assert!(backed_up_after(3 * 86_400, "D"));
+        let backups = st
+            .with_profile_blocking(|_, backups, _| Ok(backups.to_path_buf()))
+            .unwrap();
+        assert_eq!(list_backups(&backups).unwrap().len(), 1);
     }
 
     #[test]

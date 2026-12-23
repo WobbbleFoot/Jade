@@ -458,6 +458,11 @@ describe("bulk dialogs in the new look (AW-WORK-b2)", () => {
     expect(within(dialog).getByText(ACTIONS.tagsDialog.label)).toHaveClass("text-ui");
   });
 
+  it("Set Due Date: the help explains a plain number before the ! form", async () => {
+    renderThemed(<DueDialog {...base} onConfirm={noop} />);
+    expect(await screen.findByText(/^0 = today, 1 = tomorrow, 1! = /)).toBeInTheDocument();
+  });
+
   it("Set Due Date: the error is ui", async () => {
     renderThemed(<DueDialog {...base} onConfirm={noop} />);
     const dialog = await screen.findByRole("dialog", { name: ACTIONS.dueDialog.title });

@@ -5,6 +5,7 @@ Anki .apkg
 Anki packages
 Anki deck
 Anki collection
+Anki versions before
 compatible with Anki
 Anki-compatible
 from Anki

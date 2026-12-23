@@ -60,7 +60,8 @@ fn html_is_stripped_and_entities_decoded() {
 fn clozes_are_expanded_including_hints() {
     let ex = extract_latex_expanding_clozes("{{c1::[$]a[/$]::[$]h[/$]}}", false);
     let latex: Vec<_> = ex.iter().map(|e| e.latex.as_str()).collect();
-    assert_eq!(latex, ["$a$", "$h$"]);
+    // The question side (its hint) comes before the answer side, as in Anki.
+    assert_eq!(latex, ["$h$", "$a$"]);
 }
 
 #[test]

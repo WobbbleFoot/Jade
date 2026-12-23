@@ -4,8 +4,8 @@
  * one editor, one `saveNow()`, and every mutation waits for it. A change saves 600 ms after the
  * last keystroke and at once on blur; each save is one `notes_update` (one "Update Note" undo
  * step) and an unchanged note is never written. The editor reloads its note only after an op in
- * this window (`revision`) or when another window changes it (`op_changes`, which the bridge
- * filters by origin, so its own saves never reload it); a waiting edit is saved first.
+ * this window (`revision`) or when another window changes it (`op_changes`; the note's watch opts
+ * out of this window's own, so its own saves never reload it); a waiting edit is saved first.
  */
 import { QueryClientContext, QueryObserver } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -107,8 +107,8 @@ function useNoteOf(api: BrowserApi, mode: BrowserMode, id: number) {
 
 /**
  * Calls `onChange` when this window's `["notes", "get", id]` query is fetched again after an
- * invalidation: `op_changes` from another window (the bridge skips this window's own ops). No
- * query client (tests, the gallery): nothing.
+ * invalidation: `op_changes` from another window, or a menu Undo here (`applyChanges`). No query
+ * client (tests, the gallery): nothing.
  */
 function useNoteWatch(api: BrowserApi, loaded: Note, onChange: () => void) {
   const id = loaded.id;
@@ -126,6 +126,8 @@ function useNoteWatch(api: BrowserApi, loaded: Note, onChange: () => void) {
     const observer = new QueryObserver<Note | null>(client, {
       queryKey: key,
       staleTime: Infinity,
+      // Each autosave is one of this window's own ops: it must never reload the form being typed in.
+      meta: { ownOps: false },
       queryFn: async () => {
         const r = await api.notesGet(id);
         if (r.status === "error") throw new CommandError(r.error);
