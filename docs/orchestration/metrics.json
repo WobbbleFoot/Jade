@@ -46,7 +46,7 @@
     "P12.07a": "pass"
   },
   "ignored": {
-    "rust": 14,
+    "rust": 15,
     "ts": 11
   },
   "merges": [],

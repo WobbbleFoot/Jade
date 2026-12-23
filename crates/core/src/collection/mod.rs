@@ -52,21 +52,20 @@ pub struct CollectionBuilder {
 
 impl CollectionBuilder {
     /// A builder for the collection at `path` (created if missing) using the system clock.
+    /// `:memory:` is no file, and on Windows not even a name one could have.
     pub fn new(path: impl AsRef<Path>) -> Self {
         Self {
             paths: CollectionPaths::beside(path.as_ref()),
             clock: Arc::new(SystemClock),
             fuzz: FuzzMode::On,
-            in_memory: false,
+            in_memory: path.as_ref() == Path::new(":memory:"),
             create: true,
         }
     }
 
     /// An in-memory collection (tests). Media paths point to a non-existent folder.
     pub fn in_memory() -> Self {
-        let mut builder = Self::new(":memory:");
-        builder.in_memory = true;
-        builder
+        Self::new(":memory:")
     }
 
     /// Overrides the media folder / media db locations.
