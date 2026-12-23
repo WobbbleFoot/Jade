@@ -352,7 +352,7 @@ fn a_deep_deck_name_in_a_csv_is_flattened() {
     let mut col = file_col(&dir.file("col.anki2"));
     let mut counts = Vec::new();
     for _ in 0..2 {
-        let meta = col.get_csv_metadata(&path, None, None).unwrap();
+        let meta = col.get_csv_metadata(&path, None, None, None).unwrap();
         col.import_csv(&path, meta, &JobContext::none()).unwrap();
         counts.push(deck_count(&col));
     }
