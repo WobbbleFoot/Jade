@@ -118,7 +118,7 @@ pub struct ImportLog {
     pub empty_first_field: Vec<LogNote>,
     pub found_notes: u32,
     /// Values normalised while reading, so nothing changes silently (A-P08.02, CCR-17):
-    /// negative counters clamped, Easy Days lists reset, deck names cleaned up (A-Q20), note
+    /// negative counters clamped, fractional and out-of-range values replaced, Easy Days lists reset, deck names cleaned up (A-Q20), note
     /// field counts fixed.
     pub fixed_values: u32,
     /// Add-on data (`other`) blobs dropped for being over 64 KiB (A-P08.04, CCR-17).
@@ -133,6 +133,9 @@ pub struct ImportLog {
 pub(crate) enum ImportFixKind {
     /// A negative interval, ease, review/lapse count, step count or answer time set to 0.
     NegativeValueClamped,
+    /// A fractional interval or time stamp cut to a whole number, or a due, answer time or review
+    /// type that can't be read set to 0.
+    OddValueReplaced,
     /// An Easy Days list without 7 entries reset to all 100%.
     EasyDaysReset,
     /// A preset option holding NaN or an infinity reset to its default (a list counts as one).

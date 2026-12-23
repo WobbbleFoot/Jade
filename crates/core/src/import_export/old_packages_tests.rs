@@ -165,3 +165,220 @@ fn jades_own_package_carries_the_fsrs_switch() {
         assert_eq!(col.get_bool(BoolKey::Fsrs).unwrap(), expected, "{stored:?}");
     }
 }
+
+// ---- 38: scheduler v1 ----
+
+/// An `.apkg` whose collection is on scheduler v1 and has scheduled cards is upgraded before it
+/// is read (`apkg/import/mod.rs:138, :161-176`; `scheduler/upgrade.rs`; `v2_upgrade.sql`).
+#[test]
+fn a_v1_apkg_is_converted_like_anki() {
+    let expected = anki("v1")["apkg"].clone();
+    let root = TestDir::new();
+    let (col, _) = imported(&root, &fixture("old_v1.apkg"));
+    let mut cards = serde_json::Map::new();
+    for row in rows(
+        &col,
+        "SELECT c.id, d.name, c.type, c.queue, c.ivl, c.left, c.due \
+         FROM cards c JOIN decks d ON d.id = c.did ORDER BY c.id",
+    )
+    .as_array()
+    .unwrap()
+    {
+        // Day-number dues move to the target's day count, which depends on the clock.
+        let due = if row[6].as_i64().unwrap() > 1_000_000_000 {
+            row[6].clone()
+        } else {
+            Value::Null
+        };
+        cards.insert(
+            row[0].to_string(),
+            json!({"deck": row[1], "type": row[2], "queue": row[3], "ivl": row[4],
+                   "left": row[5], "due": due}),
+        );
+    }
+    assert_eq!(Value::Object(cards), expected["cards"]);
+    assert_eq!(rows(&col, REVLOG), expected["revlog"]);
+}
+
+/// Only when a card is outside the new queue (`scheduling_included`,
+/// `apkg/import/mod.rs:168-176`): the two early reviews v1 kept in the new queue stay there.
+#[test]
+fn a_v1_apkg_with_only_the_new_queue_is_not_converted() {
+    let root = TestDir::new();
+    let package = edited(&root, "old_v1.apkg", "DELETE FROM cards WHERE queue != 0");
+    let (col, _) = imported(&root, &package);
+    assert_eq!(
+        rows(&col, "SELECT id, type, queue FROM cards ORDER BY id"),
+        json!([[105, 0, 0], [107, 2, 0], [111, 0, 0], [113, 2, 0]])
+    );
+}
+
+/// Anki restores a v1 collection as it is and then won't schedule until the user runs the same
+/// upgrade (`scheduler/mod.rs` `SchedulerUpgradeRequired`). Jade has no v1, so the restore runs it.
+#[test]
+fn a_v1_collection_is_converted_like_anki_on_restore() {
+    let expected = anki("v1")["colpkg"].clone();
+    let root = TestDir::new();
+    let (_, col) = restored(&root, &fixture("old_v1.apkg"));
+    assert_eq!(
+        rows(
+            &col,
+            "SELECT id, did, type, queue, due, ivl, left, odue, odid FROM cards ORDER BY id"
+        ),
+        expected["cards"]
+    );
+    assert_eq!(rows(&col, REVLOG), expected["revlog"]);
+    assert_eq!(config(&col, "schedVer"), Some(expected["schedVer"].clone()));
+    assert!(config(&col, "creationOffset").is_some_and(|v| v.is_i64()));
+    // The upgrade asks for a full sync (`set_schema_modified`); the package's is this value.
+    assert_ne!(
+        rows(&col, "SELECT scm FROM col"),
+        json!([[1_795_600_000_000_i64]])
+    );
+}
+
+/// The converted collection exports as v2, so its backup restores unchanged.
+#[test]
+fn a_converted_collection_is_not_converted_twice() {
+    let root = TestDir::new();
+    let (_, mut col) = restored(&root, &fixture("old_v1.apkg"));
+    let package = root.file("again.colpkg");
+    col.export_colpkg(&package, false, false, &JobContext::none())
+        .unwrap();
+    let before = rows(&col, REVLOG);
+    drop(col);
+    let again = TestDir::new();
+    let (_, col) = restored(&again, &package);
+    assert_eq!(rows(&col, REVLOG), before);
+}
+
+// ---- 39: names, tags and deletion records stored twice ----
+
+/// Schema 11 has no unique constraints; Anki settles every clash while upgrading
+/// (`storage/tag/mod.rs:150-155`, `schema18_upgrade.sql`, `storage/deck/mod.rs:377-401`,
+/// `storage/notetype/mod.rs:358-367`, `notetype/mod.rs:271-297`, `decks/name.rs:194-207`).
+#[test]
+fn a_collection_with_duplicate_names_tags_and_graves_restores_like_anki() {
+    let expected = anki("dups");
+    let root = TestDir::new();
+    let (_, col) = restored(&root, &fixture("old_dups.apkg"));
+    assert_eq!(deck_names(&col), expected["decks"]);
+    let notetypes = col.get_notetype_names().unwrap();
+    assert_eq!(
+        lower(notetypes.into_iter().map(|n| n.name)),
+        expected["notetypes"]
+    );
+    let twin = col.get_notetype(crate::ids::NotetypeId(500)).unwrap();
+    let twin = twin.unwrap();
+    let fields: Vec<&str> = twin.fields.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(json!(fields), expected["fields"]);
+    let templates: Vec<&str> = twin.templates.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(json!(templates), expected["templates"]);
+    let tags = rows(&col, "SELECT tag FROM tags");
+    let tags = tags.as_array().unwrap();
+    assert_eq!(
+        lower(tags.iter().map(|t| t[0].as_str().unwrap().to_owned())),
+        expected["tags"]
+    );
+    assert_eq!(
+        rows(&col, "SELECT oid, type FROM graves"),
+        expected["graves"]
+    );
+    // Every card is still in its own deck.
+    assert_eq!(
+        rows(&col, "SELECT id, did FROM cards ORDER BY id"),
+        json!([[101, 40], [102, 41], [103, 42], [104, 43]])
+    );
+}
+
+/// The same upgrade runs on an `.apkg`: "Foo" and "foo" arrive as two decks, not one.
+#[test]
+fn an_apkg_with_duplicate_deck_names_keeps_the_decks_apart_like_anki() {
+    let root = TestDir::new();
+    let (col, _) = imported(&root, &fixture("old_dups.apkg"));
+    assert_eq!(deck_names(&col), anki("dups")["apkgDecks"]);
+}
+
+/// Jade drops the empty parts of a deck name (A-Q20), so names that differ as stored can become
+/// one.
+#[test]
+fn deck_names_that_clash_only_once_cleaned_up_restore() {
+    let root = TestDir::new();
+    let sql = "UPDATE col SET decks = json_set(decks, '$.40.name', 'A::B', '$.41.name', \
+               'A::::B', '$.42.name', 'A:: b ')";
+    let (_, col) = restored(&root, &edited(&root, "old_dups.apkg", sql));
+    let names = deck_names(&col);
+    for name in ["a::b", "a::b_", "a::b__"] {
+        assert!(names.as_array().unwrap().contains(&json!(name)), "{names}");
+    }
+}
+
+// ---- 40: fractional and out-of-range values ----
+
+/// The columns Anki reads tolerantly (`storage/card/get_card.sql`, `storage/card/mod.rs:84, :90`,
+/// `storage/revlog/get.sql`, `storage/revlog/mod.rs:43-44`), in both kinds of import.
+#[test]
+fn odd_card_and_review_values_read_like_anki() {
+    const CARDS: &str = "SELECT id, CASE type WHEN 2 THEN NULL ELSE due END, ivl, odue, mod \
+                         FROM cards ORDER BY id";
+    let expected = anki("odd");
+    let root = TestDir::new();
+    let (_, col) = restored(&root, &fixture("old_odd.apkg"));
+    assert_eq!(rows(&col, CARDS), expected["cards"]);
+    assert_eq!(rows(&col, REVLOG), expected["revlog"]);
+    let root = TestDir::new();
+    let (col, log) = imported(&root, &fixture("old_odd.apkg"));
+    // Without `mod`: Jade's .apkg import stamps cards with the import time (Anki keeps theirs).
+    let without_mod = |cards: &Value| -> Vec<Value> {
+        let cards = cards.as_array().unwrap().iter();
+        cards.map(|c| json!(c.as_array().unwrap()[..4])).collect()
+    };
+    assert_eq!(
+        without_mod(&rows(&col, CARDS)),
+        without_mod(&expected["cards"])
+    );
+    assert_eq!(rows(&col, REVLOG), expected["revlog"]);
+    // A-P08.02: each fixed value is reported (6 on the cards, 7 in the reviews).
+    assert_eq!(log.fixed_values, 13);
+}
+
+/// What Anki refuses stays refused: an interval past u32 is not one of the tolerant columns'
+/// fallbacks.
+#[test]
+fn an_interval_anki_cannot_read_is_still_refused() {
+    let root = TestDir::new();
+    let sql = "UPDATE cards SET ivl = 99999999999 WHERE id = 103";
+    let package = edited(&root, "old_odd.apkg", sql);
+    let err = restore(&package, &profile(root.path())).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::ImportFailed, "{err:?}");
+}
+
+// ---- C10: a creation date outside the calendar ----
+
+/// Anki counts day 0 for any creation date in the future; one its date type can't hold leaves
+/// the collection with nothing but errors. Jade moves it to the nearest date it can hold.
+#[test]
+fn a_collection_with_an_impossible_creation_date_opens_and_counts() {
+    for (crt, today) in [
+        (1_795_597_200_000, Some(0)), // milliseconds; real Anki reads day 0
+        (9_007_199_254_740_991, Some(0)),
+        (i64::MAX, Some(0)),
+        (253_402_207_199, Some(0)),
+        (-9_007_199_254_740_991, None),
+        (i64::MIN, None),
+    ] {
+        let root = TestDir::new();
+        let sql = format!("UPDATE col SET crt = {crt}");
+        let package = edited(&root, "old_odd.apkg", &sql);
+        let (_, mut col) = restored(&root, &package);
+        let timing = col.timing_today().unwrap_or_else(|e| panic!("{crt}: {e}"));
+        if let Some(today) = today {
+            assert_eq!(timing.days_elapsed, today, "{crt}");
+        }
+        let tree = col.deck_tree_with_counts().unwrap();
+        assert!(!tree.children.is_empty(), "{crt}");
+        col.get_queued_cards(1, false).unwrap();
+        // The .apkg path uses the same date for its day shift.
+        imported(&root, &package);
+    }
+}
