@@ -203,9 +203,11 @@ describe("selects at every branch", () => {
     expect(DECK.comingUp.day(4, 3)).toBe("In 4 days: 3 cards");
   });
   it("deck next-day line: today, tomorrow, later", () => {
-    expect(DECK.done.nextDay("today", "04:00")).toBe("New cards arrive today at 04:00.");
-    expect(DECK.done.nextDay("tomorrow", "04:00")).toBe("New cards arrive tomorrow at 04:00.");
-    expect(DECK.done.nextDay("later", "04:00")).toBe("New cards arrive later, at 04:00.");
+    expect(DECK.done.nextDay("today", "04:00")).toBe("The next study day starts today at 04:00.");
+    expect(DECK.done.nextDay("tomorrow", "04:00")).toBe(
+      "The next study day starts tomorrow at 04:00.",
+    );
+    expect(DECK.done.nextDay("later", "04:00")).toBe("The next study day starts later, at 04:00.");
   });
   it("study flag toast", () => {
     expect(STUDY_STRINGS.actions.flagged("Red")).toBe("Flagged red");
