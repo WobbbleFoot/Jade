@@ -42,7 +42,7 @@ pub(crate) fn restore_colpkg(
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
-    let mut reader = PackageReader::open(colpkg)?;
+    let mut reader = PackageReader::open_colpkg(colpkg)?;
     let mut set = ImportSet::read_package(&mut reader, job)?;
     // Anki restores a scheduler v1 collection as it is and won't schedule until the user runs this
     // upgrade (`SchedulerUpgradeRequired`); Jade has no v1, so it runs here. Jade's own packages
@@ -143,7 +143,7 @@ pub(crate) fn verify_fresh_backup(
             Err(refuse("the raw backup copy is empty or not a file".into()))
         };
     }
-    PackageReader::open(backup)
+    PackageReader::open_colpkg(backup)
         .map(|_| ())
         .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }

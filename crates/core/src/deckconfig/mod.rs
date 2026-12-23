@@ -221,6 +221,17 @@ pub struct DeckConfig {
     pub inner: DeckConfigInner,
 }
 
+impl DeckConfig {
+    /// The preset for the UI: a name past the length limit is shortened (NAME-CAP). Saving it back
+    /// keeps the real name.
+    pub fn shown(mut self) -> Self {
+        if let Some(cut) = crate::limits::cut_name(&self.name) {
+            self.name = cut;
+        }
+        self
+    }
+}
+
 /// A preset plus how many decks use it (deck options screen).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -260,7 +271,7 @@ impl Collection {
         name: &str,
         inner: Option<DeckConfigInner>,
     ) -> Result<OpOutput<DeckConfigId>> {
-        let name = update::validated_name(name)?;
+        let name = update::validated_name(name, None)?;
         let inner = inner.unwrap_or_default();
         update::validate_inner(&inner)?;
         self.transact_reporting(Op::AddDeckConfig, |col| {
@@ -274,9 +285,9 @@ impl Collection {
     /// `mtime`/`usn` are stamped here; an unchanged name and options is a no-op. Unknown id →
     /// `NotFound`; empty name or non-finite numbers → `InvalidInput`.
     pub fn update_deck_config(&mut self, config: DeckConfig) -> Result<OpOutput<()>> {
-        let name = update::validated_name(&config.name)?;
-        update::validate_inner(&config.inner)?;
         let original = self.require_deck_config(config.id)?;
+        let name = update::validated_name(&config.name, Some(&original.name))?;
+        update::validate_inner(&config.inner)?;
         self.transact_reporting(Op::UpdateDeckConfig, |col| {
             let changed = col.update_deck_config_inner(&original, name, config.inner)?;
             let changes = if changed {

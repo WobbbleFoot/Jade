@@ -63,7 +63,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `decks_get` | id: DeckId | `Option<Deck>` | P01.04 | A deck. |
-| `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks. |
+| `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks, as `Deck::listed()`: a filtered deck's searches are empty here. |
 | `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). Joining `name` along the tree with `::` gives the full name, also for a deck past the nesting limit, whose `name` has several levels (IMPORT-LIMITS). |
 | `decks_add` | name: String | `OpOutput<DeckId>` | P01.04 | Adds a deck (parents created). |
 | `decks_update` | deck: Deck, base: Deck | `OpOutput<()>` | P01.04 | Saves the deck settings that differ from `base` (the deck as the screen read it), then runs a pending FSRS recompute. |
@@ -94,7 +94,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `tags_all` | — | `Vec<Tag>` | P01.08 | All tags. |
-| `tags_tree` | — | `Vec<TagTreeNode>` | P01.08 | Tag hierarchy for the sidebar. |
+| `tags_tree` | — | `Vec<TagTreeNode>` | P01.08 | Tag hierarchy for the sidebar. Names past 1,000 characters are shortened; all names together stay within 64 MiB. |
 | `tags_rename` | old_name: String, new_name: String | `OpOutput<u32>` | P01.08 | Renames a tag and its children. |
 | `tags_reparent` | tags: Vec<String>, new_parent: Option<String> | `OpOutput<u32>` | P01.08 | Moves tags under a parent. |
 | `tags_remove` | tags: Vec<String> | `OpOutput<u32>` | P01.08 | Removes tags everywhere. |

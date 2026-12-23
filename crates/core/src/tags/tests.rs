@@ -340,3 +340,194 @@ fn failing_op_rolls_back_registry_and_notes() {
     assert_eq!(note(&col, 1).tags, ["a"]);
     assert_eq!(names(&col), ["a"]);
 }
+
+/// The tag tree as it was built before NAME-CAP, with a copied prefix list per level.
+mod tree_by_copied_prefixes {
+    use std::collections::HashSet;
+
+    use unicase::UniCase;
+
+    use super::registry::{TAG_LEVEL_SEPARATOR, unicase_eq};
+    use super::{Tag, TagTreeNode};
+    use crate::limits::MAX_NESTING;
+
+    pub(super) fn tags_to_tree(tags: &[Tag]) -> Vec<TagTreeNode> {
+        let mut entries: Vec<(Vec<&str>, bool)> = Vec::new();
+        let mut seen: HashSet<UniCase<&str>> = HashSet::new();
+        for tag in tags {
+            let components: Vec<&str> = tag.name.splitn(MAX_NESTING, TAG_LEVEL_SEPARATOR).collect();
+            let mut end = 0;
+            for depth in 1..=components.len() {
+                end += components[depth - 1].len();
+                let full = &tag.name[..end];
+                end += TAG_LEVEL_SEPARATOR.len();
+                let is_tag = depth == components.len();
+                if seen.insert(UniCase::new(full)) {
+                    entries.push((components[..depth].to_vec(), is_tag && tag.collapsed));
+                } else if is_tag
+                    && tag.collapsed
+                    && let Some(entry) = entries.iter_mut().find(|(c, _)| {
+                        c.len() == depth && c.iter().zip(&components).all(|(a, b)| unicase_eq(a, b))
+                    })
+                {
+                    entry.1 = true;
+                }
+            }
+        }
+        entries.sort_by(|(a, _), (b, _)| {
+            a.iter()
+                .map(|c| UniCase::new(*c))
+                .cmp(b.iter().map(|c| UniCase::new(*c)))
+        });
+        let mut roots: Vec<TagTreeNode> = Vec::new();
+        for (components, collapsed) in entries {
+            insert_node(&mut roots, &components, 0, collapsed);
+        }
+        roots
+    }
+
+    fn insert_node(level: &mut Vec<TagTreeNode>, parts: &[&str], depth: usize, collapsed: bool) {
+        let Some(&name) = parts.get(depth) else {
+            return;
+        };
+        if depth + 1 == parts.len() {
+            level.push(TagTreeNode {
+                name: name.to_owned(),
+                full_name: parts.join(TAG_LEVEL_SEPARATOR),
+                collapsed,
+                children: Vec::new(),
+            });
+        } else if let Some(parent) = level.last_mut().filter(|last| unicase_eq(&last.name, name)) {
+            insert_node(&mut parent.children, parts, depth + 1, collapsed);
+        } else {
+            panic!("a parent comes before its children");
+        }
+    }
+}
+
+/// N2: the same tree as before, whatever the order, case and depth of the tags.
+#[test]
+fn the_tag_tree_is_the_same_without_copied_prefixes() {
+    use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
+    let parts = [
+        "a", "A", "b", "B-", "é", "É", "ß", "SS", "a:b", "z!", "", "ab",
+    ];
+    for seed in 0..300 {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let deepest = if seed % 50 == 0 { 130 } else { 6 };
+        let mut tags: Vec<Tag> = (0..rng.random_range(0..60))
+            .map(|_| {
+                let levels = rng.random_range(1..=deepest);
+                let name: Vec<&str> = (0..levels)
+                    .map(|_| parts[rng.random_range(0..parts.len())])
+                    .collect();
+                Tag {
+                    name: name.join("::"),
+                    usn: Usn(0),
+                    collapsed: rng.random_bool(0.3),
+                }
+            })
+            .collect();
+        tags.shuffle(&mut rng);
+        let before = tree_by_copied_prefixes::tags_to_tree(&tags);
+        assert_eq!(registry::tags_to_tree(tags), before, "seed {seed}");
+    }
+}
+
+/// Every node of `tree`: how many there are, and the bytes of their names.
+fn measure(tree: &[TagTreeNode]) -> (usize, usize) {
+    let mut total = (tree.len(), 0);
+    for node in tree {
+        let (nodes, bytes) = measure(&node.children);
+        total.0 += nodes;
+        total.1 += bytes + node.name.len() + node.full_name.len();
+    }
+    total
+}
+
+/// The full names, and that each is its parent's with the node's own name below it.
+fn full_names(tree: &[TagTreeNode], parent: &str, out: &mut Vec<String>) {
+    for node in tree {
+        let joined = format!("{parent}{}", node.name);
+        assert!(unicase_eq(&node.full_name, &joined), "{joined}");
+        out.push(node.full_name.clone());
+        full_names(&node.children, &format!("{}::", node.full_name), out);
+    }
+}
+
+fn plain_tag(name: String) -> Tag {
+    Tag {
+        name,
+        usn: Usn(0),
+        collapsed: false,
+    }
+}
+
+/// T1: a small package of very deep tags can't make the tree huge.
+#[test]
+fn many_very_deep_tags_stay_within_the_tree_budget() {
+    let below = "::a".repeat(crate::limits::MAX_NESTING - 1);
+    let tags = |n: usize| -> Vec<Tag> {
+        (0..n)
+            .map(|i| plain_tag(format!("{i:06}{below}")))
+            .collect()
+    };
+    for n in [10_000, 100_000] {
+        let tree = registry::tags_to_tree(tags(n));
+        let (nodes, bytes) = measure(&tree);
+        assert!(bytes <= registry::MAX_TREE_BYTES, "{n} tags: {bytes} bytes");
+        assert!(nodes >= n);
+        // The first ones have all their levels, the last one a single node.
+        assert_eq!(measure(&tree[..1]).0, crate::limits::MAX_NESTING);
+        assert_eq!(tree[n - 1].full_name, format!("{:06}{below}", n - 1));
+        assert!(tree[n - 1].children.is_empty());
+    }
+}
+
+/// With any budget every tag is there once, under a node its name starts with.
+#[test]
+fn a_tree_with_fewer_levels_still_holds_every_tag() {
+    let names = [
+        "a::b::c",
+        "a::b::c::d",
+        "a::b::x",
+        "a::b",
+        "b::c::d",
+        "B::c::e",
+    ];
+    let tags: Vec<Tag> = names.map(|n| plain_tag(n.to_owned())).into();
+    let mut sizes = Vec::new();
+    for budget in 0..200 {
+        let tree = registry::tags_to_tree_within(&tags, budget);
+        let mut found = Vec::new();
+        for root in &tree {
+            full_names(std::slice::from_ref(root), "", &mut found);
+        }
+        for name in names {
+            let times = found.iter().filter(|f| unicase_eq(f, name)).count();
+            assert_eq!(times, 1, "{name} with {budget}: {found:?}");
+        }
+        sizes.push(found.len());
+    }
+    assert_eq!(sizes[0], names.len());
+    assert_eq!(sizes[199], names.len() + 3, "a, b and b::c are added");
+    let whole = tree_by_copied_prefixes::tags_to_tree(&tags);
+    assert_eq!(registry::tags_to_tree_within(&tags, 199), whole);
+}
+
+#[test]
+fn a_large_real_tag_list_keeps_its_whole_tree() {
+    let tags: Vec<Tag> = (0..20_000)
+        .map(|i| {
+            plain_tag(format!(
+                "#AK_Step{}_v12::#B&B::{:02}_Cardiovascular::{:02}_Heart_Failure::{i:05}_Extra",
+                i % 3 + 1,
+                i % 40,
+                i % 17
+            ))
+        })
+        .collect();
+    let before = tree_by_copied_prefixes::tags_to_tree(&tags);
+    assert!(measure(&before).1 < registry::MAX_TREE_BYTES / 8);
+    assert_eq!(registry::tags_to_tree(tags), before);
+}

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
+use crate::limits::{check_name_length, cut_name, flatten_levels};
 use crate::ops::{Op, OpChanges, OpOutput};
 
 mod registry;
@@ -45,9 +46,16 @@ pub struct TagTreeNode {
 }
 
 impl Collection {
-    /// All registered tags.
+    /// All registered tags. A name past the length limit is shortened (NAME-CAP); the commands
+    /// that take a tag know the real one by it.
     pub fn all_tags(&self) -> Result<Vec<Tag>> {
-        self.storage.all_tags()
+        let mut tags = self.storage.all_tags()?;
+        for tag in &mut tags {
+            if let Some(cut) = cut_name(&tag.name) {
+                tag.name = cut;
+            }
+        }
+        Ok(tags)
     }
 
     /// The tag hierarchy.
@@ -63,10 +71,14 @@ impl Collection {
 
     /// Renames a tag and its children in the registry and in notes. Returns notes changed.
     pub fn rename_tag(&mut self, old: &str, new: &str) -> Result<OpOutput<u32>> {
-        let new = normalize_tag_name(new)
+        let new = normalize_tag_name(&self.stored_tag_name(new)?)
             .ok_or_else(|| AppError::invalid_input("the new tag name is empty"))?;
-        let renames = match normalize_tag_name(old) {
-            Some(old) => PrefixRenames::new(vec![(old, new)]),
+        let renames = match normalize_tag_name(&self.stored_tag_name(old)?) {
+            Some(old) => {
+                let flat = flatten_levels(&new, TAG_LEVEL_SEPARATOR);
+                check_name_length(flat.as_deref().unwrap_or(&new), Some(&old))?;
+                PrefixRenames::new(vec![(old, new)])
+            }
             None => PrefixRenames::new(Vec::new()),
         };
         self.transact_reporting(Op::RenameTag, |col| {
@@ -81,7 +93,9 @@ impl Collection {
         tags: &[String],
         new_parent: Option<String>,
     ) -> Result<OpOutput<u32>> {
+        let new_parent = new_parent.map(|p| self.stored_tag_name(&p)).transpose()?;
         let new_parent = new_parent.as_deref().and_then(normalize_tag_name);
+        let tags = self.stored_tag_names(tags)?;
         let rules = tags
             .iter()
             .filter_map(|tag| normalize_tag_name(tag))
@@ -100,8 +114,9 @@ impl Collection {
 
     /// Removes tags (and children) from the registry and all notes.
     pub fn remove_tags(&mut self, tags: &[String]) -> Result<OpOutput<u32>> {
+        let tags = self.stored_tag_names(tags)?;
         self.transact_reporting(Op::RemoveTags, |col| {
-            let (notes, registry) = col.remove_tags_inner(tags)?;
+            let (notes, registry) = col.remove_tags_inner(&tags)?;
             Ok((notes, tag_changes(notes, registry)))
         })
     }
@@ -116,10 +131,15 @@ impl Collection {
 
     /// Collapses/expands a tag in the sidebar.
     pub fn set_tag_collapsed(&mut self, tag: &str, collapsed: bool) -> Result<OpOutput<()>> {
+        let tag = self.stored_tag_name(tag)?;
         self.transact_reporting(Op::SetTagCollapsed, |col| {
-            let changed = col.set_tag_collapsed_inner(tag, collapsed)?;
+            let changed = col.set_tag_collapsed_inner(&tag, collapsed)?;
             Ok(((), tag_changes(0, changed)))
         })
+    }
+
+    fn stored_tag_names(&self, tags: &[String]) -> Result<Vec<String>> {
+        tags.iter().map(|tag| self.stored_tag_name(tag)).collect()
     }
 }
 

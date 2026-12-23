@@ -448,6 +448,7 @@ impl Collection {
     }
 
     pub(crate) fn add_note_inner(&mut self, note: &mut Note, deck_id: DeckId) -> Result<NoteId> {
+        note.tags = self.typed_tags(&note.tags, None)?;
         self.add_note_with_cards(note, deck_id)?;
         self.record_note_added(note.notetype_id, deck_id)?;
         Ok(note.id)
@@ -466,6 +467,7 @@ impl Collection {
     }
 
     pub(crate) fn update_note_inner(&mut self, note: &mut Note) -> Result<()> {
+        note.tags = self.typed_tags(&note.tags, Some(note.id))?;
         if !self.write_note_update(note)? {
             return Ok(());
         }

@@ -14,7 +14,9 @@ pub(crate) struct ReadLimits {
     pub max_entries: usize,
     /// Maximum sum of uncompressed bytes: declared sizes at open, decoded bytes while reading.
     pub max_total_bytes: u64,
-    /// Maximum decoded size of any single entry (the collection or one media file).
+    /// Maximum decoded size of any single entry (the collection or one media file). The collection
+    /// is unpacked into the temp folder, so this is the space a package may take there (NAME-CAP):
+    /// less for an `.apkg`, a stranger's deck, than for a `.colpkg` ([`Self::colpkg`]).
     pub max_entry_bytes: u64,
     /// Maximum decoded size of `meta` and the media map, which are read into memory.
     pub max_metadata_bytes: u64,
@@ -24,12 +26,23 @@ pub(crate) struct ReadLimits {
     pub max_media_bytes: u64,
 }
 
+impl ReadLimits {
+    /// For a `.colpkg`, the user's own backup or collection: a large one must restore.
+    pub(crate) fn colpkg() -> Self {
+        Self {
+            max_entry_bytes: 8 * GIB,
+            ..Self::default()
+        }
+    }
+}
+
+/// For an `.apkg`.
 impl Default for ReadLimits {
     fn default() -> Self {
         Self {
             max_entries: 1_000_000,
             max_total_bytes: 32 * GIB,
-            max_entry_bytes: 8 * GIB,
+            max_entry_bytes: 4 * GIB,
             max_metadata_bytes: 256 * MIB,
             max_media_bytes: GIB,
         }
