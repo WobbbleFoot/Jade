@@ -1808,7 +1808,7 @@ export type OpChanges = {
 export type OpChangesEvent = {
 	changes: OpChanges,
 	op: Op,
-	/**  Label of the window that caused it (so it can skip its own echo). */
+	/**  Label of the window that caused it: it applies its own changes too, but skips what the caller already refreshed. */
 	originWindow: string,
 };
 
