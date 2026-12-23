@@ -2,7 +2,7 @@
 // with the next card prefetched while the user reads.
 import { errorSentence } from "../../i18n/errors";
 import { CommandError } from "../../ipc/queries";
-import { StudySession } from "./session";
+import { type StudyApi, StudySession } from "./session";
 import { fakeApi, fakeCard } from "./test-fixtures";
 
 /** Let every pending promise chain settle. */
@@ -492,7 +492,8 @@ describe("StudySession", () => {
     await settle();
     expect(t.snap().phase).toBe("error");
     // Not "Something you entered isn't valid": there is nothing to correct.
-    expect(t.snap().error).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.unsaved).toBe(1);
     expect(t.calls.queuedCards).toBe(fetches);
   });
 
@@ -617,6 +618,7 @@ describe("StudySession", () => {
     t.session.answer("easy"); // card 3, queued behind it, never sent
     await settle();
     expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(2);
     expect(t.snap().lastRating).toBeNull();
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
   });
@@ -631,6 +633,7 @@ describe("StudySession", () => {
     await settle();
     expect(t.answers).toHaveLength(1);
     expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(0); // it was saved: the screen must not say otherwise
     expect(t.snap().lastRating).toBe("hard");
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
   });
@@ -655,6 +658,7 @@ describe("StudySession", () => {
     await settle();
     expect(t.answers.map((a) => a.cardId)).toEqual([1]);
     expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(1); // card 2's, not the saved one
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
     expect(t.snap().lastRating).toBe("hard");
   });
@@ -668,7 +672,8 @@ describe("StudySession", () => {
     t.session.answer("good");
     await settle();
     expect(t.snap().phase).toBe("error");
-    expect(t.snap().error).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.unsaved).toBe(1);
     t.api.fail.answer = false;
     await t.session.start();
     await settle();
@@ -691,7 +696,9 @@ describe("StudySession", () => {
     t.api.queuedCards = () => Promise.reject(raw);
     await t.session.start();
     expect(t.snap().phase).toBe("error");
-    expect(t.snap().error).toBe(errorSentence("Db"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Db"));
+    expect(t.snap().error?.raw).toEqual(raw.appError);
+    expect(t.snap().error?.unsaved).toBe(0);
     expect(warn).toHaveBeenCalledWith(expect.any(String), raw);
   });
 
@@ -700,7 +707,58 @@ describe("StudySession", () => {
     const t = setup(3);
     t.api.fail.queue = true;
     await t.session.start();
-    expect(t.snap().error).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
+  });
+
+  // PASS-C: Details shows these words, so they are never "[object Object]" or empty.
+  it.each([
+    ["a plain error", new Error("queue failed"), "queue failed"],
+    ["an error without words", new TypeError(), "TypeError"],
+    ["a string", "command not found", "command not found"],
+    ["an object with a message", { message: "no such table" }, "no such table"],
+    ["any other object", { code: 13 }, '{"code":13}'],
+    ["an empty object", {}, "Unknown error"],
+    ["nothing", undefined, "Unknown error"],
+  ])("keeps the words of %s for Details", async (_, thrown, message) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    t.api.queuedCards = vi.fn<StudyApi["queuedCards"]>().mockRejectedValue(thrown);
+    await t.session.start();
+    expect(t.snap().error?.raw).toEqual({ kind: "Internal", message });
+  });
+
+  it("a refused answer whose card can't be read again was not saved, and the read's error is shown", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.api.answer = () =>
+      Promise.reject(new CommandError({ kind: "Conflict", message: "card 1 was modified" }));
+    t.api.queuedCards = () =>
+      Promise.reject(new CommandError({ kind: "Db", message: "disk I/O error" }));
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().error).toEqual({
+      sentence: errorSentence("Db"),
+      raw: { kind: "Db", message: "disk I/O error" },
+      unsaved: 1,
+    });
+  });
+
+  it("a refresh that fails with no answer on its way claims no lost answer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.api.fail.queue = true;
+    await t.session.refreshQueue();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(0);
+    expect(t.snap().history).toHaveLength(1);
   });
 
   it("notifies subscribers and calls the answer hook", async () => {

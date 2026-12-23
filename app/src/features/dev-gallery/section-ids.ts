@@ -119,6 +119,7 @@ export const FEATURE_GALLERIES = [
       "study-reviewer-worst",
       "study-reviewer-done",
       "study-reviewer-error",
+      "study-reviewer-error-unsaved",
       "study-parts",
       "study-end",
       "study-end-day-one",
