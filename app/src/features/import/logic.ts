@@ -194,11 +194,14 @@ export function idOutOfRange(error: AppError): string | null {
   return typeof d["object"] === "string" ? d["object"] : "";
 }
 
-/** The backup before the import failed (the command layer's `backupFailed`): not the file's fault. */
+/**
+ * The backup before the import failed (the command layer's `backupFailed`), or before a restore no
+ * copy of the collection could be made (`noCopy`): not the file's fault.
+ */
 export function isBackupFailure(error: AppError): boolean {
   const d = error.details;
   if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
-  return d["reason"] === "backupFailed";
+  return d["reason"] === "backupFailed" || d["reason"] === "noCopy";
 }
 
 /** A merge that met a cloze type on one side only (the core's `notetypeKindMergeConflict`). */

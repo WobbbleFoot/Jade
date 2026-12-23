@@ -60,13 +60,17 @@ export function ImportResults({
       {outcome.kind === "log" ? (
         <LogView log={outcome.log} />
       ) : (
-        <p className="text-reading text-label-2">{S.replacedBody(outcome.cards)}</p>
+        <p className="text-reading text-label-2">{S.replacedBody}</p>
       )}
-      <ImportBackup
-        path={outcome.kind === "log" ? outcome.log.backupPath : undefined}
-        api={api}
-        files={files}
-      />
+      {outcome.kind === "replaced" && outcome.rawCopyPath !== null ? (
+        <KeptFile text={S.rawCopyKept} path={outcome.rawCopyPath} files={files} />
+      ) : (
+        <ImportBackup
+          path={outcome.kind === "log" ? outcome.log.backupPath : undefined}
+          api={api}
+          files={files}
+        />
+      )}
       <Footer>
         {onBrowse && ids.length > 0 && (
           <Button
@@ -169,17 +173,21 @@ function ImportBackup({
     dateStyle: "medium",
     timeStyle: "short",
   });
+  return <KeptFile text={S.lastBackup(when)} path={backup.path} files={files} />;
+}
+
+function KeptFile({ text, path, files }: { text: string; path: string; files: FileBridge }) {
   return (
     <div
       data-tile=""
       className={cx(TILE_ON_SHEET, "flex items-center justify-between gap-3 px-4 py-2")}
     >
-      <p className="text-ui text-label-2">{S.lastBackup(when)}</p>
+      <p className="text-ui text-label-2">{text}</p>
       <Button
         size="sm"
         variant="plain"
         onClick={() => {
-          void files.reveal(backup.path);
+          void files.reveal(path);
         }}
       >
         {S.reveal}

@@ -1,4 +1,4 @@
-/** Backups tab: list, back up now, restore (destructive, with a safety backup first), show in folder. */
+/** Backups tab: list, back up now, restore (destructive; the core keeps a copy first), show in folder. */
 import { useId, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
@@ -8,6 +8,7 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { toast } from "../../design/primitives/toast-store";
 import type { BackupInfo } from "../../ipc/bindings";
 import { newJobId, type ProfilesApi, type Reveal, useAsync } from "./api";
+import { isNoCopy } from "./logic";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.backups;
@@ -51,21 +52,29 @@ export function BackupsPanel({
     await reloadList();
   };
 
-  /** Safety backup first, then replace the collection. Any failure leaves the collection alone. */
+  /** The command makes the safety copy itself. Any failure leaves the collection alone. */
   const restore = async (backup: BackupInfo) => {
     setNotice(null);
-    const safety = await api.exportBackupNow();
-    if (safety.status === "error") {
-      setNotice({ tone: "error", text: s.safetyFailed });
-      return;
-    }
     const id = await newJobId(api);
     const r = id.status === "error" ? id : await api.importColpkg(backup.path, id.data);
     if (r.status === "error") {
-      setNotice({ tone: "error", text: s.restoreFailed });
+      setNotice({ tone: "error", text: isNoCopy(r.error) ? s.safetyFailed : s.restoreFailed });
+      // The backup may be gone: an automatic one can have thinned it away meanwhile.
+      await reloadList();
       return;
     }
-    toast.show({ title: s.restored, kind: "success" });
+    const copy = r.data.rawCopyPath;
+    toast.show(
+      copy === null
+        ? { title: s.restored, kind: "success" }
+        : {
+            title: s.restored,
+            description: s.rawCopyKept,
+            kind: "success",
+            duration: Infinity,
+            action: { label: s.show, onAction: () => void showFolder(copy) },
+          },
+    );
     onRestored?.();
     await reloadList();
   };

@@ -76,7 +76,8 @@ export const STRINGS = {
     } as Readonly<Record<string, string>>,
     idObjectUnknown: t("import.import.idObjectUnknown"),
     replacedTitle: t("import.import.replacedTitle"),
-    replacedBody: (cards: number) => t("import.import.replacedBody", { cards }),
+    replacedBody: t("import.import.replacedBody"),
+    rawCopyKept: t("import.import.rawCopyKept"),
     groups: {
       added: t("import.import.groups.added"),
       updated: t("import.import.groups.updated"),

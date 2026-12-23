@@ -1,17 +1,20 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import { commands, type AppError } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { type ProfilesApi } from "./api";
 import { validateName } from "./logic";
 import { ProfilesWindow } from "./ProfilesWindow";
+import { STRINGS } from "./strings";
 
 const ERR: AppError = { kind: "Db", message: "boom" };
 const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const withApi = (over: Partial<ProfilesApi>): ProfilesApi => ({ ...commands, ...over });
+const RESTORED = { mediaFiles: 0, rawCopyPath: null };
 const profiles = [
   { name: "User 1", lastOpened: 1_790_000_000 },
   { name: "Work", lastOpened: null },
@@ -22,6 +25,10 @@ beforeEach(() => {
 });
 afterEach(() => {
   clearMocks();
+  // One queue for the window: a restore's toast would show in the next test.
+  act(() => {
+    toast.dismiss();
+  });
 });
 
 describe("logic", () => {
@@ -160,7 +167,9 @@ describe("Backups", () => {
     expect(await screen.findByText("Backup created.")).toBeInTheDocument();
   });
 
-  it("restores only after a destructive confirmation, backing up first", async () => {
+  // The safety backup is the command's (`replace_collection`, tested in commands/import.rs): one
+  // asked for here as well only gives a running backup time to thin the picked file away.
+  it("restores only after a destructive confirmation, and leaves the safety copy to the core", async () => {
     const calls: string[] = [];
     const api = withApi({
       exportBackupNow: () => {
@@ -169,7 +178,7 @@ describe("Backups", () => {
       },
       importColpkg: (path: string) => {
         calls.push(`restore:${path}`);
-        return ok(0);
+        return ok(RESTORED);
       },
     });
     const onRestored = vi.fn();
@@ -183,28 +192,53 @@ describe("Backups", () => {
     await waitFor(() => {
       expect(onRestored).toHaveBeenCalled();
     });
-    expect(calls).toEqual(["backup", "restore:/backups/backup-2026-11-18.colpkg"]);
+    expect(calls).toEqual(["restore:/backups/backup-2026-11-18.colpkg"]);
   });
 
-  it("does not restore when the safety backup fails", async () => {
-    const restore = vi.fn(() => ok(0));
-    const api = withApi({ exportBackupNow: fail, importColpkg: restore });
-    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+  it("says that nothing was restored when no safety copy could be made", async () => {
+    const error: AppError = { kind: "Io", message: "x", details: { reason: "noCopy" } };
+    const onRestored = vi.fn();
+    const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" onRestored={onRestored} />);
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     expect(await screen.findByText(/nothing was restored/)).toBeInTheDocument();
-    expect(restore).not.toHaveBeenCalled();
+    expect(onRestored).not.toHaveBeenCalled();
+  });
+
+  it("says where the copy of a collection is that could not be backed up", async () => {
+    const reveal = vi.fn(() => Promise.resolve());
+    const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
+    const api = withApi({ importColpkg: () => ok({ mediaFiles: 0, rawCopyPath }) });
+    renderThemed(
+      <>
+        <ProfilesWindow api={api} reveal={reveal} initialTab="backups" />
+        <ToastViewport label="Notifications" closeLabel="Dismiss" />
+      </>,
+    );
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    const toasts = screen.getByRole("region", { name: "Notifications" });
+    expect(await within(toasts).findByText("Backup restored.")).toBeInTheDocument();
+    expect(within(toasts).getByText(STRINGS.backups.rawCopyKept)).toBeInTheDocument();
+    await userEvent.click(within(toasts).getByRole("button", { name: "Show in Folder" }));
+    expect(reveal).toHaveBeenCalledWith(rawCopyPath);
   });
 
   it("reports a failed restore", async () => {
-    renderThemed(<ProfilesWindow api={withApi({ importColpkg: fail })} initialTab="backups" />);
+    const exportListBackups = vi.fn(commands.exportListBackups);
+    const api = withApi({ importColpkg: fail, exportListBackups });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
+    exportListBackups.mockClear();
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
+    // The backup may be the one that is gone.
+    expect(exportListBackups).toHaveBeenCalledTimes(1);
   });
 
   it("restores under the id the core issued (T9)", async () => {
-    const restore = vi.fn<ProfilesApi["importColpkg"]>(() => ok(0));
+    const restore = vi.fn<ProfilesApi["importColpkg"]>(() => ok(RESTORED));
     const jobsNewId = vi.fn(() => ok(1_048_900));
     const api = withApi({ importColpkg: restore, jobsNewId });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
@@ -215,11 +249,9 @@ describe("Backups", () => {
     });
   });
 
-  it("a failed id request after the safety backup is a failed restore; nothing replaced (T9)", async () => {
-    const restore = vi.fn(() => ok(0));
-    const backup = vi.fn(() => ok<string | null>("/backups/x.colpkg"));
+  it("a failed id request is a failed restore; nothing replaced (T9)", async () => {
+    const restore = vi.fn(() => ok(RESTORED));
     const api = withApi({
-      exportBackupNow: backup,
       importColpkg: restore,
       jobsNewId: () => Promise.reject(new Error("bridge gone")),
     });
@@ -227,7 +259,6 @@ describe("Backups", () => {
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
-    expect(backup).toHaveBeenCalledTimes(1);
     expect(restore).not.toHaveBeenCalled();
   });
 

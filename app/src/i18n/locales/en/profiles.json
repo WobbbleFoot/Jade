@@ -6,6 +6,7 @@
   "profiles.backups.failed": "The backup couldn’t be created.",
   "profiles.backups.intro": "Backups of the open profile. {appName} makes them automatically while you study.",
   "profiles.backups.list": "Backups",
+  "profiles.backups.rawCopyKept": "A normal backup couldn’t be made first, so a copy of the old collection file was kept.",
   "profiles.backups.restore": "Restore…",
   "profiles.backups.restoreConfirm": "Replace My Cards",
   "profiles.backups.restoreFailed": "The backup couldn’t be restored. Your cards were left as they were.",
