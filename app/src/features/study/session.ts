@@ -344,7 +344,9 @@ export class StudySession {
       await this.loading;
       if (superseded()) return;
       try {
-        const [queue, options] = await this.readQueue();
+        const reread = this.rereadOptions();
+        const queue = await this.api.queuedCards(this.fetchLimit);
+        const options = reread && (await reread);
         if (superseded()) return;
         // The prefetched card may have old states or have left the queue: `reconcile` fetches it
         // anew. The collection's last change is no longer the answer, so its undo chip goes.
@@ -532,7 +534,9 @@ export class StudySession {
           this.hurryPaint = null;
           if (this.pendingAnswers > 0 || gen !== this.generation) return;
         }
-        const [queue, options] = await this.readQueue();
+        const reread = this.rereadOptions();
+        const queue = await this.api.queuedCards(this.fetchLimit);
+        const options = reread && (await reread);
         if (gen !== this.generation || this.pendingAnswers > 0) return;
         await this.reconcile(queue, options, gen);
       } catch (error) {
@@ -694,14 +698,11 @@ export class StudySession {
     this.set({ phase: "error", error: message(error) });
   }
 
-  /** The queue, and beside it the shown card's deck options when a change may have made them old. */
-  private readQueue(): Promise<[QueuedCards, StudyOptions | null]> {
+  /** Reads the shown card's deck options again when a change may have made them old, else null. */
+  private rereadOptions(): Promise<StudyOptions | null> | null {
     const shown = this.snapshot.current?.queued;
     const stale = shown && this.optionsRead.get(shown.card.id) !== this.optionsVersion;
-    return Promise.all([
-      this.api.queuedCards(this.fetchLimit),
-      stale ? this.readOptions(shown) : Promise.resolve(null),
-    ]);
+    return stale ? this.readOptions(shown) : null;
   }
 
   private async prepare(queued: QueuedCard): Promise<PreparedCard> {
