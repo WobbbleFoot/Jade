@@ -12,6 +12,7 @@ pub mod plugin_commands;
 pub mod plugin_manifest;
 pub mod plugin_store;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -47,6 +48,14 @@ fn drop_when_taken<R: Runtime>(app: &tauri::AppHandle<R>, slot: impl Send + 'sta
     let _ = app.run_on_main_thread(move || drop(slot));
 }
 
+/// The path of the media file `name` in the open profile.
+fn media_path<R: Runtime>(app: &tauri::AppHandle<R>, name: &str) -> Option<PathBuf> {
+    let state = app.try_state::<AppState>()?;
+    state
+        .with_col_blocking(|col| col.media_file_path(name))
+        .ok()
+}
+
 /// Registers the schemes listed in `schemes` (V1-HIDE-a: `jade-plugin` only while plugins are
 /// on). Work runs off the main thread.
 pub fn register_only<R: Runtime>(
@@ -54,26 +63,32 @@ pub fn register_only<R: Runtime>(
     schemes: &[&str],
 ) -> tauri::Builder<R> {
     if schemes.contains(&csp::MEDIA_SCHEME) {
-        let slots = media::ReadSlots::default();
-        let pace = Arc::new(media::Pace::default());
+        let lanes = Arc::new(media::Lanes::default());
         builder = builder.register_asynchronous_uri_scheme_protocol(
             csp::MEDIA_SCHEME,
             move |ctx, request, responder| {
                 let app = ctx.app_handle().clone();
-                let slot = slots.take();
-                let pace = Arc::clone(&pace);
+                let lanes = Arc::clone(&lanes);
                 tauri::async_runtime::spawn(async move {
-                    let slot = slot.await;
+                    let look = lanes.looks.take().await;
+                    let looked = tauri::async_runtime::spawn_blocking(move || {
+                        let expected = media::expected(&request, |name| media_path(&app, name));
+                        drop(look);
+                        (app, request, expected)
+                    });
+                    let Ok((app, request, expected)) = looked.await else {
+                        return;
+                    };
+                    let Some(turn) = lanes.lane(&expected).enter(expected.bytes) else {
+                        responder.respond(media::too_busy());
+                        return;
+                    };
+                    let slot = turn.await;
                     tauri::async_runtime::spawn_blocking(move || {
-                        let res = media::serve(&request, |name| {
-                            let state = app.try_state::<AppState>()?;
-                            state
-                                .with_col_blocking(|col| col.media_file_path(name))
-                                .ok()
-                        });
+                        let res = media::serve(&request, |name| media_path(&app, name));
                         let sent = res.body().len();
                         responder.respond(res);
-                        std::thread::sleep(pace.charge(sent, Instant::now()));
+                        std::thread::sleep(lanes.pause(&expected, sent, Instant::now()));
                         drop_when_taken(&app, slot);
                     });
                 });

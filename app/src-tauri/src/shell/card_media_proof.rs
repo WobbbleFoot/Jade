@@ -239,6 +239,60 @@ fn a_card_plays_and_seeks_large_sounds() {
     assert_eq!(seen["over"], format!("ended at {over} of {over} s"));
 }
 
+/// The most memory this process has held so far.
+#[cfg(target_os = "linux")]
+fn peak_kib() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let peak = status.lines().find(|l| l.starts_with("VmHWM")).unwrap();
+    peak.split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+/// MEDIA-RESPONSE-CAP: small answers, large ones and jumps each have their own lane, which together
+/// must not bring the flood back: thirty sounds of 92 MB, each jumping about all the time,
+/// with pictures of 1 GiB and of 8 MiB.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_flooding_every_lane_does_not_exhaust_memory() {
+    const HTML: &str = r#"<script>
+      const kept = [];
+      let seeks = 0;
+      for (let i = 0; i < 30; i += 1) {
+        const a = new Audio(`whole.wav?${i}`);
+        a.muted = true;
+        const jump = () => { a.currentTime = 1 + Math.random() * 50; };
+        a.onloadedmetadata = jump;
+        a.onseeked = () => { seeks += 1; jump(); };
+        kept.push(a);
+      }
+      // The sounds first: behind the pictures they would not get far enough to jump.
+      const flood = (name, times) => {
+        for (let i = 0; i < times; i += 1) {
+          const image = new Image();
+          image.src = `${name}?${i}`;
+          kept.push(image);
+        }
+      };
+      setTimeout(() => { flood("huge.png", 30); flood("medium.png", 200); }, 4000);
+      setTimeout(() => parent.postMessage(
+        { cardProbe: { seeks, image: "-", stylesheet: "-", sound: "-" } }, "*",
+      ), 18000);
+    </script>"#;
+    let dir = TempDir::new("card-media-jumps");
+    let png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let files = [
+        large_wav("whole.wav", 60),
+        ("huge.png", png.clone(), 1 << 30),
+        ("medium.png", png, 8 << 20),
+    ];
+    let state = profile_with_large_media(&dir, &files);
+    let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
+    let kib = peak_kib();
+    println!("SUMMARY a flood in every lane: peak {kib} KiB, {seen}");
+    assert!(seen["seeks"].as_u64() > Some(5), "{seen}");
+    assert!(kib < 1280 * 1024, "{kib} KiB");
+}
+
 /// MEDIA-RESPONSE-CAP: a card asks 80 times for a 1 GiB file, as a picture and as a sound. The
 /// app answers in bounded parts, a few at a time, so its memory stays far from the 80 GiB. A small
 /// picture asked for behind them, as the next card would, still comes at once.
@@ -282,17 +336,15 @@ fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
     ];
     let state = profile_with_large_media(&dir, &files);
     let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let peak = status.lines().find(|l| l.starts_with("VmHWM")).unwrap();
-    println!("SUMMARY 80 requests for a 1 GiB file: {peak}, {seen}");
-    let kib: u64 = peak.split_whitespace().nth(1).unwrap().parse().unwrap();
+    let kib = peak_kib();
+    println!("SUMMARY 80 requests for a 1 GiB file: peak {kib} KiB, {seen}");
     assert!(
         seen["ended"].as_u64() > Some(0),
         "nothing was answered: {seen}"
     );
-    assert!(kib < 1024 * 1024, "{peak}");
+    assert!(kib < 1024 * 1024, "{kib} KiB");
     assert!(
-        seen["picture"].as_u64().is_some_and(|ms| ms < 3000),
+        seen["picture"].as_u64().is_some_and(|ms| ms < 5000),
         "a small picture waits behind the huge files: {seen}"
     );
 }

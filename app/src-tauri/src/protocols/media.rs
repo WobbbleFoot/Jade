@@ -5,7 +5,8 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use tauri::async_runtime::{Receiver, Sender, channel};
@@ -22,13 +23,29 @@ use super::http_util::{
 /// or script of a deck that syncs still comes whole: an `<img>` never asks for the rest.
 const MAX_BODY: u64 = 100 * 1024 * 1024;
 
-/// How many requests are answered at once. With [`MAX_BODY`] this bounds what cards can make the
-/// app read into memory.
+/// How many requests a lane for large answers takes at once. With [`MAX_BODY`] this bounds what
+/// cards can make the app read into memory.
 const READS_AT_ONCE: usize = 2;
 
-/// Lets [`READS_AT_ONCE`] requests in at a time, first come first served. The others wait without
-/// a thread or a buffer. It is a bounded channel that never carries a message: a place in it is
-/// reserved, and dropping the reservation gives it back.
+/// Answers up to this size have a lane of their own ([`Lanes`]). Nearly every picture and sound of
+/// a normal deck is smaller.
+const SMALL_BODY: u64 = 8 * 1024 * 1024;
+
+/// How many small answers go out at once.
+const SMALL_READS_AT_ONCE: usize = 8;
+
+/// The most bytes of small answers that wait: about 8 seconds at [`STEADY_BYTES`].
+const SMALL_WAITING: u64 = 256 * 1024 * 1024;
+
+/// The most bytes of large answers that wait in one lane: about half a minute.
+const LARGE_WAITING: u64 = 1024 * 1024 * 1024;
+
+/// What a waiting request counts for at least, so that many tiny ones are bounded too.
+const LEAST_WAITING: u64 = 64 * 1024;
+
+/// Lets a few requests ([`READS_AT_ONCE`] by default) in at a time, first come first served. The
+/// others wait without a thread or a buffer. It is a bounded channel that never carries a message:
+/// a place in it is reserved, and dropping the reservation gives it back.
 pub struct ReadSlots {
     places: Sender<()>,
     /// Keeps the channel open.
@@ -37,22 +54,34 @@ pub struct ReadSlots {
 
 impl Default for ReadSlots {
     fn default() -> Self {
-        let (places, _open) = channel(READS_AT_ONCE);
-        Self { places, _open }
+        Self::new(READS_AT_ONCE)
     }
 }
 
 impl ReadSlots {
+    fn new(at_once: usize) -> Self {
+        let (places, _open) = channel(at_once);
+        Self { places, _open }
+    }
+
     /// Waits for a slot. It is free again when the result is dropped.
     pub fn take(&self) -> impl Future<Output = impl Send + use<>> + Send + use<> {
         self.places.clone().reserve_owned()
     }
 }
 
-/// Bytes that go out without a pause; [`Pace`] slows down what comes on top.
+/// Large answers go out without a pause up to this many bytes; [`Pace`] slows down what comes on
+/// top. All three of these levels are compared with the same count, that of every lane together, so
+/// a flood in all lanes at once can't add them up.
 const FREE_BYTES: u64 = 2 * MAX_BODY;
 
-/// Bytes a second once [`FREE_BYTES`] are used up: less than the engines take. WebKitGTK's web
+/// The level for jumps in a large sound or video: ten at once, all over a file of 90 MB.
+const SEEK_FREE_BYTES: u64 = 5 * MAX_BODY;
+
+/// The level for small answers: the highest, so that neither of the others makes them pause.
+const SMALL_FREE_BYTES: u64 = 6 * MAX_BODY;
+
+/// Bytes a second once the free ones are used up: less than the engines take. WebKitGTK's web
 /// process took about 65 MiB a second on a busy laptop.
 const STEADY_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -69,17 +98,138 @@ impl Default for Pace {
 }
 
 impl Pace {
-    /// Counts `bytes` sent at `now` and returns the pause they cost. The debt is kept as the time
-    /// it takes to pay it off at [`STEADY_BYTES`].
-    pub fn charge(&self, bytes: usize, now: Instant) -> Duration {
+    /// Counts `bytes` sent at `now` and returns the pause they cost in a lane whose level is
+    /// `free`. The debt is kept as the time it takes to pay it off at [`STEADY_BYTES`].
+    fn charge(&self, bytes: usize, free: u64, now: Instant) -> Duration {
         let cost = |bytes: u64| Duration::from_millis(bytes * 1000 / STEADY_BYTES);
         let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let (debt, since) = *state;
         let left = debt.saturating_sub(now.saturating_duration_since(since));
         let debt = left + cost(bytes as u64);
         *state = (debt, now);
-        debt.saturating_sub(cost(FREE_BYTES))
+        debt.saturating_sub(cost(free))
     }
+}
+
+/// One queue of requests with its own slots. The engines don't tell us when the page that
+/// asked is gone, so what waits is bounded: a card can't leave a queue that outlives it for long.
+pub struct Lane {
+    slots: ReadSlots,
+    /// The level of [`Pace`] at which its requests start to pause.
+    free: u64,
+    waiting: Arc<AtomicU64>,
+    most_waiting: u64,
+}
+
+/// Bytes counted as waiting in a lane until this is dropped.
+struct Waiting(Arc<AtomicU64>, u64);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.0.fetch_sub(self.1, Ordering::Relaxed);
+    }
+}
+
+impl Lane {
+    fn new(slots: ReadSlots, free: u64, most_waiting: u64) -> Self {
+        Self {
+            slots,
+            free,
+            waiting: Arc::default(),
+            most_waiting,
+        }
+    }
+
+    /// Queues for a slot to send `bytes`, or `None` when too much waits already.
+    pub fn enter(
+        &self,
+        bytes: u64,
+    ) -> Option<impl Future<Output = impl Send + use<>> + Send + use<>> {
+        let bytes = bytes.max(LEAST_WAITING);
+        let before = self.waiting.fetch_add(bytes, Ordering::Relaxed);
+        let waiting = Waiting(Arc::clone(&self.waiting), bytes);
+        if before + bytes > self.most_waiting {
+            return None;
+        }
+        let slot = self.slots.take();
+        Some(async move {
+            let slot = slot.await;
+            drop(waiting);
+            slot
+        })
+    }
+}
+
+/// The lanes of the media protocol. Large answers never hold up small ones, so a card that asks
+/// for huge files can't keep the pictures and sounds of the next card waiting. Jumps in a large
+/// sound or video are apart from both: the player drops the answer it had at each jump, yet asks
+/// for everything up to the end again (WebKitGTK can't be given less, it takes that for the end of
+/// the file), so they start to pause later.
+pub struct Lanes {
+    /// For [`expected`], which waits for the collection.
+    pub looks: ReadSlots,
+    pace: Pace,
+    small: Lane,
+    large: Lane,
+    seeks: Lane,
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        let small = ReadSlots::new(SMALL_READS_AT_ONCE);
+        Self {
+            looks: ReadSlots::default(),
+            pace: Pace::default(),
+            small: Lane::new(small, SMALL_FREE_BYTES, SMALL_WAITING),
+            large: Lane::new(ReadSlots::default(), FREE_BYTES, LARGE_WAITING),
+            seeks: Lane::new(ReadSlots::default(), SEEK_FREE_BYTES, LARGE_WAITING),
+        }
+    }
+}
+
+impl Lanes {
+    pub fn lane(&self, expected: &Expected) -> &Lane {
+        if expected.bytes <= SMALL_BODY {
+            &self.small
+        } else if expected.seek {
+            &self.seeks
+        } else {
+            &self.large
+        }
+    }
+
+    /// How long a request keeps its slot after `sent` bytes went out at `now`.
+    pub fn pause(&self, expected: &Expected, sent: usize, now: Instant) -> Duration {
+        self.pace.charge(sent, self.lane(expected).free, now)
+    }
+}
+
+/// What a request will be answered with, known before its file is read.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Expected {
+    pub bytes: u64,
+    /// The answer starts after the beginning of the file.
+    seek: bool,
+}
+
+/// Looks up what [`serve`] would send for `req`, without reading it. An error counts as empty.
+pub fn expected(req: &Request<Vec<u8>>, locate: impl FnOnce(&str) -> Option<PathBuf>) -> Expected {
+    let mut head = req.clone();
+    *head.method_mut() = Method::HEAD;
+    let res = serve(&head, locate);
+    let value = |name| res.headers().get(name).and_then(|v| v.to_str().ok());
+    Expected {
+        bytes: value(header::CONTENT_LENGTH)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0),
+        seek: value(header::CONTENT_RANGE)
+            .is_some_and(|v| !v.starts_with("bytes 0-") && !v.starts_with("bytes */")),
+    }
+}
+
+/// The answer when a [`Lane`] is full.
+pub fn too_busy() -> Response<Vec<u8>> {
+    status(StatusCode::SERVICE_UNAVAILABLE)
 }
 
 /// Turns the URL path into a media filename, or `None` if it could address anything other than
@@ -702,19 +852,127 @@ mod tests {
         let mut now = Instant::now();
         // Two hundred pictures of 1 MB at once.
         for _ in 0..200 {
-            assert_eq!(pace.charge(1_000_000, now), Duration::ZERO);
+            assert_eq!(pace.charge(1_000_000, FREE_BYTES, now), Duration::ZERO);
         }
         // The allowance comes back.
         now += Duration::from_secs(10);
         let full = MAX_BODY as usize;
-        assert_eq!(pace.charge(full, now), Duration::ZERO);
-        assert_eq!(pace.charge(full, now), Duration::ZERO);
+        assert_eq!(pace.charge(full, FREE_BYTES, now), Duration::ZERO);
+        assert_eq!(pace.charge(full, FREE_BYTES, now), Duration::ZERO);
         let start = now;
         for _ in 0..20 {
-            now += pace.charge(full, now);
+            now += pace.charge(full, FREE_BYTES, now);
         }
         let rate = 20 * MAX_BODY / (now - start).as_secs();
         assert!(rate <= STEADY_BYTES * 11 / 10, "{rate} bytes a second");
+    }
+
+    /// The bytes and the lane of a request for `range` of `name`.
+    fn looked_up(f: &Fixture, name: &str, range: Option<&str>) -> Expected {
+        let mut req = Request::builder().uri(format!("jade-media://frame.localhost/{name}"));
+        if let Some(range) = range {
+            req = req.header("Range", range);
+        }
+        let media = f.media.clone();
+        expected(&req.body(Vec::new()).unwrap(), |n| Some(media.join(n)))
+    }
+
+    /// The lane is chosen by what goes out, not by the size of the file.
+    #[test]
+    fn a_request_is_measured_before_it_is_read() {
+        let f = fixture("media-expected");
+        sparse(&f, "huge.mp4", b"", 1 << 30);
+        for (name, range, bytes, seek) in [
+            ("a%20b.mp3", None, 100, false),
+            ("huge.mp4", None, MAX_BODY, false),
+            ("huge.mp4", Some("bytes=0-"), MAX_BODY, false),
+            ("huge.mp4", Some("bytes=5-"), MAX_BODY, true),
+            ("huge.mp4", Some("bytes=5-9"), 5, true),
+            ("huge.mp4", Some("bytes=9999999999-"), 0, false),
+            ("missing.mp3", None, 0, false),
+        ] {
+            let want = Expected { bytes, seek };
+            assert_eq!(looked_up(&f, name, range), want, "{name} {range:?}");
+        }
+        let lanes = Lanes::default();
+        let lane = |bytes, seek| lanes.lane(&Expected { bytes, seek });
+        assert!(std::ptr::eq(lane(SMALL_BODY, false), &lanes.small));
+        assert!(std::ptr::eq(lane(SMALL_BODY, true), &lanes.small));
+        assert!(std::ptr::eq(lane(SMALL_BODY + 1, false), &lanes.large));
+        assert!(std::ptr::eq(lane(SMALL_BODY + 1, true), &lanes.seeks));
+    }
+
+    /// A card asks for a huge file a thousand times, and the user moves on: the next card's picture
+    /// comes at once, and what still waits is little and is soon gone.
+    #[test]
+    fn a_queue_of_huge_files_holds_up_nothing_else() {
+        use std::pin::pin;
+        use std::task::{Context, Poll, Waker};
+        let lanes = Lanes::default();
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut queued: Vec<_> = (0..1000)
+            .filter_map(|_| lanes.large.enter(MAX_BODY))
+            .map(Box::pin)
+            .collect();
+        assert_eq!(queued.len() as u64, LARGE_WAITING / MAX_BODY);
+        let sending: Vec<_> = queued
+            .iter_mut()
+            .map(|turn| turn.as_mut().poll(&mut cx))
+            .filter(Poll::is_ready)
+            .collect();
+        assert_eq!(sending.len(), READS_AT_ONCE);
+
+        let picture = Expected {
+            bytes: 100_000,
+            seek: false,
+        };
+        let mut turn = pin!(lanes.lane(&picture).enter(picture.bytes).unwrap());
+        assert!(turn.as_mut().poll(&mut cx).is_ready());
+
+        // The two being sent no longer count as waiting, so there is room for as many.
+        assert!(lanes.large.enter(MAX_BODY).is_some());
+        drop(queued);
+        assert_eq!(lanes.large.waiting.load(Ordering::Relaxed), 0);
+
+        // Tiny files are bounded by their number.
+        let tiny = (0..100_000).filter_map(|_| lanes.small.enter(1));
+        let tiny = tiny.collect::<Vec<_>>().len() as u64;
+        assert_eq!(tiny, SMALL_WAITING / LEAST_WAITING);
+    }
+
+    /// Ten jumps in a row, all over a file of 90 MB, cost no pause, and small answers none after
+    /// them; a flood still settles at the steady rate, and large answers wait for all of it.
+    #[test]
+    fn jumping_about_in_a_large_sound_is_not_a_flood() {
+        let lanes = Lanes::default();
+        let now = Instant::now();
+        let full = MAX_BODY as usize;
+        let large = |seek| Expected {
+            bytes: MAX_BODY,
+            seek,
+        };
+        let small = Expected {
+            bytes: 1_000_000,
+            seek: false,
+        };
+        for start in 0..10 {
+            let rest = 90_000_000 - start * 9_000_000;
+            assert_eq!(
+                lanes.pause(&large(true), rest, now),
+                Duration::ZERO,
+                "{start}"
+            );
+        }
+        assert_eq!(lanes.pause(&small, 1_000_000, now), Duration::ZERO);
+        let jump = lanes.pause(&large(true), full, now);
+        assert!(jump >= Duration::from_secs(2), "{jump:?}");
+        assert_eq!(
+            lanes.pause(&small, 1_000_000, now),
+            Duration::ZERO,
+            "small answers have the highest level"
+        );
+        let other = lanes.pause(&large(false), full, now);
+        assert!(other >= Duration::from_secs(12), "{other:?}");
     }
 
     #[test]
