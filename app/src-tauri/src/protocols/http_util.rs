@@ -4,21 +4,20 @@ use tauri::http::{Request, Response, StatusCode, header};
 
 use super::csp::{UrlForm, handler_host};
 
-/// Percent-decodes a URL path segment. `None` for malformed escapes or invalid UTF-8.
+/// Percent-decodes a URL path segment, once. A `%` that starts no two-digit escape is a plain `%`,
+/// as in the URL standard and in Anki (`50%.png`). `None` for invalid UTF-8.
 pub fn percent_decode(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' {
-            let hex = bytes.get(i + 1..i + 3)?;
-            let hex = std::str::from_utf8(hex).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
+        let digit = |at: usize| char::from(*bytes.get(at)?).to_digit(16);
+        let escape = (bytes[i] == b'%')
+            .then(|| Some(digit(i + 1)? * 16 + digit(i + 2)?))
+            .flatten()
+            .and_then(|byte| u8::try_from(byte).ok());
+        out.push(escape.unwrap_or(bytes[i]));
+        i += if escape.is_some() { 3 } else { 1 };
     }
     String::from_utf8(out).ok()
 }
@@ -217,8 +216,15 @@ mod tests {
         assert_eq!(percent_decode("a%20b.jpg").as_deref(), Some("a b.jpg"));
         assert_eq!(percent_decode("..%2f").as_deref(), Some("../"));
         assert_eq!(percent_decode("%C3%A9").as_deref(), Some("é"));
-        assert_eq!(percent_decode("bad%2"), None);
-        assert_eq!(percent_decode("bad%zz"), None);
+        // A `%` that starts no escape is a plain `%`, as in Anki (rslib/src/text.rs:565-570) and in
+        // web views, which leave it in the URL.
+        assert_eq!(percent_decode("bad%2").as_deref(), Some("bad%2"));
+        assert_eq!(percent_decode("bad%zz").as_deref(), Some("bad%zz"));
+        assert_eq!(percent_decode("50%.png").as_deref(), Some("50%.png"));
+        assert_eq!(percent_decode("5%%C3%A9%").as_deref(), Some("5%é%"));
+        assert_eq!(percent_decode("a%+1b").as_deref(), Some("a%+1b"));
+        // Decoded once: what an escape gives is never read as another escape.
+        assert_eq!(percent_decode("%252e%%32e").as_deref(), Some("%2e%2e"));
         assert_eq!(percent_decode("%ff%fe"), None, "invalid UTF-8");
     }
 

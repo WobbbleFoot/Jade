@@ -270,6 +270,7 @@ crates/core/src/lib.rs: pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION")
 crates/core/src/media/mod.rs: pub const DECK_ASSET_PREFIX: char = '_';
 crates/core/src/media/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct MediaCheckOutput { pub missing: Vec<String>, pub unused: Vec<String>, pub renamed: Vec<(String, String)>, pub missing_media_notes: Vec<crate::ids::NoteId>, pub trash_count: u32, }
 crates/core/src/media/mod.rs: pub fn add_media_file(&mut self, desired_name: &str, data: &[u8]) -> Result<String>
+crates/core/src/media/mod.rs: pub fn add_user_media_file(&mut self, desired_name: &str, data: &[u8]) -> Result<String>
 crates/core/src/media/mod.rs: pub fn trash_media_files(&mut self, names: &[String]) -> Result<()>
 crates/core/src/media/mod.rs: pub fn media_file_path(&self, name: &str) -> Result<PathBuf>
 crates/core/src/media/mod.rs: pub fn check_media(&mut self, job: &JobContext) -> Result<OpOutput<MediaCheckOutput>>

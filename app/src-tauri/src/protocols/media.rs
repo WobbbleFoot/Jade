@@ -567,4 +567,46 @@ mod tests {
             assert_eq!(res.status(), StatusCode::METHOD_NOT_ALLOWED, "{method}");
         }
     }
+
+    /// UNCHECKED-AREAS 57: a card picture whose name has `#` or `%` is asked for under its own
+    /// name. The URL is resolved as the web view resolves it, against the frame's `<base>`.
+    #[test]
+    fn a_card_picture_is_served_whatever_its_name() {
+        use jade_core::collection::Collection;
+        use jade_core::notetype::StockNotetypeKind;
+        use jade_core::template::RenderOptions;
+        use jade_core::time::FixedClock;
+
+        let mut col = Collection::new_in_memory(FixedClock::at_secs(1_700_000_000)).unwrap();
+        let basic = col.stock_notetype(StockNotetypeKind::Basic).unwrap().name;
+        let basic = col.get_notetype_by_name(&basic).unwrap().unwrap().id;
+        let mut note = col.new_note(basic).unwrap();
+        for name in [
+            "Q#1.png",
+            "50%.png",
+            "5%é.png",
+            "100%",
+            "a b.png",
+            "é #2 100%.png",
+            "it's.png",
+        ] {
+            note.fields[0] = format!("<img src=\"{name}\">");
+            let html = col
+                .render_note_preview(&note, 0, RenderOptions::default())
+                .unwrap()
+                .question_html;
+            let src = html.split('"').nth(1).unwrap();
+            for base in [
+                "jade-media://localhost/",
+                "http://jade-media.frame.localhost/",
+            ] {
+                let url = tauri::Url::parse(base).unwrap().join(src).unwrap();
+                assert_eq!(
+                    filename_from_path(url.path()).as_deref(),
+                    Some(name),
+                    "{url}"
+                );
+            }
+        }
+    }
 }

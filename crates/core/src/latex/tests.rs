@@ -238,3 +238,32 @@ fn rendering_links_images_and_flags_missing_files() {
         .unwrap();
     assert!(!card.latex_missing);
 }
+
+/// The scanner finds exactly what Anki's pattern finds (`rslib/src/latex.rs:14-25`).
+#[test]
+fn expressions_are_found_as_ankis_pattern_does() {
+    let anki = regex(r"(?si)\[latex\](.+?)\[/latex\]|\[\$\](.+?)\[/\$\]|\[\$\$\](.+?)\[/\$\$\]");
+    let pieces = [
+        "[latex]", "[/LaTeX]", "[$]", "[/$]", "[$$]", "[/$$]", "[", "é",
+    ];
+    for text in crate::text::tests::texts_of(&pieces, 5) {
+        let mut found = Vec::new();
+        let expected = anki.replace_all(&text, |caps: &regex::Captures<'_>| {
+            let latex = match (caps.get(1), caps.get(2), caps.get(3)) {
+                (Some(m), _, _) => m.as_str().to_owned(),
+                (_, Some(m), _) => format!("${}$", m.as_str()),
+                (_, _, m) => format!(
+                    r"\begin{{displaymath}}{}\end{{displaymath}}",
+                    m.unwrap().as_str()
+                ),
+            };
+            let link = image_link(&latex, &fname_for_latex(&latex, false));
+            found.push(latex);
+            link
+        });
+        let (html, extracted) = extract_latex(&text, false);
+        assert_eq!(html, expected, "{text}");
+        assert_eq!(contains_latex(&text), !found.is_empty(), "{text}");
+        assert!(extracted.iter().map(|e| &e.latex).eq(&found), "{text}");
+    }
+}
