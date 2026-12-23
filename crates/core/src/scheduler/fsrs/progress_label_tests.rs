@@ -7,7 +7,7 @@ use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
 use super::*;
-use crate::cards::CardQueue;
+use crate::cards::{CardQueue, CardType};
 use crate::collection::CollectionBuilder;
 use crate::ids::{DeckId, RevlogId};
 use crate::notes::Note;
@@ -149,12 +149,18 @@ fn every_fsrs_job_reports_ui_labels() {
     let scope = FsrsScope::Preset(DeckConfigId::DEFAULT);
 
     let (job, recompute) = recording_job();
-    col.recompute_memory_states(scope.clone(), &job).unwrap();
+    col.recompute_memory_states(scope, &job).unwrap();
     let (job, optimize) = recording_job();
-    let out = col.compute_fsrs_params(scope.clone(), None, &job).unwrap();
+    let request = FsrsTrainingRequest {
+        preset_id: DeckConfigId::DEFAULT,
+        search: String::new(),
+        ignore_before: String::new(),
+        relearn_steps: vec![10.0],
+    };
+    let out = col.compute_fsrs_params(&request, &job).unwrap();
     assert!(!out.not_enough_data);
     let (job, evaluate) = recording_job();
-    col.evaluate_fsrs_params(scope, Vec::new(), &job).unwrap();
+    col.evaluate_fsrs_params(&request, &[], &job).unwrap();
     let (job, reschedule) = recording_job();
     col.reschedule_cards_on_change(DeckConfigId::DEFAULT, &job)
         .unwrap();

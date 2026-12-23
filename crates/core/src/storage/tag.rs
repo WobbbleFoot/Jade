@@ -14,6 +14,7 @@ use super::SqliteStorage;
 use super::rows::{Row, Table};
 use crate::error::{AppError, Result};
 use crate::ids::{NoteId, Usn};
+use crate::limits::MAX_NESTING;
 use crate::notes::split_tags;
 use crate::tags::Tag;
 
@@ -119,7 +120,8 @@ impl SqliteStorage {
         Ok(ids)
     }
 
-    /// Every tag used by a note, plus all their parents (Anki `all_tags_in_notes`).
+    /// Every tag used by a note, plus all their parents within the nesting limit (Anki
+    /// `all_tags_in_notes`).
     pub(crate) fn all_tags_in_notes(&self) -> Result<HashSet<UniCase<String>>> {
         let mut stmt = self
             .db()
@@ -129,7 +131,7 @@ impl SqliteStorage {
         while let Some(row) = rows.next()? {
             let tags: String = row.get(0)?;
             for tag in split_tags(&tags) {
-                for (idx, _) in tag.match_indices("::") {
+                for (idx, _) in tag.match_indices("::").take(MAX_NESTING) {
                     seen.insert(UniCase::new(tag[..idx].to_owned()));
                 }
                 seen.insert(UniCase::new(tag));

@@ -5,6 +5,7 @@
 //! whole history; other out-of-range values are a `Db` error. All writes go through the row
 //! helpers (undo, P01.10).
 
+use rusqlite::OptionalExtension;
 use rusqlite::types::Value;
 
 use super::SqliteStorage;
@@ -12,6 +13,7 @@ use super::rows::{Row, Table};
 use crate::error::{AppError, Result};
 use crate::ids::{CardId, RevlogId, Usn};
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
+use crate::time::TimestampSecs;
 
 const SELECT_REVLOG: &str =
     "SELECT id, cid, usn, ease, ivl, lastIvl, factor, time, type FROM revlog";
@@ -70,6 +72,21 @@ impl SqliteStorage {
             })?
             .collect::<rusqlite::Result<Vec<Row>>>()?;
         rows.into_iter().map(revlog_from_row).collect()
+    }
+
+    /// When the card was last really answered: a button, and not cram, i.e. a filtered deck
+    /// answer that didn't reschedule (Anki time_of_last_review.sql). Manual and Rescheduled rows
+    /// have no button; one that has is malformed and doesn't count, as in `reviews_for_fsrs`.
+    pub(crate) fn time_of_last_review(&self, card: CardId) -> Result<Option<TimestampSecs>> {
+        Ok(self
+            .db()
+            .prepare_cached(
+                "SELECT id / 1000 FROM revlog WHERE cid = ?1 AND ease BETWEEN 1 AND 4 \
+                 AND type NOT IN (4, 5) AND (type != 3 OR factor != 0) ORDER BY id DESC LIMIT 1",
+            )?
+            .query_row([card.0], |row| row.get(0))
+            .optional()?
+            .map(TimestampSecs))
     }
 }
 

@@ -1474,7 +1474,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       ),
     importColpkg: () => 0,
     exportApkg: () => store.notes.length,
-    exportColpkg: () => null,
+    exportColpkg: () => [],
     exportNoteCsv: () => store.notes.length,
     exportBackupNow: () => "/backups/backup-2026-11-18.colpkg",
     exportListBackups: () => [

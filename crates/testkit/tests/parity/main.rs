@@ -11,6 +11,7 @@ mod apkg_mtime;
 mod content;
 mod csv_first_field;
 mod csv_guid;
+mod effects;
 mod filtered;
 mod manual;
 mod packages;
@@ -29,8 +30,18 @@ fn answer_sequences() {
 }
 
 #[test]
+fn answer_effects() {
+    effects::answer_effects();
+}
+
+#[test]
 fn manual_ops() {
     manual::manual_ops();
+}
+
+#[test]
+fn load_balancer_session() {
+    scheduler::load_balancer_session();
 }
 
 /// The diff the replays rely on reports every kind of difference (so a pass means equal).

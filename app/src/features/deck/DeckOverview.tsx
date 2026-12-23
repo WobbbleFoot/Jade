@@ -255,7 +255,7 @@ export function DeckOverview({
   /** Renames the deck's own name, keeping its parent (as the Decks page's inline rename). */
   const rename = async (leaf: string): Promise<boolean> => {
     if (load.state !== "ok") return false;
-    const r = await api.decksRename(deckId, renamedFullName(load.fullName, leaf));
+    const r = await api.decksRename(deckId, renamedFullName(load.fullName, leaf, load.node.name));
     if (r.status === "error") return false;
     await settle(r.data.changes);
     return true;

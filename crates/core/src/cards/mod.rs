@@ -154,6 +154,15 @@ impl CardData {
         }
     }
 
+    /// Forgets the memory state, `dr` and `decay`; `lrt` stays (Anki `Card::clear_fsrs_data`,
+    /// rslib/src/card/mod.rs:194-198).
+    pub(crate) fn clear_fsrs(&mut self) {
+        self.fsrs_stability = None;
+        self.fsrs_difficulty = None;
+        self.fsrs_desired_retention = None;
+        self.fsrs_decay = None;
+    }
+
     /// The memory state, when both `s` and `d` are set.
     pub fn memory_state(&self) -> Option<FsrsMemoryState> {
         Some(FsrsMemoryState {

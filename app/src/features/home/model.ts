@@ -201,11 +201,16 @@ export function leafName(fullName: string): string {
   return fullName.split("::").at(-1) ?? fullName;
 }
 
-/** Replaces the leaf of a full name (an inline rename keeps the deck where it is). */
-export function renamedFullName(fullName: string, newLeaf: string): string {
-  const parts = fullName.split("::");
-  parts[parts.length - 1] = newLeaf;
-  return parts.join("::");
+/**
+ * Replaces a deck's own name in its full name (an inline rename keeps the deck where it is).
+ * `ownName` is the tree node's name: past core's nesting limit it has more than the last level.
+ */
+export function renamedFullName(
+  fullName: string,
+  newName: string,
+  ownName: string = leafName(fullName),
+): string {
+  return fullName.slice(0, fullName.length - ownName.length) + newName;
 }
 
 /** Every deck id currently collapsed (the tree's `expanded` is the complement). */

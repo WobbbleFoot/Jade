@@ -24,6 +24,7 @@ use regex::{Captures, Regex};
 
 use super::RenderContext;
 use crate::error::Result;
+use crate::limits::MAX_RENDERED_BYTES;
 use crate::text::{regex, strip_html_exact};
 
 /// Field text and the filter state needed by `hint` (unique ids) and `cloze` (ordinal, side).
@@ -53,6 +54,10 @@ pub(super) fn apply_filters(
             Some(Cow::Owned(out)) => text = Cow::Owned(out),
             Some(Cow::Borrowed(_)) => {}
             None => break,
+        }
+        // Too much already: the renderer refuses it, so stop growing it.
+        if text.len() > MAX_RENDERED_BYTES {
+            break;
         }
     }
     Ok(text.into_owned())

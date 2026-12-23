@@ -4,7 +4,11 @@ use unicase::UniCase;
 
 use super::{DECK_NAME_SEPARATOR, NATIVE_DECK_NAME_SEPARATOR, NativeDeckName};
 use crate::error::{AppError, Result};
+use crate::limits::flatten_levels;
 use crate::text::normalize_to_nfc;
+
+/// [`NATIVE_DECK_NAME_SEPARATOR`] as text.
+const NATIVE_SEPARATOR: &str = "\x1f";
 
 /// `A :: B` → `A\x1fB`: NFC, ASCII control characters removed (this also strips any `\x1f` in
 /// user input), each `::` component trimmed, empty components dropped. Empty → `InvalidInput`.
@@ -38,6 +42,17 @@ impl NativeDeckName {
             .rsplit(NATIVE_DECK_NAME_SEPARATOR)
             .next()
             .unwrap_or(&self.0)
+    }
+
+    /// This name within [`MAX_NESTING`](crate::limits::MAX_NESTING) levels, deeper ones flattened
+    /// into the last. For new names only: a deck stored deeper keeps its name until it is changed.
+    pub(crate) fn limit_levels(self) -> Self {
+        self.flattened().unwrap_or(self)
+    }
+
+    /// The flattened name if this one has too many levels.
+    pub(crate) fn flattened(&self) -> Option<Self> {
+        flatten_levels(&self.0, NATIVE_SEPARATOR).map(Self)
     }
 
     /// True if `self` names the same deck as `other` (unicase).

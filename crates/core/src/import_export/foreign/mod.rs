@@ -42,6 +42,7 @@ pub(crate) fn read_own_extras(db: &Connection) -> Result<CollectionExtras> {
 }
 mod schema11;
 mod schema18;
+mod upgrade;
 #[cfg(test)]
 pub(crate) use schema18::preset_inner as schema18_preset_inner;
 
@@ -70,6 +71,8 @@ pub(crate) struct ImportSet {
     pub cards: Vec<Card>,
     pub revlog: Vec<RevlogEntry>,
     pub media: Vec<PackageMediaEntry>,
+    /// Filtered decks with steps of their own (`delays`), which only scheduler v1 used.
+    pub custom_steps: std::collections::HashSet<DeckId>,
     /// Rows outside our model; only `.colpkg` restore uses them.
     pub extras: CollectionExtras,
     /// Add-on data (`other`) per note type, deck and preset, opaque (A-P08.04).
@@ -144,6 +147,7 @@ impl ImportSet {
                 ));
             }
         };
+        set.make_names_unique();
         // Both schemas can hold NaN or infinity, which our JSON preset rows can't (they would
         // become unreadable, and with them every deck's counts).
         let mut reset = 0u32;
@@ -152,7 +156,7 @@ impl ImportSet {
         }
         set.add_fix(crate::import_export::ImportFixKind::PresetValueReset, reset);
         set.schema = ver as u8;
-        set.crt = TimestampSecs(crt);
+        set.crt = usable_creation_date(crt);
         set.notes = read_notes(db)?;
         set.cards = read_cards(db)?;
         set.revlog = read_revlog(db)?;
@@ -332,6 +336,14 @@ pub(super) fn corrupt(message: impl Into<String>) -> AppError {
     PackageFailure::Corrupt.error(message)
 }
 
+/// `crt`, moved to the nearest date the calendar holds. Any later date counts day 0 anyway, as in
+/// Anki (`scheduler/timing.rs` `days_elapsed`), and an earlier one makes every review due; left
+/// as it is, no day can be computed and every deck list fails.
+fn usable_creation_date(crt: i64) -> TimestampSecs {
+    let (min, max) = (jiff::Timestamp::MIN, jiff::Timestamp::MAX);
+    TimestampSecs(crt.clamp(min.as_second(), max.as_second()))
+}
+
 fn read_notes(db: &Connection) -> Result<Vec<Note>> {
     let mut stmt = db
         .prepare("SELECT id, guid, mid, mod, usn, tags, flds, CAST(sfld AS TEXT), csum FROM notes ORDER BY id")
@@ -357,11 +369,15 @@ fn read_notes(db: &Connection) -> Result<Vec<Note>> {
     rows.collect::<std::result::Result<_, _>>().map_err(sql)
 }
 
+/// The columns old versions and add-ons left fractional or out of range are read as Anki does:
+/// `mod` and `ivl` cut to whole numbers (`storage/card/get_card.sql`), a `due` or `odue` it can't
+/// read as 0 (`storage/card/mod.rs:84, :90`). [`validate::count_fixes`] counts them.
 fn read_cards(db: &Connection) -> Result<Vec<Card>> {
     let mut stmt = db
         .prepare(
-            "SELECT id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, lapses, \
-             left, odue, odid, flags, data FROM cards ORDER BY id",
+            "SELECT id, nid, did, ord, CAST(mod AS INTEGER), usn, type, queue, due, \
+             CAST(ivl AS INTEGER), factor, reps, lapses, left, odue, odid, flags, data \
+             FROM cards ORDER BY id",
         )
         .map_err(sql)?;
     let mut rows = stmt.query([]).map_err(sql)?;
@@ -383,7 +399,7 @@ fn read_cards(db: &Connection) -> Result<Vec<Card>> {
             usn: Usn(narrow(int(5)?, || bad("usn"))?),
             ctype,
             queue,
-            due: narrow(int(8)?, || bad("due"))?,
+            due: r.get(8).unwrap_or_default(),
             // Negative counters are clamped to 0 rather than failing the whole import
             // (our choice; parity item for the P05.06 fixtures).
             interval: narrow(int(9)?.max(0), || bad("ivl"))?,
@@ -391,7 +407,7 @@ fn read_cards(db: &Connection) -> Result<Vec<Card>> {
             reps: narrow(int(11)?.max(0), || bad("reps"))?,
             lapses: narrow(int(12)?.max(0), || bad("lapses"))?,
             remaining_steps: narrow(int(13)?.max(0), || bad("left"))?,
-            original_due: narrow(int(14)?, || bad("odue"))?,
+            original_due: r.get(14).unwrap_or_default(),
             original_deck_id: DeckId(int(15)?),
             flags: narrow(int(16)?, || bad("flags"))?,
             data: CardData::from_json(data.as_deref().unwrap_or("")),
@@ -400,10 +416,13 @@ fn read_cards(db: &Connection) -> Result<Vec<Card>> {
     Ok(cards)
 }
 
+/// As [`read_cards`]: intervals are cut to whole numbers (`storage/revlog/get.sql`), a time or
+/// type Anki can't read is 0 (`storage/revlog/mod.rs:43-44`).
 fn read_revlog(db: &Connection) -> Result<Vec<RevlogEntry>> {
     let mut stmt = db
         .prepare(
-            "SELECT id, cid, usn, ease, ivl, lastIvl, factor, time, type FROM revlog ORDER BY id",
+            "SELECT id, cid, usn, ease, CAST(ivl AS INTEGER), CAST(lastIvl AS INTEGER), factor, \
+             time, type FROM revlog ORDER BY id",
         )
         .map_err(sql)?;
     let mut rows = stmt.query([]).map_err(sql)?;
@@ -420,8 +439,12 @@ fn read_revlog(db: &Connection) -> Result<Vec<RevlogEntry>> {
             interval: narrow(int(4)?, || bad("ivl"))?,
             last_interval: narrow(int(5)?, || bad("lastIvl"))?,
             ease_factor: narrow(int(6)?.max(0), || bad("factor"))?,
-            taken_millis: narrow(int(7)?.max(0), || bad("time"))?,
-            review_kind: revlog_kind(int(8)?).ok_or_else(|| bad("type"))?,
+            taken_millis: r.get(7).unwrap_or_default(),
+            review_kind: r
+                .get(8)
+                .ok()
+                .and_then(revlog_kind)
+                .unwrap_or(RevlogReviewKind::Learning),
         });
     }
     Ok(out)

@@ -1,0 +1,2453 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "load_balancer_session",
+ "scenarios": [
+  {
+   "input": {
+    "buryReviews": false,
+    "cards": [
+     {
+      "daysOverdue": 30,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 29,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 28,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 27,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 26,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 25,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 24,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 23,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 22,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 21,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 20,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 19,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 18,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 17,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 16,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 15,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 14,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 13,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 12,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 11,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 10,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 9,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 8,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 7,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 6,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 5,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 4,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 2,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     }
+    ],
+    "easyDays": null,
+    "filteredResched": true,
+    "lapseMult": 0.5,
+    "loadBalancer": true,
+    "loadDaysFromToday": [],
+    "rollover": 4,
+    "todayWeekday": 2,
+    "utcOffsetMins": 0
+   },
+   "name": "filtered_whole_preset",
+   "output": [
+    {
+     "cardId": 100100,
+     "ivl": 59,
+     "queue": 2
+    },
+    {
+     "cardId": 100200,
+     "ivl": 56,
+     "queue": 2
+    },
+    {
+     "cardId": 100300,
+     "ivl": 61,
+     "queue": 2
+    },
+    {
+     "cardId": 100400,
+     "ivl": 54,
+     "queue": 2
+    },
+    {
+     "cardId": 100500,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100600,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100700,
+     "ivl": 60,
+     "queue": 2
+    },
+    {
+     "cardId": 100800,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 100900,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 101000,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 101100,
+     "ivl": 50,
+     "queue": 2
+    },
+    {
+     "cardId": 101200,
+     "ivl": 49,
+     "queue": 2
+    },
+    {
+     "cardId": 101300,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 101400,
+     "ivl": 46,
+     "queue": 2
+    },
+    {
+     "cardId": 101500,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101600,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 101700,
+     "ivl": 39,
+     "queue": 2
+    },
+    {
+     "cardId": 101800,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101900,
+     "ivl": 41,
+     "queue": 2
+    },
+    {
+     "cardId": 102000,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 102100,
+     "ivl": 40,
+     "queue": 2
+    },
+    {
+     "cardId": 102200,
+     "ivl": 40,
+     "queue": 2
+    },
+    {
+     "cardId": 102300,
+     "ivl": 37,
+     "queue": 2
+    },
+    {
+     "cardId": 102400,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102500,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102600,
+     "ivl": 34,
+     "queue": 2
+    },
+    {
+     "cardId": 102700,
+     "ivl": 33,
+     "queue": 2
+    },
+    {
+     "cardId": 102800,
+     "ivl": 31,
+     "queue": 2
+    },
+    {
+     "cardId": 102900,
+     "ivl": 24,
+     "queue": 2
+    },
+    {
+     "cardId": 103000,
+     "ivl": 29,
+     "queue": 2
+    }
+   ]
+  },
+  {
+   "input": {
+    "buryReviews": false,
+    "cards": [
+     {
+      "daysOverdue": 30,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 29,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 28,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 27,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 26,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 25,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 24,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 23,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 22,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 21,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 20,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 19,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 18,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 17,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 16,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 15,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 14,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 13,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 12,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 11,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 10,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 9,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 8,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 7,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 6,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 5,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 4,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 2,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     }
+    ],
+    "easyDays": [
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.5,
+     0.0
+    ],
+    "filteredResched": true,
+    "lapseMult": 0.5,
+    "loadBalancer": true,
+    "loadDaysFromToday": [],
+    "rollover": 4,
+    "todayWeekday": 2,
+    "utcOffsetMins": 0
+   },
+   "name": "filtered_whole_preset/easy_days",
+   "output": [
+    {
+     "cardId": 100100,
+     "ivl": 59,
+     "queue": 2
+    },
+    {
+     "cardId": 100200,
+     "ivl": 56,
+     "queue": 2
+    },
+    {
+     "cardId": 100300,
+     "ivl": 61,
+     "queue": 2
+    },
+    {
+     "cardId": 100400,
+     "ivl": 54,
+     "queue": 2
+    },
+    {
+     "cardId": 100500,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100600,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100700,
+     "ivl": 60,
+     "queue": 2
+    },
+    {
+     "cardId": 100800,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 100900,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 101000,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 101100,
+     "ivl": 50,
+     "queue": 2
+    },
+    {
+     "cardId": 101200,
+     "ivl": 49,
+     "queue": 2
+    },
+    {
+     "cardId": 101300,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 101400,
+     "ivl": 46,
+     "queue": 2
+    },
+    {
+     "cardId": 101500,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101600,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 101700,
+     "ivl": 39,
+     "queue": 2
+    },
+    {
+     "cardId": 101800,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101900,
+     "ivl": 41,
+     "queue": 2
+    },
+    {
+     "cardId": 102000,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 102100,
+     "ivl": 40,
+     "queue": 2
+    },
+    {
+     "cardId": 102200,
+     "ivl": 40,
+     "queue": 2
+    },
+    {
+     "cardId": 102300,
+     "ivl": 37,
+     "queue": 2
+    },
+    {
+     "cardId": 102400,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102500,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102600,
+     "ivl": 34,
+     "queue": 2
+    },
+    {
+     "cardId": 102700,
+     "ivl": 33,
+     "queue": 2
+    },
+    {
+     "cardId": 102800,
+     "ivl": 31,
+     "queue": 2
+    },
+    {
+     "cardId": 102900,
+     "ivl": 24,
+     "queue": 2
+    },
+    {
+     "cardId": 103000,
+     "ivl": 29,
+     "queue": 2
+    }
+   ]
+  },
+  {
+   "input": {
+    "buryReviews": false,
+    "cards": [
+     {
+      "daysOverdue": 30,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 29,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 28,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 27,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 26,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 25,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 24,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 23,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 22,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 21,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 20,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 19,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 18,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 17,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 16,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 15,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 14,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 13,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 12,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 11,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 10,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 9,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 8,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 7,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 6,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 5,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 4,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 2,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     }
+    ],
+    "easyDays": null,
+    "filteredResched": true,
+    "lapseMult": 0.5,
+    "loadBalancer": true,
+    "loadDaysFromToday": [
+     40
+    ],
+    "rollover": 4,
+    "todayWeekday": 2,
+    "utcOffsetMins": 0
+   },
+   "name": "filtered_other_card_due",
+   "output": [
+    {
+     "cardId": 100100,
+     "ivl": 59,
+     "queue": 2
+    },
+    {
+     "cardId": 100200,
+     "ivl": 56,
+     "queue": 2
+    },
+    {
+     "cardId": 100300,
+     "ivl": 62,
+     "queue": 2
+    },
+    {
+     "cardId": 100400,
+     "ivl": 54,
+     "queue": 2
+    },
+    {
+     "cardId": 100500,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100600,
+     "ivl": 53,
+     "queue": 2
+    },
+    {
+     "cardId": 100700,
+     "ivl": 60,
+     "queue": 2
+    },
+    {
+     "cardId": 100800,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 100900,
+     "ivl": 50,
+     "queue": 2
+    },
+    {
+     "cardId": 101000,
+     "ivl": 48,
+     "queue": 2
+    },
+    {
+     "cardId": 101100,
+     "ivl": 47,
+     "queue": 2
+    },
+    {
+     "cardId": 101200,
+     "ivl": 46,
+     "queue": 2
+    },
+    {
+     "cardId": 101300,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 101400,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101500,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 101600,
+     "ivl": 42,
+     "queue": 2
+    },
+    {
+     "cardId": 101700,
+     "ivl": 38,
+     "queue": 2
+    },
+    {
+     "cardId": 101800,
+     "ivl": 45,
+     "queue": 2
+    },
+    {
+     "cardId": 101900,
+     "ivl": 39,
+     "queue": 2
+    },
+    {
+     "cardId": 102000,
+     "ivl": 41,
+     "queue": 2
+    },
+    {
+     "cardId": 102100,
+     "ivl": 37,
+     "queue": 2
+    },
+    {
+     "cardId": 102200,
+     "ivl": 36,
+     "queue": 2
+    },
+    {
+     "cardId": 102300,
+     "ivl": 34,
+     "queue": 2
+    },
+    {
+     "cardId": 102400,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102500,
+     "ivl": 31,
+     "queue": 2
+    },
+    {
+     "cardId": 102600,
+     "ivl": 33,
+     "queue": 2
+    },
+    {
+     "cardId": 102700,
+     "ivl": 32,
+     "queue": 2
+    },
+    {
+     "cardId": 102800,
+     "ivl": 29,
+     "queue": 2
+    },
+    {
+     "cardId": 102900,
+     "ivl": 24,
+     "queue": 2
+    },
+    {
+     "cardId": 103000,
+     "ivl": 28,
+     "queue": 2
+    }
+   ]
+  },
+  {
+   "input": {
+    "buryReviews": false,
+    "cards": [
+     {
+      "daysOverdue": 30,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 29,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 28,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 27,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 26,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 25,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 24,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 23,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 22,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 21,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 20,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 19,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 18,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 17,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 16,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 15,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 14,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 13,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 12,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 11,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 10,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 9,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 8,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 7,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 6,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 5,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 4,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 2,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     }
+    ],
+    "easyDays": null,
+    "filteredResched": false,
+    "lapseMult": 0.5,
+    "loadBalancer": true,
+    "loadDaysFromToday": [],
+    "rollover": 4,
+    "todayWeekday": 2,
+    "utcOffsetMins": 0
+   },
+   "name": "overdue_whole_preset",
+   "output": [
+    {
+     "cardId": 100100,
+     "ivl": 59,
+     "queue": 2
+    },
+    {
+     "cardId": 100200,
+     "ivl": 56,
+     "queue": 2
+    },
+    {
+     "cardId": 100300,
+     "ivl": 61,
+     "queue": 2
+    },
+    {
+     "cardId": 100400,
+     "ivl": 54,
+     "queue": 2
+    },
+    {
+     "cardId": 100500,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100600,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100700,
+     "ivl": 60,
+     "queue": 2
+    },
+    {
+     "cardId": 100800,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 100900,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 101000,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 101100,
+     "ivl": 50,
+     "queue": 2
+    },
+    {
+     "cardId": 101200,
+     "ivl": 49,
+     "queue": 2
+    },
+    {
+     "cardId": 101300,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 101400,
+     "ivl": 46,
+     "queue": 2
+    },
+    {
+     "cardId": 101500,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101600,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 101700,
+     "ivl": 39,
+     "queue": 2
+    },
+    {
+     "cardId": 101800,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101900,
+     "ivl": 41,
+     "queue": 2
+    },
+    {
+     "cardId": 102000,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 102100,
+     "ivl": 40,
+     "queue": 2
+    },
+    {
+     "cardId": 102200,
+     "ivl": 40,
+     "queue": 2
+    },
+    {
+     "cardId": 102300,
+     "ivl": 37,
+     "queue": 2
+    },
+    {
+     "cardId": 102400,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102500,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102600,
+     "ivl": 34,
+     "queue": 2
+    },
+    {
+     "cardId": 102700,
+     "ivl": 33,
+     "queue": 2
+    },
+    {
+     "cardId": 102800,
+     "ivl": 31,
+     "queue": 2
+    },
+    {
+     "cardId": 102900,
+     "ivl": 24,
+     "queue": 2
+    },
+    {
+     "cardId": 103000,
+     "ivl": 29,
+     "queue": 2
+    }
+   ]
+  },
+  {
+   "input": {
+    "buryReviews": false,
+    "cards": [
+     {
+      "daysOverdue": 30,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 29,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 28,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 27,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 26,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 25,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 24,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 23,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 22,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 21,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 20,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 19,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 18,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 17,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 16,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 15,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 14,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 13,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 12,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 11,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 10,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 9,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 8,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 7,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 6,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 5,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 4,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 3,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 2,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     }
+    ],
+    "easyDays": null,
+    "filteredResched": false,
+    "lapseMult": 0.5,
+    "loadBalancer": true,
+    "loadDaysFromToday": [
+     40
+    ],
+    "rollover": 4,
+    "todayWeekday": 2,
+    "utcOffsetMins": 0
+   },
+   "name": "overdue_other_card_due",
+   "output": [
+    {
+     "cardId": 100100,
+     "ivl": 59,
+     "queue": 2
+    },
+    {
+     "cardId": 100200,
+     "ivl": 56,
+     "queue": 2
+    },
+    {
+     "cardId": 100300,
+     "ivl": 62,
+     "queue": 2
+    },
+    {
+     "cardId": 100400,
+     "ivl": 54,
+     "queue": 2
+    },
+    {
+     "cardId": 100500,
+     "ivl": 55,
+     "queue": 2
+    },
+    {
+     "cardId": 100600,
+     "ivl": 53,
+     "queue": 2
+    },
+    {
+     "cardId": 100700,
+     "ivl": 60,
+     "queue": 2
+    },
+    {
+     "cardId": 100800,
+     "ivl": 51,
+     "queue": 2
+    },
+    {
+     "cardId": 100900,
+     "ivl": 50,
+     "queue": 2
+    },
+    {
+     "cardId": 101000,
+     "ivl": 48,
+     "queue": 2
+    },
+    {
+     "cardId": 101100,
+     "ivl": 47,
+     "queue": 2
+    },
+    {
+     "cardId": 101200,
+     "ivl": 46,
+     "queue": 2
+    },
+    {
+     "cardId": 101300,
+     "ivl": 52,
+     "queue": 2
+    },
+    {
+     "cardId": 101400,
+     "ivl": 44,
+     "queue": 2
+    },
+    {
+     "cardId": 101500,
+     "ivl": 43,
+     "queue": 2
+    },
+    {
+     "cardId": 101600,
+     "ivl": 42,
+     "queue": 2
+    },
+    {
+     "cardId": 101700,
+     "ivl": 38,
+     "queue": 2
+    },
+    {
+     "cardId": 101800,
+     "ivl": 45,
+     "queue": 2
+    },
+    {
+     "cardId": 101900,
+     "ivl": 39,
+     "queue": 2
+    },
+    {
+     "cardId": 102000,
+     "ivl": 41,
+     "queue": 2
+    },
+    {
+     "cardId": 102100,
+     "ivl": 37,
+     "queue": 2
+    },
+    {
+     "cardId": 102200,
+     "ivl": 36,
+     "queue": 2
+    },
+    {
+     "cardId": 102300,
+     "ivl": 34,
+     "queue": 2
+    },
+    {
+     "cardId": 102400,
+     "ivl": 30,
+     "queue": 2
+    },
+    {
+     "cardId": 102500,
+     "ivl": 31,
+     "queue": 2
+    },
+    {
+     "cardId": 102600,
+     "ivl": 33,
+     "queue": 2
+    },
+    {
+     "cardId": 102700,
+     "ivl": 32,
+     "queue": 2
+    },
+    {
+     "cardId": 102800,
+     "ivl": 29,
+     "queue": 2
+    },
+    {
+     "cardId": 102900,
+     "ivl": 24,
+     "queue": 2
+    },
+    {
+     "cardId": 103000,
+     "ivl": 28,
+     "queue": 2
+    }
+   ]
+  },
+  {
+   "input": {
+    "buryReviews": false,
+    "cards": [
+     {
+      "daysOverdue": 30,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 29,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 28,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 27,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 26,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 25,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 24,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 23,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 22,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 21,
+      "factor": 2500,
+      "ivl": 10,
+      "queue": 2,
+      "rating": "again",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 6,
+      "factor": 2500,
+      "ivl": 1,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 5,
+      "factor": 2500,
+      "ivl": 1,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 4,
+      "factor": 2500,
+      "ivl": 1,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 3,
+      "factor": 2500,
+      "ivl": 1,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 2,
+      "factor": 2500,
+      "ivl": 1,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     },
+     {
+      "daysOverdue": 1,
+      "factor": 2500,
+      "ivl": 1,
+      "queue": 2,
+      "rating": "good",
+      "reps": 5,
+      "type": 2
+     }
+    ],
+    "easyDays": null,
+    "filteredResched": false,
+    "lapseMult": 0.5,
+    "loadBalancer": true,
+    "loadDaysFromToday": [
+     40
+    ],
+    "rollover": 4,
+    "todayWeekday": 2,
+    "utcOffsetMins": 0
+   },
+   "name": "lapses_are_not_counted",
+   "output": [
+    {
+     "cardId": 100100,
+     "ivl": 4,
+     "queue": 1
+    },
+    {
+     "cardId": 100200,
+     "ivl": 4,
+     "queue": 1
+    },
+    {
+     "cardId": 100300,
+     "ivl": 5,
+     "queue": 1
+    },
+    {
+     "cardId": 100400,
+     "ivl": 4,
+     "queue": 1
+    },
+    {
+     "cardId": 100500,
+     "ivl": 4,
+     "queue": 1
+    },
+    {
+     "cardId": 100600,
+     "ivl": 5,
+     "queue": 1
+    },
+    {
+     "cardId": 100700,
+     "ivl": 6,
+     "queue": 1
+    },
+    {
+     "cardId": 100800,
+     "ivl": 5,
+     "queue": 1
+    },
+    {
+     "cardId": 100900,
+     "ivl": 5,
+     "queue": 1
+    },
+    {
+     "cardId": 101000,
+     "ivl": 5,
+     "queue": 1
+    },
+    {
+     "cardId": 101100,
+     "ivl": 10,
+     "queue": 2
+    },
+    {
+     "cardId": 101200,
+     "ivl": 9,
+     "queue": 2
+    },
+    {
+     "cardId": 101300,
+     "ivl": 8,
+     "queue": 2
+    },
+    {
+     "cardId": 101400,
+     "ivl": 6,
+     "queue": 2
+    },
+    {
+     "cardId": 101500,
+     "ivl": 4,
+     "queue": 2
+    },
+    {
+     "cardId": 101600,
+     "ivl": 3,
+     "queue": 2
+    }
+   ]
+  }
+ ]
+}

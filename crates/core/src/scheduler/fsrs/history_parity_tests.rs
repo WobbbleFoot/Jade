@@ -10,7 +10,7 @@
 use serde_json::Value;
 
 use super::model::Fsrs;
-use super::{FsrsScope, SimulateWorkloadRequest};
+use super::{FsrsScope, FsrsTrainingRequest, SimulateWorkloadRequest};
 use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::config::BoolKey;
@@ -23,9 +23,12 @@ use crate::progress::JobContext;
 use crate::revlog::{RevlogEntry, RevlogReviewKind};
 use crate::scheduler::filtered::FilteredDeckForUpdate;
 use crate::scheduler::fuzz::FuzzMode;
+use crate::scheduler::states::{CardState, NormalState};
 use crate::time::{FixedClock, TimestampSecs};
 
 const MEMORY: &str = include_str!("testdata/fsrs_memory.json");
+const DERIVED: &str = include_str!("testdata/fsrs_derived.json");
+const SET_DECK: &str = include_str!("testdata/fsrs_set_deck.json");
 const RESCHEDULE: &str = include_str!("testdata/fsrs_reschedule.json");
 const RESCHEDULE_FUZZ: &str = include_str!("testdata/fsrs_reschedule_fuzz.json");
 const TRAINING: &str = include_str!("testdata/fsrs_training.json");
@@ -235,7 +238,7 @@ fn preset_fsrs(col: &mut Collection, params: &Value) {
 fn memory_states_match_anki() {
     let doc = fixture(MEMORY);
     let scenarios = doc["scenarios"].as_array().unwrap();
-    assert!(scenarios.len() >= 30);
+    assert_eq!(scenarios.len(), 44);
     // New-type cards: the API computes a state from history, the update path (recompute) does not.
     let mut failures = Vec::new();
     for sc in scenarios {
@@ -281,6 +284,188 @@ fn memory_states_match_anki() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// ANALYSIS §8.3 (FSRS-MEMORY): a card with no stored state or no stored last review time is
+/// answered from the state and the elapsed days Anki derives: cram isn't a review
+/// (time_of_last_review.sql), and a card with no usable history and no interval is a first
+/// review (memory_state.rs:409-430). So is a new card, whatever its history
+/// (answering/mod.rs:490), and a historical retention outside 0.7-0.97 is read as 0.9
+/// (deckconfig/mod.rs:309-321).
+#[test]
+fn derived_states_match_anki() {
+    let doc = fixture(DERIVED);
+    let mut failures = Vec::new();
+    for sc in doc["scenarios"].as_array().unwrap() {
+        let name = sc["name"].as_str().unwrap();
+        let input = &sc["input"];
+        let mut col = collection();
+        preset_fsrs(&mut col, &input["fsrsParams"]);
+        if let Some(k) = input["cutoffDaysAgo"].as_i64() {
+            let date = cutoff_date(&col, k);
+            edit_preset(&mut col, |c| c.ignore_revlogs_before_date = date);
+        }
+        if let Some(retention) = input["historicalRetention"].as_f64() {
+            edit_preset(&mut col, |c| c.historical_retention = retention as f32);
+        }
+        let idx = usize::try_from(int(input, "idx")).unwrap();
+        let id = add_cards(&mut col, idx + 1)[idx];
+        craft(&mut col, id, &input["card"]);
+        insert_entries(&mut col, id, idx, &input["entries"]);
+        if let Some(stored) = input["stored"].as_object() {
+            let mut card = col.get_card(id).unwrap().unwrap();
+            card.data.fsrs_stability = stored["stability"].as_f64().map(|v| v as f32);
+            card.data.fsrs_difficulty = stored["difficulty"].as_f64().map(|v| v as f32);
+            col.transact(Op::SkipUndo, |col| col.update_card(&card))
+                .unwrap();
+        }
+        let states = match col.get_scheduling_states(id) {
+            Ok(states) => states,
+            Err(err) => {
+                failures.push(format!("{name}: {err}"));
+                continue;
+            }
+        };
+        for (button, state) in [
+            ("again", states.again),
+            ("hard", states.hard),
+            ("good", states.good),
+            ("easy", states.easy),
+        ] {
+            let memory = match state {
+                CardState::Normal(NormalState::Learning(s)) => s.memory_state,
+                CardState::Normal(NormalState::Review(s)) => s.memory_state,
+                CardState::Normal(NormalState::Relearning(s)) => s.learning.memory_state,
+                other => panic!("{name}: {other:?}"),
+            }
+            .unwrap();
+            let expected = &sc["output"]["memory"][button];
+            let (s, d) = (
+                expected["stability"].as_f64().unwrap() as f32,
+                expected["difficulty"].as_f64().unwrap() as f32,
+            );
+            if (memory.stability - s).abs() > 1e-3 * s.max(1.0)
+                || (memory.difficulty - d).abs() > 1e-3
+            {
+                failures.push(format!("{name} {button}: {memory:?} vs Anki ({s}, {d})"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// ANALYSIS §6.2, §8.3 (FSRS-MEMORY): Change Deck adjusts the steps left to the new deck's
+/// preset, forgets the old preset's FSRS data and, with FSRS on, works it out again with the new
+/// parameters and retention (Anki card/mod.rs:201-205, :252-274, :370-424). One undo step.
+#[test]
+fn set_deck_matches_anki() {
+    let doc = fixture(SET_DECK);
+    let mut failures = Vec::new();
+    for sc in doc["scenarios"].as_array().unwrap() {
+        let name = sc["name"].as_str().unwrap();
+        let input = &sc["input"];
+        let mut col = collection();
+        edit_preset(&mut col, |c| {
+            c.fsrs_params_6 = super::DEFAULT_PARAMS.to_vec();
+            c.learn_steps = vec![1.0, 10.0];
+            c.relearn_steps = vec![10.0];
+        });
+        let target = col.add_deck("Target").unwrap().output;
+        if input["samePreset"] == false {
+            let preset = &input["target"];
+            let mut inner = col.config_for_deck(target).unwrap().inner;
+            inner.learn_steps = f32s(&preset["learnSteps"]);
+            inner.relearn_steps = f32s(&preset["relearnSteps"]);
+            inner.fsrs_params_6 = f32s(&preset["fsrsParams"]);
+            inner.desired_retention = preset["retention"].as_f64().unwrap() as f32;
+            let id = col.add_deck_config("Target", None).unwrap().output;
+            let mut config = col.get_deck_config(id).unwrap().unwrap();
+            config.inner = inner;
+            col.update_deck_config(config).unwrap();
+            let mut deck = col.get_deck(target).unwrap().unwrap();
+            if let crate::decks::DeckKind::Normal(normal) = &mut deck.kind {
+                normal.config_id = id;
+            }
+            col.update_deck(deck).unwrap();
+        }
+        let cards = input["cards"].as_array().unwrap();
+        let ids = add_cards(&mut col, cards.len());
+        for (i, c) in cards.iter().enumerate() {
+            craft(&mut col, ids[i], &c["card"]);
+            insert_entries(&mut col, ids[i], i, &c["entries"]);
+            if c["card"]["filtered"] == true {
+                into_filtered_deck(&mut col, ids[i]);
+            }
+            let mut card = col.get_card(ids[i]).unwrap().unwrap();
+            card.data = crate::cards::CardData::from_json(&input["stale"].to_string());
+            col.transact(Op::SkipUndo, |col| col.update_card(&card))
+                .unwrap();
+        }
+        if input["fsrs"] == false {
+            col.set_bool(BoolKey::Fsrs, false).unwrap();
+        }
+        let before: Vec<Card> = ids
+            .iter()
+            .map(|id| col.get_card(*id).unwrap().unwrap())
+            .collect();
+        let moved = col.set_deck(&ids, target).unwrap().output;
+        assert_eq!(i64::from(moved), int(&sc["output"], "moved"), "{name}");
+        for (i, c) in cards.iter().enumerate() {
+            let at = format!("{name}/{}", c["name"].as_str().unwrap());
+            let expected = &sc["output"]["after"][i];
+            let card = col.get_card(ids[i]).unwrap().unwrap();
+            assert_eq!((card.deck_id, card.original_deck_id), (target, DeckId(0)));
+            for (key, actual) in [
+                ("left", i64::from(card.remaining_steps)),
+                ("queue", card.queue as i64),
+            ] {
+                if actual != int(expected, key) {
+                    failures.push(format!("{at}: {key} {actual} vs Anki {}", expected[key]));
+                }
+            }
+            for (key, actual) in [
+                ("s", card.data.fsrs_stability),
+                ("d", card.data.fsrs_difficulty),
+                ("dr", card.data.fsrs_desired_retention),
+                ("decay", card.data.fsrs_decay),
+            ] {
+                let wanted = expected[key].as_f64().map(|v| v as f32);
+                let same = match (actual, wanted) {
+                    (Some(a), Some(w)) => (a - w).abs() <= 1e-3 * w.max(1.0),
+                    (a, w) => a.is_none() && w.is_none(),
+                };
+                if !same {
+                    failures.push(format!("{at}: {key} {actual:?} vs Anki {wanted:?}"));
+                }
+            }
+        }
+        col.undo().unwrap();
+        for card in before {
+            let id = card.id;
+            assert_eq!(col.get_card(id).unwrap(), Some(card), "{name}: undo");
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Moves the card into a new rescheduling filtered deck, as the generator does.
+fn into_filtered_deck(col: &mut Collection, id: CardId) {
+    col.add_or_update_filtered_deck(FilteredDeckForUpdate {
+        id: DeckId(0),
+        name: "Filtered".into(),
+        config: FilteredDeck {
+            reschedule: true,
+            search_terms: vec![FilteredSearchTerm {
+                search: format!("cid:{}", id.0),
+                limit: 100,
+                order: FilteredSearchOrder::Random,
+            }],
+            preview_again_secs: 60,
+            preview_hard_secs: 600,
+            preview_good_secs: 0,
+        },
+    })
+    .unwrap();
 }
 
 fn snapshot(col: &Collection, id: CardId) -> Value {
@@ -364,22 +549,7 @@ fn replay_reschedule(scenarios: &[Value], fuzz: FuzzMode) -> Vec<String> {
             craft(&mut col, ids[i], &c["card"]);
             insert_entries(&mut col, ids[i], i, &c["entries"]);
             if c["card"]["filtered"].as_bool() == Some(true) {
-                col.add_or_update_filtered_deck(FilteredDeckForUpdate {
-                    id: DeckId(0),
-                    name: "Filtered".into(),
-                    config: FilteredDeck {
-                        reschedule: true,
-                        search_terms: vec![FilteredSearchTerm {
-                            search: format!("cid:{}", ids[i].0),
-                            limit: 100,
-                            order: FilteredSearchOrder::Random,
-                        }],
-                        preview_again_secs: 60,
-                        preview_hard_secs: 600,
-                        preview_good_secs: 0,
-                    },
-                })
-                .unwrap();
+                into_filtered_deck(&mut col, ids[i]);
             }
         }
         let new_retention = input["newRetention"].as_f64().unwrap() as f32;
@@ -457,6 +627,16 @@ fn replay_reschedule(scenarios: &[Value], fuzz: FuzzMode) -> Vec<String> {
     failures
 }
 
+/// A training request for the Default preset, with one relearning step as the generator's.
+fn training(search: String, cutoff: Option<String>) -> FsrsTrainingRequest {
+    FsrsTrainingRequest {
+        preset_id: DeckConfigId::DEFAULT,
+        search,
+        ignore_before: cutoff.unwrap_or_default(),
+        relearn_steps: vec![10.0],
+    }
+}
+
 /// ANALYSIS §8.3 (optimizer): the training set holds Anki's number of items for every history
 /// and cutoff; the search scope takes its cutoff from the request.
 #[test]
@@ -470,17 +650,9 @@ fn training_item_counts_match_anki() {
         craft(&mut col, ids[i], &sc["input"]["card"]);
         insert_entries(&mut col, ids[i], i, &sc["input"]["entries"]);
     }
-    let config = col
-        .get_deck_config(DeckConfigId::DEFAULT)
-        .unwrap()
-        .unwrap()
-        .inner;
     let items_with = |col: &mut Collection, search: String, cutoff: Option<i64>| -> usize {
-        let mut config = config.clone();
-        if let Some(k) = cutoff {
-            config.ignore_revlogs_before_date = cutoff_date(col, k);
-        }
-        col.fsrs_training_set(&FsrsScope::Search(search), &config, &JobContext::none())
+        let request = training(search, cutoff.map(|k| cutoff_date(col, k)));
+        col.fsrs_training_set(&request, &JobContext::none())
             .unwrap()
             .items
             .len()
@@ -509,8 +681,8 @@ fn training_item_counts_match_anki() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// ANALYSIS §8.3 (optimizer, search scope): the cutoff passed with a search scope is applied
-/// (a cutoff after every review leaves no data) and the Default preset supplies the rest.
+/// ANALYSIS §8.3 (optimizer, custom search): the request's cutoff is applied (a cutoff after
+/// every review leaves no data).
 #[test]
 fn search_scope_cutoff_override_is_applied() {
     let doc = fixture(TRAINING);
@@ -525,8 +697,7 @@ fn search_scope_cutoff_override_is_applied() {
     // complete_basic: Anki finds 0 items once the cutoff (4 days ago) is after its learning.
     let r = col
         .compute_fsrs_params(
-            FsrsScope::Search(format!("cid:{}", ids[0].0)),
-            Some(date),
+            &training(format!("cid:{}", ids[0].0), Some(date)),
             &JobContext::none(),
         )
         .unwrap();
@@ -632,17 +803,13 @@ fn optimizer_params_match_anki() {
     for sc in doc["scenarios"].as_array().unwrap() {
         let name = sc["name"].as_str().unwrap();
         let mut col = optimizer_collection(sc);
-        edit_preset(&mut col, |c| {
-            c.relearn_steps =
-                vec![10.0; usize::try_from(int(&sc["input"], "relearnSteps")).unwrap()];
-        });
         let cutoff = cutoff_of(&col, &sc["input"]["cutoffDaysAgo"]);
+        let request = FsrsTrainingRequest {
+            relearn_steps: vec![10.0; usize::try_from(int(&sc["input"], "relearnSteps")).unwrap()],
+            ..training(String::new(), cutoff)
+        };
         let got = col
-            .compute_fsrs_params(
-                FsrsScope::Search(String::new()),
-                cutoff,
-                &JobContext::none(),
-            )
+            .compute_fsrs_params(&request, &JobContext::none())
             .unwrap();
         let expected = f32s(&sc["output"]["params"]);
         if i64::from(got.fsrs_items) != int(&sc["output"], "fsrsItems") {
@@ -691,10 +858,9 @@ fn evaluate_honours_cutoff_like_anki() {
             f32s(&sc["input"]["evaluateParams"]["preset"])
         };
         let cutoff = cut.parse::<i64>().ok().map(|k| cutoff_date(&col, k));
-        let got = col.evaluate_fsrs_params_with_cutoff(
-            FsrsScope::Search(String::new()),
-            params,
-            cutoff,
+        let got = col.evaluate_fsrs_params(
+            &training(String::new(), cutoff),
+            &params,
             &JobContext::none(),
         );
         match (got, expected.get("logLoss")) {

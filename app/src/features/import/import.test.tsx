@@ -618,6 +618,25 @@ describe("Export", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be written");
   });
 
+  it("names the media files a full export left out", async () => {
+    const exportColpkg: TransferApi["exportColpkg"] = () =>
+      Promise.resolve({ status: "ok", data: ["_a:b.ttf", "what?.png"] });
+    renderThemed(
+      <ExportFlow api={withApi({ exportColpkg })} files={fakeFiles(null, "/out/all.colpkg")} />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: /Collection package/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Export…" }));
+    expect(await screen.findByText("Exported without some files")).toBeInTheDocument();
+    expect(screen.queryByText("Export complete")).not.toBeInTheDocument();
+    expect(screen.getByText(/^2 media files were left out.*Run Check Media/)).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Files left out" });
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["_a:b.ttf", "what?.png"]);
+  });
+
   // The save dialog asks about replacing the name the user typed, not the one with the extension.
   describe("a chosen name without the extension", () => {
     const missing: TransferApi["importInspectPackage"] = () =>
