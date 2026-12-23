@@ -78,6 +78,10 @@ describe("empty cards selection", () => {
   });
 });
 
+it("names the backup phase of Check Database", () => {
+  expect(phaseMessage("progress.backup")).toBe("Backing up your collection…");
+});
+
 describe("i18n keys from core", () => {
   it("renders known problem keys and never the raw key", () => {
     expect(problemMessage("dbcheck.invalidDue", 3)).toBe("Fixed 3 cards with an invalid due date.");

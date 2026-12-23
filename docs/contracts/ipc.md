@@ -115,7 +115,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
-| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a | Check Database. |
+| `maintenance_check_database` | job_id: u32 | `OpOutput<CheckDatabaseOutput>` | P12.07a; CHECK-DB-BACKUP (CCR-RAW-COPY) | Check Database, after a backup under the same hold. When the data can't be backed up, a raw copy of the file is kept first and named in `rawCopyPath`; with neither, nothing is changed. |
 | `maintenance_empty_cards_report` | — | `Vec<EmptyCardsNote>` | P12.07a | Cards whose question is now empty. |
 | `maintenance_remove_empty_cards` | card_ids: Vec<CardId> | `OpOutput<u32>` | P12.07a | Deletes empty cards. |
 

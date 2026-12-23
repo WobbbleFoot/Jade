@@ -22,6 +22,8 @@ pub struct CheckDatabaseOutput {
     pub problems: Vec<(String, u32)>,
     /// `PRAGMA integrity_check` passed.
     pub integrity_ok: bool,
+    /// The copy of the collection from before the check, when no normal backup could be made.
+    pub raw_copy_path: Option<String>,
 }
 
 /// One note with cards whose question now renders empty.
@@ -36,7 +38,9 @@ pub struct EmptyCardsNote {
 }
 
 impl Collection {
-    /// Repairs invalid rows, rebuilds the tag registry, checks integrity, optimises.
+    /// Repairs invalid rows, rebuilds the tag registry, checks integrity, optimises. Makes no
+    /// backup: the caller makes one first, or a [`Collection::keep_raw_copy`], and fills in
+    /// [`CheckDatabaseOutput::raw_copy_path`].
     pub fn check_database(&mut self, job: &JobContext) -> Result<OpOutput<CheckDatabaseOutput>> {
         self.check_database_inner(job)
     }

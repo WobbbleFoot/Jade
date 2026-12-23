@@ -723,7 +723,13 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     mediaEmptyTrash: () => 0,
     mediaTagMissing: () => op(store, "checkMedia", 0, "notes", "tags"),
     maintenanceCheckDatabase: () =>
-      op(store, "checkDatabase", { problems: [], integrityOk: true }, "cards", "notes"),
+      op(
+        store,
+        "checkDatabase",
+        { problems: [], integrityOk: true, rawCopyPath: null },
+        "cards",
+        "notes",
+      ),
     maintenanceEmptyCardsReport: () => [],
     maintenanceRemoveEmptyCards: ({ cardIds }) =>
       op(store, "emptyCards", cardIds.length, "cards", "browserTable"),

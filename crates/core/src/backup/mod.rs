@@ -25,6 +25,7 @@ use crate::progress::JobContext;
 use crate::time::TimestampSecs;
 
 mod job;
+mod raw_copy;
 pub use job::BackupJob;
 pub(crate) use job::LastBackup;
 
@@ -32,6 +33,8 @@ pub(crate) use job::LastBackup;
 mod data_safety;
 #[cfg(test)]
 mod perf_bench;
+#[cfg(test)]
+mod raw_copy_tests;
 #[cfg(test)]
 mod restore_tests;
 #[cfg(test)]
@@ -131,19 +134,27 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
 }
 
 pub(crate) fn backup_file_name(stamp: TimestampSecs) -> String {
+    format!("backup-{}.colpkg", file_stamp(stamp))
+}
+
+pub(crate) fn parse_backup_name(name: &str) -> Option<TimestampSecs> {
+    parse_file_stamp(name.strip_prefix("backup-")?.strip_suffix(".colpkg")?)
+}
+
+/// `YYYY-MM-DD-HH.MM.SS` (UTC).
+fn file_stamp(stamp: TimestampSecs) -> String {
     let days = stamp.0.div_euclid(DAY);
     let secs = stamp.0.rem_euclid(DAY);
     let (y, m, d) = civil_from_days(days);
     format!(
-        "backup-{y:04}-{m:02}-{d:02}-{:02}.{:02}.{:02}.colpkg",
+        "{y:04}-{m:02}-{d:02}-{:02}.{:02}.{:02}",
         secs / 3600,
         (secs / 60) % 60,
         secs % 60
     )
 }
 
-pub(crate) fn parse_backup_name(name: &str) -> Option<TimestampSecs> {
-    let stem = name.strip_prefix("backup-")?.strip_suffix(".colpkg")?;
+fn parse_file_stamp(stem: &str) -> Option<TimestampSecs> {
     let (date, time) = stem.rsplit_once('-')?;
     let mut date = date.splitn(3, '-');
     let y: i64 = date.next()?.parse().ok()?;
