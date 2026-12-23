@@ -744,7 +744,12 @@ export function createFrameRuntime({
     fromApp = false;
     awaitTab(event);
   };
+  /** A button is pressed on these; its keydown may have gone to a frame inside the card. */
+  const onKeyPress = (event: Event) => {
+    if (isTrusted(event)) byKey = true;
+  };
   const onKeyUp = (event: KeyboardEvent) => {
+    onKeyPress(event);
     // The keyup, because a Tab pressed in the app is let go in here.
     if (!isTrusted(event) || native.readKey(event).key !== "Tab" || !entering) return;
     chosen = entering;
@@ -779,6 +784,7 @@ export function createFrameRuntime({
   };
   win?.addEventListener("pointerdown", onPointer, true);
   win?.addEventListener("keydown", onAnyKey, true);
+  win?.addEventListener("keypress", onKeyPress, true);
   win?.addEventListener("keyup", onKeyUp, true);
   win?.addEventListener("focus", onFocus, true);
   win?.addEventListener("change", onChange, true);
