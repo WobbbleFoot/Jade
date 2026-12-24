@@ -399,6 +399,7 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
         return cleaned;
       },
       transformPasted(parsed, view, plain) {
+        if (plain) parser.exact = false;
         if (view.dragging) {
           waiting = pending = null;
           return parsed;
