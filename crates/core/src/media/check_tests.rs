@@ -973,3 +973,30 @@ fn latex_pictures_stay_when_a_field_has_too_many_clozes() {
     assert!(start.elapsed() < std::time::Duration::from_secs(60));
     assert_eq!(out.unused, ["unused.jpg"]);
 }
+
+/// Reading a field's LaTeX can take long, so a stop is looked for at every such note.
+#[test]
+fn check_media_stops_at_the_next_note_with_latex() {
+    use crate::error::AppErrorKind;
+    use crate::progress::CancellationToken;
+    let run = |field: &str| {
+        let dir = TempDir::new("latex-cancel");
+        let mut col = open(&dir);
+        let ntid = add_notetype(&mut col);
+        for _ in 0..3 {
+            add_note(&mut col, ntid, field, "b");
+        }
+        let token = CancellationToken::new();
+        let stop = token.clone();
+        // The user stops while the first note is read.
+        let job = JobContext::new(token, move |progress| {
+            if progress.label == "media.check.notes" {
+                stop.cancel();
+            }
+        });
+        col.check_media(&job).map_err(|err| err.kind).map(|_| ())
+    };
+    assert_eq!(run("[latex]x[/latex]"), Err(AppErrorKind::Interrupted));
+    // A short check without any is over before the next look.
+    assert_eq!(run("plain"), Ok(()));
+}

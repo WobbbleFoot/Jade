@@ -395,11 +395,15 @@ fn a_trashed_file_goes_only_once_the_restored_one_is_on_the_disk() {
     let folder = col.paths().media_folder.clone();
     col.add_media_file("x.png", b"good").unwrap();
     col.trash_media_files(&["x.png".into()]).unwrap();
+    // One that can't be flushed doesn't stop the rest; the error comes at the end.
+    col.add_media_file("y.png", b"next").unwrap();
+    col.trash_media_files(&["y.png".into()]).unwrap();
     super::files::fail_next_flush::set();
     col.restore_media_trash().unwrap_err();
     assert_eq!(contents(&trash_folder(&folder)), [b"good".to_vec()]);
+    assert_eq!(contents(&folder), [b"good".to_vec(), b"next".to_vec()]);
     // The next try finishes it.
     assert_eq!(col.restore_media_trash().unwrap(), 1);
-    assert_eq!(contents(&folder), [b"good".to_vec()]);
+    assert_eq!(contents(&folder), [b"good".to_vec(), b"next".to_vec()]);
     assert!(contents(&trash_folder(&folder)).is_empty());
 }
