@@ -147,6 +147,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - No event loop runs twice in a process: the notice of a long move is a second process (`--moving-data-notice`, ends when its stdin closes); a failed move shows its dialog in a Tauri app without windows and exits 1.
 - Links: `profiles`, `profiles/<name>` are followed (copied), `collection.db*` refused, all others kept. A target inside the old folder is rewritten to the new one.
 - A new folder that was in use is never replaced (`plan`, `in_use`): marker, used profile in `profiles.json`, anything (also a link) under `profiles`, or the file `<new>.moved` beside it, which is all that is left when a disk mounted on the folder is away. The old copy comes in again only when the user removes or renames the new folder. Next to the data folder there can be `.migrating`, `.set-aside[-n]`, `.moving.lock` and `.moved`.
+- A move that brings no `collection.db` is never committed (`Tree::collections`): no profile in the old folder → nothing is written and a later start can still move; used profiles without a collection → `NO_CARDS`, the start ends.
+- Known, left as it is (b2-r2): the web view store and the window sizes get one start. If their copy fails, only stderr says so and no later start tries again.
 - Errors without `details.oldPath` are about the new folder: the dialog must not say that the cards are in the old one.
 - v1 has no keychain re-key (sync off): see `sync_auth.rs`, "The app id".
 - What the user hears once (`News`: moved, or older profiles left alone) is kept as `told` in `.migrated-from.json`, so a cut-off start says it again.
