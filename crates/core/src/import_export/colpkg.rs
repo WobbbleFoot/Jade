@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use serde_json::json;
+use unicase::UniCase;
 
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
@@ -28,8 +29,8 @@ use crate::error::{AppError, Result};
 use crate::ids::Usn;
 use crate::limits::flatten_levels;
 use crate::media::{
-    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, sha1_digest_hex, sha1_hex,
-    validate_filename, windows_device_safe_name,
+    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, nth_hashed_name, sha1_digest_hex,
+    sha1_hex, validate_filename, windows_device_safe_name,
 };
 use crate::progress::JobContext;
 use crate::storage::sidecar;
@@ -303,8 +304,8 @@ pub(crate) fn verify_fresh_backup(
         .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }
 
-/// Builds the restored collection at `path`. Notes referencing a media file the Windows device
-/// fallback renamed (`renamed`: package name → stored name) get the new name in their fields,
+/// Builds the restored collection at `path`. Notes referencing a media file the restore
+/// renamed (`renamed`: package name → stored name, see [`plan_media`]) get the new name in their fields,
 /// mtime now, usn -1 and a recomputed sort field and checksum. Deck names and tags with too many
 /// levels (`limits::MAX_NESTING`) are flattened, with mtime now and usn -1. Every other row is
 /// copied as it is.
@@ -536,7 +537,7 @@ fn rewritten_fields(fields: &[String], renamed: &HashMap<String, String>) -> Opt
 struct MediaPlan<'a> {
     /// Each media entry with the path it is written to, in `set.media` order.
     targets: Vec<(&'a PackageMediaEntry, PathBuf)>,
-    /// Package name → stored name, for the names the Windows device fallback changed.
+    /// Package name → stored name, for the files that got another name than their cleaned-up one.
     renamed: HashMap<String, String>,
 }
 
@@ -545,8 +546,10 @@ struct MediaPlan<'a> {
 /// 313-321`) and is normalised as Anki does (A-COLPKG-MEDIA-ANKI-NAMES; A-P08.02: fix the value
 /// rather than reject the file, as Anki does for legacy packages, `package/media.rs:81-94`). On
 /// an OS that reads the name as a device (Windows 10: `con .png`) the device fallback is used
-/// and the notes follow (see [`device_fallback_target`]). A name with nothing usable refuses
-/// the whole restore.
+/// and the notes follow (see [`device_fallback_target`]). Two entries that would be one file, the
+/// same name once cleaned up or, where the folder ignores case, but for that, are both kept: one
+/// gets another name ([`clash_target`]) and the notes that use it follow. A name with nothing
+/// usable refuses the whole restore.
 fn plan_media<'a>(
     reader: &mut PackageReader,
     set: &'a ImportSet,
@@ -565,15 +568,38 @@ fn plan_media<'a>(
     // A name is probed (which opens nothing) before any file of that name is read. Names are
     // compared case-folded: NTFS and APFS ignore case, so `CON_.png` and `con_.png` are one file.
     let mut taken: HashSet<String> = names.iter().map(|name| name.to_lowercase()).collect();
+    // The folder is asked only if the package has two names that differ in nothing but case.
+    let mut by_case: HashMap<UniCase<&str>, &str> = HashMap::new();
+    let differ_in_case = names
+        .iter()
+        .any(|name| *by_case.entry(UniCase::new(name)).or_insert(name) != name);
+    let one_case = differ_in_case && ignores_case(media_folder)?;
+    let file_key = |name: &str| match one_case {
+        true => UniCase::new(name).to_folded_case(),
+        false => name.to_owned(),
+    };
+    // The entry each file in the folder will hold.
+    let mut files: HashMap<String, &PackageMediaEntry> = HashMap::new();
+    let mut entries: Vec<_> = set.media.iter().zip(names).collect();
+    // A file whose name had to be cleaned up gives way to the one that has the name.
+    entries.sort_by_key(|(entry, name)| entry.name != *name);
     let mut plan = MediaPlan {
-        targets: Vec::with_capacity(names.len()),
+        targets: Vec::with_capacity(entries.len()),
         renamed: HashMap::new(),
     };
-    for (entry, name) in set.media.iter().zip(names) {
+    for (entry, name) in entries {
         let safe = windows_device_safe_name(media_folder, &name)
             .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
         let stored = if safe == name {
-            name
+            match files.get(&file_key(&name)) {
+                Some(other) if !same_content(reader, other, entry)? => {
+                    let stored = clash_target(reader, entry, media_folder, &name, &taken)?;
+                    taken.insert(stored.to_lowercase());
+                    plan.renamed.insert(entry.name.clone(), stored.clone());
+                    stored
+                }
+                _ => name,
+            }
         } else {
             let Some(stored) = device_fallback_target(reader, entry, media_folder, safe, &taken)?
             else {
@@ -585,10 +611,43 @@ fn plan_media<'a>(
             plan.renamed.insert(entry.name.clone(), stored.clone());
             stored
         };
+        files.entry(file_key(&stored)).or_insert(entry);
         let target = media_target(media_folder, &stored, &entry.zip_name)?;
         plan.targets.push((entry, target));
     }
     Ok(plan)
+}
+
+/// Whether two names that differ only in case are one file in `folder` (NTFS, APFS). Asks the
+/// folder, or the closest one there is when it is not made yet, with a temp file.
+pub(super) fn ignores_case(folder: &Path) -> Result<bool> {
+    #[cfg(test)]
+    if let Some(fake) = fake_case::get() {
+        return Ok(fake);
+    }
+    let there = folder.ancestors().find(|dir| dir.is_dir());
+    let there = there.unwrap_or_else(|| Path::new("."));
+    let (temp, _file) = TempFile::create_in(there, MEDIA_TEMP_SUFFIX)?;
+    let name = temp.path().file_name().unwrap_or_default();
+    Ok(there.join(name.to_ascii_uppercase()).exists())
+}
+
+/// Test seam: what [`ignores_case`] answers on this thread.
+#[cfg(test)]
+pub(super) mod fake_case {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAKE: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::import_export) fn set(ignores: Option<bool>) {
+        FAKE.set(ignores);
+    }
+
+    pub(super) fn get() -> Option<bool> {
+        FAKE.get()
+    }
 }
 
 /// The name for a media file whose own name is a device on this OS: the `fallback`
@@ -606,12 +665,8 @@ fn device_fallback_target(
     fallback: String,
     taken: &HashSet<String>,
 ) -> Result<Option<String>> {
-    let hash = match entry.sha1 {
-        Some(sha1) => sha1_digest_hex(&sha1),
-        None => match reader.read_media(entry)? {
-            Some(data) => sha1_hex(&data),
-            None => return Ok(None),
-        },
+    let Some(hash) = content_hash(reader, entry)? else {
+        return Ok(None);
     };
     let hashed = add_hash_suffix_to_file_stem(&fallback, &hash);
     for name in [fallback, hashed] {
@@ -625,6 +680,52 @@ fn device_fallback_target(
             None => return Ok(Some(name)),
             Some(existing) if existing == hash => return Ok(Some(name)),
             Some(_) => {}
+        }
+    }
+    Err(unsafe_media_name(&entry.zip_name))
+}
+
+/// The SHA-1 of an entry's file; `None` if it is listed but absent from the zip (Legacy).
+fn content_hash(reader: &mut PackageReader, entry: &PackageMediaEntry) -> Result<Option<String>> {
+    Ok(match entry.sha1 {
+        Some(sha1) => Some(sha1_digest_hex(&sha1)),
+        None => reader.read_media(entry)?.map(|data| sha1_hex(&data)),
+    })
+}
+
+/// Whether two entries may share a file: the same bytes, or one of them has none.
+fn same_content(
+    reader: &mut PackageReader,
+    a: &PackageMediaEntry,
+    b: &PackageMediaEntry,
+) -> Result<bool> {
+    Ok(match (content_hash(reader, a)?, content_hash(reader, b)?) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    })
+}
+
+/// The name for a media file whose own `name` another file of the package has: as when a file is
+/// added under a taken name (`stem-<sha1>.ext`), one that no entry and no other file in the
+/// folder has. Refuses the restore if there is none, which takes a package made for that.
+fn clash_target(
+    reader: &mut PackageReader,
+    entry: &PackageMediaEntry,
+    media_folder: &Path,
+    name: &str,
+    taken: &HashSet<String>,
+) -> Result<String> {
+    let hash = content_hash(reader, entry)?.unwrap_or_default();
+    for nth in 1..=100 {
+        let name = nth_hashed_name(name, &hash, nth);
+        if taken.contains(&name.to_lowercase())
+            || windows_device_safe_name(media_folder, &name).as_deref() != Some(name.as_str())
+        {
+            continue;
+        }
+        let existing = file_sha1(&media_folder.join(&name))?;
+        if existing.is_none_or(|existing| existing == hash) {
+            return Ok(name);
         }
     }
     Err(unsafe_media_name(&entry.zip_name))

@@ -165,17 +165,22 @@ pub(crate) fn file_sha1(path: &Path) -> Result<Option<String>> {
 /// may have been edited since. (Anki writes over the hashed name.)
 fn name_for_content(folder: &Path, name: &str, hash: &str) -> Result<(String, bool)> {
     let mut candidate = name.to_owned();
-    let mut taken = 0u32;
+    let mut taken = 0;
     loop {
         match file_sha1(&folder.join(&candidate))? {
             None => return Ok((candidate, false)),
             Some(existing) if existing == hash => return Ok((candidate, true)),
             Some(_) => taken += 1,
         }
-        candidate = match taken {
-            1 => add_hash_suffix_to_file_stem(name, hash),
-            n => add_hash_suffix_to_file_stem(&format!("{n}-{name}"), hash),
-        };
+        candidate = nth_hashed_name(name, hash, taken);
+    }
+}
+
+/// The names to try, from 1, for a file with SHA-1 `hash` whose own `name` is taken.
+pub(crate) fn nth_hashed_name(name: &str, hash: &str, nth: u32) -> String {
+    match nth {
+        0 | 1 => add_hash_suffix_to_file_stem(name, hash),
+        n => add_hash_suffix_to_file_stem(&format!("{n}-{name}"), hash),
     }
 }
 
@@ -196,6 +201,37 @@ pub(crate) fn add_data_to_folder_uniquely(
         write_atomically(&folder.join(&target), data)?;
     }
     Ok(target)
+}
+
+/// Waits until the bytes of `path` are on the disk, for a file whose other copy is about to go.
+pub(super) fn flush(path: &Path) -> Result<()> {
+    #[cfg(test)]
+    if fail_next_flush::take() {
+        return Err(std::io::Error::other("injected flush failure").into());
+    }
+    // Windows flushes only a file open for writing.
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(cfg!(windows));
+    options.open(path)?.sync_all()?;
+    Ok(())
+}
+
+/// Test seam: the next [`flush`] on this thread fails, as a full or removed disk would.
+#[cfg(test)]
+pub(super) mod fail_next_flush {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAIL: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(in crate::media) fn set() {
+        FAIL.set(true);
+    }
+
+    pub(super) fn take() -> bool {
+        FAIL.take()
+    }
 }
 
 fn write_atomically(path: &Path, data: &[u8]) -> Result<()> {

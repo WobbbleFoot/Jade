@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use prost::Message;
 
-use super::colpkg::{media_target, restore_media_name};
+use super::colpkg::{fake_case, ignores_case, media_target, restore_media_name};
 use super::import_colpkg;
 use super::package::proto::{MediaEntries, MediaEntry};
 use super::package::test_writer::{Method, TestDir, sha1, write_zip, zstd};
@@ -219,24 +219,95 @@ fn refused_with_nothing_written(fixture: Fixture, name: &str) -> AppError {
     err
 }
 
-#[test]
-fn two_package_media_names_that_normalise_to_one_name_keep_the_last_file() {
-    // Last wins, as Anki's legacy restore (each entry is written in map order).
+/// Restores a package with these media files and one note naming them all; returns the media
+/// folder and the names the restored note has.
+fn restored_with_note(
+    fixture: Fixture,
+    media: &[(&str, &[u8])],
+    ignores_case: Option<bool>,
+) -> (BTreeMap<String, Vec<u8>>, Vec<String>) {
+    let root = TestDir::new();
+    let source = root.file("source.colpkg");
+    let mut col = CollectionBuilder::new(root.file("source.anki2"))
+        .build()
+        .unwrap();
+    let basic = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    let mut note = col.new_note(basic.id).unwrap();
+    note.fields[0] = media
+        .iter()
+        .map(|(name, _)| format!("<img src=\"{name}\">"))
+        .collect();
+    col.add_note(&mut note, crate::ids::DeckId(1)).unwrap();
+    let legacy = fixture == Fixture::Legacy;
+    col.export_colpkg(&source, false, legacy, &JobContext::none())
+        .unwrap();
+    col.close().unwrap();
+    let package = package_from(&source, fixture, root.path(), media);
+    let profile = profile(root.path());
+    fake_case::set(ignores_case);
+    let restored = restore(&package, &profile);
+    fake_case::set(None);
+    assert_eq!(restored.unwrap() as usize, media.len());
+    let col = CollectionBuilder::new(&profile.col).build().unwrap();
+    let field = col.get_note(note.id).unwrap().unwrap().fields.remove(0);
+    let refs = crate::text::extract_media_refs(&field);
+    let names = refs.into_iter().map(|found| found.fname).collect();
+    col.close().unwrap();
+    (media_files(&profile), names)
+}
+
+/// Every reference names a file with its own bytes, and no two files are one name.
+fn assert_all_kept(media: &[(&str, &[u8])], ignores_case: Option<bool>) -> Vec<String> {
+    let mut last = Vec::new();
     for fixture in [Fixture::Latest, Fixture::Legacy] {
-        let root = TestDir::new();
-        let package = package_with_media(
-            root.path(),
-            fixture,
-            &[("chart:.png", b"first"), ("chart.png", b"second")],
-        );
-        let profile = profile(root.path());
-        let restored = restore(&package, &profile).unwrap();
-        // Both entries count as restored; one file is stored.
-        assert_eq!(restored, 2);
-        let expected: BTreeMap<String, Vec<u8>> =
-            [("chart.png".to_string(), b"second".to_vec())].into();
-        assert_eq!(media_files(&profile), expected);
+        let (files, names) = restored_with_note(fixture, media, ignores_case);
+        assert_eq!(files.len(), media.len(), "{:?}", files.keys());
+        for (name, (_, data)) in names.iter().zip(media) {
+            assert_eq!(files.get(name).map(Vec::as_slice), Some(*data), "{name}");
+        }
+        last = names;
     }
+    last
+}
+
+/// Changed by MEDIA-HASH-CHECK (it was "keep the last file", as Anki's legacy restore): the file
+/// that has the name keeps it, the one whose name was cleaned up gets another, whatever the order.
+#[test]
+fn two_package_media_names_that_normalise_to_one_name_are_both_kept() {
+    let hashed = format!("chart-{}.png", crate::media::sha1_hex(b"first"));
+    let media: [(&str, &[u8]); 2] = [("chart:.png", b"first"), ("chart.png", b"second")];
+    assert_eq!(assert_all_kept(&media, None), [&*hashed, "chart.png"]);
+    let media = [media[1], media[0]];
+    assert_eq!(assert_all_kept(&media, None), ["chart.png", &*hashed]);
+    // The other name is taken too, by another file of the package.
+    let media = [media[0], media[1], (&*hashed, b"edited")];
+    assert_all_kept(&media, None);
+}
+
+#[test]
+fn names_that_differ_only_in_case_are_both_kept_where_the_folder_ignores_case() {
+    let media: [(&str, &[u8]); 3] = [("Cat.png", b"A"), ("cat.png", b"B"), ("dog.png", b"C")];
+    // One file on such a folder, so the second gets another name, and the note follows.
+    let hashed = format!("cat-{}.png", crate::media::sha1_hex(b"B"));
+    let names = assert_all_kept(&media, Some(true));
+    assert_eq!(names, ["Cat.png", &*hashed, "dog.png"]);
+    // Elsewhere they are two files, and the restore stays exact.
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    assert_eq!(
+        assert_all_kept(&media, None),
+        ["Cat.png", "cat.png", "dog.png"]
+    );
+}
+
+#[test]
+fn whether_a_folder_ignores_case_is_asked_of_the_folder() {
+    let root = TestDir::new();
+    std::fs::write(root.file("probe"), b"").unwrap();
+    let expected = root.file("PROBE").exists();
+    for folder in [root.path().to_path_buf(), root.file("not/made/yet")] {
+        assert_eq!(ignores_case(&folder).unwrap(), expected);
+    }
+    assert_eq!(root.entries(), 1, "nothing is left behind");
 }
 
 #[test]
