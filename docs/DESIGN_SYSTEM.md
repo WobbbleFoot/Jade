@@ -214,7 +214,7 @@ Hover highlights appear at once and leave in 120 ms. **Fluid** means: springs an
 
 ### 2.6 Iconography
 
-Lucide icons at 1.5 px stroke, aligned to text baseline: 16 px beside `ui` text, 20 px beside `reading` text, 24 px and larger only in empty states and onboarding; icon + label in toolbars on first run, icon-only afterwards with tooltips (user preference). Custom glyphs (deck, cloze, occlusion) drawn to match Lucide's grid. App icon: original design (a rounded-square "memory card" with a subtle depth fold), produced as a 1024 px master + all platform sizes.
+Lucide icons at 1.5 px stroke, aligned to text baseline: 16 px beside `ui` text, 20 px beside `reading` text, 24 px and larger only in empty states and onboarding; icon + label in toolbars on first run, icon-only afterwards with tooltips (user preference). Custom glyphs (deck, cloze, occlusion) drawn to match Lucide's grid. App icon (owner's pick, 2026-12-24: "i pick 1"): two stacked study cards with a J on the front one, on a rounded tile in the accent's jade. `packaging/icon/jade-icon.svg` for 48 px and up, `jade-icon-small.svg` (larger shapes, no shadow) for 16 to 32 px; `render.sh` makes every platform size. On Windows the tile fills the icon's square, on macOS and Linux it keeps a margin.
 
 ---
 
