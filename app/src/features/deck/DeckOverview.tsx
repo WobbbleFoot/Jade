@@ -74,6 +74,8 @@ export interface DeckOverviewProps {
   backTo?: "today" | "decks" | "back" | undefined;
   /** Open Statistics pinned to this deck. Default: make it current, then dispatch `openStats`. */
   onOpenStats?: ((id: DeckId) => void) | undefined;
+  /** Open Browse on a search. Default: make the deck current, then dispatch `openBrowse`. */
+  onBrowse?: ((search: string) => void) | undefined;
 }
 
 type Load =
@@ -109,6 +111,7 @@ export function DeckOverview({
   onBack,
   backTo = "decks",
   onOpenStats,
+  onBrowse,
 }: DeckOverviewProps) {
   const bus = useCommandBus();
   // The last page shows at once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
@@ -194,6 +197,15 @@ export function DeckOverview({
   const current = async (action: MenuAction) => {
     const r = await api.decksSetCurrent(deckId);
     if (r.status === "ok") dispatch(action);
+    else toast.show({ title: STRINGS.error.title, kind: "error" });
+  };
+
+  /** Browse on this deck: core writes the search, so any name is right in it. */
+  const browse = async () => {
+    if (!onBrowse) return current("openBrowse");
+    if (load.state !== "ok") return;
+    const r = await api.searchBuild([{ deck: load.fullName }], "and").catch(() => null);
+    if (r?.status === "ok") onBrowse(r.data);
     else toast.show({ title: STRINGS.error.title, kind: "error" });
   };
 
@@ -352,7 +364,7 @@ export function DeckOverview({
         </Button>
         {/* The last link and ••• wrap together, so ••• never sits alone on a line. */}
         <span className="inline-flex items-center gap-x-1">
-          <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
+          <Button variant="plain" chevron onClick={() => void browse()}>
             {STRINGS.actions.browse}
           </Button>
           {moreMenu}
@@ -373,7 +385,7 @@ export function DeckOverview({
         </Button>
         {/* The last link and ••• wrap together, so ••• never sits alone on a line. */}
         <span className="inline-flex items-center gap-x-1">
-          <Button variant="plain" chevron onClick={() => void current("openBrowse")}>
+          <Button variant="plain" chevron onClick={() => void browse()}>
             {STRINGS.actions.browse}
           </Button>
           {moreMenu}

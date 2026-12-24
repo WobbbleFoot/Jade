@@ -7,7 +7,7 @@
  * the Browser's (it follows its card through a sort and resets on a new search); this component
  * shows it, fetches its row when it lands off screen, and reports its cells.
  */
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import {
   type RowKey,
   Table,
@@ -17,7 +17,12 @@ import {
 } from "../../design/primitives/Table";
 import type { BrowserColumn, BrowserMode, BrowserRow } from "../../ipc/bindings";
 import { type BrowserApi, useRowCache } from "./api";
-import type { ResultPages } from "./pages";
+import type { ResultPages, RowRange } from "./pages";
+
+export interface TableView {
+  /** The index of the row at the top of the view, with the part of it already scrolled away. */
+  topRow: () => number;
+}
 
 export interface ResultsTableProps {
   api: Pick<BrowserApi, "browserRows">;
@@ -34,6 +39,9 @@ export interface ResultsTableProps {
   activeIndex: number;
   /** The cursor's id when the Browser knows it (carried over), else read from `pages`. */
   activeId: number | null;
+  /** Where a Shift range starts (null: nowhere yet). The Browser carries it with its card. */
+  anchorIndex: number | null;
+  onAnchorChange: (index: number | null) => void;
   /** The user moved the cursor; `id` is null while that row's page has not loaded. */
   onActiveIndexChange: (index: number, id: number | null) => void;
   /**
@@ -48,6 +56,10 @@ export interface ResultsTableProps {
   retry: number;
   /** Bumped after the inspector saved a note: the rows on screen are fetched again in place. */
   refetch?: number | undefined;
+  /** Kept at the rows on screen (a quiet refresh loads them before it shows). */
+  rowsShownRef: RefObject<RowRange>;
+  /** Where the table is scrolled to, for a refresh that keeps it there. */
+  viewRef: RefObject<TableView | null>;
   sort: TableSort;
   onSortChange: (sort: TableSort) => void;
   headerContextMenu: ReactNode;
@@ -73,6 +85,8 @@ export function ResultsTable({
   onActiveGone,
   retry,
   refetch: refetchCount = 0,
+  rowsShownRef,
+  viewRef,
   ...table
 }: ResultsTableProps) {
   const {
@@ -82,7 +96,7 @@ export function ResultsTable({
     loadRange,
     loadIndex,
     refetch,
-  } = useRowCache(api, pages, columns, mode);
+  } = useRowCache(api, pages, columns, mode, rowsShownRef);
   const activeId = activeIndex < 0 ? null : (knownId ?? pages?.idAt(activeIndex) ?? null);
   const activeRow = activeId === null ? null : (rows.get(activeId) ?? null);
   const missing = activeIndex >= 0 && activeRow === null;
@@ -115,24 +129,67 @@ export function ResultsTable({
   useEffect(() => {
     if (missing) load.current(activeIndex);
   }, [missing, activeIndex, pages, retry]);
+
+  const host = useRef<HTMLDivElement>(null);
+  const total = pages?.total ?? 0;
+  /** The table's scroller and its row height (the rows' area is exactly as high as all of them). */
+  const scroller = () => {
+    const grid = host.current?.querySelector<HTMLElement>('[role="grid"]');
+    const area = grid?.querySelector("[data-row-index]")?.closest<HTMLElement>('[role="rowgroup"]');
+    const height = area && total > 0 ? Number.parseFloat(area.style.height) / total : 0;
+    return grid && height > 0 ? { grid, height } : null;
+  };
+  const scrollerRef = useRef(scroller);
+  const placed = useRef(pages);
+  const keepAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    scrollerRef.current = scroller;
+    viewRef.current = {
+      topRow: () => {
+        const at = scrollerRef.current();
+        return at ? at.grid.scrollTop / at.height : 0;
+      },
+    };
+  });
+  // Results that quietly replaced others: the view goes with the row at its top, and a cursor that
+  // moved with its card doesn't scroll to itself (the Table's effect does that; this one, its
+  // parent's, runs after it).
+  useLayoutEffect(() => {
+    if (pages === placed.current) return;
+    placed.current = pages;
+    const at = scrollerRef.current();
+    if (!at || !pages?.quiet) return;
+    // Absolute: the browser has already moved a view that was past the new end, and does so again.
+    at.grid.scrollTop = pages.top * at.height;
+    keepAt.current = at.grid.scrollTop;
+  }, [pages]);
+  useEffect(() => {
+    if (keepAt.current === null) return;
+    const at = scrollerRef.current();
+    if (at && at.grid.scrollTop !== keepAt.current) at.grid.scrollTop = keepAt.current;
+    keepAt.current = null;
+  }, [pages]);
+
   return (
-    <Table<BrowserRow>
-      label={label}
-      columns={tableColumns}
-      rowCount={pages?.total ?? 0}
-      getRow={(i) => {
-        const id = pages?.idAt(i);
-        return id === undefined ? undefined : rows.get(id);
-      }}
-      getRowKey={identity}
-      activeIndex={activeIndex}
-      onActiveIndexChange={(index) => {
-        onActiveIndexChange(index, pages?.idAt(index) ?? null);
-      }}
-      onVisibleRangeChange={loadRange}
-      screenScroller
-      className="min-h-0 flex-1"
-      {...table}
-    />
+    <div ref={host} className="contents">
+      <Table<BrowserRow>
+        label={label}
+        columns={tableColumns}
+        rowCount={pages?.total ?? 0}
+        getRow={(i) => {
+          const id = pages?.idAt(i);
+          return id === undefined ? undefined : rows.get(id);
+        }}
+        getRowKey={identity}
+        activeIndex={activeIndex}
+        onActiveIndexChange={(index) => {
+          onActiveIndexChange(index, pages?.idAt(index) ?? null);
+        }}
+        onVisibleRangeChange={loadRange}
+        screenScroller
+        className="min-h-0 flex-1"
+        {...table}
+      />
+    </div>
   );
 }

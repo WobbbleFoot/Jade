@@ -5,9 +5,10 @@
  * last keystroke and at once on blur; each save is one `notes_update` (one "Update Note" undo
  * step) and an unchanged note is never written. The editor reloads its note only after an op in
  * this window (`revision`) or when another window changes it (`op_changes`; the note's watch opts
- * out of this window's own, so its own saves never reload it); a waiting edit is saved first. Core
- * puts each save on top of the note as it is by then (NOTE-BASE), so a save never undoes a change
- * this window hasn't heard of yet.
+ * out of this window's own, so its own saves never reload it); a waiting edit is saved first. A
+ * change made elsewhere that left this note as it was doesn't touch the form: the caret and the
+ * text being typed stay (`reloadIfChanged`). Core puts each save on top of the note as it is by
+ * then (NOTE-BASE), so a save never undoes a change this window hasn't heard of yet.
  */
 import { QueryClientContext, QueryObserver } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -22,12 +23,14 @@ import { EDIT_STRINGS } from "../editor/edit-strings";
 import type { Editor } from "@tiptap/core";
 import { getFieldHtml, parseFieldHtml } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
+import { isOcclusionNotetype } from "../editor/occlusion/host";
 import { withTypedTags } from "../editor/tags";
 import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
 import { useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
+import { MasksSheet } from "./MasksSheet";
 import { selectionIds } from "./bulk";
 import { STRINGS } from "./strings";
 
@@ -115,7 +118,7 @@ function useNoteOf(api: BrowserApi, mode: BrowserMode, id: number) {
  * invalidation: `op_changes` from another window, or a menu Undo here (`applyChanges`). No query
  * client (tests, the gallery): nothing.
  */
-function useNoteWatch(api: BrowserApi, loaded: Note, onChange: () => void) {
+function useNoteWatch(api: BrowserApi, loaded: Note, onChange: (now: Note | null) => void) {
   const id = loaded.id;
   const [seed] = useState(loaded);
   const client = useContext(QueryClientContext);
@@ -144,7 +147,7 @@ function useNoteWatch(api: BrowserApi, loaded: Note, onChange: () => void) {
     return observer.subscribe((result) => {
       if (result.status !== "success" || result.isFetching || updates() === seen) return;
       seen = updates();
-      callback.current();
+      callback.current(result.data);
     });
   }, [client, api, id, seed]);
 }
@@ -153,6 +156,8 @@ interface EditorProps {
   api: BrowserApi;
   /** Bumped after an op in this window: the note is saved if needed, then read again. */
   revision: number;
+  /** Bumped after notes changed in this window outside the Browser (an import, Edit > Undo). */
+  elsewhere?: number | undefined;
   /** A save landed (the Browser refreshes its rows). */
   onSaved: () => void;
 }
@@ -213,6 +218,8 @@ function NoteLoader({
   const [version, setVersion] = useState(0);
   /** The latest reload (an older one that lands later is ignored), and whether one was forced. */
   const reloads = useRef({ at: 0, forced: false });
+  /** The mask editor is open over the note. */
+  const [masks, setMasks] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [writing, setWriting] = useState(false);
   const [tagText, setTagText] = useState("");
@@ -330,6 +337,9 @@ function NoteLoader({
         key={version}
         initial={loaded.data}
         onReload={reload}
+        onEditMasks={() => {
+          setMasks(true);
+        }}
         controlRef={form}
         editing={{
           status,
@@ -355,6 +365,21 @@ function NoteLoader({
         cancelLabel={EDIT_STRINGS.keepEditing}
         onConfirm={leave.discard}
       />
+      {/* Beside the form, which a change elsewhere can start again: drawn masks outlive that. */}
+      {masks && (
+        <MasksSheet
+          api={props.api}
+          noteId={noteId}
+          onClose={() => {
+            setMasks(false);
+          }}
+          onSaved={() => {
+            // The rows on screen; cards a new mask made come with the save's own event.
+            props.onSaved();
+            form.current?.reload();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -364,6 +389,8 @@ interface FormControl {
   saveAll: () => Promise<SaveNowResult>;
   /** Resolves when the reload under way has ended; null when there is none. */
   reloading: () => Promise<void> | null;
+  /** Saves what is waiting, then reads the note again. */
+  reload: () => void;
   /** Drops the edit and reads the note again. */
   discard: () => void;
   /** Forgets what waits to be saved. */
@@ -374,15 +401,18 @@ function Form({
   api,
   initial,
   revision,
+  elsewhere = 0,
   onSaved,
   controlRef,
   editing,
   onReload,
+  onEditMasks,
 }: EditorProps & {
   initial: Loaded;
   controlRef: { current: FormControl | null };
   editing: Editing;
   onReload: Reload;
+  onEditMasks: () => void;
 }) {
   const { status, setStatus, setWriting, tagText, latestTagText } = editing;
   const [fields, setFields] = useState(initial.note.fields);
@@ -391,6 +421,10 @@ function Form({
   const latest = useRef<Content>({ fields, tags });
   /** The note as last read or saved here: core saves what was edited since (NOTE-BASE). */
   const saved = useRef<Content>({ fields: initial.note.fields, tags: initial.note.tags });
+  /** Every text of the note that core had from here: a read can be from before the last save. */
+  const own = useRef(new Set([signature(initial.note)]));
+  /** What a save on its way is writing: core may have it before its answer is here. */
+  const sending = useRef<string | null>(null);
   /** The edit was given up: a reload that starts the form again is on its way. */
   const gaveUp = useRef(false);
   /** A reload is on its way: the form is read-only (inert) and ignores edits until it lands. */
@@ -457,6 +491,7 @@ function Form({
     }
     setStatus((s) => (s === "failed" ? s : "saving"));
     setWriting(true);
+    sending.current = sig;
     const r = await api
       .notesUpdate(
         { ...initial.note, fields: value.fields, tags: value.tags },
@@ -465,6 +500,7 @@ function Form({
       )
       .catch(() => null);
     setWriting(false);
+    sending.current = null;
     const kind = r?.status === "error" ? r.error.kind : null;
     if (kind === "NotFound" || kind === "InvalidInput" || kind === "Conflict") {
       // It can never land (the note is gone, or its note type or field layout changed
@@ -478,6 +514,7 @@ function Form({
       return "failed";
     }
     saved.current = value;
+    own.current.add(sig);
     setStatus(signature(latest.current) === sig ? "saved" : "pending");
     host.current.onSaved();
     return "saved";
@@ -504,17 +541,20 @@ function Form({
   });
 
   useEffect(() => {
-    const own: FormControl = {
+    const control: FormControl = {
       saveAll: autosave.saveAll,
       reloading: () => reloading.current,
+      reload: () => {
+        reloadRef.current();
+      },
       discard: () => {
         giveUpRef.current();
       },
       forget: autosave.discard,
     };
-    controlRef.current = own;
+    controlRef.current = control;
     return () => {
-      if (controlRef.current === own) controlRef.current = null;
+      if (controlRef.current === control) controlRef.current = null;
     };
   }, [controlRef, autosave]);
 
@@ -569,12 +609,61 @@ function Form({
       }),
     );
   };
-  useNoteWatch(api, initial.note, saveThenReload);
-  const [firstRevision] = useState(revision);
   const reloadRef = useRef(saveThenReload);
   useEffect(() => {
     reloadRef.current = saveThenReload;
   });
+  /**
+   * Whether this note or its note type was changed elsewhere, or can't be read. `read` is what the
+   * watch has just read.
+   */
+  const changedElsewhere = async (read?: Note | null): Promise<boolean> => {
+    const text = read ? signature(read) : null;
+    // Ours from before the last save: that read was too early.
+    const early = text !== null && text !== signature(saved.current) && own.current.has(text);
+    let note = early ? undefined : read;
+    for (;;) {
+      const before = saved.current;
+      if (note === undefined) {
+        const r = await api.notesGet(initial.note.id).catch(() => null);
+        if (r?.status !== "ok") return true;
+        note = r.data;
+      }
+      if (note === null) return true;
+      const has = signature(note);
+      if (has === signature(saved.current) || has === sending.current) {
+        if (note.notetypeId !== initial.notetype.id) return true;
+        const nt = await api.notetypesGet(initial.notetype.id).catch(() => null);
+        return nt?.status !== "ok" || JSON.stringify(nt.data) !== JSON.stringify(initial.notetype);
+      }
+      // An own save landed while this was read: read it again. Else it is someone else's text.
+      if (saved.current === before) return true;
+      note = undefined;
+    }
+  };
+  /** After a change made elsewhere: most don't concern this note, and then nothing happens. */
+  const reloadIfChanged = (read?: Note | null) => {
+    if (gaveUp.current) return;
+    void changedElsewhere(read).then((changed) => {
+      if (changed && mounted.current) reloadRef.current();
+    });
+  };
+  /** The mask editor reads and writes the whole note: what is typed here goes to core first. */
+  const editMasks = () => {
+    void autosave.saveAll().then((r) => {
+      if (r !== "failed" && !gaveUp.current && mounted.current) onEditMasks();
+    });
+  };
+  useNoteWatch(api, initial.note, reloadIfChanged);
+  const [firstElsewhere] = useState(elsewhere);
+  const checkRef = useRef(reloadIfChanged);
+  useEffect(() => {
+    checkRef.current = reloadIfChanged;
+  });
+  useEffect(() => {
+    if (elsewhere !== firstElsewhere) checkRef.current();
+  }, [elsewhere, firstElsewhere]);
+  const [firstRevision] = useState(revision);
   useEffect(() => {
     if (revision !== firstRevision) reloadRef.current();
   }, [revision, firstRevision]);
@@ -593,6 +682,11 @@ function Form({
           if (!editing.asking && !lockedRef.current) void autosave.saveNow();
         }}
       >
+        {isOcclusionNotetype(initial.notetype) && (
+          <Button size="sm" className="self-start" onClick={editMasks}>
+            {STRINGS.inspector.editMasks}
+          </Button>
+        )}
         <NoteEditor
           fields={initial.notetype.fields.map((f) => ({
             name: f.name,

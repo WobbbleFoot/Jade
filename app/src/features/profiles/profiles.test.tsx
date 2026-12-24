@@ -248,12 +248,21 @@ describe("Backups", () => {
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     const toasts = screen.getByRole("region", { name: "Notifications" });
-    expect(await within(toasts).findByText("“User 1” can’t be opened yet.")).toBeInTheDocument();
+    expect(await within(toasts).findByText("“User 1” couldn’t be opened.")).toBeInTheDocument();
     expect(within(toasts).getByText(/^The backup from .* was restored\. /)).toBeInTheDocument();
     expect(screen.queryByText(/left as they were/)).toBeNull();
     expect(onRestored).toHaveBeenCalled();
     await userEvent.click(within(toasts).getByRole("button", { name: "Show in Folder" }));
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("blames the program that holds the collection, not the backup", async () => {
+    const error: AppError = { kind: "Db", message: "busy", details: { reason: "inUse" } };
+    const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    expect(await screen.findByText(/another program is using “User 1”/)).toBeInTheDocument();
   });
 
   it("says that nothing was restored when another profile is open by now", async () => {

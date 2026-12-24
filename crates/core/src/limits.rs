@@ -87,9 +87,27 @@ pub(crate) fn shown_name(name: &str) -> Cow<'_, str> {
 
 /// Whether `name` ends as [`cut_name`] ends one, so it may stand for a longer one.
 pub(crate) fn may_be_cut(name: &str) -> bool {
-    name.rsplit_once('…').is_some_and(|(_, hash)| {
-        hash.len() == CUT_NAME_HASH && hash.bytes().all(|b| b.is_ascii_hexdigit())
-    })
+    cut_mark(name).is_some()
+}
+
+/// The `…` and hash that [`cut_name`] ends a name with.
+fn cut_mark(name: &str) -> Option<&str> {
+    let mark = &name[name.rfind('…')?..];
+    let hash = mark.trim_start_matches('…');
+    (hash.len() == CUT_NAME_HASH && hash.bytes().all(|b| b.is_ascii_hexdigit())).then_some(mark)
+}
+
+/// Refuses a new `name` that ends in a shortened name's mark but stands for no stored name: a
+/// shortened name whose start was edited. Storing it would lose the rest of the real name. A mark
+/// that is part of `current`, the real name (an import stored it so), is like any other text.
+pub(crate) fn check_cut_mark(name: &str, current: &str) -> Result<()> {
+    match cut_mark(name) {
+        Some(mark) if !current.contains(mark) => Err(AppError::invalid_input(
+            "this is the shortened form of a longer name; enter the whole new name",
+        )
+        .with_details(serde_json::json!({ "reason": "nameShortened", "field": "name" }))),
+        _ => Ok(()),
+    }
 }
 
 /// Refuses a `name` past the limit that a command would store in place of `current`. A name that

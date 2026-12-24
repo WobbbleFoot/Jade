@@ -29,7 +29,8 @@ function Preview({
 }: {
   api: BrowserApi;
   cardId: number;
-  revision: number;
+  /** Another value: the note may have changed, so the card is rendered again. */
+  revision: string;
   onFind: () => void;
 }) {
   const { resolved } = useAppearance();
@@ -78,6 +79,7 @@ export function Inspector({
   failed = false,
   onRetry,
   revision,
+  elsewhere,
   onSaved,
   onFind,
 }: {
@@ -91,6 +93,8 @@ export function Inspector({
   onRetry?: () => void;
   /** Bumped after an op in this window: the editor reads its note again. */
   revision: number;
+  /** Bumped after notes changed in this window outside the Browser: the open one may have. */
+  elsewhere: number;
   /** The editor saved the note. */
   onSaved: () => void;
   /** Mod+F with the card preview focused: to the search box. */
@@ -203,6 +207,7 @@ export function Inspector({
             mode={shown.mode}
             id={shown.id}
             revision={revision}
+            elsewhere={elsewhere}
             onSaved={onSaved}
             onDirty={setDirty}
             controlRef={controlRef}
@@ -210,7 +215,12 @@ export function Inspector({
         </TabPanel>
         <TabPanel value="preview" className={PANEL}>
           {shown.mode === "cards" ? (
-            <Preview api={api} cardId={shown.id} revision={revision} onFind={onFind} />
+            <Preview
+              api={api}
+              cardId={shown.id}
+              revision={`${String(revision)}:${String(elsewhere)}`}
+              onFind={onFind}
+            />
           ) : (
             <EmptyState size="inline" title={s.previewNotes} />
           )}

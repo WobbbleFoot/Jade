@@ -231,9 +231,22 @@ export function isNotUtf8(error: AppError): boolean {
   return d["reason"] === "notUtf8";
 }
 
+/** A package whose collection is over the size limit. The reader's other caps are under 4 GiB. */
+export function isTooLarge(error: AppError): boolean {
+  const d = error.details;
+  if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return false;
+  return d["reason"] === "tooLarge" && Number(d["limit"]) >= 4 * 1024 ** 3;
+}
+
 /** Notes worth opening in the Browser after an import (added and updated). */
 export function importedNoteIds(log: ImportLog): NoteId[] {
   return [...log.new, ...log.updated].map((n) => n.id);
+}
+
+/** The Browse search that shows exactly the notes this import added or updated; null for none. */
+export function importedSearch(log: ImportLog): string | null {
+  const ids = importedNoteIds(log);
+  return ids.length === 0 ? null : `nid:${ids.join(",")}`;
 }
 
 /** Fraction 0–1 for a progress event, `null` (indeterminate) when the total is unknown. */

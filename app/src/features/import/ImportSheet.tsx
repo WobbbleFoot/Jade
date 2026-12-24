@@ -16,13 +16,12 @@ import type {
   CsvMetadata,
   ImportAnkiPackageOptions,
   ImportLog,
-  NoteId,
   UpdateCondition,
 } from "../../ipc/bindings";
 import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch";
 import { interrupted } from "../maintenance/api";
 import { useJob } from "../maintenance/useJob";
-import { isOtherProfile, type Replaced, restoreOutcome } from "../profiles/restore";
+import { isInUse, isOtherProfile, type Replaced, restoreOutcome } from "../profiles/restore";
 import { defaultApi, type FileBridge, type Result, type TransferApi, tauriFiles } from "./api";
 import { CsvOptions } from "./CsvOptions";
 import { Group, SelectRow, ToggleRow } from "./controls";
@@ -32,6 +31,7 @@ import {
   isBackupFailure,
   isKindMergeConflict,
   isNotUtf8,
+  isTooLarge,
   DEFAULT_APKG_OPTIONS,
   detectKind,
   type ImportKind,
@@ -45,15 +45,15 @@ const C = STRINGS.common;
 
 export interface ImportProps {
   /** A file to start with (drag-and-drop, File → Import with a path, double-clicked file). */
-  initialPath?: string | null;
+  initialPath?: string | null | undefined;
   /** The name of something dropped that can't be imported (a photo, a folder): the sheet says so. */
-  refused?: string | null;
+  refused?: string | null | undefined;
   /** Whether `initialPath` can't fill the sheet: the user is choosing a file, or it has one. */
-  onTaken?: (taken: boolean) => void;
+  onTaken?: ((taken: boolean) => void) | undefined;
   api?: TransferApi;
   files?: FileBridge;
-  /** Opens the Browser on these notes. */
-  onBrowse?: (noteIds: NoteId[]) => void;
+  /** Opens Browse on this search (the imported notes). */
+  onBrowse?: ((search: string) => void) | undefined;
   /** Closes the surrounding sheet. */
   onClose?: () => void;
 }
@@ -98,6 +98,8 @@ export function ImportFlow({
   // A file handed over while the sheet waits for one (DEEPLINK-WIRE) fills it as a pick does.
   const path = picked ?? initialPath;
   const { job, run, cancel, reset } = useJob<ImportOutcome>(api);
+  /** The profile whose collection the core was asked to replace. From then on it may have written media. */
+  const [restoring, setRestoring] = useState<string | null>(null);
   useStepFocus(`${job.state} ${path ?? refused ?? ""}`);
   const kind = path ? detectKind(path) : null;
   /** A picker can outlive the sheet it was opened from: then its answer is nobody's. */
@@ -128,6 +130,7 @@ export function ImportFlow({
   /** Runs `send` in the collection the user pressed Import in, or not at all. */
   const start = (send: (jobId: number, into: number) => Promise<Result<ImportOutcome>>) => {
     const into = collectionEpoch();
+    setRestoring(null);
     void run((jobId) =>
       collectionEpoch() === into
         ? send(jobId, into)
@@ -180,7 +183,13 @@ export function ImportFlow({
     return (
       <Problem
         title={error ? C.errorTitle : C.cancelledTitle}
-        body={error ? errorBody(job.error) : S.cancelledBody}
+        body={
+          error
+            ? errorBody(job.error, restoring)
+            : restoring !== null
+              ? S.restoreStopped
+              : S.cancelledBody
+        }
         kind={error ? job.error.kind : undefined}
         actions={
           <>
@@ -269,6 +278,7 @@ export function ImportFlow({
       {...common}
       onImport={(profile) => {
         start(async (jobId) => {
+          setRestoring(profile);
           const r = restoreOutcome(await api.importColpkg(path, profile, jobId));
           return r.status === "ok"
             ? { status: "ok", data: { kind: "replaced", profile, ...r.data } }
@@ -279,13 +289,17 @@ export function ImportFlow({
   );
 }
 
-function errorBody(error: AppError): string {
+/** `restoring`: this profile's collection was being replaced, which puts the media in place first. */
+function errorBody(error: AppError, restoring: string | null): string {
   if (isBackupFailure(error)) return S.backupFailed;
   if (isOtherProfile(error)) return S.otherProfile;
+  if (restoring !== null && isInUse(error)) return S.inUse(restoring);
   if (isNotUtf8(error)) return S.notUtf8;
+  if (isTooLarge(error)) return S.tooLarge;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
-  if (object === null) return S.errorBody;
+  if (object === null)
+    return restoring !== null ? `${S.errorBody} ${S.restoreStopped}` : S.errorBody;
   return S.idOutOfRange(S.idObjects[object] ?? S.idObjectUnknown);
 }
 
@@ -459,6 +473,20 @@ function CsvStep({
   );
 }
 
+/**
+ * The profile whose collection a package can replace: the open one, else the one that didn't open,
+ * if a backup helps there. `null`: none.
+ */
+async function profileToReplace(api: TransferApi): Promise<Result<string | null>> {
+  const current = await api.profilesCurrent();
+  if (current.status === "error" || current.data !== null) return current;
+  const health = await api.profilesHealth();
+  if (health.status === "error") return health;
+  const problem = health.data.openProblem;
+  const helps = problem?.reason === "damaged" || problem?.reason === "missing";
+  return { status: "ok", data: helps ? problem.profile : null };
+}
+
 function ColpkgStep({
   api,
   header,
@@ -467,7 +495,7 @@ function ColpkgStep({
   onImport,
 }: StepProps & { onImport: (profile: string) => void }) {
   // What is replaced is one profile's collection, so the question names it.
-  const current = useLoad("profile", () => api.profilesCurrent());
+  const current = useLoad("profile", () => profileToReplace(api));
   const profile = current?.state === "ok" ? current.data : null;
   return (
     <div className="flex flex-col gap-4">
@@ -477,7 +505,9 @@ function ColpkgStep({
       ) : (
         <div role="alert" data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col gap-1 p-4")}>
           {profile === null ? (
-            <p className="text-reading text-label-2">{S.noProfile}</p>
+            <p className="text-reading text-label-2">
+              {current?.state === "ok" ? S.noneOpen : S.noProfile}
+            </p>
           ) : (
             <>
               <p className="flex items-center gap-2 text-reading font-semibold text-label">

@@ -13,6 +13,7 @@ use crate::ops::{Op, OpChanges, OpOutput};
 mod registry;
 
 pub(crate) use registry::TAG_LEVEL_SEPARATOR;
+pub(crate) use registry::tag_matches_prefix;
 use registry::{PrefixRenames, normalize_tag_name, reparented_name, unicase_eq};
 
 /// Toggled by "Mark note".
@@ -75,6 +76,7 @@ impl Collection {
             .ok_or_else(|| AppError::invalid_input("the new tag name is empty"))?;
         let renames = match normalize_tag_name(&self.stored_tag_name(old)?) {
             Some(old) => {
+                self.check_tag_marks(&new, &old)?;
                 let flat = flatten_levels(&new, TAG_LEVEL_SEPARATOR);
                 check_name_length(flat.as_deref().unwrap_or(&new), Some(&old))?;
                 PrefixRenames::new(vec![(old, new)])

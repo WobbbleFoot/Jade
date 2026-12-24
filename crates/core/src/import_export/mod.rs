@@ -399,9 +399,14 @@ impl Collection {
     }
 }
 
+/// `details.reason` of an [`import_colpkg`] that failed and could not put the old collection's
+/// `-wal` back either: don't open the collection before [`undo_interrupted_restore`] has.
+pub const NOT_PUT_BACK: &str = "notPutBack";
+
 /// Undoes a restore that a crash or a power failure stopped just before the new collection got
 /// its name: the old file's `-wal` and `-journal`, moved aside by then, can hold rows the old
-/// file alone doesn't have. Does nothing after any other end of a restore.
+/// file alone doesn't have. Also after [`NOT_PUT_BACK`]. Does nothing after any other end of a
+/// restore.
 ///
 /// Call it under the profile's lock, before anything opens or copies `col_path`; no connection
 /// may be open on it. On an error (`details.reason = "unreadable"`) don't open the collection: it

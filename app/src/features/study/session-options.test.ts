@@ -379,7 +379,7 @@ describe("StudySession: an answer with states from before the options were saved
     // Not "That clashes with something that already exists": there is no name to change here.
     expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
     expect(t.snap().error?.raw).toEqual({ kind: "Conflict", message: "card 1 was modified" });
-    expect(t.snap().error?.unsaved).toBe(1);
+    expect(t.snap().error?.unsaved).toBe(2); // the grade before the restart, and this one
     const reads = t.calls.queuedCards;
     await settle();
     expect(answer).toHaveBeenCalledTimes(4);

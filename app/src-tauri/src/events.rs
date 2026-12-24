@@ -190,6 +190,7 @@ pub fn all() -> tauri_specta::Events {
         DeepLinkEvent,
         MediaChangedEvent,
         MenuActionEvent,
+        crate::commands::profiles::CollectionHealth,
         ProfileSwitchedEvent,
         CloseSyncReopenedEvent,
         WindowTargetChangedEvent,

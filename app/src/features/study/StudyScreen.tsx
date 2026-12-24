@@ -16,6 +16,7 @@ import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
 import { useConfigChanged } from "./custom-scheduling/live";
+import { useOnceFocused } from "./useOnceFocused";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
 import { readCurrentDeck } from "../../app-frame/current-deck";
 import { loadEnd, markSession, type StudyEndApi } from "./end-data";
@@ -142,8 +143,12 @@ export function StudyScreen({
   // Deck Options (its own window) or an Undo in another window: the queue is stale, and the deck's
   // options with it (another preset chosen for the deck says `studyQueues` as well). This window's
   // answers say `studyQueues` too, and its other changes restart the session themselves.
+  const redraw = useOnceFocused(() => void session.refreshCurrent());
   useOpApplied((changes, _op, own) => {
-    if (!own && (changes.deckConfig || changes.studyQueues)) void session.refreshQueue();
+    if (own) return;
+    // Its note may have been edited there, or its note type.
+    if (changes.notes || changes.noteText || changes.notetypes) redraw();
+    if (changes.deckConfig || changes.studyQueues) void session.refreshQueue();
   });
   // The sitting's start, asked once as Study opens (before the first queue read, never waited
   // for); Keep going keeps it, so the end screen counts the whole sitting.

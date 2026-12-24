@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
+use super::NOT_PUT_BACK;
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
 use super::package::error::PackageFailure;
@@ -63,7 +64,7 @@ pub(crate) fn restore_colpkg(
     build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
     let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
     job.check_cancelled()?;
-    replace_file(temp.path(), col_path)?;
+    replace_file(temp, col_path, &|from, to| std::fs::rename(from, to))?;
     Ok(restored)
 }
 
@@ -85,26 +86,55 @@ fn folder_of(col_path: &Path) -> &Path {
 /// Renames `new` over the database `target`. The old file's siblings go first, or SQLite would
 /// read them with the new file. They are only moved aside until the rename has worked, and put
 /// back if it fails: the old `-wal` can hold rows the old file alone doesn't have. After a crash
-/// in between, [`undo_interrupted_restore`] puts them back.
-fn replace_file(new: &Path, target: &Path) -> Result<()> {
+/// in between, or if they can't be put back now ([`NOT_PUT_BACK`]), [`undo_interrupted_restore`]
+/// does it.
+///
+/// `rename` is `std::fs::rename`, except in tests.
+pub(super) fn replace_file(
+    new: TempFile,
+    target: &Path,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<()> {
     let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let replaced = move_aside(new, target, &mut aside).and_then(|()| {
+    let replaced = move_aside(new.path(), target, &mut aside).and_then(|()| {
         // On disk in this order: the new file must never be there with the old siblings, nor the
         // old siblings gone before the new file is there.
         sync_dir(folder_of(target));
-        std::fs::rename(new, target)?;
+        rename(new.path(), target)?;
         sync_dir(folder_of(target));
         Ok(())
     });
-    for (from, to) in aside {
-        // Best effort both ways: a file left aside is swept as a stale temporary, and the
-        // caller's safety copy has its rows.
-        let _ = match replaced {
-            Ok(()) => std::fs::remove_file(to),
-            Err(_) => std::fs::rename(to, from),
-        };
+    let Err(err) = replaced else {
+        for (_, old) in aside {
+            // Best effort: one that stays is swept as a stale temporary.
+            let _ = std::fs::remove_file(old);
+        }
+        return Ok(());
+    };
+    let mut put_back = true;
+    for (from, to) in &aside {
+        put_back &= try_a_few_times(|| rename(to, from)).is_ok();
     }
-    Ok(replaced?)
+    if put_back {
+        return Err(err.into());
+    }
+    // While the new file is there, `undo_interrupted_restore` knows whose rows those are.
+    new.keep();
+    Err(AppError::io(format!(
+        "the old collection's files are not all in place: {err}"
+    ))
+    .with_details(json!({ "reason": NOT_PUT_BACK })))
+}
+
+/// A virus scanner or a backup tool holds a file it has just seen renamed, but not for long.
+fn try_a_few_times(step: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..3 {
+        if step().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    step()
 }
 
 /// Moves the siblings of `target` aside, each noted in `aside` as (old name, new name).

@@ -97,6 +97,12 @@ export interface TableProps<Row> {
   activeIndex?: number | undefined;
   /** The keyboard cursor moved (the inspector shows this row). */
   onActiveIndexChange?: ((index: number) => void) | undefined;
+  /**
+   * Where a Shift range starts (controlled; null = nowhere). The owner then also resets it when it
+   * moves the cursor. Leave it undefined for the Table's own.
+   */
+  anchorIndex?: number | null | undefined;
+  onAnchorChange?: ((index: number | null) => void) | undefined;
   /** Enter or double-click on a row. */
   onActivate?: ((index: number) => void) | undefined;
   sort?: TableSort | null | undefined;
@@ -237,6 +243,8 @@ export function Table<Row>({
   onSelectionChange,
   activeIndex,
   onActiveIndexChange,
+  anchorIndex,
+  onAnchorChange,
   onActivate,
   sort,
   onSortChange,
@@ -280,7 +288,11 @@ export function Table<Row>({
   );
   // The change callback is called by `setActive` below (only when the cursor really moves).
   const [activeValue, setActiveValue] = useControllableState(activeIndex, -1);
-  const [anchor, setAnchor] = useState<number | null>(null);
+  const [anchor, setAnchor] = useControllableState<number | null>(
+    anchorIndex,
+    null,
+    onAnchorChange,
+  );
   // A controlled cursor the owner moved (not the user): `seenActive` is the value this table last
   // showed or asked for, so the user's own moves never count. Adjusted during render (no extra
   // commit); the scroll itself waits for the DOM (effect below).
@@ -289,7 +301,7 @@ export function Table<Row>({
   if (activeIndex !== seenActive) {
     setSeenActive(activeIndex);
     if (activeIndex !== undefined) {
-      setAnchor(activeIndex < 0 ? null : activeIndex);
+      if (anchorIndex === undefined) setAnchor(activeIndex < 0 ? null : activeIndex);
       if (activeIndex >= 0) setScrollTarget({ index: activeIndex });
     }
   }

@@ -13,6 +13,7 @@ import { Combobox } from "../../design/primitives/Combobox";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Menu, MenuItem } from "../../design/primitives/Menu";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { keepToastsClear } from "../../design/primitives/toast-room";
 import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
@@ -479,7 +480,10 @@ export function AddWindow({
           </div>
         </div>
         {!occlusion && (
-          <div className="flex items-center justify-end gap-2 border-t border-separator px-4 py-3">
+          <div
+            ref={keepToastsClear}
+            className="flex items-center justify-end gap-2 border-t border-separator px-4 py-3"
+          >
             <Button
               variant="primary"
               loading={a.adding}

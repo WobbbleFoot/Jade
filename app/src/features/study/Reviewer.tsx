@@ -39,6 +39,7 @@ import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
 import { SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { keepToastsClear } from "../../design/primitives/toast-room";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
 import type {
@@ -77,7 +78,6 @@ import { markNextShown } from "./perf";
 import { RATING_FILL } from "./rating-fill";
 import type { SlotIndex, StudySession, StudySnapshot } from "./session";
 import { STUDY_STRINGS } from "./strings";
-import { keepToastsClear } from "./toast-room";
 
 const RATINGS: readonly Rating[] = ["again", "hard", "good", "easy"];
 
@@ -793,6 +793,7 @@ function CardStage({
             >
               <CardFrame
                 card={card?.rendered ?? BLANK_CARD}
+                cardId={card?.queued.card.id}
                 side={side}
                 theme={scheme}
                 platform={platform}

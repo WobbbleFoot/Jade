@@ -24,6 +24,7 @@ use crate::notes::Note;
 use crate::scheduler::answering::remove_from_filtered_deck_restoring_queue;
 use crate::scheduler::fsrs::model::Fsrs;
 use crate::scheduler::states::steps::remaining_after_change;
+use crate::tags::tag_matches_prefix;
 
 /// The tag toggled by "Toggle Mark".
 pub(crate) const MARKED_TAG: &str = "marked";
@@ -192,15 +193,26 @@ impl Collection {
         note_ids: &[NoteId],
         tags: &str,
     ) -> Result<u32> {
-        let Some(matcher) = tag_matcher(tags)? else {
+        // A shortened name stands for the real one (NAME-CAP), which may be too long for a regex.
+        let (mut long, mut patterns) = (Vec::new(), Vec::new());
+        for part in tags.split_whitespace() {
+            let stored = self.stored_tag_name(part)?;
+            if stored == part {
+                patterns.push(part);
+            } else {
+                long.push(stored);
+            }
+        }
+        let matcher = tag_matcher(&patterns.join(" "))?;
+        if matcher.is_none() && long.is_empty() {
             return Ok(0);
+        }
+        let removed = |tag: &str| {
+            matcher.as_ref().is_some_and(|m| m.is_match(tag))
+                || long.iter().any(|name| tag_matches_prefix(tag, name))
         };
         self.rewrite_tags_of_notes(note_ids, |_, existing| {
-            Ok(existing
-                .iter()
-                .filter(|t| !matcher.is_match(t))
-                .cloned()
-                .collect())
+            Ok(existing.iter().filter(|t| !removed(t)).cloned().collect())
         })
     }
 

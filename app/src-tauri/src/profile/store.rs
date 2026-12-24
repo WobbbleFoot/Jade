@@ -120,6 +120,18 @@ impl ProfileStore {
         Ok(self.dir(name)?.join(BACKUP_DIR))
     }
 
+    /// The first of these that exists: the collection file, its backups, its folder, the folder of
+    /// all profiles.
+    pub fn whats_left(&self, name: &str) -> Result<PathBuf, AppError> {
+        let kept = [
+            self.collection_path(name)?,
+            self.backup_dir(name)?,
+            self.dir(name)?,
+        ];
+        let kept = kept.into_iter().find(|path| path.exists());
+        Ok(kept.unwrap_or_else(|| self.profiles_dir()))
+    }
+
     /// Whether `name` never held a collection, as far as we can tell: it was not opened before
     /// and has no backups. Only then may a missing or empty collection file become a new one.
     pub fn is_new(&self, name: &str) -> Result<bool, AppError> {

@@ -301,8 +301,8 @@ impl Collection {
 
     /// Saves changes to an existing deck (description, limits, preset link, kind settings).
     pub fn update_deck(&mut self, deck: Deck) -> Result<OpOutput<()>> {
-        let new_name = self.stored_deck_name(NativeDeckName::from_human_name(&deck.name)?)?;
         let (original_name, original) = self.require_deck(deck.id)?;
+        let new_name = self.renamed_deck_name(&deck.name, &original_name)?;
         if deck.is_filtered() != original.is_filtered() {
             return Err(AppError::invalid_input(
                 "a deck can't switch between normal and filtered",
@@ -368,8 +368,8 @@ impl Collection {
 
     /// Renames a deck; children move with it.
     pub fn rename_deck(&mut self, id: DeckId, new_name: &str) -> Result<OpOutput<()>> {
-        let new_name = self.stored_deck_name(NativeDeckName::from_human_name(new_name)?)?;
         let (original_name, original) = self.require_deck(id)?;
+        let new_name = self.renamed_deck_name(new_name, &original_name)?;
         self.transact_reporting(Op::RenameDeck, |col| {
             let deck = original.clone();
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;

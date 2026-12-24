@@ -91,6 +91,9 @@ export interface PreparedCard {
   /** Its home deck's options. */
   options: StudyOptions;
 }
+/** Both render the same (the answer a typed one is compared with is part of it). */
+const same = (a: PreparedCard, b: PreparedCard | null): boolean =>
+  JSON.stringify(a.rendered) === JSON.stringify(b?.rendered);
 
 export type StudyPhase = "loading" | "question" | "answer" | "done" | "error";
 
@@ -104,7 +107,10 @@ export interface StudyError {
   sentence: string;
   /** The error in its own words, for Details. */
   raw: AppError;
-  /** Answers given that were never written: the one that failed and those queued behind it. */
+  /**
+   * Answers given since the last saved one (or `start()`) that were never written: those that
+   * failed, and those queued behind them.
+   */
   unsaved: number;
 }
 
@@ -258,6 +264,11 @@ export class StudySession {
    * the user's `start()` re-arms it.
    */
   private backstopArmed = true;
+  /**
+   * `StudyError.unsaved` so far. It outlives the backstop's silent restart, so an error screen that
+   * comes later still tells of the answers lost before it.
+   */
+  private unsaved = 0;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
   private readonly undone: QueuedCard[] = [];
   /** The undo step of the last answer given; null until it is saved (`lastAnswerStep`). */
@@ -309,6 +320,7 @@ export class StudySession {
   /** Loads (or reloads after an error) the session from the queue head. */
   start(): Promise<void> {
     this.backstopArmed = true;
+    this.unsaved = 0;
     return this.restart();
   }
 
@@ -386,7 +398,8 @@ export class StudySession {
   /**
    * Re-renders the shown card (and the prefetched one) after its note was edited or the edit was
    * undone. Unlike `start()` this keeps the phase, so the side the user was on stays visible, and
-   * does not touch the queue order, counts or the answer timer.
+   * does not touch the queue order, counts or the answer timer. A card that renders the same as
+   * before keeps its frame, so nothing flashes and no audio plays again.
    */
   async refreshCurrent(): Promise<void> {
     const { current, next, phase } = this.snapshot;
@@ -402,27 +415,31 @@ export class StudySession {
       if (gone()) return;
       // An edited card is compared with its new text, and both are shown in one step.
       let typedAnswer: StudySnapshot["typedAnswer"] = null;
-      if (this.snapshot.phase === "answer" && hasComparison(cur.rendered)) {
+      if (
+        this.snapshot.phase === "answer" &&
+        hasComparison(cur.rendered) &&
+        !same(cur, this.snapshot.current)
+      ) {
         typedAnswer = await this.compare(cur.rendered);
         if (gone() || this.getSnapshot().phase !== "answer") return;
       }
       const now = this.snapshot;
       if (!now.current) return;
       const slots: Slots = [...now.slots];
-      const shown = { ...now.current, rendered: cur.rendered };
-      slots[now.active] = shown;
-      const patch: Partial<StudySnapshot> = {
-        current: shown,
-        typedAnswer,
-        slots,
-      };
+      const patch: Partial<StudySnapshot> = {};
+      if (!same(cur, now.current)) {
+        const fresh = { ...now.current, rendered: cur.rendered };
+        slots[now.active] = fresh;
+        patch.current = fresh;
+        patch.typedAnswer = typedAnswer;
+      }
       const slot = rotate(now.active, 1);
-      if (nxt && now.next?.queued.card.id === nxt.queued.card.id) {
+      if (nxt && now.next?.queued.card.id === nxt.queued.card.id && !same(nxt, now.next)) {
         const fresh = { ...now.next, rendered: nxt.rendered };
         slots[slot] = fresh;
         patch.next = fresh;
       }
-      this.set(patch);
+      if (patch.current || patch.next) this.set({ ...patch, slots });
     } catch {
       // Keep showing the previous render; the edit itself already succeeded.
     }
@@ -542,7 +559,10 @@ export class StudySession {
         // One that failed wrote nothing: Redo still restores the undone answer.
         this.changed();
         // Only this generation's answer ends its refusal streak (an older one may land after Undo).
-        if (gen === this.generation) this.backstopArmed = true;
+        if (gen === this.generation) {
+          this.backstopArmed = true;
+          this.unsaved = 0;
+        }
         if (result?.leeched) this.onLeech?.(answer.cardId);
         // A restart reset the count: an older answer landing now is not one of this generation's.
         if (gen === this.generation) this.pendingAnswers -= 1;
@@ -572,12 +592,14 @@ export class StudySession {
         // either. They leave the history, and no Undo is offered for them: it would revert an
         // earlier, saved change instead. A saved answer whose queue refresh failed stays.
         const kept = saved ? historyBefore + 1 : historyBefore;
-        const unsaved = Math.max(0, this.snapshot.history.length - kept);
-        if (unsaved > 0)
+        const dropped = this.snapshot.history.length - kept;
+        if (dropped > 0) {
+          this.unsaved += dropped;
           this.set({
             history: this.snapshot.history.slice(0, kept),
             lastRating: saved ? rating : null,
           });
+        }
         if (notAtTop(error) || appErrorOf(error)?.kind === "Conflict") {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale), or the card
@@ -589,7 +611,7 @@ export class StudySession {
           }
         }
         this.generation += 1;
-        this.fail(error, unsaved);
+        this.fail(error);
       }
     });
   }
@@ -722,7 +744,7 @@ export class StudySession {
     }
   }
 
-  private fail(error: unknown, unsaved = 0): void {
+  private fail(error: unknown): void {
     console.warn("study: could not go on", error);
     const kind = appErrorOf(error)?.kind ?? "Internal";
     // An answer the core refuses twice is `InvalidInput` or `Conflict`, but the user entered
@@ -731,7 +753,11 @@ export class StudySession {
     const said = kind === "InvalidInput" || kind === "Conflict" ? "Internal" : kind;
     this.set({
       phase: "error",
-      error: { sentence: errorSentence(said), raw: { kind, message: rawMessage(error) }, unsaved },
+      error: {
+        sentence: errorSentence(said),
+        raw: { kind, message: rawMessage(error) },
+        unsaved: this.unsaved,
+      },
     });
   }
 

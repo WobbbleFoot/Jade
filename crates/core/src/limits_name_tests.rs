@@ -470,6 +470,98 @@ fn the_deck_list_has_no_search_text() {
     assert_eq!(normal.clone().listed(), normal);
 }
 
+/// The note type screen saves the name from the list.
+#[test]
+fn saving_a_note_type_with_its_shown_name_keeps_the_real_one() {
+    let mut col = col();
+    let mut nt = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    let real = "n".repeat(MAX + 500);
+    nt.name.clone_from(&real);
+    col.transact_no_undo(|col| col.storage.put_notetype(&nt))
+        .unwrap();
+    let names = col.get_notetype_names().unwrap();
+    let shown = &names.iter().find(|n| n.id == nt.id).unwrap().name;
+    assert!(chars(shown) <= MAX);
+
+    let mut edited = col.get_notetype(nt.id).unwrap().unwrap();
+    edited.name.clone_from(shown);
+    edited.config.css = ".card { color: red }".into();
+    col.update_notetype(edited.clone()).unwrap();
+    let stored = col.get_notetype(nt.id).unwrap().unwrap();
+    assert_eq!((stored.name, stored.config.css), (real, edited.config.css));
+}
+
+fn refused_as_shortened<T: std::fmt::Debug>(result: crate::error::Result<OpOutput<T>>) {
+    let err = result.unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::InvalidInput, "{err:?}");
+    assert_eq!(err.details.unwrap()["reason"], "nameShortened");
+}
+
+/// The rename fields hold the shortened name. Editing its start and leaving the mark would store
+/// the mark and lose the rest of the name.
+#[test]
+fn an_edited_shortened_name_is_refused() {
+    let mut col = col();
+    let long = "n".repeat(MAX + 500);
+    let note = add_note(&mut col, DeckId::DEFAULT, "q", &[]);
+    let real = format!("a::{long}::child");
+    store_tag(&col, note, &real);
+    let tree = col.tag_tree().unwrap();
+    let parent = &tree[0].children[0];
+    for shown in [&parent.full_name, &parent.children[0].full_name] {
+        let edited = shown.replacen("a::", "b::", 1);
+        refused_as_shortened(col.rename_tag(shown, &edited));
+        refused_as_shortened(col.rename_tag(shown, &format!("{edited}::more")));
+    }
+    assert_eq!(tags_of(&col, note), std::slice::from_ref(&real));
+
+    let (id, below) = (DeckId(1_000_001), DeckId(1_000_002));
+    store_deck(&mut col, id, &long);
+    store_deck(&mut col, below, &format!("{long}::sub"));
+    let shown = col.get_deck(id).unwrap().unwrap().shown().name;
+    refused_as_shortened(col.rename_deck(id, &format!("x{shown}")));
+    refused_as_shortened(col.rename_deck(below, &format!("x{shown}::sub")));
+    let mut deck = col.get_deck(id).unwrap().unwrap();
+    deck.name = format!("x{shown}");
+    refused_as_shortened(col.update_deck(deck));
+    assert_eq!(name_of(&col, id), long);
+
+    let mut preset = col.get_deck_configs().unwrap()[0].config.clone();
+    preset.name.clone_from(&long);
+    col.transact_no_undo(|col| col.storage.put_deck_config(&preset))
+        .unwrap();
+    preset.name = format!("x{}", preset.clone().shown().name);
+    refused_as_shortened(col.update_deck_config(preset));
+    let mut nt = col.get_notetype_by_name("Basic").unwrap().unwrap();
+    nt.name.clone_from(&long);
+    col.transact_no_undo(|col| col.storage.put_notetype(&nt))
+        .unwrap();
+    nt.name = format!("x{}", super::shown_name(&long));
+    refused_as_shortened(col.update_notetype(nt));
+}
+
+/// An import stores the shortened form: there it is the whole name, mark included.
+#[test]
+fn a_name_that_was_imported_shortened_is_renamed_like_any_other() {
+    let mut col = col();
+    let cut = super::cut_name(&"n".repeat(MAX + 500)).unwrap();
+    let note = add_note(&mut col, DeckId::DEFAULT, "q", &[&format!("a::{cut}"), "c"]);
+    col.rename_tag(&format!("a::{cut}"), &format!("b::{cut}"))
+        .unwrap();
+    // Also as the parent of another one.
+    col.rename_tag("c", &format!("b::{cut}::c")).unwrap();
+    assert_eq!(
+        tags_of(&col, note),
+        [format!("b::{cut}"), format!("b::{cut}::c")]
+    );
+    let id = col.add_deck(&cut).unwrap().output;
+    col.rename_deck(id, &format!("x{cut}")).unwrap();
+    assert_eq!(name_of(&col, id), format!("x{cut}"));
+    let other = col.add_deck("other").unwrap().output;
+    col.rename_deck(other, &format!("x{cut}::other")).unwrap();
+    assert_eq!(name_of(&col, other), format!("x{cut}::other"));
+}
+
 #[test]
 fn a_cut_keeps_an_accent_with_its_letter() {
     use super::{cut_name, may_be_cut};
@@ -499,9 +591,18 @@ fn a_shortened_tag_stands_for_the_real_one() {
     // Picked from the list for another note, or saved again on the same one.
     let other = add_note(&mut col, DeckId::DEFAULT, "q2", &[&shown]);
     assert_eq!(tags_of(&col, other), std::slice::from_ref(&real));
-    let third = add_note(&mut col, DeckId::DEFAULT, "q3", &[]);
+    let third = add_note(&mut col, DeckId::DEFAULT, "q3", &["kept", "gone1"]);
     col.add_tags_to_notes(&[third], &shown).unwrap();
-    assert_eq!(tags_of(&col, third), std::slice::from_ref(&real));
+    assert!(tags_of(&col, third).contains(&real));
+    // Browse removes it by the same text, next to patterns.
+    let out = col.remove_tags_from_notes(&[third], &format!("gone* {shown}"));
+    assert_eq!(out.unwrap().output, 1);
+    assert_eq!(tags_of(&col, third), ["kept"]);
+    col.add_tags_to_notes(&[third], &shown).unwrap();
+    // A parent's shortened name removes what is below it, as its real name does.
+    col.remove_tags_from_notes(&[third], &parent).unwrap();
+    assert_eq!(tags_of(&col, third), ["kept"]);
+    col.add_tags_to_notes(&[third], &shown).unwrap();
     let mut again = col.get_note(note).unwrap().unwrap();
     again.fields[0] = "changed".into();
     col.update_note(&mut again).unwrap();
@@ -509,7 +610,8 @@ fn a_shortened_tag_stands_for_the_real_one() {
 
     assert!(col.rename_tag(&shown, &shown).unwrap().changes.is_empty());
     col.set_tag_collapsed(&parent, true).unwrap();
-    assert!(col.tag_tree().unwrap()[0].collapsed);
+    let tree = col.tag_tree().unwrap();
+    assert!(tree.iter().any(|t| t.full_name == parent && t.collapsed));
     // A real rename repairs the tag, and what is below it.
     assert_eq!(col.rename_tag(&parent, "short").unwrap().output, 3);
     assert_eq!(tags_of(&col, note), ["short::x"]);

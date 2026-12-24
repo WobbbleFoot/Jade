@@ -16,8 +16,8 @@ use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{NoteId, Usn};
 use crate::limits::{
-    MAX_NAME_CHARS, MAX_NESTING, check_name_length, cut_name, flatten_levels, is_long_name,
-    may_be_cut, shown_name,
+    MAX_NAME_CHARS, MAX_NESTING, check_cut_mark, check_name_length, cut_name, flatten_levels,
+    is_long_name, may_be_cut, shown_name,
 };
 use crate::text::normalize_to_nfc;
 
@@ -141,6 +141,17 @@ impl Collection {
             }
         }
         Ok(name.to_owned())
+    }
+
+    /// [`check_cut_mark`] for every level of `new` that no registered tag has.
+    pub(crate) fn check_tag_marks(&self, new: &str, old: &str) -> Result<()> {
+        for end in level_ends(new) {
+            let level = &new[..end];
+            if may_be_cut(level) && self.storage.preferred_tag_case(level)?.is_none() {
+                check_cut_mark(level, old)?;
+            }
+        }
+        Ok(())
     }
 
     /// The registered tag, or parent of one, that `shown` is the shortened form of.

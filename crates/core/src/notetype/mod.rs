@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
-use crate::limits::check_name_length;
+use crate::limits::{check_cut_mark, check_name_length, shown_name};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
 use crate::time::{TimestampMillis, TimestampSecs};
@@ -667,6 +667,13 @@ impl Collection {
             let original = col.storage.get_notetype(notetype.id)?;
             if original.as_ref().is_some_and(|o| o.mtime != notetype.mtime) {
                 return Err(notetype_changed());
+            }
+            if let Some(original) = &original {
+                // The screen has the name from the list, which is shortened (NAME-CAP).
+                if shown_name(&original.name) == notetype.name {
+                    notetype.name.clone_from(&original.name);
+                }
+                check_cut_mark(&notetype.name, &original.name)?;
             }
             check_name_lengths(&notetype, original.as_ref())?;
             assign_config_ids(&mut notetype, original.as_ref());
