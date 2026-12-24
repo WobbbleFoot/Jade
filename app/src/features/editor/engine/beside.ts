@@ -23,10 +23,15 @@ export function caretAfter(tr: Transaction, end: number): Transaction {
   return tr.setSelection(TextSelection.create(tr.doc, end + 1));
 }
 
-/** Moves the caret off a selected table or line, to right after it. */
+/**
+ * Moves the caret off a selected table or line, to right after it. The empty line it may need is
+ * no edit: it is not reported, and no undo leads back to before it, with the block selected.
+ */
 export function leaveBlock(editor: Editor): void {
   const { selection, tr } = editor.state;
-  if (isBlockSelected(selection)) editor.view.dispatch(caretAfter(tr, selection.to));
+  if (!isBlockSelected(selection)) return;
+  caretAfter(tr, selection.to).setMeta("addToHistory", false).setMeta("preventUpdate", true);
+  editor.view.dispatch(tr);
 }
 
 /** Puts the caret after everything in the field, without taking the focus. */
