@@ -535,7 +535,7 @@ fn rewritten_fields(fields: &[String], renamed: &HashMap<String, String>) -> Opt
 
 /// Where the package's media goes, decided before anything is written.
 struct MediaPlan<'a> {
-    /// Each media entry with the path it is written to, in `set.media` order.
+    /// Each media entry with the path it is written to; those with a clean name first.
     targets: Vec<(&'a PackageMediaEntry, PathBuf)>,
     /// Package name → stored name, for the files that got another name than their cleaned-up one.
     renamed: HashMap<String, String>,
@@ -578,8 +578,8 @@ fn plan_media<'a>(
         true => UniCase::new(name).to_folded_case(),
         false => name.to_owned(),
     };
-    // The entry each file in the folder will hold.
-    let mut files: HashMap<String, &PackageMediaEntry> = HashMap::new();
+    // The entry each file in the folder will hold, and the name it has there.
+    let mut files: HashMap<String, (&PackageMediaEntry, String)> = HashMap::new();
     let mut entries: Vec<_> = set.media.iter().zip(names).collect();
     // A file whose name had to be cleaned up gives way to the one that has the name.
     entries.sort_by_key(|(entry, name)| entry.name != *name);
@@ -590,9 +590,18 @@ fn plan_media<'a>(
     for (entry, name) in entries {
         let safe = windows_device_safe_name(media_folder, &name)
             .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
+        if !reader.has_entry(&entry.zip_name) {
+            // Listed but absent: nothing is restored, so it has no name to keep from the others.
+            continue;
+        }
         let stored = if safe == name {
             match files.get(&file_key(&name)) {
-                Some(other) if !same_content(reader, other, entry)? => {
+                Some((other, theirs)) if !same_content(reader, other, entry)? => {
+                    if other.name != *theirs {
+                        // Its name was cleaned up too: the notes follow both.
+                        let from = plan.renamed.entry(other.name.clone());
+                        from.or_insert_with(|| theirs.clone());
+                    }
                     let stored = clash_target(reader, entry, media_folder, &name, &taken)?;
                     taken.insert(stored.to_lowercase());
                     plan.renamed.insert(entry.name.clone(), stored.clone());
@@ -607,11 +616,14 @@ fn plan_media<'a>(
                 continue;
             };
             taken.insert(stored.to_lowercase());
-            plan.renamed.insert(name, stored.clone());
+            // The entry that has this name comes first and keeps the references to it.
+            let from = plan.renamed.entry(name);
+            from.or_insert_with(|| stored.clone());
             plan.renamed.insert(entry.name.clone(), stored.clone());
             stored
         };
-        files.entry(file_key(&stored)).or_insert(entry);
+        let file = files.entry(file_key(&stored));
+        file.or_insert_with(|| (entry, stored.clone()));
         let target = media_target(media_folder, &stored, &entry.zip_name)?;
         plan.targets.push((entry, target));
     }

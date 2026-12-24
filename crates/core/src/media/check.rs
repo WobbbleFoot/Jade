@@ -13,7 +13,7 @@ use super::{DECK_ASSET_PREFIX, MediaCheckOutput};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{NoteId, NotetypeId, Usn};
-use crate::latex::latex_of_field;
+use crate::latex::{contains_latex, latex_of_field};
 use crate::notes::{FIELD_SEPARATOR, Note};
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
@@ -210,7 +210,11 @@ impl Collection {
                 for media in extract_media_refs(field) {
                     refer(media.fname);
                 }
-                // LaTeX pictures too, as Anki (`rslib/src/media/check.rs:450-451`).
+                // LaTeX pictures too, as Anki (`rslib/src/media/check.rs:450-451`). They can take
+                // long, so a stop is looked for first.
+                if contains_latex(field) {
+                    job.check_cancelled()?;
+                }
                 latex_complete &= latex_of_field(field, svg, &mut |latex| refer(latex.fname));
             }
             if note_missing {
@@ -370,15 +374,21 @@ impl Collection {
         let folder = self.media_folder()?;
         let trash = files::trash_folder(&folder);
         let mut restored = 0u32;
+        // A file that can't be flushed (on Windows a read-only one) keeps its trashed copy and
+        // doesn't stop the rest.
+        let mut unflushed = None;
         for name in list_files(&trash)? {
             let src = trash.join(&name);
             let data = fs::read(&src)?;
             let stored = files::add_data_to_folder_uniquely(&folder, &name, &data)?;
-            files::flush(&folder.join(stored))?;
+            if let Err(err) = files::flush(&folder.join(stored)) {
+                unflushed.get_or_insert(err);
+                continue;
+            }
             fs::remove_file(&src)?;
             restored = restored.saturating_add(1);
         }
-        Ok(restored)
+        unflushed.map_or(Ok(restored), Err)
     }
 
     pub(crate) fn empty_media_trash_inner(&mut self) -> Result<u32> {

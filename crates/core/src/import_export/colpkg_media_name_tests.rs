@@ -219,11 +219,12 @@ fn refused_with_nothing_written(fixture: Fixture, name: &str) -> AppError {
     err
 }
 
-/// Restores a package with these media files and one note naming them all; returns the media
-/// folder and the names the restored note has.
+/// Restores a package with these media files, the `absent` ones listed but not in the zip, and one
+/// note naming them all; returns the media folder and the names the restored note has.
 fn restored_with_note(
     fixture: Fixture,
     media: &[(&str, &[u8])],
+    absent: &[usize],
     ignores_case: Option<bool>,
 ) -> (BTreeMap<String, Vec<u8>>, Vec<String>) {
     let root = TestDir::new();
@@ -242,12 +243,12 @@ fn restored_with_note(
     col.export_colpkg(&source, false, legacy, &JobContext::none())
         .unwrap();
     col.close().unwrap();
-    let package = package_from(&source, fixture, root.path(), media);
+    let package = package_listing(&source, fixture, root.path(), media, absent);
     let profile = profile(root.path());
     fake_case::set(ignores_case);
     let restored = restore(&package, &profile);
     fake_case::set(None);
-    assert_eq!(restored.unwrap() as usize, media.len());
+    assert_eq!(restored.unwrap() as usize, media.len() - absent.len());
     let col = CollectionBuilder::new(&profile.col).build().unwrap();
     let field = col.get_note(note.id).unwrap().unwrap().fields.remove(0);
     let refs = crate::text::extract_media_refs(&field);
@@ -260,7 +261,7 @@ fn restored_with_note(
 fn assert_all_kept(media: &[(&str, &[u8])], ignores_case: Option<bool>) -> Vec<String> {
     let mut last = Vec::new();
     for fixture in [Fixture::Latest, Fixture::Legacy] {
-        let (files, names) = restored_with_note(fixture, media, ignores_case);
+        let (files, names) = restored_with_note(fixture, media, &[], ignores_case);
         assert_eq!(files.len(), media.len(), "{:?}", files.keys());
         for (name, (_, data)) in names.iter().zip(media) {
             assert_eq!(files.get(name).map(Vec::as_slice), Some(*data), "{name}");
@@ -279,9 +280,32 @@ fn two_package_media_names_that_normalise_to_one_name_are_both_kept() {
     assert_eq!(assert_all_kept(&media, None), [&*hashed, "chart.png"]);
     let media = [media[1], media[0]];
     assert_eq!(assert_all_kept(&media, None), ["chart.png", &*hashed]);
+    // Neither has the name: the note follows both.
+    let both: [(&str, &[u8]); 2] = [("chart:.png", b"first"), ("chart?.png", b"second")];
+    let other = format!("chart-{}.png", crate::media::sha1_hex(b"second"));
+    assert_eq!(assert_all_kept(&both, None), ["chart.png", &*other]);
     // The other name is taken too, by another file of the package.
     let media = [media[0], media[1], (&*hashed, b"edited")];
     assert_all_kept(&media, None);
+}
+
+/// A package can list a file it doesn't have. That entry must not stand between two others that
+/// want its name.
+#[test]
+fn a_listed_file_that_is_absent_does_not_hide_a_clash() {
+    let media: [(&str, &[u8]); 3] = [
+        ("chart.png", b"absent"),
+        ("chart:.png", b"first"),
+        ("chart?.png", b"second"),
+    ];
+    let hashed = format!("chart-{}.png", crate::media::sha1_hex(b"second"));
+    for fixture in [Fixture::Latest, Fixture::Legacy] {
+        let (files, names) = restored_with_note(fixture, &media, &[0], None);
+        assert_eq!(files.len(), 2, "{:?}", files.keys());
+        assert_eq!(files["chart.png"], b"first");
+        assert_eq!(files[&hashed], b"second");
+        assert_eq!(names[1..], ["chart.png", &*hashed]);
+    }
 }
 
 #[test]

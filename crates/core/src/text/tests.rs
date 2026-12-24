@@ -429,6 +429,36 @@ fn rewrite_media_refs_leaves_a_field_whose_neighbours_would_read_differently() {
     assert_eq!(rewrite_media_refs("<img src=\"a.png\">", &same), None);
 }
 
+/// A name can be spelled in ways that don't hold it as written; the reference still opens the file.
+#[test]
+fn rewrite_media_refs_follows_a_name_spelled_another_way() {
+    use std::collections::HashMap;
+    let renamed: HashMap<String, String> = [
+        ("it's.png".to_owned(), "it's-1.png".to_owned()),
+        ("é.mp3".to_owned(), "é-1.mp3".to_owned()),
+        ("my cat.png".to_owned(), "my cat-1.png".to_owned()),
+    ]
+    .into();
+    for (field, expected) in [
+        (
+            "<img src=\"it&#39;s.png\"> it&#39;s.png",
+            "<img src=\"it&#39;s-1.png\"> it&#39;s.png",
+        ),
+        ("<img src='it&#x27;s.png'>", "<img src='it&#39;s-1.png'>"),
+        ("[sound:&eacute;.mp3]", "[sound:é-1.mp3]"),
+        ("<img src=\"my%20cat.png\">", "<img src=\"my cat-1.png\">"),
+    ] {
+        assert_eq!(
+            rewrite_media_refs(field, &renamed).as_deref(),
+            Some(expected)
+        );
+    }
+    // Not a file name in percent form: a sound's name is read as it is, and this is no code.
+    for field in ["[sound:my%20cat.png]", "<img src=\"my%2.png\">"] {
+        assert_eq!(rewrite_media_refs(field, &renamed), None);
+    }
+}
+
 #[test]
 fn rewrite_media_refs_renames_a_css_url_inside_a_tag_whose_src_is_renamed_too() {
     // COLPKG-MEDIA-ANKI-NAMES round 2, finding 1: references are ordered by where their whole
