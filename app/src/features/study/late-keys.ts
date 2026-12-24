@@ -13,6 +13,11 @@ import { studyKeyAction } from "./keys";
 import type { StudySession } from "./session";
 
 const MAX_AGE_MS = 1000;
+/**
+ * No page is busy this long. WebKitGTK takes a key's time from the desktop, which may count on another
+ * clock than the browser: then the time says nothing, and the key counts from its arrival.
+ */
+const OTHER_CLOCK_MS = 600_000;
 
 interface Session {
   getSnapshot: () => Pick<ReturnType<StudySession["getSnapshot"]>, "phase" | "shownSeq">;
@@ -50,7 +55,8 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
   const add = (key: FrameKey): void => {
     if (waiting.length === 0) card = session.getSnapshot().shownSeq;
     const now = Date.now();
-    waiting.push({ ...key, at: Math.min(key.at ?? now, now) });
+    const age = now - (key.at ?? now);
+    waiting.push({ ...key, at: age > 0 && age < OTHER_CLOCK_MS ? now - age : now });
     if (timer === undefined) run();
   };
   return {
