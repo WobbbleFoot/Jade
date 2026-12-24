@@ -409,6 +409,49 @@ describe("CardFrame", () => {
         hasFocus.mockRestore();
       });
 
+      it.each(["a focus event", "none, as when it lands in the frame"])(
+        "refused while the window had no focus, it is asked for once the user is back (%s)",
+        (how) => {
+          vi.useFakeTimers();
+          const t = start();
+          const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+          t.focusBox();
+          t.fromFrame(refused);
+          t.fromFrame(refused);
+          vi.advanceTimersByTime(5000);
+          expect(t.askUserGesture).not.toHaveBeenCalled();
+          hasFocus.mockReturnValue(true);
+          const back = () => {
+            if (how === "a focus event") window.dispatchEvent(new Event("focus"));
+            else vi.advanceTimersByTime(300);
+          };
+          back();
+          expect(t.askUserGesture).toHaveBeenCalledOnce();
+          gesture();
+          expect(t.asks()).toBe(2);
+          back();
+          expect(t.askUserGesture).toHaveBeenCalledOnce();
+          hasFocus.mockRestore();
+          vi.useRealTimers();
+        },
+      );
+
+      it.each(["shows its answer", "has left"])("but not if the card %s by then", (how) => {
+        const t = start();
+        const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        t.focusBox();
+        t.fromFrame(refused);
+        if (how === "has left") t.unmount();
+        else
+          t.rerender(
+            <CardFrame card={typed} cardId={1} side="answer" theme="light" platform="mac" />,
+          );
+        hasFocus.mockReturnValue(true);
+        window.dispatchEvent(new Event("focus"));
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+        hasFocus.mockRestore();
+      });
+
       it("a card's script can't ask for it by itself", () => {
         const t = start();
         t.fromFrame(refused);

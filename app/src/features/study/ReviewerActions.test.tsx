@@ -80,7 +80,15 @@ async function mount(props: Partial<Parameters<typeof Reviewer>[0]> = {}) {
     </CommandBusContext.Provider>,
   );
   await act(() => session.start());
-  return { ...f, ...a, studyApi: f.api, session, bus, user: userEvent.setup() };
+  return {
+    ...f,
+    ...a,
+    studyApi: f.api,
+    studyCalls: f.calls,
+    session,
+    bus,
+    user: userEvent.setup(),
+  };
 }
 
 afterEach(() => {
@@ -90,6 +98,31 @@ afterEach(() => {
 });
 
 describe("Reviewer actions", () => {
+  // Space and 1 pressed in the card before, which has left: the 1 waits for its 250 ms (A-P11.04).
+  it.each([
+    ["buryCard", "bury:buryUser:3"],
+    ["undo", "undo"],
+  ] as const)("%s comes after a grade that still waits", async (action, call) => {
+    const t = await mount();
+    const frame = document.querySelector<HTMLIFrameElement>("[data-slot-role=active] iframe");
+    const inCard = connectKeyPort(frame);
+    act(() => {
+      t.session.reveal();
+      t.session.answer("good");
+    });
+    inCard(" ");
+    inCard("1");
+    expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+    act(() => {
+      t.bus.dispatch(action, "menu");
+    });
+    expect(t.session.getSnapshot()).toMatchObject({ lastRating: "again", shownSeq: 3 });
+    await waitFor(() => {
+      expect(t.calls).toEqual([call]);
+    });
+    expect(t.studyCalls.answer).toBe(2);
+  });
+
   it("bus actions run the backend command, reload and offer Undo", async () => {
     const t = await mount();
     const start = vi.spyOn(t.session, "start");
