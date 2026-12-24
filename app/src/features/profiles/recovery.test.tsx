@@ -17,6 +17,7 @@ const failing = (reason?: string) => {
   return () => Promise.resolve({ status: "error" as const, error });
 };
 
+const RESTORED = { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
 const NEWEST = 1_795_000_000;
 const problem = (reason: OpenProblem["reason"], backups: number | null = 3): OpenProblem => ({
   profile: "Bio",
@@ -245,7 +246,7 @@ async function restore(): Promise<HTMLElement> {
 
 describe("Restore Backup…", () => {
   it("replaces nothing before the list and the question are answered", async () => {
-    const importColpkg = vi.fn(() => ok({ mediaFiles: 0, rawCopyPath: null }));
+    const importColpkg = vi.fn(() => ok(RESTORED));
     const { onOpened } = show(problem("damaged"), { importColpkg, jobsNewId: () => ok(77) });
     // Return on the focused primary button only opens the list.
     await userEvent.keyboard("{Enter}");
@@ -275,9 +276,9 @@ describe("Restore Backup…", () => {
   it("says what it is doing, and stays until it is done", async () => {
     let done: (() => void) | undefined;
     const importColpkg = () =>
-      new Promise<{ status: "ok"; data: { mediaFiles: number; rawCopyPath: null } }>((resolve) => {
+      new Promise<{ status: "ok"; data: typeof RESTORED }>((resolve) => {
         done = () => {
-          resolve({ status: "ok", data: { mediaFiles: 0, rawCopyPath: null } });
+          resolve({ status: "ok", data: RESTORED });
         };
       });
     const { onOpened } = show(problem("damaged"), { importColpkg, jobsNewId: () => ok(77) });
@@ -362,7 +363,7 @@ describe("Restore Backup…", () => {
     ],
   ] as const)("%s, copy %s: the message", async (reason, rawCopyPath, description) => {
     const { reveal } = show(problem(reason), {
-      importColpkg: () => ok({ mediaFiles: 0, rawCopyPath }),
+      importColpkg: () => ok({ ...RESTORED, rawCopyPath }),
     });
     await restore();
     await waitFor(() => {
@@ -374,6 +375,20 @@ describe("Restore Backup…", () => {
     if (reason === "damaged" || rawCopyPath === null) return;
     done?.action?.onAction();
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("says what was corrected and dropped in the backup, before the rest", async () => {
+    show(problem("missing"), {
+      importColpkg: () => ok({ ...RESTORED, rawCopyPath: COPY, fixedValues: 3, droppedOther: 1 }),
+    });
+    await restore();
+    await waitFor(() => {
+      expect(toast.getVisible()).toHaveLength(1);
+    });
+    const [done] = toast.getVisible();
+    expect(done?.description).toMatch(/^3 invalid values were .* on 1 item .* file was kept\.$/);
+    expect(done?.duration).toBe(Infinity);
+    expect(done?.action).toBeDefined();
   });
 
   it("says that another program changed the file meanwhile", async () => {

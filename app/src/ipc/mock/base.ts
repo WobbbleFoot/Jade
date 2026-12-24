@@ -1494,7 +1494,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         "cards",
         "studyQueues",
       ),
-    importColpkg: () => ({ mediaFiles: 0, rawCopyPath: null }),
+    importColpkg: () => ({ mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 }),
     exportApkg: () => store.notes.length,
     exportColpkg: () => [],
     exportNoteCsv: () => store.notes.length,

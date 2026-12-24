@@ -19,7 +19,7 @@ use super::package::PackageReader;
 use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
 use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TEMP_PREFIX, TempFile, is_restore_media_temp};
-use super::{NOT_PUT_BACK, progress_label};
+use super::{ImportFixKind, ImportLog, NOT_PUT_BACK, RestoredPackage, progress_label};
 use crate::backup::{has_content_beside, is_raw_copy, same_bytes};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::config::{BoolKey, ConfigKey};
@@ -64,14 +64,14 @@ fn changed_meanwhile() -> AppError {
 }
 
 /// Replaces `col_path` with the collection in `colpkg`, unless it isn't as `before` any more;
-/// restores its media into `media_folder`. Returns the media files restored.
+/// restores its media into `media_folder`.
 pub(crate) fn restore_colpkg(
     colpkg: &Path,
     col_path: &Path,
     before: &OnDisk,
     media_folder: &Path,
     job: &JobContext,
-) -> Result<u32> {
+) -> Result<RestoredPackage> {
     // The safety copy is made: the screen says "Restoring…" from here on.
     job.report(progress_label::IMPORTING_CARDS, 0, None);
     let mut reader = PackageReader::open_colpkg(colpkg)?;
@@ -92,15 +92,22 @@ pub(crate) fn restore_colpkg(
     // Becomes the live collection: 0600 on Unix, as Anki's `NamedTempFile`.
     let (temp, file) = TempFile::create_private_in(dir, NEW_COLLECTION_SUFFIX)?;
     drop(file);
-    build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
-    let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
+    let renamed_decks = build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
+    let media_files = restore_media(&mut reader, &media.targets, media_folder, job)?;
+    set.add_fix(ImportFixKind::DeckNameNormalized, renamed_decks);
+    let mut log = ImportLog::default();
+    log.add_fixes(&set.fixes);
     job.check_cancelled()?;
     // The last look, just before anything is moved.
     if OnDisk::of(col_path).ok().as_ref() != Some(before) {
         return Err(changed_meanwhile());
     }
     replace_file(temp, col_path, &|from, to| std::fs::rename(from, to))?;
-    Ok(restored)
+    Ok(RestoredPackage {
+        media_files,
+        fixed_values: log.fixed_values,
+        dropped_other: log.dropped_other,
+    })
 }
 
 /// The new collection's temporary name ends with this until it replaces the old one.
@@ -308,14 +315,16 @@ pub(crate) fn verify_fresh_backup(
 /// renamed (`renamed`: package name → stored name, see [`plan_media`]) get the new name in their fields,
 /// mtime now, usn -1 and a recomputed sort field and checksum. Deck names and tags with too many
 /// levels (`limits::MAX_NESTING`) are flattened, with mtime now and usn -1. Every other row is
-/// copied as it is.
+/// copied as it is. Returns how many decks got another name than they have in the package, which an
+/// `.apkg` import counts too.
 fn build_collection(
     path: &Path,
     media_folder: &Path,
     set: &ImportSet,
     renamed: &HashMap<String, String>,
     job: &JobContext,
-) -> Result<()> {
+) -> Result<u32> {
+    let mut renamed_decks = 0;
     let mut paths = CollectionPaths::beside(path);
     paths.media_folder = media_folder.to_path_buf();
     // Creation uses the system clock (this is the app's restore path, not scheduling).
@@ -339,7 +348,11 @@ fn build_collection(
         let mut deep_decks = Vec::new();
         for deck in &set.decks {
             let name = NativeDeckName::from_human_name(&deck.name)?;
-            match name.flattened() {
+            let flat = name.flattened();
+            if flat.is_some() || name.human_name() != deck.name {
+                renamed_decks += 1;
+            }
+            match flat {
                 Some(flat) => deep_decks.push((flat, deck)),
                 None => col.storage.put_deck(&name, deck)?,
             }
@@ -411,7 +424,8 @@ fn build_collection(
             col.transact_no_undo(|col| col.set_other_blob(kind, id, Some(blob)))?;
         }
     }
-    col.close()
+    col.close()?;
+    Ok(renamed_decks)
 }
 
 /// The flat form of a tag with too many levels (`limits::MAX_NESTING`).

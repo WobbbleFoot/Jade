@@ -23,8 +23,15 @@ function check(path: string) {
     // A-Q6: ids beyond ±(2^53−1) are rejected and the object named.
     const error = {
       kind: "ImportFailed",
-      message: "note id out of range",
-      details: { reason: "idOutOfRange", object: "note" },
+      message:
+        "note 9007199254740997 has a id (9007199254740997) outside the supported range ±9007199254740991",
+      // As in crates/testkit/fixtures/id_out_of_range.json (id-contract.test.tsx compares them).
+      details: {
+        reason: "idOutOfRange",
+        object: "note 9007199254740997",
+        field: "id",
+        value: "9007199254740997",
+      },
     };
     // eslint-disable-next-line @typescript-eslint/only-throw-error -- typed command error
     throw error;
@@ -69,7 +76,7 @@ export const importScenario: Scenario = (store) => ({
   importColpkg: async ({ path, jobId }) => {
     check(path);
     await report(jobId, "progress.importingCards", 100);
-    return { mediaFiles: 0, rawCopyPath: null };
+    return { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
   },
   exportApkg: async ({ outPath, jobId }) => {
     check(outPath);

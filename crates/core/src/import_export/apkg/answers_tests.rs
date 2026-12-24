@@ -8,6 +8,7 @@ use super::tests::{col_in, fixture};
 use super::*;
 use crate::error::AppErrorKind;
 use crate::import_export::package::test_writer::{Method, TestDir, write_zip};
+use crate::import_export::{RestoredPackage, import_colpkg};
 
 /// `latest.apkg` with `sql` (and optionally a blob rewrite) applied to its collection.
 fn patched(dir: &TestDir, name: &str, sql: &str) -> PathBuf {
@@ -62,6 +63,19 @@ pub(super) fn patched_package(
         .collect();
     write_zip(&out, &refs);
     out
+}
+
+/// Restores `package` as a whole collection to a new place in `dir`.
+pub(super) fn restore(dir: &TestDir, package: &std::path::Path) -> RestoredPackage {
+    import_colpkg(
+        package,
+        &dir.file("restored.anki2"),
+        &dir.file("restored.media"),
+        &dir.file("no backup needed"),
+        crate::time::TimestampSecs(0),
+        &JobContext::none(),
+    )
+    .unwrap()
 }
 
 pub(super) fn try_import(col: &mut Collection, path: &std::path::Path) -> Result<ImportLog> {
@@ -236,10 +250,64 @@ fn a_p08_02_fixed_values_are_counted() {
     // 3 clamped counters + 1 Easy Days reset + 1 note field count.
     assert_eq!(log.fixed_values, 5);
     assert_eq!(log.dropped_other, 0);
+    // A restore says it too (RESTORE-TELLS), but keeps the note's fields as they are.
+    let restored = restore(&dir, &pkg);
+    assert_eq!((restored.fixed_values, restored.dropped_other), (4, 0));
     assert_eq!(log.backup_path, None);
     // A clean package reports nothing.
     let dir = TestDir::new();
     let mut col = col_in(&dir, 0);
     let log = try_import(&mut col, &fixture("latest.apkg")).unwrap();
     assert_eq!((log.fixed_values, log.dropped_other), (0, 0));
+    let restored = restore(&dir, &fixture("latest.apkg"));
+    assert_eq!((restored.fixed_values, restored.dropped_other), (0, 0));
+}
+
+/// Also read by app/src/features/import/id-contract.test.tsx, which expects the import sheet to
+/// name each kind. `JADE_UPDATE_FIXTURES=1` rewrites it.
+const ID_OUT_OF_RANGE: &str = "../testkit/fixtures/id_out_of_range.json";
+
+#[test]
+fn a_q6_the_import_sheet_reads_the_details_core_sends() {
+    let too_big = (1i64 << 53) + 5;
+    let mut details = serde_json::Map::new();
+    for (kind, table, column) in [
+        ("note", "notes", "id"),
+        ("card", "cards", "mod"),
+        ("deck", "decks", "mtime_secs"),
+        ("notetype", "notetypes", "mtime_secs"),
+        ("deckConfig", "deck_config", "mtime_secs"),
+        ("revlog", "revlog", "id"),
+    ] {
+        let dir = TestDir::new();
+        let row = format!("(SELECT min(id) FROM {table})");
+        let sql = format!("UPDATE {table} SET {column} = {too_big} WHERE id = {row}");
+        let pkg = patched(&dir, kind, &sql);
+        let err = try_import(&mut col_in(&dir, 0), &pkg).unwrap_err();
+        details.insert(kind.into(), err.details.unwrap());
+    }
+    // A text file names them differently.
+    for kind in ["notetype", "deck"] {
+        let dir = TestDir::new();
+        let file = dir.file("notes.txt");
+        let text = format!("#separator:tab\n#{kind} column:1\n{too_big}\tq\ta\n");
+        std::fs::write(&file, text).unwrap();
+        let mut col = col_in(&dir, 0);
+        let meta = col.get_csv_metadata(&file, None, None, None).unwrap();
+        let err = col
+            .import_csv(&file, meta, &JobContext::none())
+            .unwrap_err();
+        details.insert(format!("{kind}InText"), err.details.unwrap());
+    }
+
+    let actual = serde_json::Value::Object(details);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(ID_OUT_OF_RANGE);
+    if std::env::var_os("JADE_UPDATE_FIXTURES").is_some() {
+        let text = serde_json::to_string_pretty(&actual).unwrap() + "\n";
+        std::fs::write(&path, text).unwrap();
+    }
+    let committed: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+            .unwrap_or_default();
+    assert_eq!(actual, committed, "the committed fixture is out of date");
 }

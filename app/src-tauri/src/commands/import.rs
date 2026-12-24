@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jade_core::import_export::{CsvMetadata, ImportAnkiPackageOptions, ImportLog};
+use jade_core::import_export::{CsvMetadata, ImportAnkiPackageOptions, ImportLog, RestoredPackage};
 use jade_core::progress::{JobContext, Progress};
 use jade_core::{AppError, AppErrorKind, Collection, OpOutput};
 use tauri::{Manager, State};
@@ -242,6 +242,10 @@ pub struct RestoreResult {
     pub media_files: u32,
     /// The copy kept of the old collection file when no normal backup of it could be made.
     pub raw_copy_path: Option<String>,
+    /// Values corrected while reading the package, as in `ImportLog`.
+    pub fixed_values: u32,
+    /// Add-on data dropped for its size, as in `ImportLog`.
+    pub dropped_other: u32,
 }
 
 /// Replaces the collection of `profile`: the open one, or the one that could not be opened when
@@ -319,20 +323,37 @@ fn restore_colpkg(
         use jade_core::time::Clock;
         jade_core::time::SystemClock.now_secs()
     };
-    let (media_files, raw_copy) = state.replace_collection(profile, |file, safety| {
-        jade_core::import_export::import_colpkg(
+    let mut done = RestoredPackage::default();
+    let replaced = state.replace_collection(profile, |file, safety| {
+        done = jade_core::import_export::import_colpkg(
             source.path(),
             file,
             &file.with_file_name(MEDIA_FOLDER),
             safety,
             not_before,
             job,
-        )
-    })?;
+        )?;
+        Ok(())
+    });
+    let ((), raw_copy) = replaced.map_err(|err| tell_repairs(err, done))?;
     Ok(RestoreResult {
-        media_files,
+        media_files: done.media_files,
         raw_copy_path: raw_copy.map(|path| path.to_string_lossy().into_owned()),
+        fixed_values: done.fixed_values,
+        dropped_other: done.dropped_other,
     })
+}
+
+/// When the new collection is in place but doesn't open, the answer is an error. Its details then
+/// have the counts of [`RestoreResult`].
+fn tell_repairs(mut err: AppError, done: RestoredPackage) -> AppError {
+    if let Some(details) = err.details.as_mut()
+        && details["reason"] == REPLACED_NOT_OPENED
+    {
+        details["fixedValues"] = done.fixed_values.into();
+        details["droppedOther"] = done.dropped_other.into();
+    }
+    err
 }
 
 /// The file the user picked, safe from thinning while a restore needs it: a backup gets a second,
@@ -1048,8 +1069,19 @@ mod tests {
                 Ok(())
             })
             .unwrap_err();
-        let details = err.details.unwrap();
+        let done = RestoredPackage {
+            media_files: 0,
+            fixed_values: 3,
+            dropped_other: 1,
+        };
+        let details = tell_repairs(err, done).details.unwrap();
         assert_eq!(details["reason"], "replacedNotOpened");
+        assert_eq!(details["fixedValues"], 3);
+        assert_eq!(details["droppedOther"], 1);
+        // Nothing was replaced: nothing was corrected either.
+        let refused = AppError::io("x").with_details(serde_json::json!({ "reason": "noCopy" }));
+        let refused = tell_repairs(refused, done).details.unwrap();
+        assert_eq!(refused, serde_json::json!({ "reason": "noCopy" }));
         let copy = PathBuf::from(details["rawCopyPath"].as_str().unwrap());
         assert_eq!(std::fs::read(copy).unwrap(), b"Not a database.");
         assert_eq!(st.current().unwrap(), None);
@@ -1231,6 +1263,7 @@ mod tests {
         let st = open_state(&dir);
         let out = restore(&st, &backup).unwrap();
         assert_eq!(out.raw_copy_path, None);
+        assert_eq!((out.fixed_values, out.dropped_other), (0, 0));
         let newest = backups(&st).remove(0);
         assert_eq!(notes_in(&dir, &newest), 3);
         assert_eq!(notes(&st), 2);

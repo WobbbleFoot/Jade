@@ -256,14 +256,16 @@ describe("owner answers", () => {
     });
   });
 
+  // The shapes core sends are in id-contract.test.tsx.
   it("recognises A-Q6 id-range errors", () => {
-    expect(
+    const outOfRange = (object: string) =>
       idOutOfRange({
         kind: "ImportFailed",
         message: "",
-        details: { reason: "idOutOfRange", object: "deck" },
-      }),
-    ).toBe("deck");
+        details: { reason: "idOutOfRange", object },
+      });
+    expect(outOfRange("deck 5")).toBe("deck");
+    expect(outOfRange("deletion record 5 (type 1)")).toBe("");
     expect(idOutOfRange({ kind: "ImportFailed", message: "" })).toBeNull();
     expect(idOutOfRange({ kind: "Io", message: "", details: ["x"] })).toBeNull();
   });

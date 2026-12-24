@@ -73,14 +73,14 @@ export function RestoreSheet({
       const copy = r.data.rawCopyPath;
       // The question promised a copy of a damaged file, and none of a missing one.
       const asPromised = (copy !== null) === (reason === "damaged");
+      const news = STRINGS.backups.repairs(r.data);
+      if (!asPromised) news.push(copy === null ? s.noFileToCopy : STRINGS.backups.rawCopyKept);
       toast.show({
         title: STRINGS.backups.restored,
         kind: "success",
-        ...(!asPromised && {
-          description: copy === null ? s.noFileToCopy : STRINGS.backups.rawCopyKept,
-          duration: Infinity,
-          action: show(copy),
-        }),
+        // What it says is nowhere else.
+        ...(news.length > 0 && { description: news.join(" "), duration: Infinity }),
+        ...(!asPromised && { action: show(copy) }),
       });
       onOpened();
       return;
@@ -100,9 +100,11 @@ export function RestoreSheet({
       const kept = reason === "damaged" ? s.copyKept : STRINGS.backups.rawCopyKept;
       toast.show({
         title: STRINGS.backups.notOpened(profile),
-        description: [STRINGS.backups.restoredAnyway(when), ...(copy === null ? [] : [kept])].join(
-          " ",
-        ),
+        description: [
+          STRINGS.backups.restoredAnyway(when),
+          ...STRINGS.backups.repairs(r.data),
+          ...(copy === null ? [] : [kept]),
+        ].join(" "),
         kind: "error",
         duration: Infinity,
         action: show(copy),

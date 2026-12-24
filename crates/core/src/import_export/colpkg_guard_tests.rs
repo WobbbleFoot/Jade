@@ -48,7 +48,7 @@ fn restore(
     target: &Path,
     backup: &Path,
     not_before: TimestampSecs,
-) -> crate::error::Result<u32> {
+) -> crate::error::Result<super::RestoredPackage> {
     import_colpkg(
         &colpkg(),
         target,

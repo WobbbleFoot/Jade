@@ -1,6 +1,7 @@
 /** Labels for the Profiles and Backups window (P12.09). English only until P15.05; keep keys stable. */
 import { t } from "../../i18n/ns/profiles";
 import { formatBytes, formatDate } from "../settings/strings";
+import type { Repairs } from "./restore";
 
 export { formatBytes, formatDate };
 
@@ -74,6 +75,11 @@ export const STRINGS = {
     inUse: (profile: string) => t("profiles.backups.inUse", { profile }),
     changed: (profile: string) => t("profiles.backups.changed", { profile }),
     rawCopyKept: t("profiles.backups.rawCopyKept"),
+    /** What a restore changed in the backup's data; nothing for an intact one. */
+    repairs: ({ fixedValues, droppedOther }: Repairs): string[] => [
+      ...(fixedValues > 0 ? [t("profiles.backups.fixedValues", { n: fixedValues })] : []),
+      ...(droppedOther > 0 ? [t("profiles.backups.droppedExtra", { n: droppedOther })] : []),
+    ],
   },
   /** The screen shown when a profile can't be opened (DAMAGED-WAY-OUT D; words: the designer's). */
   backupNotice: {

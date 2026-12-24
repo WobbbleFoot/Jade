@@ -2198,6 +2198,10 @@ export type RestoreResult = {
 	mediaFiles: number,
 	/**  The copy kept of the old collection file when no normal backup of it could be made. */
 	rawCopyPath: string | null,
+	/**  Values corrected while reading the package, as in `ImportLog`. */
+	fixedValues: number,
+	/**  Add-on data dropped for its size, as in `ImportLog`. */
+	droppedOther: number,
 };
 
 export type RetentionCell = {

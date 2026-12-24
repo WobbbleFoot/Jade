@@ -1,0 +1,50 @@
+{
+  "card": {
+    "field": "mtime",
+    "object": "card 100100",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  },
+  "deck": {
+    "field": "mtime",
+    "object": "deck 1",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  },
+  "deckConfig": {
+    "field": "mtime",
+    "object": "preset 1",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  },
+  "deckInText": {
+    "field": "id",
+    "object": "deck \"9007199254740997\" in the CSV",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  },
+  "note": {
+    "field": "id",
+    "object": "note 9007199254740997",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  },
+  "notetype": {
+    "field": "mtime",
+    "object": "note type 1795652255074",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  },
+  "notetypeInText": {
+    "field": "id",
+    "object": "note type \"9007199254740997\" in the CSV",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  },
+  "revlog": {
+    "field": "id",
+    "object": "review log entry 9007199254740997",
+    "reason": "idOutOfRange",
+    "value": "9007199254740997"
+  }
+}
