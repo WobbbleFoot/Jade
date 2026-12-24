@@ -1950,3 +1950,125 @@ fn t19_what_the_user_must_hear_is_said_once() {
     settle(&left).unwrap();
     assert_eq!(news(&world), None, "said again");
 }
+
+// ---------------------------------------------------------------------------------------------
+// 20. After the move the old copy never comes in again over newer work
+// ---------------------------------------------------------------------------------------------
+
+/// Moved and told, then the user studied on.
+#[cfg(unix)]
+fn moved_and_used() -> World {
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    settle(&News::Moved(world.roots()[0].clone())).unwrap();
+    let one = world.new_data().join("profiles/User 1");
+    put(&one.join("collection.db"), b"newer work");
+    world
+}
+
+/// A start in this state copies nothing and sets nothing aside. Returns what it said.
+#[cfg(unix)]
+fn start_changes_nothing(world: &World) -> Result<Report, AppError> {
+    let before = snapshot(world.tmp.path());
+    let result = start_ok(world);
+    assert_eq!(snapshot(world.tmp.path()), before);
+    result
+}
+
+/// A: the profiles were put on another disk afterwards, and that disk is away. With and without
+/// the marker of the move.
+#[cfg(unix)]
+#[test]
+fn t20_profiles_on_a_disk_that_is_away_are_not_replaced_by_the_old_ones() {
+    for marker in [true, false] {
+        let world = moved_and_used();
+        let profiles = world.new_data().join("profiles");
+        fs::rename(&profiles, world.tmp.path().join("away")).unwrap();
+        link("/not/connected/profiles", &profiles);
+        if !marker {
+            fs::remove_file(world.new_data().join(MARKER_FILE)).unwrap();
+        }
+        let details = start_changes_nothing(&world).unwrap_err().details.unwrap();
+        assert_eq!(details["reason"], reason::NOT_CONNECTED, "marker: {marker}");
+        assert_eq!(details["path"], profiles.display().to_string());
+        // The newer cards are not in the old folder: it must not be named as their place.
+        assert_eq!(details["oldPath"], serde_json::Value::Null);
+    }
+}
+
+/// J: the profiles were removed by hand. The app says itself that the profile is missing.
+#[cfg(unix)]
+#[test]
+fn t20_profiles_removed_by_hand_do_not_come_back_from_the_old_copy() {
+    let world = moved_and_used();
+    fs::remove_dir_all(world.new_data().join("profiles")).unwrap();
+    assert_eq!(start_changes_nothing(&world).unwrap(), Report::default());
+}
+
+/// B: the whole new folder was put on another disk, and that disk is away.
+#[cfg(unix)]
+#[test]
+fn t20_a_new_folder_on_a_disk_that_is_away_is_not_replaced() {
+    let world = moved_and_used();
+    fs::rename(world.new_data(), world.tmp.path().join("away")).unwrap();
+    link("/not/connected/jade", &world.new_data());
+    let details = start_changes_nothing(&world).unwrap_err().details.unwrap();
+    assert_eq!(details["reason"], reason::NOT_CONNECTED);
+    assert_eq!(details["path"], world.new_data().display().to_string());
+    assert_eq!(details["oldPath"], serde_json::Value::Null);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 21. Links where the move keeps its own files
+// ---------------------------------------------------------------------------------------------
+
+/// A link instead of the lock file: nobody can hold that lock, so the start says so.
+#[cfg(unix)]
+#[test]
+fn t21_a_link_instead_of_the_lock_file_is_refused() {
+    let world = World::new();
+    world.seed_old();
+    let target = world.tmp.path().join("elsewhere.lock");
+    link(&target, &lock_file(&world));
+    let at = lock_file(&world).display().to_string();
+    let (said, answer) = std::sync::mpsc::channel();
+    let tmp = world.tmp.path().to_owned();
+    std::thread::spawn(move || said.send(start_ok(&world).map(|_| ())));
+    let answer = answer.recv_timeout(std::time::Duration::from_secs(10));
+    let details = answer.expect("it never ends").unwrap_err().details.unwrap();
+    assert_eq!(details["path"], at);
+    assert!(!tmp.join("elsewhere.lock").exists(), "written through it");
+}
+
+/// The old folder has a link where the marker goes. The marker is a file of the new folder.
+#[cfg(unix)]
+#[test]
+fn t21_the_marker_is_never_written_through_a_link() {
+    let world = World::new();
+    world.seed_old();
+    let target = world.tmp.path().join("notes.json");
+    put(&target, b"the user's");
+    link(&target, &world.old_data().join(MARKER_FILE));
+    let report = start_ok(&world).unwrap();
+    migrated(&report, RootKind::Data);
+    settle(&News::Moved(world.roots()[0].clone())).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"the user's");
+    let marker = fs::symlink_metadata(world.new_data().join(MARKER_FILE)).unwrap();
+    assert!(marker.is_file());
+}
+
+/// A rename that changes only the case keeps the profile in `profiles/.renaming` for a moment. A
+/// linked profile that was left there is one more collection the new version must not share.
+#[test]
+fn t21_a_linked_profile_in_the_middle_of_a_rename_is_followed() {
+    for (path, want) in [
+        ("profiles/.renaming/Ann", Through::Follow),
+        ("profiles/.renaming/collection.db", Through::Follow),
+        ("profiles/.renaming/Ann/collection.db", Through::Refuse),
+        ("profiles/.renaming/Ann/collection.db-wal", Through::Refuse),
+        ("profiles/.renaming/Ann/collection.media", Through::Keep),
+    ] {
+        assert_eq!(through_link(Path::new(path)), want, "{path}");
+    }
+}
