@@ -155,10 +155,10 @@ fn moved_body(moved: &Moved) -> String {
     for other in &moved.others {
         folders.push_str(&format!("\n{}", other.display()));
     }
-    let (folder, copy, it) = if moved.others.is_empty() {
-        ("folder is", ", as a copy", "it")
+    let (folder, is, copy, it) = if moved.others.is_empty() {
+        ("folder", "is", ", as a copy", "it")
     } else {
-        ("folders are", ", as copies", "them")
+        ("folders", "are", ", as copies", "them")
     };
     // Neither is true in every case.
     let complete = moved.not_found.is_empty();
@@ -171,15 +171,15 @@ fn moved_body(moved: &Moved) -> String {
     let shared = if moved.shares_folders {
         format!(
             "Media or backups on another disk weren’t copied. {APP_NAME} goes on using them \
-             there.\n\n"
+             there, so don’t delete those.\n\n"
         )
     } else {
         String::new()
     };
     let then = if complete {
         format!(
-            "{APP_NAME} doesn’t use {it} any more. Once you’ve checked that all your cards are \
-             here, you can delete {it}."
+            "{APP_NAME} doesn’t use the old {folder} any more. Once you’ve checked that all your \
+             cards are here, you can delete {it}."
         )
     } else {
         format!(
@@ -188,7 +188,7 @@ fn moved_body(moved: &Moved) -> String {
         )
     };
     format!(
-        "{all} cards are in a new folder now. The old {folder} still there{copy}:\n{folders}\n\n\
+        "{all} cards are in a new folder now. The old {folder} {is} still there{copy}:\n{folders}\n\n\
          {shared}{then}"
     )
 }
@@ -218,7 +218,9 @@ fn why_not(err: &AppError) -> Words {
              read-only and that the folder is yours, {again}"
         ),
         reason::NOT_CONNECTED => {
-            format!("This is on a disk that isn’t connected:\n{path}\n\nConnect the disk, {again}")
+            format!(
+                "Your data is on a disk that isn’t connected:\n{path}\n\nConnect the disk, {again}"
+            )
         }
         reason::LINK => format!(
             "This is a link, and {APP_NAME} can’t move it:\n{path}\n\nPut the real file or folder \
@@ -232,9 +234,10 @@ fn why_not(err: &AppError) -> Words {
             format!("This link is in the way:\n{path}\n\nRemove the link, {again}")
         }
         reason::EMPTIED => format!(
-            "There are no cards in this folder any more:\n{path}\n\nIf it’s on another disk, \
-             connect that disk, {again}\n\nTo use the older cards instead, rename this folder, \
-             {again} They’re in:\n{}",
+            "Your cards were in this folder, but they aren’t there now:\n{path}\n\nIf it’s on \
+             another disk, connect that disk, {again}\n\nThere are also cards from an older \
+             version in:\n{}\n\nTo use those instead, rename the first folder, {again} Your \
+             latest changes aren’t in them.",
             detail("olderPath").unwrap_or_default()
         ),
         _ => format!(
@@ -250,16 +253,20 @@ fn why_not(err: &AppError) -> Words {
             body: why,
         };
     };
+    let first = match reason.as_str() {
+        // The cards are on that disk, not in the old folder.
+        reason::NOT_CONNECTED => None,
+        // Perhaps the disk is failing: nobody can promise that the cards are safe.
+        "" => Some("Nothing in the old folder was changed."),
+        _ => Some(
+            "Your cards are safe. They’re still in the old folder, and nothing in it was changed.",
+        ),
+    };
     Words {
         title: format!("{APP_NAME} couldn’t move your data"),
-        body: if reason == reason::NOT_CONNECTED {
-            // The cards are on that disk, not in the old folder.
-            why
-        } else {
-            format!(
-                "Your cards are safe. They’re still in the old folder, and nothing in it was \
-                 changed.\n\n{why}\n\nThe old folder:\n{old}"
-            )
+        body: match first {
+            Some(first) => format!("{first}\n\n{why}\n\nThe old folder:\n{old}"),
+            None => why,
         },
     }
 }
@@ -432,13 +439,32 @@ mod tests {
                 serde_json::json!({ "reason": reason::STRAY_LINK, "path": "/n.lock" }),
                 "Remove the link",
             ),
-            (serde_json::json!({}), "could not copy /x: broken"),
         ] {
             let words = failed(details, true);
             assert_eq!(words.title, format!("{APP_NAME} couldn’t move your data"));
             assert!(words.body.starts_with("Your cards are safe."));
             assert!(words.body.contains(needle), "{needle}: {}", words.body);
             assert!(words.body.ends_with("The old folder:\n/home/me/old.id"));
+        }
+    }
+
+    /// Perhaps the disk is failing.
+    #[test]
+    fn an_unknown_failure_does_not_promise_that_the_cards_are_safe() {
+        let words = failed(serde_json::json!({}), true);
+        assert!(!words.body.contains("safe"), "{}", words.body);
+        assert!(
+            words
+                .body
+                .starts_with("Nothing in the old folder was changed.\n\nRestart"),
+            "{}",
+            words.body
+        );
+        for needle in [
+            "could not copy /x: broken",
+            "\n\nThe old folder:\n/home/me/old.id",
+        ] {
+            assert!(words.body.contains(needle), "{}", words.body);
         }
     }
 
@@ -457,7 +483,12 @@ mod tests {
         }
         let words = failed(emptied, false);
         assert_eq!(words.title, format!("{APP_NAME} can’t find your cards"));
-        assert!(words.body.ends_with("They’re in:\n/home/me/old.id"));
+        for needle in [
+            "older version in:\n/home/me/old.id\n\n",
+            "latest changes aren’t in them.",
+        ] {
+            assert!(words.body.contains(needle), "{}", words.body);
+        }
     }
 
     fn moved() -> Moved {
@@ -475,8 +506,8 @@ mod tests {
             moved_body(&moved()),
             format!(
                 "All your cards are in a new folder now. The old folder is still there, as a \
-                 copy:\n/home/me/old.id\n\n{APP_NAME} doesn’t use it any more. Once you’ve \
-                 checked that all your cards are here, you can delete it."
+                 copy:\n/home/me/old.id\n\n{APP_NAME} doesn’t use the old folder any more. Once \
+                 you’ve checked that all your cards are here, you can delete it."
             )
         );
         // Every old folder has its line, or the user leaves the others behind.
@@ -488,6 +519,7 @@ mod tests {
         for needle in [
             "The old folders are still there, as copies:\n/home/me/old.id\n\
              /home/me/.config/old.id\n/home/me/web/old.id\n\n",
+            "doesn’t use the old folders any more.",
             "you can delete them.",
         ] {
             assert!(body.contains(needle), "{body}");
@@ -519,6 +551,12 @@ mod tests {
         });
         assert!(!body.contains("as a copy"), "{body}");
         assert!(body.contains("weren’t copied"), "{body}");
+        // "It" is the old folder, never the one on the other disk.
+        assert!(
+            body.contains("so don’t delete those.\n\n")
+                && body.contains("doesn’t use the old folder any more."),
+            "{body}"
+        );
         assert!(body.ends_with("you can delete it."), "{body}");
     }
 

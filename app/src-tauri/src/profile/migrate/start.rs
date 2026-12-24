@@ -67,11 +67,12 @@ fn remember(data: &Root) {
         return;
     }
     let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
+    // Whoever cleans up here reads this: it must be clear which folder holds the cards.
+    let (new, old) = (name(&data.new), name(&data.old));
     let note = format!(
-        "{APP_NAME} keeps its data in the folder {}.\nWhile the older folder {} is still here, this \
-         file keeps {APP_NAME} from copying it a second time. You can delete the two together.\n",
-        name(&data.new),
-        name(&data.old),
+        "Your cards are in the folder {new}. Don’t delete that one.\n\nThe folder {old} is from an \
+         older version. While it’s still here, this file keeps {APP_NAME} from copying it a second \
+         time. You can delete {old} and this file together.\n",
     );
     if let Err(err) = write_new(&path, note.as_bytes()) {
         // The marker in the folder still says it, as long as the folder can be read.
