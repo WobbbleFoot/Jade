@@ -61,6 +61,7 @@ export const STRINGS = {
     running: t("import.import.running"),
     errorBody: t("import.import.errorBody"),
     cancelledBody: t("import.import.cancelledBody"),
+    restoreStopped: t("import.import.restoreStopped"),
     resultTitle: t("import.import.resultTitle"),
     resultFound: (n: number) => t("import.import.resultFound", { n }),
     fixedValues: (n: number) => t("import.import.fixedValues", { n }),

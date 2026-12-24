@@ -241,6 +241,13 @@ export const FEATURE_GALLERIES = [
   {
     dir: "profiles",
     exportName: "PROFILES_SECTIONS",
-    ids: ["profiles", "profiles-many", "profiles-backups", "profiles-error"],
+    ids: [
+      "profiles",
+      "profiles-many",
+      "profiles-backups",
+      "profiles-error",
+      "recovery-states",
+      "recovery-restore",
+    ],
   },
 ] as const;

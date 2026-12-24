@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use jade_core::backup::keep_closed_copy;
+use jade_core::backup::{BackupInfo, keep_closed_copy, list_backups};
 use jade_core::collection::CollectionBuilder;
 use jade_core::import_export::undo_interrupted_restore;
 use jade_core::time::Clock;
@@ -15,7 +15,7 @@ use jade_core::{AppError, AppErrorKind, Collection};
 use super::DEFAULT_PROFILE;
 use super::lock::CollectionLock;
 use super::store::ProfileStore;
-use crate::commands::profiles::{OpenFailure, ProfileInfo};
+use crate::commands::profiles::{CollectionHealth, OpenFailure, OpenProblem, ProfileInfo};
 
 /// An open profile: its collection plus the cross-process lock (dropped after the collection).
 #[derive(Debug)]
@@ -35,6 +35,16 @@ struct Slot {
     open: Option<OpenProfile>,
     /// The profile that could not be opened and why, until another one is.
     failed: Option<(String, OpenFailure)>,
+}
+
+impl Slot {
+    /// The profile the user is in: the open one, or the one that could not be opened.
+    fn profile(&self) -> Result<&str, AppError> {
+        let open = self.open.as_ref().map(|open| open.name.as_str());
+        let failed = || self.failed.as_ref().map(|(name, _)| name.as_str());
+        open.or_else(failed)
+            .ok_or_else(|| AppError::not_found("no profile is open"))
+    }
 }
 
 #[derive(Debug)]
@@ -113,6 +123,28 @@ impl AppState {
     /// Name of the open profile.
     pub fn current(&self) -> Result<Option<String>, AppError> {
         Ok(self.slot()?.open.as_ref().map(|p| p.name.clone()))
+    }
+
+    /// Backups of the profile the user is in, newest first.
+    pub fn list_backups(&self) -> Result<Vec<BackupInfo>, AppError> {
+        let name = self.slot()?.profile()?.to_owned();
+        list_backups(&self.0.store.backup_dir(&name)?)
+    }
+
+    /// Whether a collection is open, and if not, why.
+    pub fn health(&self) -> Result<CollectionHealth, AppError> {
+        let Some((profile, reason)) = self.slot()?.failed.clone() else {
+            return Ok(CollectionHealth { open_problem: None });
+        };
+        Ok(CollectionHealth {
+            open_problem: Some(OpenProblem {
+                folder: self.0.store.whats_left(&profile)?.display().to_string(),
+                // A folder that can't be read has none to offer.
+                backups: list_backups(&self.0.store.backup_dir(&profile)?).unwrap_or_default(),
+                profile,
+                reason,
+            }),
+        })
     }
 
     /// Folder of the open profile (per-profile settings such as plugin approvals live here).

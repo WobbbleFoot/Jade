@@ -1,0 +1,52 @@
+# Report DAMAGED-WAY-OUT-5: commit 5 of the plan, the recovery screen
+**Agent:** platform · **Branch:** agent/platform/DAMAGED-WAY-OUT-5 · **Base:** master/BATCH-285 (6ddd502e2) · **Status:** DONE
+
+## Summary
+- **`profiles_health()`** and the event **`collection_health`** say whether a profile could not be opened: its name, the reason, what to show in the file manager, and its backups. Sent after opening, renaming and restoring.
+- **`export_list_backups`** also answers for the profile that failed to open.
+- **`RecoveryGate`** (main window only) shows the recovery screen instead of the app while nothing can be opened. When a profile opens, the app starts afresh below it, query cache included.
+- **The screen** has the designer's words and look: seven states, one primary button each. A backup is offered only for `damaged` and `missing`. Restore Backup… opens a list, the list asks once more, and only then is something replaced.
+- **V1-WIRING:** the backup list and a restore work with no profile open (P1); an emptied collection with backups beside it is `missing`, not a first run (P6); the restore text is true (L3).
+
+## The question before a replace (for the researcher)
+Title: "Restore the backup from {date}?" Buttons: Cancel (has the focus) and Restore.
+- Damaged: "Anything you did in “{profile}” after {date} isn’t in this backup. A copy of the damaged file is kept in the backups folder."
+- Missing or empty: only "Anything you did in “{profile}” after {date} isn’t in this backup."
+
+If the copy can't be made, nothing is replaced (`noCopy`): "The damaged file couldn’t be copied, so nothing was replaced. Free up some disk space, then try again."
+
+## Media (review of 4e6fabe63, security side)
+A `.colpkg` with media writes the media folder before the collection is swapped. The import warning now ends with "Pictures and sounds with the same names are replaced too, and the backup doesn’t include them."
+
+| Sentence after a stopped import or restore | Now |
+|---|---|
+| `import.import.cancelledBody` "Nothing was imported." | For a `.colpkg` that was sent to the core: `restoreStopped`, "Your decks, notes and reviews are unchanged. Some pictures and sounds may already have been replaced." Before that, and for other files, as it was |
+| `import.import.errorBody` "The file couldn’t be imported. It may be damaged…" | For a `.colpkg`: the same sentence follows |
+| `import.import.backupFailed`, `otherProfile`, `noProfile` (nothing was imported or replaced) | Unchanged: these stop before any media |
+| `import.import.idOutOfRange` "… Nothing was imported." | Unchanged: found while the package is read, before any media |
+| `profiles.backups.restoreFailed`, `safetyFailed`, `otherProfile`; `profiles.recovery.restoreFailed`, `restoreFailedMore`, `copyFailed` | Unchanged: these lists hold only our own backups, which have no media |
+
+The sheet can't tell how far the core came, so every `.colpkg` that was sent gets the sentence.
+**`copy_whole`** opens its temporary file with `create_new`, after removing a leftover, so it can't write through a link (test with a symlink).
+
+## Speed (G7)
+Startup bytes: 564,334 with the gate and 563,015 without (base BATCH-285), so 1,319 more. That build is from before the last small edits. The screen's own code loads only when it is needed. A healthy start renders the app at once and asks afterwards (test: the app is there before the answer).
+
+## Tests
+**Green:** RESULTS
+**Tests changed on purpose:** none of the existing ones, apart from the new sentences.
+**Not run:** full suites, the app itself, macOS, Windows.
+
+## Pictures for the designer
+`docs/orchestration/reports/assets/DAMAGED-WAY-OUT-5/`: all seven states in light and dark, the list with 1 and 30 backups in light and dark, the question, working, both failures, still failing, 700 px, Extra Large.
+
+## Decisions
+1. The gate waits for its code before it replaces the app; until then the app shows the error states it has anyway.
+2. If the backup is in place but the profile still doesn't open, the sheet closes and the screen says "It still can’t be opened.", with the new reason.
+3. While the damaged file is being copied the text is "Copying the damaged file…"; the core's first progress report turns it into "Restoring…".
+
+## Requests to master
+- **ipc.md, CCR-COLLECTION-HEALTH:** `profiles_health() -> CollectionHealth { openProblem: { profile, reason, folder, backups } | null }` and the event `collection_health` with the same payload; `export_list_backups` also for the profile that failed to open. Commit 6 adds `backupTrouble`.
+- **public-api.txt:** `OpenProblem`, `CollectionHealth`, `profiles_health`, and `profiles_rename` has an `app` argument (not in the IPC).
+- **Permissions:** `allow-profiles-health` is in `cmds-main-shell` (main window only). `bindings.ts` is regenerated.
+- **Known limit (plan, after v1):** a package that is double-clicked while nothing opens may be dropped.

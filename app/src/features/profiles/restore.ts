@@ -2,7 +2,7 @@
  * What `import_colpkg` answered (`docs/contracts/ipc.md`), for every screen that restores. No texts
  * in here: the import sheet uses it without loading those of Profiles.
  */
-import type { AppError, RestoreResult } from "../../ipc/bindings";
+import type { AppError, OpenFailure, RestoreResult } from "../../ipc/bindings";
 import type { Result } from "../maintenance/api";
 
 function details(error: AppError): Readonly<Record<string, unknown>> {
@@ -18,6 +18,19 @@ export function isNoCopy(error: AppError): boolean {
 /** Not the profile the user agreed to replace is open now, so nothing was replaced. */
 export function isOtherProfile(error: AppError): boolean {
   return details(error)["reason"] === "otherProfile";
+}
+
+const OPEN_FAILURES: ReadonlySet<unknown> = new Set<OpenFailure>([
+  "missing",
+  "damaged",
+  "inUse",
+  "newer",
+  "unreadable",
+]);
+
+/** The profile couldn't be opened: not the fault of a backup that was being restored. */
+export function isOpenFailure(error: AppError): boolean {
+  return OPEN_FAILURES.has(details(error)["reason"]);
 }
 
 export interface Replaced {

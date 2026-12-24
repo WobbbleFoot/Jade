@@ -13,6 +13,7 @@ use jade_core::{AppError, AppErrorKind};
 
 use super::store::{BACKUP_DIR, INDEX_FILE, tests::TempDir};
 use super::{AppState, DEFAULT_PROFILE, ProfileStore};
+use crate::commands::profiles::OpenFailure;
 
 /// Starts the app over `dir` (nothing opened yet).
 fn launch(dir: &TempDir) -> AppState {
@@ -531,6 +532,98 @@ fn a_restore_that_was_cut_off_leaves_no_second_name() {
     std::fs::rename(&own, &second).unwrap();
     launch(&dir).open_on_launch().unwrap();
     assert!(own.exists() && !second.exists());
+}
+
+// DAMAGED-WAY-OUT D: what the recovery screen is told, and when a backup may be put in place.
+#[test]
+fn the_health_says_why_nothing_is_open_and_what_there_is_to_restore() {
+    type Damage = (&'static str, OpenFailure, fn(&Path));
+    let mut cases: Vec<Damage> = vec![
+        ("0 bytes, backups beside it", OpenFailure::Missing, |db| {
+            std::fs::write(db, "").unwrap();
+        }),
+        ("text file", OpenFailure::Damaged, |db| {
+            std::fs::write(db, "Not a database.").unwrap();
+        }),
+        ("newer app", OpenFailure::Newer, |db| {
+            let mut bytes = std::fs::read(db).unwrap();
+            let version = b"schemaVersion2";
+            let at = bytes
+                .windows(version.len())
+                .position(|w| w == version)
+                .unwrap();
+            bytes[at + version.len() - 1] = b'9';
+            std::fs::write(db, bytes).unwrap();
+        }),
+    ];
+    if cfg!(unix) {
+        cases.push(("not a file", OpenFailure::Unreadable, |db| {
+            std::fs::remove_file(db).unwrap();
+            std::fs::create_dir(db).unwrap();
+        }));
+    }
+    for (name, reason, damage) in cases {
+        let dir = used_profile("health");
+        let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+        damage(&db);
+        let st = launch(&dir);
+        assert_eq!(st.health().unwrap().open_problem, None, "nothing tried yet");
+        st.open_on_launch().expect_err(name);
+
+        let problem = st.health().unwrap().open_problem.expect(name);
+        assert_eq!(
+            (problem.profile.as_str(), problem.reason),
+            (DEFAULT_PROFILE, reason),
+            "{name}"
+        );
+        assert_eq!(problem.folder, db.display().to_string(), "{name}");
+        assert_eq!(problem.backups.len(), 1, "{name}");
+        assert_eq!(st.list_backups().unwrap(), problem.backups, "{name}");
+        // A collection that may be fine is not replaced.
+        let before = std::fs::read(&db).ok();
+        let replaced = st.replace_collection(DEFAULT_PROFILE, |_, _| Ok(()));
+        if !matches!(reason, OpenFailure::Missing | OpenFailure::Damaged) {
+            assert_eq!(replaced.unwrap_err().kind, AppErrorKind::Conflict, "{name}");
+        }
+        assert_eq!(std::fs::read(&db).ok(), before, "{name}");
+
+        // With another profile open all is well.
+        st.create("Fresh").unwrap();
+        st.open("Fresh").unwrap();
+        assert_eq!(st.health().unwrap().open_problem, None, "{name}");
+        assert!(st.list_backups().unwrap().is_empty(), "{name}");
+    }
+}
+
+#[test]
+fn the_health_of_a_profile_in_use_or_without_its_folder() {
+    let dir = used_profile("health-elsewhere");
+    let first = launch(&dir);
+    first.open_on_launch().unwrap();
+    let second = launch(&dir);
+    second.open_on_launch().unwrap_err();
+    let problem = second.health().unwrap().open_problem.unwrap();
+    assert_eq!(problem.reason, OpenFailure::InUse);
+    second
+        .replace_collection(DEFAULT_PROFILE, |_, _| Ok(()))
+        .unwrap_err();
+    // Try Again, once the other one is closed.
+    first.close().unwrap();
+    second.open(DEFAULT_PROFILE).unwrap();
+    assert_eq!(second.health().unwrap().open_problem, None);
+    second.close().unwrap();
+
+    std::fs::remove_dir_all(folder(&dir, DEFAULT_PROFILE)).unwrap();
+    let st = launch(&dir);
+    st.open_on_launch().unwrap_err();
+    let problem = st.health().unwrap().open_problem.unwrap();
+    assert_eq!(problem.reason, OpenFailure::Missing);
+    assert!(problem.backups.is_empty());
+    // The nearest place that is left.
+    assert_eq!(
+        problem.folder,
+        dir.path().join("profiles").display().to_string()
+    );
 }
 
 // With nothing open, only a collection that is gone or damaged may be replaced: any other may be

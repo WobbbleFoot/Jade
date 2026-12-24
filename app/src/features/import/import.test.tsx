@@ -289,10 +289,61 @@ describe("Import", () => {
     );
     const button = await replaceButton();
     expect(screen.getByRole("alert")).toHaveTextContent("in the profile “User 1”");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Pictures and sounds with the same names are replaced too, and the backup doesn’t include them.",
+    );
     await userEvent.click(button);
     expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
     expect(screen.getByText(/in “User 1” now come from this file/)).toBeInTheDocument();
     expect(importColpkg).toHaveBeenCalledWith("/x/all.colpkg", "User 1", expect.any(Number));
+  });
+
+  // The core puts the media in place before the collection, so those may be new already.
+  const STOPPED =
+    "Your decks, notes and reviews are unchanged. Some pictures and sounds may already have been replaced.";
+
+  it("doesn't call the media unchanged after a .colpkg import that stopped", async () => {
+    const error: AppError = { kind: "ImportFailed", message: "x" };
+    const importColpkg = vi.fn<TransferApi["importColpkg"]>(() =>
+      Promise.resolve({ status: "error", error }),
+    );
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(`unsupported version. ${STOPPED}`);
+    // Cancelled: the same, without blaming the file.
+    importColpkg.mockResolvedValue({
+      status: "error",
+      error: { kind: "Interrupted", message: "x" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText(STOPPED)).toBeInTheDocument();
+    expect(screen.queryByText("Nothing was imported.")).toBeNull();
+  });
+
+  it("says that nothing was imported when a .colpkg was cancelled before it was sent", async () => {
+    const importColpkg = vi.fn(commands.importColpkg);
+    const jobsNewId = () =>
+      Promise.resolve({
+        status: "error" as const,
+        error: { kind: "Interrupted" as const, message: "x" },
+      });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg, jobsNewId })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText("Nothing was imported.")).toBeInTheDocument();
+    expect(importColpkg).not.toHaveBeenCalled();
   });
 
   it("replaces nothing without a profile to name", async () => {
@@ -304,7 +355,9 @@ describe("Import", () => {
         files={fakeFiles()}
       />,
     );
-    expect(await screen.findByText(/nothing to replace/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^The open profile couldn’t be read, so nothing was/),
+    ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace Collection" })).toBeDisabled();
   });
 
@@ -323,7 +376,7 @@ describe("Import", () => {
     );
     await userEvent.click(await replaceButton());
     expect(
-      await screen.findByText(/“User 1” now comes from this file, but it can’t be opened yet/),
+      await screen.findByText("“User 1” now uses this file, but it couldn’t be opened."),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
     expect(files.reveal).toHaveBeenCalledWith(rawCopyPath);

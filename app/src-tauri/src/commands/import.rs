@@ -286,6 +286,7 @@ pub async fn import_colpkg(
             restore_colpkg(s, &name, std::path::Path::new(&path), &job)
         })
         .await;
+    super::profiles::announce_health(&app, &state).await;
     // The collection was replaced: every window drops its cached queries (CCR-15), also when the
     // new one doesn't open.
     if was_replaced(&restored) {
@@ -392,13 +393,16 @@ fn pin(picked: &Path) -> Option<PathBuf> {
 /// Copies `from` to `to` by way of `half`: `to` only ever is a whole copy, and `half` is gone
 /// afterwards.
 fn copy_whole(from: &Path, half: &Path, to: &Path) -> std::io::Result<()> {
-    let copied = std::fs::copy(from, half)
-        .and_then(|_| {
-            // Write access: Windows refuses to flush a read-only handle.
-            let file = std::fs::OpenOptions::new().write(true).open(half)?;
-            file.sync_all()
-        })
-        .and_then(|()| std::fs::rename(half, to));
+    // Left by a run that was killed. Of a link this removes the link, not what it points to.
+    let _ = std::fs::remove_file(half);
+    let copy = || {
+        let mut source = std::fs::File::open(from)?;
+        // `create_new`: never writes through a link somebody put there meanwhile.
+        let mut file = std::fs::File::create_new(half)?;
+        std::io::copy(&mut source, &mut file)?;
+        file.sync_all()
+    };
+    let copied = copy().and_then(|()| std::fs::rename(half, to));
     if copied.is_err() {
         let _ = std::fs::remove_file(half);
     }
@@ -1066,6 +1070,15 @@ mod tests {
         copy_whole(&path("backup"), &path("half"), &path("second")).unwrap();
         assert_eq!(std::fs::read(path("second")).unwrap(), b"all of it");
         assert!(!path("half").exists());
+        // A link with the temporary's name is not written through.
+        #[cfg(unix)]
+        {
+            std::fs::write(path("elsewhere"), "mine").unwrap();
+            std::os::unix::fs::symlink(path("elsewhere"), path("half")).unwrap();
+            copy_whole(&path("backup"), &path("half"), &path("second")).unwrap();
+            assert_eq!(std::fs::read(path("elsewhere")).unwrap(), b"mine");
+            assert!(path("second").symlink_metadata().unwrap().is_file());
+        }
         // A folder is in the way of the last step.
         std::fs::create_dir(path("blocked")).unwrap();
         copy_whole(&path("backup"), &path("half"), &path("blocked")).unwrap_err();

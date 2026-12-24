@@ -98,6 +98,8 @@ export function ImportFlow({
   // A file handed over while the sheet waits for one (DEEPLINK-WIRE) fills it as a pick does.
   const path = picked ?? initialPath;
   const { job, run, cancel, reset } = useJob<ImportOutcome>(api);
+  /** Whether the core was asked to replace the collection. From then on it may have written media. */
+  const [restoring, setRestoring] = useState(false);
   useStepFocus(`${job.state} ${path ?? refused ?? ""}`);
   const kind = path ? detectKind(path) : null;
   /** A picker can outlive the sheet it was opened from: then its answer is nobody's. */
@@ -128,6 +130,7 @@ export function ImportFlow({
   /** Runs `send` in the collection the user pressed Import in, or not at all. */
   const start = (send: (jobId: number, into: number) => Promise<Result<ImportOutcome>>) => {
     const into = collectionEpoch();
+    setRestoring(false);
     void run((jobId) =>
       collectionEpoch() === into
         ? send(jobId, into)
@@ -180,7 +183,9 @@ export function ImportFlow({
     return (
       <Problem
         title={error ? C.errorTitle : C.cancelledTitle}
-        body={error ? errorBody(job.error) : S.cancelledBody}
+        body={
+          error ? errorBody(job.error, restoring) : restoring ? S.restoreStopped : S.cancelledBody
+        }
         kind={error ? job.error.kind : undefined}
         actions={
           <>
@@ -269,6 +274,7 @@ export function ImportFlow({
       {...common}
       onImport={(profile) => {
         start(async (jobId) => {
+          setRestoring(true);
           const r = restoreOutcome(await api.importColpkg(path, profile, jobId));
           return r.status === "ok"
             ? { status: "ok", data: { kind: "replaced", profile, ...r.data } }
@@ -279,13 +285,14 @@ export function ImportFlow({
   );
 }
 
-function errorBody(error: AppError): string {
+/** `restoring`: a collection was being replaced, which puts the media in place first. */
+function errorBody(error: AppError, restoring: boolean): string {
   if (isBackupFailure(error)) return S.backupFailed;
   if (isOtherProfile(error)) return S.otherProfile;
   if (isNotUtf8(error)) return S.notUtf8;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
-  if (object === null) return S.errorBody;
+  if (object === null) return restoring ? `${S.errorBody} ${S.restoreStopped}` : S.errorBody;
   return S.idOutOfRange(S.idObjects[object] ?? S.idObjectUnknown);
 }
 

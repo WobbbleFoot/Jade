@@ -71,4 +71,41 @@ export const STRINGS = {
     otherProfile: t("profiles.backups.otherProfile"),
     rawCopyKept: t("profiles.backups.rawCopyKept"),
   },
+  /** The screen shown when a profile can't be opened (DAMAGED-WAY-OUT D; words: the designer's). */
+  recovery: {
+    title: (profile: string) => t("profiles.recovery.title", { profile }),
+    inUseTitle: (profile: string) => t("profiles.recovery.inUseTitle", { profile }),
+    newerTitle: (profile: string) => t("profiles.recovery.newerTitle", { profile }),
+    body: {
+      damaged: t("profiles.recovery.body.damaged"),
+      missing: t("profiles.recovery.body.missing"),
+      inUse: t("profiles.recovery.body.inUse"),
+      newer: t("profiles.recovery.body.newer"),
+      unreadable: t("profiles.recovery.body.unreadable"),
+    },
+    bodyNoBackups: {
+      damaged: t("profiles.recovery.bodyNoBackups.damaged"),
+      missing: t("profiles.recovery.bodyNoBackups.missing"),
+    },
+    ways: {
+      restore: t("profiles.recovery.ways.restore"),
+      tryAgain: t("profiles.common.retry"),
+      openAnother: t("profiles.recovery.ways.openAnother"),
+      showFolder: t("profiles.recovery.ways.showFolder"),
+    },
+    stillFails: t("profiles.recovery.stillFails"),
+    restoreTitle: t("profiles.recovery.restoreTitle"),
+    confirmDamaged: (profile: string, d: string) =>
+      t("profiles.recovery.confirmDamaged", { profile, d }),
+    confirmMissing: (profile: string, d: string) =>
+      t("profiles.recovery.confirmMissing", { profile, d }),
+    confirm: t("profiles.recovery.confirm"),
+    working: {
+      copying: t("profiles.recovery.working.copying"),
+      restoring: t("profiles.recovery.working.restoring"),
+    },
+    copyFailed: t("profiles.recovery.copyFailed"),
+    restoreFailed: (more: boolean) =>
+      more ? t("profiles.recovery.restoreFailedMore") : t("profiles.recovery.restoreFailed"),
+  },
 } as const;

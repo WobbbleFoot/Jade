@@ -248,7 +248,7 @@ describe("Backups", () => {
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     const toasts = screen.getByRole("region", { name: "Notifications" });
-    expect(await within(toasts).findByText("“User 1” can’t be opened yet.")).toBeInTheDocument();
+    expect(await within(toasts).findByText("“User 1” couldn’t be opened.")).toBeInTheDocument();
     expect(within(toasts).getByText(/^The backup from .* was restored\. /)).toBeInTheDocument();
     expect(screen.queryByText(/left as they were/)).toBeNull();
     expect(onRestored).toHaveBeenCalled();
