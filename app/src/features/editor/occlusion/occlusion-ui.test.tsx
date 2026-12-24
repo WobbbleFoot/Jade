@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { commands, type ImageOcclusionNote, type Occlusion } from "../../../ipc/bindings";
@@ -154,6 +154,80 @@ describe("OcclusionEditor", () => {
   });
 });
 
+describe("masks on any picture (two-tone outline)", () => {
+  const UNDER = "var(--bg-content)";
+  const LINE = "var(--accent-text)";
+  const four: Occlusion[] = [
+    ...two,
+    {
+      ordinal: 3,
+      shapes: [
+        {
+          polygon: {
+            points: [
+              [0.7, 0.1],
+              [0.9, 0.1],
+              [0.8, 0.3],
+            ],
+          },
+        },
+        { text: { left: 0.1, top: 0.8, text: "Label", scale: 1, fs: 0.06 } },
+      ],
+    },
+  ];
+  const canvas = () => screen.getByRole("group", { name: "Image with occlusion masks" });
+  const strokes = (root: Element) =>
+    Array.from(root.children).map((el) => el.getAttribute("stroke"));
+  /** The under-line has the same shape, is 2 px wider, solid, and no pointer target. */
+  function expectPair(root: Element, width: number, dash: string | null) {
+    expect(strokes(root)).toEqual([UNDER, LINE]);
+    const [under, line] = Array.from(root.children) as [Element, Element];
+    expect(under.tagName).toBe(line.tagName);
+    for (const a of ["x", "y", "width", "height", "cx", "cy", "rx", "ry", "points"])
+      expect(under.getAttribute(a)).toBe(line.getAttribute(a));
+    expect(Number(line.getAttribute("stroke-width") ?? 1)).toBe(width);
+    expect(under.getAttribute("stroke-width")).toBe(String(width + 2));
+    expect(line.getAttribute("stroke-dasharray")).toBe(dash);
+    expect(under.getAttribute("stroke-dasharray")).toBeNull();
+    expect(under.getAttribute("fill")).toBe("none");
+    expect(under.getAttribute("pointer-events")).toBe("none");
+    for (const el of [under, line]) {
+      expect(el.getAttribute("vector-effect")).toBe("non-scaling-stroke");
+      for (const a of ["role", "tabindex", "aria-label"]) expect(el.hasAttribute(a)).toBe(false);
+    }
+  }
+
+  it.each([
+    ["Rectangle 1", null],
+    ["Ellipse 2", null],
+    ["Polygon 3", null],
+    ["Text 4", "6 4"],
+  ])("draws a line under the outline of %s, also when selected", async (name, dash) => {
+    setup(four);
+    const mask = screen.getByRole("button", { name: new RegExp(`^${name}, group`) });
+    expectPair(mask, 1.5, dash);
+    mask.focus();
+    await userEvent.keyboard(" ");
+    expectPair(mask, 3, dash);
+    // One button and one tab stop per mask, as before.
+    expect(within(canvas()).getAllByRole("button")).toHaveLength(4);
+    expect(canvas().querySelectorAll("[tabindex]")).toHaveLength(4);
+  });
+
+  it.each([
+    ["Rectangle", 1, "4 3"],
+    ["Polygon", 2, null],
+  ])("draws a line under the %s being drawn", async (tool, width, dash) => {
+    setup([]);
+    await userEvent.click(screen.getByRole("radio", { name: tool }));
+    const svg = canvas();
+    svg.setPointerCapture = vi.fn();
+    fireEvent.pointerDown(svg);
+    expectPair(svg, width, dash);
+    expect(within(svg).queryAllByRole("button")).toHaveLength(0);
+  });
+});
+
 describe("OcclusionNoteEditor", () => {
   const note: ImageOcclusionNote = {
     image: "heart.png",
@@ -197,6 +271,16 @@ describe("OcclusionNoteEditor", () => {
     );
   });
 
+  it("names Header and Back extra with visible labels", async () => {
+    renderThemed(<OcclusionNoteEditor target={{ kind: "edit", noteId: 5 }} api={api()} />);
+    for (const name of ["Header", "Back extra"]) {
+      const field = await screen.findByRole("textbox", { name }, { timeout: 10_000 });
+      expect(screen.getByText(name, { selector: "label" })).toBeVisible();
+      expect(field).not.toHaveAttribute("placeholder");
+      expect(field).not.toHaveAttribute("aria-label");
+    }
+  });
+
   it("shows an error and a retry when loading fails", async () => {
     renderThemed(
       <OcclusionNoteEditor
@@ -211,6 +295,57 @@ describe("OcclusionNoteEditor", () => {
       "Couldn’t load",
     );
     expect(screen.getByRole("button", { name: "Try Again" })).toBeInTheDocument();
+  });
+
+  it("Try Again loads again and opens the note, with the focus on the picture", async () => {
+    let answer: (r: unknown) => void = () => undefined;
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "error", error: { kind: "Db", message: "x" } })
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api({ notesGetImageOcclusion: get as never })}
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try Again" }, { timeout: 10_000 }),
+    );
+    expect(get).toHaveBeenCalledTimes(2);
+    // Loading: the old error is gone before the answer is there.
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    act(() => {
+      answer({ status: "ok", data: note });
+    });
+    expect(await screen.findByRole("textbox", { name: "Header" })).toHaveValue("H");
+    expect(screen.getByRole("group", { name: "Image with occlusion masks" })).toHaveFocus();
+  });
+
+  it("a retry that fails shows the error again, and its Try Again works", async () => {
+    const failed = { status: "error", error: { kind: "Db", message: "x" } };
+    const get = vi
+      .fn()
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValue({ status: "ok", data: note });
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api({ notesGetImageOcclusion: get as never })}
+      />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Try Again" }, { timeout: 10_000 }),
+    );
+    await waitFor(() => {
+      expect(get).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load");
+      expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
+    });
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("textbox", { name: "Header" })).toBeInTheDocument();
+    expect(get).toHaveBeenCalledTimes(3);
   });
 
   it("nothing can be drawn or typed during a save; a failed one gives the note back", async () => {

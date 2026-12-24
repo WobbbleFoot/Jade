@@ -15,6 +15,13 @@ const IMAGE =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="lightgray"/><circle cx="200" cy="150" r="80" fill="gray"/></svg>',
   );
 
+/** The same picture in dark tones (an X-ray): masks must show on it in both themes. */
+const DARK_IMAGE =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="black"/><circle cx="200" cy="150" r="80" fill="dimgray"/></svg>',
+  );
+
 const filled: Occlusion[] = [
   { ordinal: 1, shapes: [{ rect: { left: 0.1, top: 0.1, width: 0.25, height: 0.2 } }] },
   { ordinal: 2, shapes: [{ ellipse: { left: 0.35, top: 0.35, rx: 0.15, ry: 0.15 } }] },
@@ -92,6 +99,13 @@ export const OCCLUSION_SECTIONS: GallerySection[] = [
     group: "Frame",
     covers: [],
     render: () => frame(editor(filled, IMAGE)),
+  },
+  {
+    id: "occlusion-dark-picture",
+    title: "Image occlusion — dark picture",
+    group: "Frame",
+    covers: [],
+    render: () => frame(editor(filled, DARK_IMAGE)),
   },
   {
     id: "occlusion-image-error",
