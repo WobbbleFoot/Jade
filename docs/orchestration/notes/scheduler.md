@@ -6,18 +6,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Pure math lives in free `pub(crate)` fns / `pub(crate)` inherent methods; `Collection` methods are thin wrappers. New `pub` items fail G5 without a CCR.
 - `pub(crate)` items not yet used by non-test code need `#[allow(dead_code)] // Consumed by <step>` (clippy runs with `-D warnings`). Remove the allow when the consumer lands.
 - Tests cite `ANALYSIS §n` in their doc comments. Test-time stamps: `at(y, m, d, h, mi, s, mins_west)` helper in `timing.rs` tests (via `jiff::civil::date(..).duration_since(date(1970,1,1))`).
-- jiff is **1.0** in this workspace: `civil::Date`/`DateTime` have no `to_zoned`; use `duration_since`, `in_tz`, `to_zoned_datetime`. Real zones: `TimeZone::get("America/New_York")`.
 
 ## Timing (P03.01) — what exists
 - `scheduler::timing::sched_timing(crt, creation_offset: Option<i32>, now, current_offset, rollover_hour) -> Result<SchedTimingToday>` — exact port of Anki's v2_new / v2_legacy (no V1). `None`/invalid (≥24 h) creation offset → legacy path.
-- `is_unix_timestamp(due: i32)` (> 1e9), `SchedTimingToday::{secs_until_rollover, day_for(stamp) -> i64, day_start(day) -> TimestampSecs}`.
 - `Collection::timing_for_timestamp` uses `clock().local_offset_mins_at(now)` (Anki uses the offset at the *real* now; same for timing_today). No caching (contract is `&self`); Anki caches in `scheduler_info` and also writes `localOffset` config when it changes — we don't (see report follow-ups).
 
 ## Fuzz (P03.04) — what exists
 - `scheduler::fuzz` (all pub(crate)): `fuzz_seed(card_id, reps, FuzzMode) -> Option<u64>`, `fuzz_factor(seed) -> Option<f32>`, `with_review_fuzz(factor: Option<f32>, ivl, min, max)`, `minimum_review_fuzz_interval`, `constrained_fuzz_bounds`, `fuzz_bounds`, `fuzz_delta`, `learning_ivl_with_fuzz(seed, secs)`.
-- Fuzz off = `None` factor/seed (Anki style). Rescheduling an answered card: pass `reps.saturating_sub(1)` (Anki's `for_reschedule`).
-- P03.05: put `fuzz_factor: Option<f32>` in the state context; the load balancer (P04.05) wraps `with_review_fuzz`. Remove the `dead_code` allows as consumers land.
-- Golden factors (rand 0.9.4): seed 0 → 0.8014592, 1 → 0.8249526, 42 → 0.13340974.
 
 ## State types (P03.02) — what exists
 - `states/interval_kind.rs`: `IntervalKind::{InSecs, InDays}` + `maybe_as_days(secs_until_rollover)`, `as_seconds`, `as_revlog_interval` (Anki port).
@@ -25,7 +20,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `states/context.rs`: `StateContext<'a>` (Anki fields minus load balancer / fsrs short-term flags; `filtered: Option<FilteredContext{reschedule, preview_delays}>` replaces Anki's `in_filtered_deck` + `preview_delays` → use `ctx.in_filtered_deck()`; extra `fuzz_mode` for learning-fuzz replay). `StateContext::new(&DeckConfigInner, &DeckKind, &Card, FuzzMode)`; fuzz_factor = factor(seed(id, reps)). `FsrsNextStates` is an empty placeholder struct — P04.01 swaps in `fsrs::NextStates` (needs the fsrs dep via master).
 - `Collection::card_scheduling_inputs(&Card) -> CardSchedulingInputs{deck, config, fuzz_mode}`; `.state_context(&card)`. Normal deck → its own preset; filtered → `config_for_deck(odid)` (Anki home_deck_config).
 - `states/card_state.rs`: `current_state(&Card, &SchedTimingToday, &StateContext) -> CardState` (Anki `current_card_state`). Uses `timing.now`. Negative elapsed clamps to 0 (Anki wraps via `as u32`).
-- Tests live in `states/card_state/tests.rs` (15 tests incl. context + collection lookup).
 - Gotcha: in a normal deck a review card's due is `min(due, today)` → early display counts the full interval as elapsed; filtered decks use `odue` and see real elapsed days.
 
 ## Review arithmetic (P03.05) — what exists
@@ -50,8 +44,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## Manual ops (P03.08) — what exists
 - `manual.rs`: all contract ops live. `pub(crate) Card::restore_queue_from_type` (answering uses it); `answering::{remove_from_filtered_deck_before_reschedule, saturating_i32}` are now `pub(crate)`.
-- Private helpers: `cards_for_ids` (dedup, skip missing), `card_ids_where(sql, param)`, `log_manually_scheduled_review` (Manual, button 0, factor = ease or FSRS d scaled `((d−1)/9+0.1)·1000`), `Card::{last_position, original_or_current_due, set_due_date, schedule_as_new, set_new_position}`.
-- RNG for ranges and shuffles: `StdRng::seed_from_u64(now_millis)` (clock-injected).
 - `unbury_if_day_rolled_over` uses `transact_no_undo` + `storage.put_card` (no mtime/usn change). Flags: `storage.put_card` with usn −1 and the mtime kept.
 
 ## Filtered decks (P12.01) — what exists
@@ -148,3 +140,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - The screen saves presets before the deck, each its own op: editing preset A **and** moving the deck A -> B in one Save adjusts twice (A old -> A new -> B); Anki compares A old with B once. Fixing it needs one save op.
 - `DeckConfig::shown()` puts the parameters scheduling uses (`Fsrs::preset_params`) in an empty or refused FSRS-6 list; `save_deck_config_edits` clears the older sets when the screen emptied it. Raw `get_deck_configs` stays raw.
 - `config_set_bool("fsrs")` writes the switch, then runs the recompute: its error doesn't mean the switch is unchanged. Read it back.
+
+## CORE-HARDEN-A
+- Presets are repaired when read (`DeckConfigInner::ensure_values_valid`, storage/deckconfig.rs). A test can't get an out-of-range value through a stored preset any more; test such values on the state functions.
+- The simulator takes parameters as given: pass `Fsrs::clipped_params()`. Its ranges are copied from the crate, so check them when `fsrs` is bumped.
+- The deck list uses the one collection-wide limit tree (`collection_limit_tree`), never a tree per top-level deck.
+- A restored collection takes over only that a recompute waits (`fsrs_pending::restored_marker`), as "every card".

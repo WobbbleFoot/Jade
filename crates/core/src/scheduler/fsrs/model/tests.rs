@@ -256,3 +256,31 @@ fn revlog_factor_from_difficulty() {
     assert_eq!(difficulty_revlog_factor(10.0), 1100);
     assert_eq!(difficulty_revlog_factor(5.5), 600);
 }
+
+/// The simulator gets the parameters the crate's model would use: clipping them first changes
+/// nothing for the model, and the defaults are inside every range.
+#[test]
+fn clipped_params_are_the_ones_the_model_uses() {
+    let defaults = Fsrs::new(&[]).unwrap();
+    assert_eq!(defaults.clipped_params(), DEFAULT_PARAMS);
+    let memory = Some(FsrsMemoryState {
+        stability: 20.0,
+        difficulty: 6.0,
+    });
+    for i in 0..21 {
+        for value in [-1000.0, 1000.0] {
+            let mut params = DEFAULT_PARAMS.to_vec();
+            params[i] = value;
+            let raw = Fsrs::new(&params).unwrap();
+            let clipped = Fsrs::new(&raw.clipped_params()).unwrap();
+            assert_ne!(clipped.clipped_params(), params);
+            for (memory, days) in [(None, 0), (memory, 0), (memory, 25)] {
+                assert_eq!(
+                    raw.next_states(memory, 0.9, days).unwrap(),
+                    clipped.next_states(memory, 0.9, days).unwrap(),
+                    "w{i} = {value}"
+                );
+            }
+        }
+    }
+}

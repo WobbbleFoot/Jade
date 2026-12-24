@@ -275,11 +275,13 @@ impl LimitTreeMap {
     }
 
     /// The selected deck.
+    #[cfg(test)]
     pub(crate) fn root(&self) -> DeckId {
         self.root
     }
 
     /// True when `deck` is in the tree.
+    #[cfg(test)]
     pub(crate) fn contains(&self, deck: DeckId) -> bool {
         self.nodes.contains_key(&deck)
     }

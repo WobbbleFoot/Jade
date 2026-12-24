@@ -20,7 +20,7 @@ use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::decks::DeckTreeNode;
 use crate::error::Result;
-use crate::ids::{DeckConfigId, DeckId};
+use crate::ids::DeckId;
 
 /// Revlog history used for `estimated_secs`.
 const ESTIMATE_HISTORY_DAYS: i64 = 30;
@@ -100,7 +100,7 @@ const NO_LIMIT: RemainingLimits = RemainingLimits {
 
 struct Walk<'a> {
     raw: &'a HashMap<DeckId, RawCounts>,
-    limits: &'a HashMap<DeckId, RemainingLimits>,
+    limits: &'a LimitTreeMap,
     apply_all_parent_limits: bool,
     /// `None` without answers in the last 30 days.
     secs: Option<SecsPerCard>,
@@ -114,7 +114,7 @@ impl Walk<'_> {
         node: &DeckTreeNode,
         parent: RemainingLimits,
     ) -> (DeckTreeNodeWithCounts, Capped) {
-        let mut limits = self.limits.get(&node.deck_id).copied().unwrap_or(NO_LIMIT);
+        let mut limits = self.limits.own_limits(node.deck_id).unwrap_or(NO_LIMIT);
         limits.cap_to(parent);
         let for_children = if self.apply_all_parent_limits {
             limits
@@ -171,7 +171,8 @@ impl Collection {
     pub(crate) fn deck_tree_with_counts_inner(&self) -> Result<DeckTreeNodeWithCounts> {
         let tree = self.deck_tree()?;
         let raw = self.raw_deck_counts()?;
-        let limits = self.own_limits_of_all_decks(&tree)?;
+        // Each deck's own limits; `Walk::node` applies the parents' on the way down.
+        let limits = self.collection_limit_tree()?;
         let walk = Walk {
             raw: &raw,
             limits: &limits,
@@ -179,36 +180,6 @@ impl Collection {
             secs: self.secs_per_card()?,
         };
         Ok(walk.node(&tree, NO_LIMIT).0)
-    }
-
-    /// Each deck's own remaining limits, from one limit tree per top-level deck. Parents' limits
-    /// are not applied here (`Walk::node` does that on the way down).
-    fn own_limits_of_all_decks(
-        &self,
-        tree: &DeckTreeNode,
-    ) -> Result<HashMap<DeckId, RemainingLimits>> {
-        let today = self.timing_today()?.days_elapsed;
-        let prefs = self.get_preferences()?;
-        let decks = self.get_all_decks()?;
-        let presets = self
-            .get_deck_configs()?
-            .into_iter()
-            .map(|c| (c.config.id, c.config))
-            .collect::<HashMap<DeckConfigId, _>>();
-        let mut out = HashMap::with_capacity(decks.len());
-        for top in &tree.children {
-            let map = LimitTreeMap::build(
-                top.deck_id,
-                &decks,
-                &presets,
-                today,
-                prefs.new_cards_ignore_review_limit,
-                false,
-            )?;
-            debug_assert_eq!(map.root(), top.deck_id);
-            collect_limits(top, &map, &mut out);
-        }
-        Ok(out)
     }
 
     /// Raw due counts per deck in one grouped pass.
@@ -339,21 +310,6 @@ impl Collection {
             next_day_at: timing.next_day_at,
             next_day_when: self.next_day_when(&timing),
         })
-    }
-}
-
-fn collect_limits(
-    node: &DeckTreeNode,
-    map: &LimitTreeMap,
-    out: &mut HashMap<DeckId, RemainingLimits>,
-) {
-    if map.contains(node.deck_id)
-        && let Some(limits) = map.own_limits(node.deck_id)
-    {
-        out.insert(node.deck_id, limits);
-    }
-    for child in &node.children {
-        collect_limits(child, map, out);
     }
 }
 
