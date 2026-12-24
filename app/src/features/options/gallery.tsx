@@ -9,6 +9,7 @@ import { commands } from "../../ipc/bindings";
 import { type OptionsApi, useDeckOptions } from "./api";
 import { CustomScript } from "./CustomScript";
 import { DeckOptions } from "./DeckOptions";
+import { FilteredDeck } from "./DeckOptionsWindow";
 import { EXTRAS_SECTIONS } from "./extras/gallery";
 
 const failing: OptionsApi = new Proxy<OptionsApi>(commands, {
@@ -91,6 +92,9 @@ const scriptLoadFails: OptionsApi = {
     Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),
 };
 
+/** A deep path, then one word with no place to break. */
+const LONG_DECK = `Medicine::Anatomy::Upper limb::Brachial plexus::${"Interossei".repeat(8)}`;
+
 const today = () => Promise.resolve(400);
 
 const frame = (node: ReactNode) => (
@@ -145,6 +149,13 @@ export const OPTIONS_SECTIONS: GallerySection[] = [
   section("deck-options-script-load-failed", "Deck options — custom scheduling load failed", () => (
     <ScriptSection api={scriptLoadFails} />
   )),
+  // The window's answer for a filtered deck, which has no options here.
+  section("deck-options-filtered", "Deck options — filtered deck", () =>
+    frame(<FilteredDeck name="Cram" />),
+  ),
+  section("deck-options-filtered-worst", "Deck options — filtered deck, long name", () =>
+    frame(<FilteredDeck name={LONG_DECK} />),
+  ),
   section("deck-options-loading", "Deck options — loading", () =>
     frame(<DeckOptions deckId={1} api={never} />),
   ),
