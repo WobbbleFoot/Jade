@@ -14,6 +14,7 @@ import {
 import type { RenderPayload } from "./protocol";
 import { connectKeyPort } from "./test-key-port";
 import type { TtsEngine } from "./tts";
+import { USER_GESTURE_EVENT } from "./user-gesture";
 import {
   createMemoryAppearanceStorage,
   DEFAULT_APPEARANCE,
@@ -336,6 +337,60 @@ describe("CardFrame", () => {
       act(() => handle.current?.focusTypeBox());
       expect(document.activeElement).toBe(iframe);
       expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "focus" }, "*");
+    });
+
+    describe("a refused focus (TYPE-FOCUS)", () => {
+      const refused = { v: 1, type: "focusRefused" };
+      const start = () => {
+        const handle = createRef<CardFrameHandle>();
+        const askUserGesture = vi.fn(() => Promise.resolve());
+        const t = mount({ ref: handle, askUserGesture });
+        t.fromFrame({ v: 1, type: "ready" });
+        const asks = () =>
+          t.sent.mock.calls.filter(([m]) => (m as { type: string }).type === "focus").length;
+        return {
+          ...t,
+          askUserGesture,
+          asks,
+          focusBox: () => act(() => handle.current?.focusTypeBox()),
+        };
+      };
+      const gesture = () => window.dispatchEvent(new Event(USER_GESTURE_EVENT));
+
+      it("is asked for once more, inside the user gesture", () => {
+        const t = start();
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+        expect(t.asks()).toBe(1);
+        gesture();
+        expect(t.asks()).toBe(2);
+        // Refused again: no loop. The next card's request may try again.
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledTimes(2);
+      });
+
+      it("a card's script can't ask for it by itself", () => {
+        const t = start();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+      });
+
+      it("the focus stays where the user has gone meanwhile", () => {
+        const t = start();
+        const field = document.createElement("input");
+        document.body.append(field);
+        t.focusBox();
+        t.fromFrame(refused);
+        field.focus();
+        gesture();
+        expect(t.asks()).toBe(1);
+        expect(document.activeElement).toBe(field);
+        field.remove();
+      });
     });
   });
 

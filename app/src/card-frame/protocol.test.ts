@@ -220,6 +220,13 @@ describe("lookOnly (STUDY-CARD-THEME)", () => {
 });
 
 describe("parseFrameMessage", () => {
+  it("accepts a refused focus, with nothing else in it", () => {
+    expect(parseFrameMessage({ v: 1, type: "focusRefused", key: "x" })).toEqual({
+      v: 1,
+      type: "focusRefused",
+    });
+  });
+
   it("accepts ready, resize, typeAnswer and audio messages", () => {
     expect(parseFrameMessage({ v: 1, type: "ready" })).toEqual({ v: 1, type: "ready" });
     expect(parseFrameMessage({ v: 1, type: "resize", height: 120, answerTop: null })).toEqual({

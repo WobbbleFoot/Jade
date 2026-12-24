@@ -832,6 +832,20 @@ describe("frame runtime", () => {
       expect(document.activeElement).toBe(box());
     });
 
+    // WebKit gives a field in this frame the focus only inside a user's own act (TYPE-FOCUS).
+    it("says so when the browser refuses the focus, once per request, and not when it gives it", () => {
+      const { rt, render, posted } = setup();
+      const refusals = () => posted.filter((m) => m.type === "focusRefused").length;
+      render({ html: BOX });
+      const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+      rt.receive({ v: 1, type: "focus" });
+      expect(refusals()).toBe(1);
+      focus.mockRestore();
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(box());
+      expect(refusals()).toBe(1);
+    });
+
     it("names a box that has no label, and leaves a deck's own name alone", () => {
       const { render } = setup();
       render({ html: BOX });
