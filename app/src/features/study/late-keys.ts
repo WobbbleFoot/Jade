@@ -1,9 +1,9 @@
 /**
  * Keys pressed in a card that has left. After a click in a card its frame has the keyboard, and what is
  * pressed there reaches the app a moment later: 3, Space, 3 typed quickly can all come from the card
- * the first 3 answered. They count for the cards that follow, in order. A grade from a card's frame
- * counts only once the answer has been shown for 250 ms (A-P11.04), so here it waits for that, and
- * the keys the app itself gets meanwhile wait behind it.
+ * the first 3 answered. They count for the cards that follow, in the order they were pressed. A grade
+ * from a card's frame counts only once the answer has been shown for 250 ms (A-P11.04), so here it
+ * waits for that, and the keys the app itself gets meanwhile wait behind it.
  *
  * A key older than a second does nothing: a card can keep the page busy for seconds, and what was
  * pressed at a page that did not answer must not grade cards nobody has read.
@@ -13,6 +13,8 @@ import { studyKeyAction } from "./keys";
 import type { StudySession } from "./session";
 
 const MAX_AGE_MS = 1000;
+/** After a card with the keyboard has left: how long keys pressed in it may still be under way. */
+const UNDER_WAY_MS = 250;
 /**
  * No page is busy this long. WebKitGTK takes a key's time from the desktop, which may count on another
  * clock than the browser: then the time says nothing, and the key counts from its arrival.
@@ -32,8 +34,15 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The card the first waiting key is for: another one means that the user has acted since. */
   let card = -1;
+  let shownAt = 0;
+  let heldUntil = 0;
   const run = () => {
     timer = undefined;
+    const held = heldUntil - Date.now();
+    if (held > 0) {
+      timer = setTimeout(run, held);
+      return;
+    }
     for (let key = waiting[0]; key; key = waiting[0]) {
       const { phase, shownSeq } = session.getSnapshot();
       if (shownSeq !== card) break;
@@ -52,20 +61,32 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
     }
     waiting = [];
   };
-  const add = (key: FrameKey): void => {
-    if (waiting.length === 0) card = session.getSnapshot().shownSeq;
+  const pressedAt = (key: FrameKey): number => {
     const now = Date.now();
     const age = now - (key.at ?? now);
-    waiting.push({ ...key, at: age > 0 && age < OTHER_CLOCK_MS ? now - age : now });
+    return age > 0 && age < OTHER_CLOCK_MS ? now - age : now;
+  };
+  const add = (key: FrameKey): void => {
+    if (waiting.length === 0) card = session.getSnapshot().shownSeq;
+    waiting.push({ ...key, at: pressedAt(key) });
+    waiting.sort((a, b) => a.at - b.at);
     if (timer === undefined) run();
   };
   return {
     add,
-    /** A key the app got itself: true when it has to wait behind others, and is taken for that. */
+    /** A key the app got itself: true when it is taken care of here, to wait its turn or as too old. */
     follow(key: FrameKey): boolean {
-      if (waiting.length === 0 || !showsOrGrades(key)) return false;
+      if (!showsOrGrades(key)) return false;
+      const at = pressedAt(key);
+      if (at < shownAt && Date.now() - at > MAX_AGE_MS) return true;
+      if (waiting.length === 0 && Date.now() >= heldUntil) return false;
       add(key);
       return true;
+    },
+    /** Another card has come on screen; `keyboard`: the one that left had the keyboard. */
+    shown(keyboard: boolean): void {
+      shownAt = Date.now();
+      if (keyboard) heldUntil = shownAt + UNDER_WAY_MS;
     },
     dispose(): void {
       clearTimeout(timer);

@@ -702,6 +702,7 @@ function CardStage({
   frameRef,
   hostRef,
   tts,
+  onCardShown,
 }: {
   frameRef: RefObject<CardFrameHandle | null>;
   /** The card host, the parent's: the reveal scroll measures from it. */
@@ -713,6 +714,8 @@ function CardStage({
   fontScale: number;
   /** `left`: pressed in a card that has gone since, before the app had taken its grade. */
   onKey: (key: FrameKey, left: boolean) => void;
+  /** Another card is on stage; `keyboard`: the one that left had the keyboard. */
+  onCardShown: (keyboard: boolean) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
   /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
@@ -777,11 +780,13 @@ function CardStage({
   // keys pressed there would go nowhere (FRAME-PER-CARD). `blur` alone leaves them there in WebKit.
   useLayoutEffect(() => {
     const at = document.activeElement;
-    if (!(at instanceof HTMLIFrameElement) || !hostRef.current?.contains(at)) return;
+    const keyboard = at instanceof HTMLIFrameElement && hostRef.current?.contains(at) === true;
+    onCardShown(keyboard);
+    if (!keyboard) return;
     // Never from the background: it could raise the window.
     if (document.hasFocus()) window.focus();
     at.blur();
-  }, [snap.active, hostRef]);
+  }, [snap.active, hostRef, onCardShown]);
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
   // card, unless the user is on another control. Once a card replaces another, only a control the
   // user reached with Tab, or a text field, counts as that: the ••• menu, for one, hands the focus
@@ -1237,6 +1242,7 @@ export function Reviewer({
       keys.dispose();
     };
   }, [session]);
+  const onCardShown = useCallback((keyboard: boolean) => lateKeys.current?.shown(keyboard), []);
   const runKey = useRef(runActionKey);
   useEffect(() => {
     runKey.current = runActionKey;
@@ -1271,7 +1277,7 @@ export function Reviewer({
         e.preventDefault();
         return;
       }
-      // Keys from a card that has left are still waiting: this one was pressed after them.
+      // It may have to wait for keys from a card that has left, or be too old (`late-keys.ts`).
       const inBar = e.target instanceof Element && e.target.closest("[data-answer-bar]") !== null;
       if (
         !limit.open &&
@@ -1577,6 +1583,7 @@ export function Reviewer({
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}
+                onCardShown={onCardShown}
                 onKey={(k, left) => {
                   if (left) lateKeys.current?.add(k);
                   else frameKey(k);
