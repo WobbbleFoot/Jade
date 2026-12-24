@@ -38,7 +38,7 @@
   "fsrs.progressKey.fsrsSimulating": "Estimating your workload…",
   "fsrs.progressOf": "{text} {current, number} of {total, number}",
   "fsrs.recomputeCancelled": "Cancelled. Smart scheduling is on, but some cards may not have memory estimates yet.",
-  "fsrs.recomputeFailed": "Card memory couldn’t be updated. FSRS is on, but older cards may lack estimates.",
+  "fsrs.recomputeFailed": "Card memory couldn’t be updated. Smart scheduling is on, but some cards may not have memory estimates yet.",
   "fsrs.recomputing": "Updating your cards…",
   "fsrs.reschedule.info": "Cards keep their review history. Only the next due date changes, and a review entry records the move. Leave this off to keep current due dates until each card is next reviewed.",
   "fsrs.reschedule.label": "Update due dates to match",
