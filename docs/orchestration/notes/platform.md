@@ -189,3 +189,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - WebKitGTK's `execCommand("undo")` reaches ProseMirror's history only when something was typed in that page before; a cut, paste or bold alone leaves the webview's list empty.
 - Walk: `type` returns before the page has the keys. Wait for the text before moving the focus. `<input type=file>` opens no dialog under WebKitWebDriver: `sendKeys` a path to it.
 - Walk (tools/smoke): the driver's clicks and mutter's real keys are two paths, so a click can overtake a key: wait between them. In a card, `activeElement` says nothing; type and read the value. Input method: `scenario(…, { inputMethod: true })`; wry turns preedit off on Linux. Pointer: moves count from the last one, so go to the corner first and trust only what each point reports.
+## SAFE-EDGES (2026-12-23)
+- Installer texts: `packaging/windows/English.nsh` replaces Tauri's whole English file. After a CLI update run `packaging/smoke/repo_checks.py`: it compares names and deleted folders with the template inside `cli.*.node` (readable with `strings`).
+- Case-only renames go through `profiles/.renaming/<old name>` under the root's `collection.lock`; `ProfileStore::new` finishes a cut-off one. `.rename-<pid>` is the old form.

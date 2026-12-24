@@ -4,13 +4,15 @@
   python3 packaging/smoke/repo_checks.py
 
 Checks: the icon set is complete and is ours (not Tauri's template icon); file associations
-and the deep-link scheme are configured; the Linux packages ask for the audio plugins; the legal files that get bundled exist and are
+and the deep-link scheme are configured; the Linux packages ask for the audio plugins; the
+Windows uninstaller says what its checkbox deletes; the legal files that get bundled exist and are
 non-trivial; no "Anki" in any OS-visible identity string.
 """
 
 import hashlib
 import json
 import pathlib
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -24,6 +26,12 @@ TEMPLATE_ICONS = {
     "icon.ico": "e38ca88e1d5490f3dcbc3c3fa525f7fcb7b80fff3cb2f3a4eb1b2d018c0915c1",
     "icon.icns": "3dc10493b7de48a61de58f768f8a5708d3a44a068c148cedf0502b9b9b71ba5d",
 }
+
+# The uninstaller's checkbox. windows.ps1 looks for the same text in the built uninstaller.
+DELETE_DATA_TEXT = "Also delete all my decks, media and backups. This can't be undone."
+DELETED_DATA = ["$APPDATA\\${BUNDLEID}", "$LOCALAPPDATA\\${BUNDLEID}"]
+LANG_STRING = re.compile(r'^LangString (\w+) \$\{LANG_ENGLISH\} "(.*)"$', re.M)
+LANG_STRING_BYTES = re.compile(rb'LangString (\w+) \$\{LANG_ENGLISH\} "([^\n]*)"')
 
 errors: list[str] = []
 
@@ -80,6 +88,23 @@ def main() -> int:
     # An AppImage declares no dependencies, so it has to carry the plugins itself.
     media = bundle["linux"].get("appimage", {}).get("bundleMediaFramework")
     check(media is True, "the AppImage carries the audio plugins (bundleMediaFramework)")
+
+    print("windows uninstaller")
+    nsis = bundle["windows"]["nsis"]
+    texts = TAURI / nsis.get("customLanguageFiles", {}).get("English", "missing")
+    ours = dict(LANG_STRING.findall(texts.read_text(encoding="utf-8"))) if texts.is_file() else {}
+    check(nsis.get("languages") == ["English"] and bool(ours), "the installer has our English texts, no other language")
+    check(ours.get("deleteAppData") == DELETE_DATA_TEXT, "the checkbox says that it deletes decks, media and backups")
+    # Tauri's own texts and template, from the CLI that builds the installer. A new CLI may need a new
+    # text, or delete something else.
+    clis = [p.read_bytes() for p in (ROOT / "app/node_modules/.pnpm").glob("@tauri-apps+cli-*/**/cli.*.node")]
+    if not clis:
+        print("  --    no Tauri CLI installed, its installer texts not compared")
+    for cli in clis:
+        theirs = {k.decode() for k, _ in LANG_STRING_BYTES.findall(cli)}
+        check(bool(theirs) and theirs == set(ours), f"our texts are the ones this CLI needs (differ: {sorted(theirs ^ set(ours))})")
+        deleted = sorted({d.decode() for d in re.findall(rb'RmDir /r "([^"]+)"', cli)})
+        check(deleted == DELETED_DATA, f"with the checkbox on, only this app id's folders go (got {deleted})")
 
     print("legal files")
     resources = bundle.get("resources", {})
