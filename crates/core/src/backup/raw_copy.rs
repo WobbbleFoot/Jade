@@ -21,7 +21,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::job::{Scratch, publish, sync_dir, sync_file};
-use super::{file_stamp, list_backups, parse_file_stamp};
+use super::{BackupInfo, file_stamp, list_all_backups, parse_file_stamp};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::storage::sidecar;
@@ -75,7 +75,7 @@ impl Collection {
     pub fn keep_raw_copy(&self, folder: &Path) -> Result<PathBuf> {
         let copy = self.write_raw_copy(folder).map_err(no_copy)?;
         // Best effort: an old copy that can't be deleted must not fail the new one.
-        let _ = thin_raw_copies(folder, &copy, self.now_secs());
+        let _ = thin_raw_copies(folder, &copy, self.now_secs(), list_all_backups(folder));
         Ok(copy)
     }
 
@@ -153,7 +153,7 @@ pub(super) fn keep_closed_copy_hooked(
         return Ok(None);
     }
     let copy = write_closed_copy(col_path, exists, folder, now, published).map_err(no_copy)?;
-    let _ = thin_raw_copies(folder, &copy, now);
+    let _ = thin_raw_copies(folder, &copy, now, list_all_backups(folder));
     Ok(Some(copy))
 }
 
@@ -238,7 +238,7 @@ fn copy_verified(source: Option<&Path>, folder: &Path) -> Result<Scratch> {
     Ok(scratch)
 }
 
-fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+pub(crate) fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
     let (mut a, mut b) = (File::open(a)?, File::open(b)?);
     if a.metadata()?.len() != b.metadata()?.len() {
         return Ok(false);
@@ -263,12 +263,18 @@ const KEEP_OLDEST_SECS: i64 = 30 * 86_400;
 /// Deletes the raw copies that `new`, just written, makes unnecessary: all but the first since the
 /// last normal backup and the oldest of the last 30 days. A copy goes with its siblings; siblings
 /// without their `.db` are no copy (so a writer of siblings publishes the `.db` last) and always
-/// go.
-fn thin_raw_copies(folder: &Path, new: &Path, now: TimestampSecs) -> Result<()> {
+/// go. Without a complete list of the `backups` nothing is deleted: the one it goes by may be
+/// missing.
+pub(super) fn thin_raw_copies(
+    folder: &Path,
+    new: &Path,
+    now: TimestampSecs,
+    backups: Result<Vec<BackupInfo>>,
+) -> Result<()> {
     let mut older = raw_copies(folder)?;
     older.retain(|_, files| !files.iter().any(|file| file == new));
     // A backup made while the clock was ahead says nothing about now (as in `plan_backup`).
-    let last_backup = list_backups(folder)?
+    let last_backup = backups?
         .into_iter()
         .map(|b| b.created)
         .find(|created| *created <= now);

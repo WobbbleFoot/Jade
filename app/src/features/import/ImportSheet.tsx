@@ -22,6 +22,7 @@ import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch"
 import { interrupted } from "../maintenance/api";
 import { useJob } from "../maintenance/useJob";
 import {
+  changedMeanwhile,
   isInUse,
   isOtherProfile,
   opensAgain,
@@ -301,6 +302,7 @@ function errorBody(error: AppError, restoring: string | null): string {
   if (isOtherProfile(error)) return S.otherProfile;
   if (restoring !== null && isInUse(error)) return S.inUse(restoring);
   if (restoring !== null && opensAgain(error)) return S.opensAgain(restoring);
+  if (restoring !== null && changedMeanwhile(error)) return S.changed(restoring);
   if (isNotUtf8(error)) return S.notUtf8;
   if (isTooLarge(error)) return S.tooLarge;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;

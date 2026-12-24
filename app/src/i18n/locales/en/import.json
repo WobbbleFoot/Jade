@@ -98,6 +98,7 @@
   "import.import.backupNotice": "Your collection is backed up automatically before importing, so you can restore it from Switch Profile… › Backups if needed.",
   "import.import.browse": "Browse Imported",
   "import.import.cancelledBody": "Nothing was imported.",
+  "import.import.changed": "Another program changed “{profile}” meanwhile, so its collection was not replaced. Some pictures and sounds may already have been replaced.",
   "import.import.choose": "Choose File…",
   "import.import.chooseOther": "Choose Another File…",
   "import.import.detected": "{kind} · {name}",

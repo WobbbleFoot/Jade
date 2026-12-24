@@ -15,13 +15,17 @@ use jade_core::{AppError, AppErrorKind, Collection};
 use super::DEFAULT_PROFILE;
 use super::lock::CollectionLock;
 use super::store::ProfileStore;
-use crate::commands::profiles::{CollectionHealth, OpenFailure, OpenProblem, ProfileInfo};
+use crate::commands::profiles::{
+    BackupCause, BackupTrouble, CollectionHealth, OpenFailure, OpenProblem, ProfileInfo,
+};
 
 /// An open profile: its collection plus the cross-process lock (dropped after the collection).
 #[derive(Debug)]
 pub struct OpenProfile {
     name: String,
     col: Collection,
+    /// Why its last automatic backup failed.
+    backup_trouble: Option<BackupCause>,
     // Field order matters: `col` closes before the lock is released.
     _lock: CollectionLock,
 }
@@ -145,12 +149,42 @@ impl AppState {
         list_backups(&self.0.store.backup_dir(&name)?)
     }
 
-    /// Whether a collection is open, and if not, why.
+    /// Notes how the latest backup of `profile` ended: well, or with `trouble`. True if that is
+    /// news. Nothing if it isn't the open one any more.
+    pub fn note_backup(
+        &self,
+        profile: &str,
+        trouble: Option<BackupCause>,
+    ) -> Result<bool, AppError> {
+        let mut slot = self.slot()?;
+        let open = slot.open.as_mut().filter(|open| open.name == profile);
+        Ok(
+            open.is_some_and(|open| {
+                std::mem::replace(&mut open.backup_trouble, trouble) != trouble
+            }),
+        )
+    }
+
+    /// Whether a collection is open, and if not, why; and whether its automatic backups work.
     pub fn health(&self) -> Result<CollectionHealth, AppError> {
-        let Some((profile, reason)) = self.slot()?.failed.clone() else {
-            return Ok(CollectionHealth { open_problem: None });
+        let (failed, backup_trouble) = {
+            let slot = self.slot()?;
+            let trouble = slot.open.as_ref().and_then(|open| {
+                Some(BackupTrouble {
+                    profile: open.name.clone(),
+                    cause: open.backup_trouble?,
+                })
+            });
+            (slot.failed.clone(), trouble)
+        };
+        let Some((profile, reason)) = failed else {
+            return Ok(CollectionHealth {
+                open_problem: None,
+                backup_trouble,
+            });
         };
         Ok(CollectionHealth {
+            backup_trouble,
             open_problem: Some(OpenProblem {
                 folder: self.0.store.whats_left(&profile)?.display().to_string(),
                 backups: list_backups(&self.0.store.backup_dir(&profile)?).ok(),
@@ -248,6 +282,7 @@ impl AppState {
         Ok(OpenProfile {
             name: name.to_owned(),
             col: self.open_collection(name)?,
+            backup_trouble: None,
             _lock: lock,
         })
     }
@@ -274,6 +309,7 @@ impl AppState {
                 let open = OpenProfile {
                     name: name.to_owned(),
                     col,
+                    backup_trouble: None,
                     _lock: lock,
                 };
                 self.take_over(slot, name, Ok(open))?;
@@ -441,6 +477,7 @@ impl AppState {
             return Ok(());
         }
         let Some(open) = slot.open.take_if(|p| p.name == old) else {
+            self.refuse_held(old)?;
             return self.0.store.rename(old, new);
         };
         log_failed("close the profile to rename", self.close_profile(open));
@@ -470,12 +507,19 @@ impl AppState {
             );
         }
         Self::refuse_failed(&slot, name)?;
+        self.refuse_held(name)?;
+        self.0.store.remove(name)
+    }
+
+    /// Another process may have the profile open. It goes on by its old name, so its media and
+    /// backups would end up in a new folder. The lock is only tried: Windows doesn't move a folder
+    /// with an open file in it.
+    fn refuse_held(&self, name: &str) -> Result<(), AppError> {
         let dir = self.0.store.dir(name)?;
-        // Another process may have it open.
         if dir.is_dir() {
             drop(CollectionLock::acquire(&dir)?);
         }
-        self.0.store.remove(name)
+        Ok(())
     }
 }
 

@@ -9,16 +9,17 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde_json::json;
 
-use super::NOT_PUT_BACK;
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
 use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
 use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TEMP_PREFIX, TempFile, is_restore_media_temp};
-use crate::backup::{has_content_beside, is_raw_copy};
+use super::{NOT_PUT_BACK, progress_label};
+use crate::backup::{has_content_beside, is_raw_copy, same_bytes};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::config::{BoolKey, ConfigKey};
 use crate::decks::NativeDeckName;
@@ -35,14 +36,42 @@ use crate::tags::TAG_LEVEL_SEPARATOR;
 use crate::text::rewrite_media_refs;
 use crate::time::{SystemClock, TimestampSecs};
 
-/// Replaces `col_path` with the collection in `colpkg`; restores its media into
-/// `media_folder`. Returns the media files restored.
+/// What is in the collection's place: length and time of the file and of what SQLite keeps rows in
+/// beside it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct OnDisk([Option<(u64, SystemTime)>; 3]);
+
+impl OnDisk {
+    pub(crate) fn of(col_path: &Path) -> std::io::Result<Self> {
+        let mut found = [None; 3];
+        for (found, sibling) in found.iter_mut().zip(["", "-wal", "-journal"]) {
+            match std::fs::metadata(sidecar(col_path, sibling)) {
+                Ok(meta) => *found = Some((meta.len(), meta.modified()?)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(Self(found))
+    }
+}
+
+/// A sync tool or the user put another file there: it is in no safety copy.
+fn changed_meanwhile() -> AppError {
+    AppError::conflict("another program changed the collection file during the restore")
+        .with_details(json!({ "reason": "changedMeanwhile" }))
+}
+
+/// Replaces `col_path` with the collection in `colpkg`, unless it isn't as `before` any more;
+/// restores its media into `media_folder`. Returns the media files restored.
 pub(crate) fn restore_colpkg(
     colpkg: &Path,
     col_path: &Path,
+    before: &OnDisk,
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
+    // The safety copy is made: the screen says "Restoring…" from here on.
+    job.report(progress_label::IMPORTING_CARDS, 0, None);
     let mut reader = PackageReader::open_colpkg(colpkg)?;
     let mut set = ImportSet::read_package(&mut reader, job)?;
     // Anki restores a scheduler v1 collection as it is and won't schedule until the user runs this
@@ -64,6 +93,10 @@ pub(crate) fn restore_colpkg(
     build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
     let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
     job.check_cancelled()?;
+    // The last look, just before anything is moved.
+    if OnDisk::of(col_path).ok().as_ref() != Some(before) {
+        return Err(changed_meanwhile());
+    }
     replace_file(temp, col_path, &|from, to| std::fs::rename(from, to))?;
     Ok(restored)
 }
@@ -218,23 +251,26 @@ fn belongs_to_old_file(new: &Path, target: &Path) -> std::io::Result<bool> {
 /// A-FIX-IMPORT-1: `backup` must exist and be written at or after `not_before` (an older file is
 /// not a backup of the current collection). It must open as a package, or be a raw copy
 /// (`backup::keep_closed_copy`): the only safety copy a damaged collection can have. A raw copy
-/// can't be judged by its content, so it must be a regular file, and only as empty as the
-/// collection it was made of.
+/// can't be judged by its content, so it must be a regular file with the bytes of the collection.
+///
+/// Returns what the backup is of, for [`restore_colpkg`] to compare with.
 pub(crate) fn verify_fresh_backup(
     col_path: &Path,
     backup: &Path,
     not_before: TimestampSecs,
-) -> Result<()> {
+) -> Result<OnDisk> {
     let refuse = |why: String| {
         AppError::conflict(format!(
             "refusing to replace the collection: {why}; back it up first"
         ))
         .with_details(serde_json::json!({ "reason": "noVerifiedBackup" }))
     };
-    match col_path.try_exists() {
-        Ok(false) if !has_content_beside(col_path) => return Ok(()),
-        Ok(_) => {}
-        Err(e) => return Err(refuse(format!("the collection can't be read ({e})"))),
+    // Before anything else, so that a change from here on shows.
+    let before =
+        OnDisk::of(col_path).map_err(|e| refuse(format!("the collection can't be read ({e})")))?;
+    let exists = before.0[0].is_some();
+    if !exists && !has_content_beside(col_path) {
+        return Ok(before);
     }
     let written = std::fs::metadata(backup)
         .and_then(|m| m.modified())
@@ -252,14 +288,17 @@ pub(crate) fn verify_fresh_backup(
             Ok(m) => m.len() == 0,
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         };
-        return if regular && (!empty || was_empty) {
-            Ok(())
+        if !regular || (empty && !was_empty) {
+            return Err(refuse("the raw backup copy is empty or not a file".into()));
+        }
+        return if exists && !same_bytes(backup, col_path)? {
+            Err(changed_meanwhile())
         } else {
-            Err(refuse("the raw backup copy is empty or not a file".into()))
+            Ok(before)
         };
     }
     PackageReader::open_colpkg(backup)
-        .map(|_| ())
+        .map(|_| before)
         .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }
 
@@ -622,7 +661,7 @@ fn restore_media(
     for (i, (entry, target)) in targets.iter().enumerate() {
         job.check_cancelled()?;
         job.report(
-            crate::import_export::progress_label::IMPORTING_MEDIA,
+            progress_label::IMPORTING_MEDIA,
             u32::try_from(i).unwrap_or(u32::MAX),
             Some(total),
         );

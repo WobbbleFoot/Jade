@@ -71,9 +71,18 @@ export const STRINGS = {
     safetyFailed: t("profiles.backups.safetyFailed"),
     otherProfile: t("profiles.backups.otherProfile"),
     inUse: (profile: string) => t("profiles.backups.inUse", { profile }),
+    changed: (profile: string) => t("profiles.backups.changed", { profile }),
     rawCopyKept: t("profiles.backups.rawCopyKept"),
   },
   /** The screen shown when a profile can't be opened (DAMAGED-WAY-OUT D; words: the designer's). */
+  backupNotice: {
+    title: t("profiles.backupNotice.title"),
+    body: {
+      data: t("profiles.backupNotice.data"),
+      disk: t("profiles.backupNotice.disk"),
+    },
+    checkDatabase: t("profiles.backupNotice.checkDatabase"),
+  },
   recovery: {
     title: (profile: string) => t("profiles.recovery.title", { profile }),
     inUseTitle: (profile: string) => t("profiles.recovery.inUseTitle", { profile }),
@@ -101,6 +110,7 @@ export const STRINGS = {
     },
     stillFails: t("profiles.recovery.stillFails"),
     opensAgain: (profile: string) => t("profiles.recovery.opensAgain", { profile }),
+    noFileToCopy: t("profiles.recovery.noFileToCopy"),
     restoreTitle: t("profiles.recovery.restoreTitle"),
     confirmDamaged: (profile: string, d: string) =>
       t("profiles.recovery.confirmDamaged", { profile, d }),

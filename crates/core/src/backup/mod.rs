@@ -30,7 +30,7 @@ mod raw_copy;
 pub use job::BackupJob;
 pub(crate) use job::LastBackup;
 pub use raw_copy::keep_closed_copy;
-pub(crate) use raw_copy::{has_content_beside, is_raw_copy};
+pub(crate) use raw_copy::{has_content_beside, is_raw_copy, same_bytes};
 
 #[cfg(test)]
 mod data_safety;
@@ -85,21 +85,50 @@ impl Collection {
     }
 }
 
-/// Backups in a folder, newest first. A missing folder has none.
+/// Backups in a folder, newest first. A missing folder has none. One that can't be read now doesn't
+/// hide the others; if nothing can be read, that is an error: not the same as no backups.
 pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>> {
-    let entries = match std::fs::read_dir(backup_folder) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(e.into()),
-    };
-    collect_backups(entries.map(|entry| entry.map(|entry| (entry.path(), entry.metadata()))))
+    readable(scan(backup_folder)?)
 }
 
-/// A backup that can't be read now doesn't hide the others, and one deleted meanwhile is none. If
-/// nothing can be read, that is an error: not the same as no backups.
+/// [`list_backups`] for deciding what to delete: an error if any backup is missing from the list.
+fn list_all_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>> {
+    complete(scan(backup_folder)?)
+}
+
+/// The backups that could be read, newest first, and why others could not.
+type Scan = (Vec<BackupInfo>, Option<std::io::Error>);
+
+fn readable((backups, missed): Scan) -> Result<Vec<BackupInfo>> {
+    match missed {
+        Some(err) if backups.is_empty() => Err(err.into()),
+        _ => Ok(backups),
+    }
+}
+
+fn complete((backups, missed): Scan) -> Result<Vec<BackupInfo>> {
+    match missed {
+        Some(err) => Err(err.into()),
+        None => Ok(backups),
+    }
+}
+
+fn scan(backup_folder: &Path) -> Result<Scan> {
+    match std::fs::read_dir(backup_folder) {
+        Ok(entries) => {
+            Ok(collect_backups(entries.map(|entry| {
+                entry.map(|entry| (entry.path(), entry.metadata()))
+            })))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((Vec::new(), None)),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// A backup deleted meanwhile is none.
 fn collect_backups(
     entries: impl Iterator<Item = std::io::Result<(PathBuf, std::io::Result<Metadata>)>>,
-) -> Result<Vec<BackupInfo>> {
+) -> Scan {
     let mut out = Vec::new();
     let mut failed = None;
     for entry in entries {
@@ -133,11 +162,8 @@ fn collect_backups(
             size_bytes: meta.len(),
         });
     }
-    if let (true, Some(err)) = (out.is_empty(), failed) {
-        return Err(err.into());
-    }
     out.sort_by_key(|b| std::cmp::Reverse(b.created));
-    Ok(out)
+    (out, failed)
 }
 
 /// Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).

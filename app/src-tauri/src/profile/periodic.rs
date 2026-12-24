@@ -10,9 +10,12 @@
 //! It also asks core `start_backup` every [`BACKUP_CHECK_SECS`]; core enforces the interval saved
 //! in Settings › Backups and "only if changed". Under the collection lock that only snapshots the
 //! database file; the tick then runs the returned job on a thread named "backup", so commands are
-//! not blocked while the `.colpkg` is built (PERF-BACKUP). A not-yet-implemented backup (stub) is
-//! ignored.
+//! not blocked while the `.colpkg` is built (PERF-BACKUP).
+//!
+//! A backup that fails is part of the collection's health until one works again (DAMAGED-WAY-OUT
+//! E): the windows are told when that changes. A backup thread's outcome is read by the next tick.
 
+use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -22,6 +25,7 @@ use jade_core::{AppError, AppErrorKind};
 use tauri_specta::Event;
 
 use super::state::AppState;
+use crate::commands::profiles::BackupCause;
 use crate::events::DayRolledOverEvent;
 
 /// Longest sleep between ticks (resume-from-sleep / clock-change latency).
@@ -36,6 +40,8 @@ pub struct TickOutcome {
     pub rolled_over: Option<u32>,
     /// A backup was started (its file appears when the "backup" thread finishes).
     pub backed_up: bool,
+    /// Automatic backups began to fail, or work again.
+    pub health_changed: bool,
     /// When to tick next.
     pub sleep: Duration,
 }
@@ -46,13 +52,14 @@ pub struct Periodic {
     profile: Option<String>,
     last_day: Option<u32>,
     last_backup_check: Option<i64>,
-    /// The latest "backup" thread. The watcher never drops in the app; tests do, and wait for it.
-    backup: Option<JoinHandle<()>>,
+    /// The "backup" thread whose outcome wasn't read yet, and the profile it backs up. The watcher
+    /// never drops in the app; tests do, and wait for it.
+    backup: Option<(String, JoinHandle<Result<PathBuf, AppError>>)>,
 }
 
 impl Drop for Periodic {
     fn drop(&mut self) {
-        if let Some(handle) = self.backup.take() {
+        if let Some((_, handle)) = self.backup.take() {
             let _ = handle.join();
         }
     }
@@ -66,19 +73,40 @@ impl Periodic {
     /// One pass. Never panics; errors are logged and the watcher keeps going. A due backup is
     /// snapshotted under the collection lock and built on its own thread afterwards.
     pub fn tick(&mut self, state: &AppState) -> TickOutcome {
-        let (outcome, job) = self.tick_start(state);
-        if let Some(job) = job {
-            self.backup = spawn_backup(job);
+        let ended = self.backup_ended(state);
+        let (mut outcome, job) = self.tick_start(state);
+        if let (Some(job), Some(profile)) = (job, &self.profile) {
+            self.backup = spawn_backup(job).map(|handle| (profile.clone(), handle));
         }
+        outcome.health_changed |= ended;
         outcome
+    }
+
+    /// Reads how the latest backup thread ended, once it has. True if the health changed.
+    fn backup_ended(&mut self, state: &AppState) -> bool {
+        let Some((profile, handle)) = self.backup.take_if(|(_, handle)| handle.is_finished())
+        else {
+            return false;
+        };
+        let trouble = match handle.join() {
+            Ok(Ok(_)) => None,
+            Ok(Err(err)) if err.kind == AppErrorKind::Interrupted => return false,
+            Ok(Err(err)) => Some(BackupCause::of(&err)),
+            // It panicked, over something it read.
+            Err(_) => Some(BackupCause::Data),
+        };
+        note(state, &profile, trouble)
     }
 
     /// [`Self::tick`] without running the backup job it started (the caller runs it).
     fn tick_start(&mut self, state: &AppState) -> (TickOutcome, Option<BackupJob>) {
         let mut pending: Option<BackupJob> = None;
+        // How the backup check ended, if that says something.
+        let mut ended: Option<Option<BackupCause>> = None;
         let idle = TickOutcome {
             rolled_over: None,
             backed_up: false,
+            health_changed: false,
             sleep: MAX_SLEEP,
         };
         let result = state.with_profile_blocking(|name, backups, col| {
@@ -101,32 +129,28 @@ impl Periodic {
 
             let now = timing.now.0;
             let mut backed_up = false;
-            let due = self
-                .last_backup_check
-                .is_none_or(|last| now - last >= BACKUP_CHECK_SECS || now < last);
+            // While one runs, or its outcome wasn't read yet, no other one starts.
+            let due = self.backup.is_none()
+                && self
+                    .last_backup_check
+                    .is_none_or(|last| now - last >= BACKUP_CHECK_SECS || now < last);
             if due {
                 self.last_backup_check = Some(now);
-                match col.start_backup(backups, false) {
-                    Ok(job) => {
-                        backed_up = job.is_some();
-                        pending = job;
-                    }
-                    // No consistent snapshot right now (busy checkpoint): next check retries.
-                    Err(err) if err.kind == AppErrorKind::Conflict => {
-                        eprintln!("automatic backup postponed: {}", err.message);
-                    }
-                    Err(err) => eprintln!("automatic backup failed: {}", err.message),
-                }
+                let started = col.start_backup(backups, false);
+                ended = after_start(&started);
+                pending = started.unwrap_or(None);
+                backed_up = pending.is_some();
             }
             let until_next_day = (timing.next_day_at.0 - now).max(1);
             let sleep = Duration::from_secs(until_next_day.unsigned_abs()).min(MAX_SLEEP);
             Ok::<_, AppError>(TickOutcome {
                 rolled_over,
                 backed_up,
+                health_changed: false,
                 sleep,
             })
         });
-        let outcome = match result {
+        let mut outcome = match result {
             Ok(outcome) => outcome,
             Err(err) if err.kind == AppErrorKind::NotFound => {
                 self.profile = None; // nothing open (profile being switched or closed)
@@ -137,19 +161,49 @@ impl Periodic {
                 idle
             }
         };
+        if let (Some(trouble), Some(profile)) = (ended, &self.profile) {
+            outcome.health_changed = note(state, profile, trouble);
+        }
         (outcome, pending)
     }
 }
 
+/// What a backup check says about the health. `None`: nothing yet.
+fn after_start(started: &Result<Option<BackupJob>, AppError>) -> Option<Option<BackupCause>> {
+    match started {
+        // Its thread will tell.
+        Ok(Some(_)) => None,
+        // None is due, which it would be after a failed one: another one was made since, or is being
+        // made right now.
+        Ok(None) => Some(None),
+        // No consistent snapshot right now (busy checkpoint): next check retries.
+        Err(err) if err.kind == AppErrorKind::Conflict => {
+            eprintln!("automatic backup postponed: {}", err.message);
+            None
+        }
+        Err(err) => {
+            eprintln!("automatic backup failed: {}", err.message);
+            Some(Some(BackupCause::of(err)))
+        }
+    }
+}
+
+/// [`AppState::note_backup`]; a failure of its own is no news.
+fn note(state: &AppState, profile: &str, trouble: Option<BackupCause>) -> bool {
+    state.note_backup(profile, trouble).unwrap_or(false)
+}
+
 /// Runs a started backup on a thread named "backup" (the collection is not needed). A job
 /// whose thread cannot start is dropped, which removes its snapshot and frees its folder.
-fn spawn_backup(job: BackupJob) -> Option<JoinHandle<()>> {
+fn spawn_backup(job: BackupJob) -> Option<JoinHandle<Result<PathBuf, AppError>>> {
     let spawned = std::thread::Builder::new()
         .name("backup".into())
         .spawn(move || {
-            if let Err(err) = job.run(&JobContext::none()) {
+            let made = job.run(&JobContext::none());
+            if let Err(err) = &made {
                 eprintln!("automatic backup failed: {}", err.message);
             }
+            made
         });
     match spawned {
         Ok(handle) => Some(handle),
@@ -177,6 +231,10 @@ pub fn spawn(app: tauri::AppHandle) {
                     && let Err(err) = (DayRolledOverEvent { days_elapsed }).emit(&app)
                 {
                     eprintln!("day_rolled_over emit failed: {err}");
+                }
+                if outcome.health_changed {
+                    let told = crate::commands::profiles::announce_health(&app, &state);
+                    tauri::async_runtime::block_on(told);
                 }
                 std::thread::sleep(outcome.sleep);
             }
@@ -283,6 +341,88 @@ mod tests {
             .with_profile_blocking(|_, backups, _| Ok(backups.to_path_buf()))
             .unwrap();
         assert_eq!(list_backups(&backups).unwrap().len(), 1);
+    }
+
+    /// The outcome of the next check, and of the backup it starts.
+    fn next_check(p: &mut Periodic, st: &AppState, clock: &FixedClock) -> Vec<bool> {
+        clock.advance_secs(BACKUP_CHECK_SECS);
+        let mut changes = vec![p.tick(st).health_changed];
+        while p.backup.as_ref().is_some_and(|(_, b)| !b.is_finished()) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if p.backup.is_some() {
+            changes.push(p.tick(st).health_changed);
+        }
+        changes
+    }
+
+    fn trouble(st: &AppState) -> Option<BackupCause> {
+        let health = st.health().unwrap();
+        health.backup_trouble.map(|trouble| trouble.cause)
+    }
+
+    // DAMAGED-WAY-OUT E: told once when backups begin to fail, and once when they work again.
+    #[test]
+    fn a_backup_that_cannot_start_is_told_once() {
+        let (dir, clock, st) = setup("periodic-blocked");
+        let backups = dir
+            .path()
+            .join("profiles")
+            .join(crate::profile::DEFAULT_PROFILE);
+        let backups = backups.join("backups");
+        let _ = std::fs::remove_dir_all(&backups);
+        std::fs::write(&backups, "in the way").unwrap();
+        let mut p = Periodic::new();
+        assert_eq!(next_check(&mut p, &st, &clock), [true]);
+        assert_eq!(trouble(&st), Some(BackupCause::Disk));
+        assert_eq!(next_check(&mut p, &st, &clock), [false], "told already");
+
+        std::fs::remove_file(&backups).unwrap();
+        assert_eq!(next_check(&mut p, &st, &clock), [false, true]);
+        assert_eq!(trouble(&st), None);
+        assert_eq!(next_check(&mut p, &st, &clock), [false], "none is due");
+    }
+
+    // A backup the user made says as much, and so does opening another profile.
+    #[test]
+    fn another_backup_or_another_profile_ends_the_trouble() {
+        let (_dir, clock, st) = setup("periodic-ended");
+        let profile = crate::profile::DEFAULT_PROFILE;
+        assert!(st.note_backup(profile, Some(BackupCause::Data)).unwrap());
+        assert!(!st.note_backup(profile, Some(BackupCause::Data)).unwrap());
+        st.with_profile_blocking(|_, backups, col| col.maybe_backup(backups, true).map(|_| ()))
+            .unwrap();
+        assert_eq!(next_check(&mut Periodic::new(), &st, &clock), [true]);
+        assert_eq!(trouble(&st), None);
+
+        st.note_backup(profile, Some(BackupCause::Data)).unwrap();
+        st.create("Other").unwrap();
+        st.open("Other").unwrap();
+        assert_eq!(trouble(&st), None);
+        // The outcome of one that was still running then.
+        assert!(!st.note_backup(profile, Some(BackupCause::Data)).unwrap());
+        assert_eq!(trouble(&st), None);
+    }
+
+    #[test]
+    fn a_postponed_backup_is_no_trouble_and_a_full_disk_is_not_the_datas_fault() {
+        assert_eq!(after_start(&Err(AppError::conflict("busy"))), None);
+        let cause = |err: AppError| after_start(&Err(err)).flatten().unwrap();
+        let details = |json| AppError::db("x").with_details(json);
+        assert_eq!(cause(AppError::io("no space")), BackupCause::Disk);
+        for (key, value) in [
+            ("cause", "diskFull"),
+            ("cause", "notWritable"),
+            ("reason", "unreadable"),
+        ] {
+            let err = details(serde_json::json!({ key: value }));
+            assert_eq!(cause(err), BackupCause::Disk, "{value}");
+        }
+        assert_eq!(cause(AppError::db("malformed")), BackupCause::Data);
+        assert_eq!(
+            cause(details(serde_json::json!({ "reason": "damaged" }))),
+            BackupCause::Data
+        );
     }
 
     #[test]

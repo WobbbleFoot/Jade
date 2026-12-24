@@ -1,5 +1,6 @@
 /**
- * The frame's headless mounts: welcome flow, plugin runtime and the Profiles/Backups sheet.
+ * The frame's headless mounts: welcome flow, plugin runtime, the Profiles/Backups sheet and the
+ * notice that backups fail.
  * Loaded right after first paint (`FrameMounts.tsx`), so none of it is in the startup chunk.
  */
 import { lazy, Suspense, useEffect, useState } from "react";
@@ -15,6 +16,7 @@ import type { DeepLinkRoutes, FrameMounts } from "./FrameMounts";
 import { UndoMenuLabels } from "./UndoMenuLabels";
 import { useActionHandlers, useCommandBus } from "./useActionHandlers";
 
+const BackupNotice = lazy(() => import("./BackupNotice"));
 const ProfilesSheet = lazy(() => import("./ProfilesSheet"));
 const MaintenanceMount = lazy(() => import("../features/maintenance/MaintenanceMount"));
 const OnboardingHost = lazy(async () => ({
@@ -150,6 +152,11 @@ export default function HeadlessMounts({
         </Suspense>
       )}
       {mounts.profiles && <ProfilesSheetMount api={mounts.profiles.api} />}
+      {mounts.profiles && (
+        <Suspense fallback={null}>
+          <BackupNotice />
+        </Suspense>
+      )}
       {mounts.undoLabels && <UndoMenuLabels api={mounts.undoLabels.api} />}
       {mounts.maintenance && (
         <Suspense fallback={null}>

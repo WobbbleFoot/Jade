@@ -7,9 +7,10 @@ import { EmptyState } from "../../design/primitives/EmptyState";
 import { FormSection } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { TextField } from "../../design/primitives/TextField";
-import type { ProfileInfo } from "../../ipc/bindings";
+import type { AppError, ProfileInfo } from "../../ipc/bindings";
 import { type ProfilesApi, useAsync } from "./api";
 import { validateName } from "./logic";
+import { isInUse } from "./restore";
 import { formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.profiles;
@@ -37,22 +38,26 @@ export function ProfilesPanel({
   const [dialogue, setDialogue] = useState<Dialogue>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  /** `held`: another program has `name` open. */
   const run = async (
-    call: () => Promise<{ status: "ok" } | { status: "error" }>,
+    name: string,
+    call: () => Promise<{ status: "ok" } | { status: "error"; error: AppError }>,
     failure: string,
-  ) => {
+  ): Promise<"ok" | "held" | "failed"> => {
     setNotice(null);
     const r = await call();
     if (r.status === "error") {
-      setNotice(failure);
-      return false;
+      const held = isInUse(r.error);
+      setNotice(held ? STRINGS.backups.inUse(name) : failure);
+      return held ? "held" : "failed";
     }
     await reload();
-    return true;
+    return "ok";
   };
 
   const open = async (name: string) => {
-    if (await run(() => api.profilesOpen(name), s.switchFailed)) onSwitched?.(name);
+    if ((await run(name, () => api.profilesOpen(name), s.switchFailed)) === "ok")
+      onSwitched?.(name);
   };
 
   const names = profiles.state === "ok" ? profiles.data.list.map((p) => p.name) : [];
@@ -131,7 +136,9 @@ export function ProfilesPanel({
           onClose={() => {
             setDialogue(null);
           }}
-          onSubmit={(name) => run(() => api.profilesCreate(name), s.actionFailed)}
+          onSubmit={async (name) =>
+            (await run(name, () => api.profilesCreate(name), s.actionFailed)) === "ok"
+          }
         />
       )}
       {dialogue?.kind === "rename" && (
@@ -143,7 +150,14 @@ export function ProfilesPanel({
           onClose={() => {
             setDialogue(null);
           }}
-          onSubmit={(name) => run(() => api.profilesRename(dialogue.name, name), s.actionFailed)}
+          // Held: another name doesn't help, and the message is behind this sheet.
+          onSubmit={async (name) =>
+            (await run(
+              dialogue.name,
+              () => api.profilesRename(dialogue.name, name),
+              s.actionFailed,
+            )) !== "failed"
+          }
         />
       )}
       {dialogue?.kind === "delete" && (
@@ -158,7 +172,7 @@ export function ProfilesPanel({
           confirmLabel={s.deleteConfirm}
           cancelLabel={STRINGS.common.cancel}
           onConfirm={async () => {
-            await run(() => api.profilesRemove(dialogue.name), s.actionFailed);
+            await run(dialogue.name, () => api.profilesRemove(dialogue.name), s.actionFailed);
           }}
         />
       )}

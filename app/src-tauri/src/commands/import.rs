@@ -1117,6 +1117,27 @@ mod tests {
         assert!(!stale && st.current().unwrap().is_some());
     }
 
+    // A sync tool delivers the real file while "Restoring…" is on the screen.
+    #[test]
+    fn a_file_that_arrives_during_the_restore_is_opened_and_kept() {
+        let (dir, backup) = used_profile("restore-arrives");
+        let db = collection_file(&dir);
+        let good = std::fs::read(&db).unwrap();
+        std::fs::remove_file(&db).unwrap();
+        let st = launch(&dir);
+        st.open_on_launch().unwrap_err();
+        let arrives = move |_: &jade_core::progress::Progress| {
+            std::fs::write(&db, &good).unwrap();
+        };
+        let job = JobContext::new(jade_core::progress::CancellationToken::new(), arrives);
+        let profile = crate::profile::DEFAULT_PROFILE;
+        let (restored, stale) = restore_and_tell(&st, profile, &backup, &job).unwrap();
+        assert_eq!(notes(&st), 3, "the file that arrived was replaced");
+        let err = restored.unwrap_err();
+        assert_eq!(err.details.unwrap()["reason"], "changedMeanwhile");
+        assert!(stale);
+    }
+
     // Core could not put the old `-wal` back: opened now, the collection would lack its rows.
     #[test]
     fn a_collection_without_its_rows_is_not_opened() {

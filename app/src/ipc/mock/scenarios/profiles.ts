@@ -6,12 +6,15 @@
  * `?openProblem=missing|damaged|inUse|newer|unreadable`: the profile can't be opened (the recovery
  * screen). With `backups=<n>|unreadable` (default 3) and `restore=ok|fail|noCopy|slow`; `slow` never ends.
  * Another profile, "Work", opens.
+ *
+ * `?backupTrouble=data|disk`: automatic backups fail (the notice).
  */
-import type { OpenFailure, OpenProblem } from "../../bindings";
+import type { BackupCause, OpenFailure, OpenProblem } from "../../bindings";
 import { fail } from "../base";
 import type { Scenario } from "./types";
 
 const REASONS: readonly OpenFailure[] = ["missing", "damaged", "inUse", "newer", "unreadable"];
+const CAUSES: readonly BackupCause[] = ["data", "disk"];
 /** 2026-11-18, the newest backup. */
 const NEWEST = 1_795_000_000;
 
@@ -37,10 +40,15 @@ function parse(search: string): OpenProblem | null {
 export const profilesScenario: Scenario = () => {
   const search = typeof window === "undefined" ? "" : window.location.search;
   let problem = parse(search);
-  if (problem === null) return {};
+  if (problem === null) {
+    const cause = CAUSES.find((c) => c === new URLSearchParams(search).get("backupTrouble"));
+    if (!cause) return {};
+    const backupTrouble = { profile: "User 1", cause };
+    return { profilesHealth: () => ({ openProblem: null, backupTrouble }) };
+  }
   const outcome = new URLSearchParams(search).get("restore") ?? "ok";
   return {
-    profilesHealth: () => ({ openProblem: problem }),
+    profilesHealth: () => ({ openProblem: problem, backupTrouble: null }),
     profilesCurrent: () => (problem === null ? "User 1" : null),
     profilesList: () => [
       { name: "User 1", lastOpened: NEWEST },
