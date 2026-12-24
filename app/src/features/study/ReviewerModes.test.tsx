@@ -7,7 +7,7 @@ import { createCommandBus } from "../../platform";
 import type { AutoAdvanceConfig } from "./modes";
 import { Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
-import { fakeApi } from "./test-fixtures";
+import { fakeApi, fakeCard } from "./test-fixtures";
 
 async function flush() {
   await act(async () => {
@@ -151,6 +151,34 @@ describe("Reviewer modes", () => {
     now = 120_000;
     await answer();
     expect(await screen.findByText(/You studied 1 card in 1 minute\./)).toBeInTheDocument();
+  });
+
+  // STUDY-SEAMS J4: time spent on the end screen isn't studying.
+  it("a session that goes on from the end screen starts a new period", async () => {
+    let now = 0;
+    const t = await mount({ timeLimitMins: 1, now: () => now }, 1);
+    const answer = async () => {
+      key(" ");
+      key("3");
+      await flush();
+    };
+    now = 30_000;
+    await answer();
+    await act(() => t.session.idle());
+    expect(t.session.getSnapshot().phase).toBe("done");
+    // Two hours later there are cards again.
+    now = 7_200_000;
+    t.queue.push(fakeCard(8), fakeCard(9), fakeCard(10));
+    await act(() => t.session.start());
+    await flush();
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+    expect(screen.queryByText("Time’s up")).not.toBeInTheDocument();
+    now += 59_000;
+    await answer();
+    expect(screen.queryByText("Time’s up")).not.toBeInTheDocument();
+    now += 1_000;
+    await answer();
+    expect(await screen.findByText(/You studied 2 cards in 1 minute\./)).toBeInTheDocument();
   });
 
   it("shows the leech notice when the backend reports leeched (CCR-12)", async () => {

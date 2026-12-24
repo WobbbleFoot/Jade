@@ -81,6 +81,17 @@ async function mount(count = 3) {
   return { ...f, reads, user: userEvent.setup() };
 }
 
+/** A sheet the frame opened over Study (Import, Empty Cards); gone after the test in any case. */
+const openSheet = () => {
+  const sheet = document.createElement("div");
+  sheet.setAttribute("role", "dialog");
+  document.body.append(sheet);
+  onTestFinished(() => {
+    sheet.remove();
+  });
+  return sheet;
+};
+
 const good = (days: number) =>
   screen.findByRole("button", { name: `Good, in ${String(days)} days` });
 
@@ -180,9 +191,7 @@ describe("Deck options saved while studying", { timeout: 30_000 }, () => {
     await t.user.keyboard("3");
     await screen.findByRole("button", { name: "Back to Today" });
     t.reads.mockClear();
-    const sheet = document.createElement("div");
-    sheet.setAttribute("role", "dialog");
-    document.body.append(sheet);
+    const sheet = openSheet();
     t.queue.push(fakeCard(9, "new"));
     await tell({ cards: true, notes: true, studyQueues: true }, "main", "import");
     // No card, sound or answer time starts behind the sheet.
@@ -204,6 +213,60 @@ describe("Deck options saved while studying", { timeout: 30_000 }, () => {
     // The last answer's own event isn't an import: the screen, and its undo chip, stay.
     await tell({ cards: true, studyQueues: false }, "main", "answerCard");
     expect(screen.getByRole("button", { name: "Back to Today" })).toBe(after);
+  });
+
+  // STUDY-SEAMS J5: the blank card's own hint sends the user to Empty Cards, a sheet over Study.
+  it.each(["emptyCards", "removeNotes"] as const)(
+    "a card deleted in a sheet over Study (%s) leaves once the sheet is closed, unanswered",
+    async (op) => {
+      const t = await mount();
+      await t.user.keyboard(" ");
+      await good(8);
+      const sheet = openSheet();
+      t.queue.shift();
+      await tell({ cards: true, notes: true, studyQueues: true }, "main", op);
+      expect(t.reads).not.toHaveBeenCalled();
+      sheet.remove();
+      expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeEnabled();
+      await t.user.keyboard(" ");
+      await t.user.keyboard("3");
+      await settled();
+      expect(t.sent.map((a) => a.cardId)).toEqual([2]);
+    },
+  );
+
+  it("Study's own Delete Note restarts the session itself: its event reads nothing more", async () => {
+    const t = await mount();
+    await tell({ cards: true, notes: true, studyQueues: true }, "main", "removeNotes");
+    expect(t.reads).not.toHaveBeenCalled();
+  });
+
+  // STUDY-SEAMS J6: no card's sound or answer time starts while the user is elsewhere.
+  it("on the end screen: a card added in another window waits for this one, and for its sheet", async () => {
+    const t = await mount(1);
+    await t.user.keyboard(" ");
+    await t.user.keyboard("3");
+    await screen.findByRole("button", { name: "Back to Today" });
+    t.reads.mockClear();
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    const sheet = openSheet();
+    const back = async () => {
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await settled();
+    };
+    t.queue.push(fakeCard(9, "new"));
+    await tell({ cards: true, notes: true, studyQueues: true }, "add", "addNote");
+    await tell({ cards: true, notes: true, studyQueues: true }, "add", "addNote");
+    expect(t.reads).not.toHaveBeenCalled();
+    focus.mockReturnValue(true);
+    await back();
+    expect(t.reads).not.toHaveBeenCalled();
+    sheet.remove();
+    await back();
+    expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeEnabled();
+    expect(t.reads).toHaveBeenCalledTimes(1);
   });
 
   it("with Card Info open: the sheet stays, the card behind has the new interval", async () => {
