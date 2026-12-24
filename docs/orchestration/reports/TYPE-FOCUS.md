@@ -29,7 +29,9 @@ a constant script, nothing from the caller in it. In: command, registry, permiss
   250 ms), so a late grade waits for it instead of being dropped, and is dropped only when the user has graded or left meanwhile.
 - If the card on screen has a type-in box they are dropped: they were meant for the box, and must not act as shortcuts.
 - A key pressed more than a second ago does nothing (researcher's finding 1): the frame sends when it was pressed. The app's own keys follow the
-  same rule for a card that came after the press: in WebKit they, not the late ones, graded the next card in 23 of 40 runs.
+  same rule when a card has come since the press.
+- Real app, a card keeps the page busy for 3 s, 3 and four Spaces pressed meanwhile: before, two or three cards graded; now only the one on screen,
+  with the keyboard in the app and in the card (2 runs each). Playwright cannot show this: it hands keys over once the page answers.
 - Keys count in the order they were pressed. For 250 ms after a card with the keyboard has left, the app's own Space, Return and 1 to 4 wait for the
   ones still under way, and for a card that is still being read.
 - WebKitGTK takes a key's time from the desktop. An age over 10 minutes is taken for another clock's, and the key counts from its arrival.
@@ -37,7 +39,9 @@ a constant script, nothing from the caller in it. In: command, registry, permiss
 - **Not solved:** a card's page closes 150 ms after the card has left. A key that takes longer to get there is lost. My first test pressed five
   keys with no pause at all, on a loaded machine: it failed in about half of its runs before and after all of this, so I took it out. It was never
   on main. The order is tested in `late-keys.test.ts` and `Reviewer.test.tsx`.
-- Loops: LOOPS
+- `card-frames.spec.ts:413` under load. Before the fix: Chromium 1 of 30 and 3 of 40 lost a key, WebKit 2 of 30 and 2 of 40 runs red. The final code:
+  Chromium 30 of 30 green; WebKit 27 of 30, and the 3 red ones timed out while opening Study, before any key. Steps between: Chromium 0 of 190
+  red; WebKit red runs only under heavy load, and those I read had not got as far as the keys.
 
 ## Real app (WebKitGTK 2.54.5, private desktop)
 | | before | after |
