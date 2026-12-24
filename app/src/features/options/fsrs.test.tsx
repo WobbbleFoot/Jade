@@ -15,6 +15,7 @@ import {
   SIM_RETENTIONS,
 } from "./fsrsLogic";
 import { normalOf } from "./logic";
+import { FSRS_RECOMPUTE_JOB_ID } from "./useFsrsRecompute";
 import { MOCK_OPTIMISED_PARAMS } from "../../ipc/mock/scenarios/options";
 
 const withApi = (over: Partial<OptionsApi>): OptionsApi => ({ ...commands, ...over });
@@ -96,10 +97,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
       Promise.resolve({ status: "ok" as const, data: { output: 0, changes: {} as never } }),
     );
     const set = vi.fn(() => Promise.resolve({ status: "ok" as const, data: {} as never }));
-    const api = withApi({
-      schedulerFsrsRecompute: recompute as never,
-      configSetBool: set,
-    });
+    const api = { ...withApi({ configSetBool: set }), schedulerFsrsRecompute: recompute as never };
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
     const sw = await screen.findByRole("switch", { name: "Use smart scheduling" });
     await user.click(sw);
@@ -110,8 +108,13 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("slider", { name: "How much you want to remember" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "Use smart scheduling" }));
     await waitFor(() => {
-      expect(recompute).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenLastCalledWith("fsrs", true);
     });
+    expect(
+      await screen.findByRole("slider", { name: "How much you want to remember" }),
+    ).toBeVisible();
+    // The command itself updates every card (A-HOOK-FSRS): no second pass over this preset's.
+    expect(recompute).not.toHaveBeenCalled();
   });
 
   /** FSRS off in the mock collection, with the switch on screen. */
@@ -127,17 +130,79 @@ describe("FSRS section", { timeout: 20_000 }, () => {
   };
   const smartSwitch = () => screen.getByRole("switch", { name: "Use smart scheduling" });
 
+  /** `configSetBool` as core runs it: the switch is written, then the cards are updated as a job. */
+  const slowUpdate = (failing = false) => {
+    let end: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const configSetBool: OptionsApi["configSetBool"] = async (key, value) => {
+      const r = await commands.configSetBool(key, value);
+      if (!value) return r;
+      await ended;
+      // A cancelled update is no error to core: the switch was saved.
+      return failing ? { status: "error", error: ERR } : r;
+    };
+    return { configSetBool, end };
+  };
+  const report = (current: number, jobId = FSRS_RECOMPUTE_JOB_ID) =>
+    act(() =>
+      events.progress.emit({
+        jobId,
+        progress: { label: "progress.fsrsRecomputing", current, total: 900 },
+      }),
+    );
+
+  it("turning it on shows how far the update is, and Cancel stops that job (A-HOOK-FSRS)", async () => {
+    const { configSetBool, end } = slowUpdate();
+    const cancel = vi.fn(() => Promise.resolve({ status: "ok" as const, data: null }));
+    const user = await openWithFsrsOff({ configSetBool, jobsCancel: cancel });
+    await user.click(smartSwitch());
+    await report(5, 7); // another job
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await report(300);
+    const bar = await screen.findByRole("progressbar", { name: /300 of 900/ });
+    expect(bar).toHaveAttribute("aria-valuenow", "300");
+    // On from the press, and not to be pressed again meanwhile.
+    expect(smartSwitch()).toBeChecked();
+    expect(smartSwitch()).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(cancel.mock.calls).toEqual([[FSRS_RECOMPUTE_JOB_ID]]);
+    expect(await screen.findByRole("button", { name: "Cancelling…" })).toBeDisabled();
+    end();
+    expect(await screen.findByText(/^Cancelled\. Smart scheduling is on/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Cancel/ })).toBeNull();
+    expect(smartSwitch()).toBeEnabled();
+  });
+
+  it("an update that ends by itself leaves nothing behind (A-HOOK-FSRS)", async () => {
+    const { configSetBool, end } = slowUpdate();
+    const user = await openWithFsrsOff({ configSetBool });
+    await user.click(smartSwitch());
+    await report(900);
+    expect(await screen.findByRole("progressbar", { name: /900 of 900/ })).toBeVisible();
+    end();
+    await waitFor(() => {
+      expect(screen.queryByRole("progressbar", { name: /900 of 900/ })).toBeNull();
+    });
+    expect(screen.queryByText(/^Cancelled/)).toBeNull();
+    // The same job run by another window's save is not this switch's.
+    await report(100);
+    expect(screen.queryByRole("progressbar", { name: /100 of 900/ })).toBeNull();
+  });
+
   it.each([
-    ["cancelled", "Interrupted", /^Cancelled\. Smart scheduling is on/, "status"],
-    ["failed", "Internal", /^Card memory couldn’t be updated\. Smart scheduling is on/, "alert"],
+    ["cancelled", false, /^Cancelled\. Smart scheduling is on/, "status"],
+    ["failed", true, /^Card memory couldn’t be updated\. Smart scheduling is on/, "alert"],
   ] as const)(
     "a %s memory update says that smart scheduling is on (G26)",
-    async (_, kind, text, role) => {
-      const user = await openWithFsrsOff({
-        schedulerFsrsRecompute: () =>
-          Promise.resolve({ status: "error", error: { kind, message: "x" } }),
-      });
+    async (_, failing, text, role) => {
+      const { configSetBool, end } = slowUpdate(failing);
+      const user = await openWithFsrsOff({ configSetBool });
       await user.click(smartSwitch());
+      await report(1);
+      if (!failing) await user.click(await screen.findByRole("button", { name: "Cancel" }));
+      end();
       const said = await screen.findByText(text);
       expect(said).toHaveAttribute("role", role);
       expect(smartSwitch()).toBeChecked();
@@ -150,15 +215,12 @@ describe("FSRS section", { timeout: 20_000 }, () => {
   );
 
   it("says so when smart scheduling can't be turned on (G26)", async () => {
-    const recompute = vi.fn();
     const user = await openWithFsrsOff({
       configSetBool: () => Promise.resolve({ status: "error", error: ERR }),
-      schedulerFsrsRecompute: recompute as never,
     });
     await user.click(smartSwitch());
     expect(await screen.findByRole("alert")).toHaveTextContent("That setting couldn’t be changed.");
     expect(smartSwitch()).not.toBeChecked();
-    expect(recompute).not.toHaveBeenCalled();
   });
 
   it("an error after the switch was written doesn't say it couldn't be changed (G26)", async () => {
@@ -168,7 +230,6 @@ describe("FSRS section", { timeout: 20_000 }, () => {
         await commands.configSetBool(key, value);
         return { status: "error", error: ERR };
       },
-      schedulerFsrsRecompute: () => Promise.resolve({ status: "error", error: ERR }),
     });
     await user.click(smartSwitch());
     expect(await screen.findByRole("alert")).toHaveTextContent(/^Card memory couldn’t be updated/);

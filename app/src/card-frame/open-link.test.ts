@@ -28,8 +28,8 @@ it.each([
 });
 
 it.each([
-  "mailto:a@example.org",
   "tel:1",
+  "mailtos:a@example.org",
   "file:///etc/passwd",
   "javascript:alert(1)",
   "jade://deck/1",

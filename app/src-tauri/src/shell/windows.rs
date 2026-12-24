@@ -495,11 +495,12 @@ pub(crate) mod tests {
         assert!(seen >= 3, "capability files not found");
     }
 
-    /// STUDY-WIRE B: card links (main) and the About window's links open in the system browser, web
-    /// pages only. It is the one scoped entry anywhere, so no other permission can hide in an
-    /// object, and never the bare permission, which has no scope in the file to read.
+    /// STUDY-WIRE B: card links (main) and the About window's links open in the system browser. Main
+    /// also opens `mailto:`, which the page asks about first (A-MAILTO-ASK); About, web pages only.
+    /// It is the one scoped entry anywhere, so no other permission can hide in an object, and never
+    /// the bare permission, which has no scope in the file to read.
     #[test]
-    fn security_only_main_and_about_open_web_links_and_nothing_else() {
+    fn security_only_main_and_about_open_links_web_pages_and_mail_from_main() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
         let mut holders = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -514,12 +515,17 @@ pub(crate) mod tests {
                     );
                     continue;
                 }
+                let mut allow = vec!["http://*", "https://*"];
+                if cap["windows"] == serde_json::json!(["main"]) {
+                    allow.push("mailto:*");
+                }
+                let allow: Vec<Value> = allow
+                    .into_iter()
+                    .map(|url| serde_json::json!({ "url": url }))
+                    .collect();
                 assert_eq!(
                     *p,
-                    serde_json::json!({
-                        "identifier": "opener:allow-open-url",
-                        "allow": [{ "url": "http://*" }, { "url": "https://*" }]
-                    }),
+                    serde_json::json!({ "identifier": "opener:allow-open-url", "allow": allow }),
                     "{path:?}"
                 );
                 holders.push(cap["windows"].clone());
@@ -533,8 +539,9 @@ pub(crate) mod tests {
     }
 
     /// The same through the real plugin and the real capability files: in main and About a call
-    /// reaches the plugin, whose scope refuses everything but a web page; in the other windows the
-    /// access control refuses it. (An allowed URL would start a browser, so none is opened here.)
+    /// reaches the plugin, whose scope refuses everything but a web page (and, in main, a mail
+    /// address); in the other windows the access control refuses it. (An allowed URL would start a
+    /// browser or a mail program, so none is opened here.)
     #[test]
     fn security_open_url_refuses_other_schemes_and_other_windows() {
         use crate::shell::frame_ipc::{app_origin, open_url_error, window};
@@ -547,11 +554,16 @@ pub(crate) mod tests {
             let w = window(&app, label(kind));
             for url in [
                 "mailto:a@example.org",
+                "mailtos:a@example.org",
+                "x-mailto:a@example.org",
                 "file:///etc/passwd",
                 "tel:1",
                 "jade://deck/1",
                 "javascript:alert(1)",
             ] {
+                if kind == WindowKind::Main && url.starts_with("mailto:") {
+                    continue; // allowed there
+                }
                 let err = open_url_error(&w, url, &origin);
                 let by_scope = err.starts_with("Not allowed to open url");
                 let may_open = matches!(kind, WindowKind::Main | WindowKind::About);

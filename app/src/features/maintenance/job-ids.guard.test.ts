@@ -267,6 +267,9 @@ describe("job ids come from the core", () => {
         ? findJobIdProblems(source, relative(SRC, p), COMMANDS)
         : [];
     });
-    expect(problems).toEqual([]);
+    // One id is fixed by the shell and never issued: the FSRS update that saving its switch starts
+    // (A-HOOK-FSRS). `settings/fsrs-update.test.tsx` holds it to the shell's own constant.
+    const fixed = `${join("features", "options", "useFsrsRecompute.ts")}: FSRS_RECOMPUTE_JOB_ID is made locally: 0xffff_fffe`;
+    expect(problems.map((p) => p.replace(/:\d+:/, ":"))).toEqual([fixed]);
   });
 });

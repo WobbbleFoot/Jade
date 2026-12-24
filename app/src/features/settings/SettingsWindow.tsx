@@ -94,7 +94,7 @@ export function SettingsWindow({
   /** Plugin commands (tests, gallery); defaults to the real ones. */
   pluginsApi?: PluginsApi;
 }) {
-  const { state, reload, status, setPrefs, setUi } = useSettings(api);
+  const { state, reload, status, setPrefs, setUi, recompute } = useSettings(api);
   /** The Plugins tab's introduction (behind the title's ⓘ) also describes the whole panel. */
   const pluginsIntroId = useId();
 
@@ -147,7 +147,7 @@ export function SettingsWindow({
       case "backups":
         return <BackupsPanel {...props} api={api} />;
       case "advanced":
-        return <AdvancedPanel {...props} />;
+        return <AdvancedPanel {...props} recompute={recompute} />;
     }
   };
 

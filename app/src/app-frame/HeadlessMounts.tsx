@@ -11,6 +11,7 @@ import {
   ONBOARDING_DONE_KEY,
   type OnboardingApi,
 } from "../features/onboarding/api";
+import { MailLinkDialog } from "../card-frame/MailLinkDialog";
 import { DeepLinkMount } from "./DeepLinkMount";
 import type { DeepLinkRoutes, FrameMounts } from "./FrameMounts";
 import { UndoMenuLabels } from "./UndoMenuLabels";
@@ -145,6 +146,7 @@ export default function HeadlessMounts({
           }}
         />
       )}
+      <MailLinkDialog />
       {mounts.deepLinks && welcomed && <DeepLinkMount {...links} />}
       {mounts.plugins && (
         <Suspense fallback={null}>
