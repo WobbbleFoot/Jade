@@ -261,3 +261,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `CongratsInfo.nextDayWhen` is when the study day turns, never that a card is due.
 - Core's `InvalidInput` from undo or redo is an empty list; every other kind is a real failure (`errorSentence`).
 - `slot.sh vitest` can queue for 10 minutes or more: run it in the background and write the output to a file.
+
+## ANSWERS-UI
+
+- `useFsrsRecompute.during(save)`: saving the FSRS switch updates every card inside the command, under the shell's fixed job id. A cancelled update is no error to that command.
+- `card-frame/mail-link.ts` holds the one question for a card's `mailto:` link; `MailLinkDialog` is mounted in `HeadlessMounts`. "Always Allow" lives in `localStorage`, never in the collection.

@@ -7,6 +7,7 @@ import { useContext, useRef, useState } from "react";
 import { type BackupLimits, commands, type Preferences } from "../../ipc/bindings";
 import { queryKey, useOpApplied } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
+import { useFsrsRecompute } from "../options/useFsrsRecompute";
 import { patchPreferences, sanitizeUiPrefs, UI_PREFS_KEY, type UiPrefs } from "./model";
 
 export type SettingsApi = Pick<
@@ -19,6 +20,7 @@ export type SettingsApi = Pick<
   | "configSetBool"
   | "exportListBackups"
   | "exportBackupNow"
+  | "jobsCancel"
 >;
 
 export const defaultApi: SettingsApi = commands;
@@ -157,13 +159,15 @@ export function useSettings(api: SettingsApi) {
     );
   };
 
+  const { during, ...recompute } = useFsrsRecompute(api);
   const setPrefs = (patch: PreferencesPatch) => {
     if (!data) return;
     const { prefs } = data;
-    // Core saves what differs from the values on screen, so another window's change stays.
+    // Core saves what differs from the values on screen, so another window's change stays. The save
+    // also runs the update of the cards that is waiting: FSRS turned on or off, or one cancelled.
     commit(
       (d) => ({ ...d, prefs: patchPreferences(d.prefs, patch) }),
-      () => api.configSetPreferences(patchPreferences(prefs, patch), prefs),
+      () => during(() => api.configSetPreferences(patchPreferences(prefs, patch), prefs)),
     );
   };
 
@@ -188,7 +192,7 @@ export function useSettings(api: SettingsApi) {
     );
   };
 
-  return { state, reload, status, setPrefs, setUi };
+  return { state, reload, status, setPrefs, setUi, recompute };
 }
 
 export type SettingsController = ReturnType<typeof useSettings>;

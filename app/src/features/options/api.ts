@@ -45,7 +45,6 @@ export type OptionsApi = Pick<
   | "schedulerFsrsComputeParams"
   | "schedulerFsrsEvaluate"
   | "schedulerFsrsInputs"
-  | "schedulerFsrsRecompute"
   | "schedulerFsrsReschedule"
   | "schedulerFsrsSimulate"
   | "schedulerCustomScriptGet"

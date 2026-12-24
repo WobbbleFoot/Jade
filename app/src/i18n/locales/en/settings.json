@@ -129,6 +129,7 @@
   "settings.study.intervals": "Show next review time above answer buttons",
   "settings.study.learnAhead": "Show learning cards early by",
   "settings.study.learnAheadNote": "If nothing else is due, cards you are still learning are shown up to this many minutes early.",
+  "settings.study.mailLinks": "Open email links on cards without asking",
   "settings.study.remaining": "Show remaining card counts",
   "settings.study.rollover": "Next day starts at",
   "settings.study.rolloverNote": "Cards due “today” become available at this hour.",

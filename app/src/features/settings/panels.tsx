@@ -12,10 +12,14 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
 import { Stepper } from "../../design/primitives/Stepper";
 import { Toggle } from "../../design/primitives/Toggle";
+import { mailLinksAllowed, setMailLinksAllowed } from "../../card-frame/mail-link";
 import type { BoolKey, commands } from "../../ipc/bindings";
 import { applyChanges } from "../../ipc/queries";
 import { useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
+import { FSRS_STRINGS } from "../options/fsrsStrings";
+import { JobBar } from "../options/JobBar";
+import type { useFsrsRecompute } from "../options/useFsrsRecompute";
 import { type PreferencesPatch, type SettingsData, useFollowStored } from "./api";
 import {
   type CardWidth,
@@ -266,8 +270,26 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
             />
           )}
         </GroupRow>
+        <MailLinksRow />
       </FormSection>
     </PanelBody>
+  );
+}
+
+/** Takes back "Always Allow" for email links on cards (A-MAILTO-ASK). Only there once it was given. */
+function MailLinksRow() {
+  const [given] = useState(mailLinksAllowed);
+  const [allowed, setAllowed] = useState(given);
+  if (!given) return null;
+  return (
+    <ToggleRow
+      label={STRINGS.study.mailLinks}
+      checked={allowed}
+      onChange={(next) => {
+        setMailLinksAllowed(next);
+        setAllowed(next);
+      }}
+    />
   );
 }
 
@@ -414,7 +436,11 @@ export function SyncPanel({ data, setUi }: PanelProps) {
   );
 }
 
-export function AdvancedPanel({ data, setPrefs }: PanelProps) {
+export function AdvancedPanel({
+  data,
+  setPrefs,
+  recompute,
+}: PanelProps & { recompute: Pick<ReturnType<typeof useFsrsRecompute>, "job" | "cancel"> }) {
   const s = STRINGS.advanced;
   return (
     <PanelBody name="advanced">
@@ -427,6 +453,14 @@ export function AdvancedPanel({ data, setPrefs }: PanelProps) {
             setPrefs({ fsrs });
           }}
         />
+        {/* How a cancelled update ended says that smart scheduling is on. */}
+        {(recompute.job.state !== "cancelled" || data.prefs.fsrs) && (
+          <JobBar
+            job={recompute.job}
+            onCancel={() => void recompute.cancel()}
+            cancelled={FSRS_STRINGS.recomputeCancelled}
+          />
+        )}
         <ToggleRow
           label={s.loadBalancer}
           description={s.loadBalancerNote}

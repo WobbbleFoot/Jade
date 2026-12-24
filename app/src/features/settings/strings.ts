@@ -88,6 +88,7 @@ export const STRINGS = {
     timer: t("settings.study.timer"),
     focus: t("settings.study.focus"),
     focusNote: t("settings.study.focusNote"),
+    mailLinks: t("settings.study.mailLinks"),
     cardWidth: t("settings.study.cardWidth"),
     widthNarrow: t("settings.study.widthNarrow"),
     widthDefault: t("settings.study.widthDefault"),
