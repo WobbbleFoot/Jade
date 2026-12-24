@@ -16,7 +16,6 @@ import type {
   CsvMetadata,
   ImportAnkiPackageOptions,
   ImportLog,
-  NoteId,
   UpdateCondition,
 } from "../../ipc/bindings";
 import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch";
@@ -46,15 +45,15 @@ const C = STRINGS.common;
 
 export interface ImportProps {
   /** A file to start with (drag-and-drop, File → Import with a path, double-clicked file). */
-  initialPath?: string | null;
+  initialPath?: string | null | undefined;
   /** The name of something dropped that can't be imported (a photo, a folder): the sheet says so. */
-  refused?: string | null;
+  refused?: string | null | undefined;
   /** Whether `initialPath` can't fill the sheet: the user is choosing a file, or it has one. */
-  onTaken?: (taken: boolean) => void;
+  onTaken?: ((taken: boolean) => void) | undefined;
   api?: TransferApi;
   files?: FileBridge;
-  /** Opens the Browser on these notes. */
-  onBrowse?: (noteIds: NoteId[]) => void;
+  /** Opens Browse on this search (the imported notes). */
+  onBrowse?: ((search: string) => void) | undefined;
   /** Closes the surrounding sheet. */
   onClose?: () => void;
 }

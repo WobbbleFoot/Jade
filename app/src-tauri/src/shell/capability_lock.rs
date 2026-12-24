@@ -232,6 +232,24 @@ pub(crate) mod tests {
         }
     }
 
+    /// BROWSE-WIRE: Card Info on Browse's selected row reads one card's figures (`cmds-stats-card`),
+    /// so Browse holds that and none of the other statistics.
+    #[test]
+    fn card_info_figures_reach_only_the_windows_that_show_card_info() {
+        let holders = |cmd: &str| -> Vec<String> {
+            per_window()
+                .into_iter()
+                .filter(|(_, cmds)| cmds.contains(cmd))
+                .map(|(w, _)| w)
+                .collect()
+        };
+        assert_eq!(
+            holders("stats_card"),
+            ["browse", "card-info", "main", "stats"]
+        );
+        assert_eq!(holders("stats_graphs"), ["main", "stats"]);
+    }
+
     /// SEC-CARD-NET (audit F5, least privilege): LaTeX generation runs external programs, and no
     /// screen asks for it yet. Main holds every command; Add and Browse get theirs back with the
     /// screen that needs it (GRANTS-TRIM; generation follows an add or save, ANKI_ANALYSIS §14).

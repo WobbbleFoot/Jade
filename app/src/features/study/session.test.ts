@@ -891,6 +891,21 @@ describe("StudySession", () => {
     expect(t.snap().current?.rendered.answerHtml).not.toContain("EDITED");
     expect(t.snap().current?.queued.card.id).toBe(1);
   });
+
+  it("refreshCurrent changes nothing for a card that renders the same (no flash, no audio)", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    const before = t.snap();
+    await t.session.refreshCurrent();
+    expect(t.snap()).toBe(before);
+    // Only the next card's note changed: the one on show keeps its very object.
+    t.edited.set(2, "EDITED");
+    await t.session.refreshCurrent();
+    expect(t.snap().current).toBe(before.current);
+    expect(t.snap().next?.rendered.answerHtml).toContain("EDITED");
+  });
 });
 
 // §5.3 / §2.5: the next card's first frame must not wait for the queue refresh. The answer is

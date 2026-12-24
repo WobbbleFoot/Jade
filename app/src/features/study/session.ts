@@ -91,6 +91,9 @@ export interface PreparedCard {
   /** Its home deck's options. */
   options: StudyOptions;
 }
+/** Both render the same (the answer a typed one is compared with is part of it). */
+const same = (a: PreparedCard, b: PreparedCard | null): boolean =>
+  JSON.stringify(a.rendered) === JSON.stringify(b?.rendered);
 
 export type StudyPhase = "loading" | "question" | "answer" | "done" | "error";
 
@@ -395,7 +398,8 @@ export class StudySession {
   /**
    * Re-renders the shown card (and the prefetched one) after its note was edited or the edit was
    * undone. Unlike `start()` this keeps the phase, so the side the user was on stays visible, and
-   * does not touch the queue order, counts or the answer timer.
+   * does not touch the queue order, counts or the answer timer. A card that renders the same as
+   * before keeps its frame, so nothing flashes and no audio plays again.
    */
   async refreshCurrent(): Promise<void> {
     const { current, next, phase } = this.snapshot;
@@ -411,27 +415,31 @@ export class StudySession {
       if (gone()) return;
       // An edited card is compared with its new text, and both are shown in one step.
       let typedAnswer: StudySnapshot["typedAnswer"] = null;
-      if (this.snapshot.phase === "answer" && hasComparison(cur.rendered)) {
+      if (
+        this.snapshot.phase === "answer" &&
+        hasComparison(cur.rendered) &&
+        !same(cur, this.snapshot.current)
+      ) {
         typedAnswer = await this.compare(cur.rendered);
         if (gone() || this.getSnapshot().phase !== "answer") return;
       }
       const now = this.snapshot;
       if (!now.current) return;
       const slots: Slots = [...now.slots];
-      const shown = { ...now.current, rendered: cur.rendered };
-      slots[now.active] = shown;
-      const patch: Partial<StudySnapshot> = {
-        current: shown,
-        typedAnswer,
-        slots,
-      };
+      const patch: Partial<StudySnapshot> = {};
+      if (!same(cur, now.current)) {
+        const fresh = { ...now.current, rendered: cur.rendered };
+        slots[now.active] = fresh;
+        patch.current = fresh;
+        patch.typedAnswer = typedAnswer;
+      }
       const slot = rotate(now.active, 1);
-      if (nxt && now.next?.queued.card.id === nxt.queued.card.id) {
+      if (nxt && now.next?.queued.card.id === nxt.queued.card.id && !same(nxt, now.next)) {
         const fresh = { ...now.next, rendered: nxt.rendered };
         slots[slot] = fresh;
         patch.next = fresh;
       }
-      this.set(patch);
+      if (patch.current || patch.next) this.set({ ...patch, slots });
     } catch {
       // Keep showing the previous render; the edit itself already succeeded.
     }

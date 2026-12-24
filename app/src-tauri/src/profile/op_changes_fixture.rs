@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use jade_core::cards::Flag;
 use jade_core::collection::{Collection, CollectionBuilder};
+use jade_core::ids::DeckConfigId;
 use jade_core::import_export::{ExportAnkiPackageOptions, ExportScope, ImportAnkiPackageOptions};
 use jade_core::notes::Note;
 use jade_core::progress::JobContext;
@@ -103,6 +104,26 @@ fn walk(col: &mut Collection, package: &Path) -> Vec<Entry> {
     let import = col.import_apkg(package, options, &JobContext::none());
     seen.push(entry("import", &import.unwrap()));
     seen.push(entry("undoImport", &col.undo().unwrap()));
+
+    // The first leech: the answer also adds the tag `leech` to the collection.
+    let mut preset = col.get_deck_config(DeckConfigId(1)).unwrap().unwrap();
+    preset.inner.leech_threshold = 1;
+    col.update_deck_config(preset).unwrap();
+    col.set_due_date(&[card], "0").unwrap();
+    let queued = col.get_queued_cards(10, false).unwrap();
+    let q = queued.cards.iter().find(|q| q.card.id == card).unwrap();
+    let again = CardAnswer {
+        card_id: card,
+        current_state: q.states.current,
+        new_state: q.states.again,
+        rating: Rating::Again,
+        answered_at: NOW,
+        milliseconds_taken: 1000,
+        custom_data: None,
+    };
+    let out = col.answer_card(&again).unwrap();
+    assert!(out.output.leeched && out.changes.tags);
+    seen.push(entry("answerLeech", &out));
     seen
 }
 

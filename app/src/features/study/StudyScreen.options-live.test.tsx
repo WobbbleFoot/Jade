@@ -13,6 +13,7 @@ import { NO_CHANGES } from "../../ipc/mock/base";
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { IpcQueryProvider, useOpApplied } from "../../ipc/queries";
 import { createCommandBus, installCommandBus } from "../../platform";
+import { StudySession } from "./session";
 import { StudyScreen } from "./StudyScreen";
 import { fakeApi, fakeCard, withDeckOptions } from "./test-fixtures";
 
@@ -119,6 +120,40 @@ describe("Deck options saved while studying", { timeout: 30_000 }, () => {
     await tell({ ...all, deckConfig: false, studyQueues: false });
     expect(t.reads).not.toHaveBeenCalled();
     expect(await good(8)).toBeInTheDocument();
+  });
+
+  it("a note edited in another window is drawn anew on the side it is on; one here is not", async () => {
+    const t = await mount();
+    await t.user.keyboard(" ");
+    const button = await good(8);
+    const renders = t.calls.render;
+    const edit = { notes: true, noteText: true, browserTable: true, mtime: true };
+    // Study's own Edit sheet draws the card again itself.
+    await tell(edit, "main");
+    expect(t.calls.render).toBe(renders);
+    // Typing there saves at every pause, with this window behind: nothing is drawn meanwhile.
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    await tell(edit, "browse");
+    await tell(edit, "browse");
+    expect(t.calls.render).toBe(renders);
+    // Back here: once, for all of it (the card and the next one).
+    const refresh = vi.spyOn(StudySession.prototype, "refreshCurrent");
+    focus.mockReturnValue(true);
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settled();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(t.calls.render).toBeGreaterThan(renders);
+    focus.mockReturnValue(false);
+    await tell(edit, "browse");
+    focus.mockReturnValue(true);
+    // Focus that lands in the card's frame gives this window no event.
+    await waitFor(() => {
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByRole("button", { name: "Good, in 8 days" })).toBe(button);
+    expect(t.reads).not.toHaveBeenCalled();
   });
 
   it("on the end screen: a raised limit brings the new cards, anything else leaves it", async () => {

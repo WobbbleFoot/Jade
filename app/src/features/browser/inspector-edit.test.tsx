@@ -33,6 +33,11 @@ import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
 
+/** Another window edits note 1's second field (one that didn't change is left alone). */
+const editElsewhere = (w: World) => {
+  const note = w.notes.get(1);
+  if (note) w.notes.set(1, { ...note, fields: [note.fields[0] ?? "", "theirs"] });
+};
 const NOTE_CHANGES: OpChanges = {
   cards: false,
   notes: true,
@@ -1322,6 +1327,7 @@ describe("BROWSE-EDIT review round 2 (v2)", { timeout: 30_000 }, () => {
     const { client } = await mount(w, { client: true });
     w.notesUpdate.mockResolvedValue(notFound("InvalidInput"));
     typeInto(front(), "refused");
+    editElsewhere(w);
     const gets = w.notesGet.mock.calls.length;
     await act(async () => {
       await applyChanges(client, NOTE_CHANGES);
@@ -1497,6 +1503,7 @@ describe("BROWSE-EDIT v3 review round 1", { timeout: 30_000 }, () => {
       });
       return FAILED as never;
     });
+    editElsewhere(w);
     await act(async () => {
       await applyChanges(client, NOTE_CHANGES);
     });
@@ -1514,6 +1521,7 @@ describe("BROWSE-EDIT v3 review round 1", { timeout: 30_000 }, () => {
   it("b: a change that arrives while the form is locked is not dropped silently: one toast", async () => {
     const w = world();
     const { client } = await mount(w, { client: true });
+    editElsewhere(w);
     const reads = holdReads(w);
     await act(async () => {
       void applyChanges(client, NOTE_CHANGES);
@@ -1619,6 +1627,7 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
   it("c: a change ignored while the note reloads says so in its own words, once", async () => {
     const w = world();
     const { client } = await mount(w, { client: true });
+    editElsewhere(w);
     const reads = holdReads(w);
     await act(async () => {
       void applyChanges(client, NOTE_CHANGES);

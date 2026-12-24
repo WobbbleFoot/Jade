@@ -4,7 +4,17 @@
  * the rows in view (a page at a time), so 200k results scroll without loading every row.
  */
 import { formatCell } from "./cells";
-import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { IconButton } from "../../design/primitives/IconButton";
@@ -21,7 +31,15 @@ import { Sidebar } from "../../design/primitives/Sidebar";
 import { SplitView } from "../../design/primitives/SplitView";
 import { useAppearance } from "../../design/theme";
 import type { TableColumn, TableDensity, TableSort } from "../../design/primitives/Table";
-import type { BrowserColumn, BrowserMode, BrowserRow, NoteId, RowState } from "../../ipc/bindings";
+import type {
+  BrowserColumn,
+  BrowserMode,
+  BrowserRow,
+  CardId,
+  NoteId,
+  RowState,
+} from "../../ipc/bindings";
+import { useOpApplied } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
 import { selectionIds } from "./bulk";
 import type { ResultPages, Stale } from "./pages";
@@ -30,7 +48,8 @@ import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
 import { useCloseHold } from "../../platform/leave";
 import { Inspector } from "./Inspector";
-import { ResultsTable } from "./ResultsTable";
+import { ResultsTable, type TableView } from "./ResultsTable";
+import { claimOps, movesRows, OwnOps, touchesRows } from "./own-ops";
 import { EditedSinceOp, saveFirst } from "./save-first";
 import { saveOpenEditors } from "../editor/useAutosave";
 import { registerBeforeUndo } from "../../platform/before-undo";
@@ -60,6 +79,12 @@ import {
   matchesShortcut,
   modalOpen,
 } from "../../platform";
+
+const CardInfoSheet = lazy(() => import("../card-info/CardInfoSheet"));
+
+/** How many rows from the top of the view a refresh tries to keep in place, until one is still there. */
+const ANCHOR_ROWS = 20;
+const hidden = () => document.visibilityState === "hidden";
 
 /** Flag colour classes (static strings so the CSS build sees them). */
 const FLAG_DOT: Readonly<Record<string, string>> = {
@@ -105,6 +130,8 @@ interface Picked {
   held: readonly number[] | null;
 }
 const NO_PICKED: Picked = { generation: -1, keys: NO_SELECTION, held: null };
+const indicesOf = (sel: Picked): ReadonlySet<number> =>
+  new Set([...sel.keys].filter((k): k is number => typeof k === "number"));
 /** The cursor's card for the inspector and Toggle Suspend; `failed`: its cells could not load. */
 interface Active {
   id: number | null;
@@ -124,6 +151,12 @@ interface Cursor {
   id: number | null;
 }
 const NO_CURSOR: Cursor = { generation: -1, index: -1, id: null };
+/** Where a Shift range starts: a row index of one search generation. */
+interface Anchor {
+  generation: number;
+  index: number | null;
+}
+const NO_ANCHOR: Anchor = { generation: -1, index: null };
 
 export function Browser({
   api = defaultApi,
@@ -160,7 +193,7 @@ export function Browser({
     },
     remembered.columns,
   );
-  const [sidebar] = useAsync(() => loadSidebar(api), true);
+  const [sidebar, , , refreshSidebar] = useAsync(() => loadSidebar(api), true);
   const [text, setText] = useState(initialSearch);
   const [density, setDensity] = useState<TableDensity>(remembered.density);
   const { mode, column, reverse } = t.query;
@@ -183,16 +216,21 @@ export function Browser({
   };
   const [active, setActive] = useState<Active>(NO_ACTIVE);
   const [cursor, setCursor] = useState<Cursor>(NO_CURSOR);
+  const [anchor, setAnchor] = useState<Anchor>(NO_ANCHOR);
   /** Bumped by the inspector's Try Again: the table fetches the failed active row again. */
   const [rowRetry, setRowRetry] = useState(0);
   /** Bumped by each inspector save: the rows on screen are fetched again in place. */
   const [saves, setSaves] = useState(0);
   /** Bumped after an op or an undo: the inspector's editor reads its note again. */
   const [noteRevision, setNoteRevision] = useState(0);
+  /** Bumped after notes changed here outside the Browser: the editor looks whether its note did. */
+  const [elsewhere, setElsewhere] = useState(0);
   /** An inspector edit landed since the last op: the op's undo toast must not undo it. */
   const [editedSinceOp] = useState(() => new EditedSinceOp());
   /** The bulk actions' commands wait for the inspector's save (BROWSE-EDIT R2, R4). */
-  const bulkApi = useMemo(() => saveFirst(api, editedSinceOp), [api, editedSinceOp]);
+  const [ownOps] = useState(() => new OwnOps());
+  const claimed = useMemo(() => claimOps(api, ownOps), [api, ownOps]);
+  const bulkApi = useMemo(() => saveFirst(claimed, editedSinceOp), [claimed, editedSinceOp]);
   // A menu Undo or Redo (UNDO-MENU-GLOBAL) saves the inspector's edit first; one that could not
   // be saved stops the undo, so it never reverts an older change under an unsaved edit.
   useEffect(
@@ -213,9 +251,9 @@ export function Browser({
   const total = t.search.state === "ok" ? t.search.total : 0;
   const selectedCount = current ? (picked.held?.length ?? selection.size) : 0;
   // Latest state for code that runs after an await.
-  const latest = useRef({ picked, pages, cursor });
+  const latest = useRef({ picked, pages, cursor, anchor });
   useEffect(() => {
-    latest.current = { picked, pages, cursor };
+    latest.current = { picked, pages, cursor, anchor };
   });
 
   /** The selected ids as cards or notes, or `stale` when the results moved since selecting. */
@@ -230,8 +268,7 @@ export function Browser({
     if (sel.held) ids = [...sel.held];
     else {
       if (p?.generation !== generation) return { status: "stale" };
-      const indices = new Set([...sel.keys].filter((k): k is number => typeof k === "number"));
-      const r = await p.resolve(indices);
+      const r = await p.resolve(indicesOf(sel));
       if (r.status !== "ok") return r;
       ids = r.data;
     }
@@ -249,6 +286,8 @@ export function Browser({
     generation: number;
     ids: Promise<number[]>;
     cursorId: number | null;
+    /** Its outcome is in: what isn't in the new generation by now is not coming. */
+    done?: boolean;
   } | null>(null);
 
   /**
@@ -275,9 +314,8 @@ export function Browser({
       if (sel.held) {
         if (sel.held.length > 0) ids = Promise.resolve([...sel.held]);
       } else if (sel.keys.size > 0) {
-        const indices = new Set([...sel.keys].filter((k): k is number => typeof k === "number"));
         ids = oldPages
-          ? oldPages.resolve(indices).then((r) => (r.status === "ok" ? r.data : []))
+          ? oldPages.resolve(indicesOf(sel)).then((r) => (r.status === "ok" ? r.data : []))
           : Promise.resolve([]);
       }
     } else if (pending) ids = pending.ids;
@@ -289,7 +327,12 @@ export function Browser({
     carrying.current = carry;
     const settle = (kept: number[], cursorKept: number | null) => {
       if (carrying.current === carry)
-        carrying.current = { ...carry, ids: Promise.resolve(kept), cursorId: cursorKept };
+        carrying.current = {
+          ...carry,
+          ids: Promise.resolve(kept),
+          cursorId: cursorKept,
+          done: true,
+        };
     };
     void carry.ids.then(async (kept) => {
       const alive = () => t.generationRef.current === next.generation;
@@ -304,7 +347,7 @@ export function Browser({
         setPicked((p) =>
           p.generation === next.generation
             ? p
-            : { generation: next.generation, keys: NO_SELECTION, held: kept },
+            : { ...NO_PICKED, generation: next.generation, held: kept },
         );
       const q = next.query;
       const [all] = await Promise.all([
@@ -312,8 +355,13 @@ export function Browser({
         next.loadPage(0),
       ]);
       if (!alive()) return;
-      // Only trust the order if it is the one page 0 reported (the collection did not move).
-      const trusted = all.status === "ok" && all.data.length === next.total;
+      // Only trust the order if it is the one the pages have (the collection did not move).
+      const place = all.status === "ok" && cursorId !== null ? all.data.indexOf(cursorId) : -1;
+      // The cursor's row shows first: its page is asked for anyway, so it can contradict too.
+      if (place >= 0 && place < (next.total ?? 0))
+        await next.loadRows({ start: place, end: place + 1 });
+      if (!alive()) return;
+      const trusted = all.status === "ok" && next.adopt(all.data);
       const order = trusted ? all.data : [];
       if (trusted && kept.length > 0) {
         const want = new Set(kept);
@@ -344,6 +392,194 @@ export function Browser({
     carryOver(t.refresh());
   };
   useSearchConfigRefresh(refreshKeepingSelection);
+
+  /**
+   * The search run again behind the table after a change made elsewhere, and its results swapped in
+   * one commit: no "Loading", no empty table, and the row at the top of the view stays there.
+   * `browserIndexOf` says where the rows are now, but from another moment than the pages. So the
+   * selection stays only if every card of it is seen on a loaded page at its new place, and the
+   * rows a Shift range hangs on (cursor and anchor) are too; else it is dropped. An action on a
+   * card the user didn't pick is worse than a lost selection. True: the answers didn't fit together
+   * (or the user moved on meanwhile), so try again, unless this was the `last` try.
+   */
+  const rowsShown = useRef({ start: 0, end: 40 });
+  const view = useRef<TableView>(null);
+  const refreshOnce = async (last: boolean): Promise<boolean> => {
+    const next = await t.prepare(rowsShown.current);
+    if (!next) return false;
+    const at = latest.current;
+    const now = next.generation - 1;
+    const old = at.pages?.generation === now ? at.pages : null;
+    // Null: it reaches past the loaded pages (Select All), or a sort is still looking it up.
+    const kept =
+      at.picked.generation !== now
+        ? null
+        : (at.picked.held ?? old?.knownIds(indicesOf(at.picked)) ?? null);
+    const idAt = (row: { generation: number; index: number | null }) =>
+      row.generation !== now || row.index === null || row.index < 0
+        ? "none"
+        : (old?.idAt(row.index) ?? null);
+    const cursorId = idAt(at.cursor);
+    const anchorId = idAt(at.anchor);
+    // The first rows in view, in case the very first is one that went. At the top it stays there.
+    const top = Math.floor(view.current?.topRow() ?? 0);
+    const inView = Array.from({ length: top > 0 ? ANCHOR_ROWS : 0 }, (_, i) => ({
+      index: top + i,
+      id: old?.idAt(top + i),
+    })).filter((a): a is { index: number; id: number } => a.id !== undefined);
+    const ends = [cursorId, anchorId].filter((id) => typeof id === "number");
+    const wanted = [...(kept ?? []), ...ends, ...inView.map((a) => a.id)];
+    const q = next.query;
+    const found =
+      wanted.length === 0
+        ? null
+        : await api.browserIndexOf(q.text, q.mode, q.column, q.reverse, wanted).catch(() => null);
+    const places = new Map<number, number | null>();
+    if (found?.status === "ok")
+      wanted.forEach((id, i) => places.set(id, found.data.positions[i] ?? null));
+    // The first that is still there and went with the others: one that was sorted elsewhere alone
+    // (its text was edited) must not take the view with it.
+    const shifts = inView.flatMap((a) => {
+      const index = places.get(a.id) ?? null;
+      return index === null ? [] : [index - a.index];
+    });
+    const usual = [...shifts].sort((a, b) => a - b)[Math.floor(shifts.length / 2)] ?? 0;
+    const rows = shifts.find((shift) => Math.abs(shift - usual) <= ANCHOR_ROWS) ?? 0;
+    if (rows !== 0) {
+      const { start, end } = rowsShown.current;
+      await next.loadRows({ start: Math.max(0, start + rows), end: Math.max(0, end + rows) });
+    }
+    // The cursor may be far from the view: its page is read too, or it could never be seen there.
+    const cursorAt = typeof cursorId === "number" ? (places.get(cursorId) ?? null) : null;
+    if (cursorAt !== null) await next.loadRows({ start: cursorAt, end: cursorAt + 1 });
+    const trusted =
+      latest.current.picked === at.picked &&
+      latest.current.cursor === at.cursor &&
+      latest.current.anchor === at.anchor &&
+      (wanted.length === 0 ||
+        (found?.status === "ok" &&
+          found.data.total === next.total &&
+          wanted.every((id) => next.fits(id, places.get(id) ?? null))));
+    if (!trusted && !last) return true;
+    /** Where `id` is, if a loaded page shows it there. */
+    const seenAt = (id: number | "none" | null): number | null => {
+      const index = typeof id === "number" ? (places.get(id) ?? null) : null;
+      return trusted && index !== null && next.idAt(index) === id ? index : null;
+    };
+    // The view as it is now, not as it was when the rows were asked for.
+    next.movedBy = rows;
+    next.top = (view.current?.topRow() ?? 0) + rows;
+    if (!t.commit(next)) return false;
+    carrying.current = null;
+    const index = seenAt(cursorId);
+    const start = seenAt(anchorId);
+    const whole =
+      trusted &&
+      kept !== null &&
+      (index !== null || cursorId === "none") &&
+      (start !== null || anchorId === "none") &&
+      // A deleted card (no place) only leaves the selection.
+      kept.every((id) => (places.get(id) ?? null) === null || seenAt(id) !== null);
+    const keys = whole ? kept.map(seenAt).filter((i) => i !== null) : [];
+    setPicked({ generation: next.generation, keys: new Set(keys), held: null });
+    setAnchor(start === null ? NO_ANCHOR : { generation: next.generation, index: start });
+    if (index !== null && typeof cursorId === "number")
+      setCursor({ generation: next.generation, index, id: cursorId });
+    else {
+      setCursor(NO_CURSOR);
+      setActive(NO_ACTIVE);
+    }
+    return false;
+  };
+
+  /**
+   * One refresh at a time: a change that comes during one is read by another right after it, and
+   * many changes by one. While the window is hidden they only mark the results (and the sidebar)
+   * stale; it catches up when it is seen again.
+   */
+  const stale = useRef({ running: false, results: false, sidebar: false });
+  const catchUp = async () => {
+    const s = stale.current;
+    if (s.sidebar && !hidden()) {
+      s.sidebar = false;
+      void refreshSidebar();
+    }
+    if (s.running) return;
+    s.running = true;
+    let tries = 0;
+    try {
+      while (s.results && !hidden()) {
+        s.results = false;
+        const again = await refresh.current(tries >= 2);
+        tries = again ? tries + 1 : 0;
+        if (again) s.results = true;
+      }
+    } catch (error) {
+      // The backend went away mid-call: the rows on show stay, the next change asks again.
+      console.warn("Browse could not refresh", error);
+    } finally {
+      s.running = false;
+    }
+  };
+  const refresh = useRef(refreshOnce);
+  const seen = useRef(catchUp);
+  useEffect(() => {
+    refresh.current = refreshOnce;
+    seen.current = catchUp;
+  });
+  useEffect(() => {
+    const onSeen = () => void seen.current();
+    document.addEventListener("visibilitychange", onSeen);
+    return () => {
+      document.removeEventListener("visibilitychange", onSeen);
+    };
+  }, []);
+
+  // A change made elsewhere: another window, or this one outside the Browser (Edit > Undo, an
+  // import, maintenance). An answer or an edit in another window only re-reads the rows on screen,
+  // as an inspector save does; the rest runs the search again. Another window's edit of the open
+  // note reaches the editor by itself (`useNoteWatch`), which leaves out this window's own.
+  useOpApplied((changes, op, own) => {
+    // An answer changes its deck's counters, which the sidebar doesn't show; a new leech its tags.
+    if (changes.tags || changes.notetypes || (changes.decks && op !== "answerCard")) {
+      stale.current.sidebar = true;
+      void catchUp();
+    }
+    if (!touchesRows(changes)) return;
+    const searchAgain = () => {
+      stale.current.results = true;
+      void catchUp();
+    };
+    if (!own) {
+      if (movesRows(changes, op) || hidden()) searchAgain();
+      else setSaves((n) => n + 1);
+      return;
+    }
+    ownOps.heard(changes, op, () => {
+      if (changes.notes || changes.notetypes) setElsewhere((n) => n + 1);
+      searchAgain();
+    });
+  });
+  // Edit > Find and the toolbar's Search are this screen's own search here (the frame's opens the
+  // palette). Card Info is about the row under the cursor; a note shows its first card.
+  const [info, setInfo] = useState<{ cardId: CardId | null; open: boolean } | null>(null);
+  const openCardInfo = async () => {
+    // Its Edit reads the note from core: what is typed here goes there first.
+    await saveOpenEditors();
+    let cardId = active.id;
+    if (notes && cardId !== null) {
+      const cards = await api.browserCardIdsOfNotes([cardId]).catch(() => null);
+      cardId = cards?.status === "ok" ? (cards.data[0] ?? null) : null;
+    }
+    setInfo({ cardId, open: true });
+  };
+  useActionHandlers({
+    find: () => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    },
+    openCardInfo: () => openCardInfo(),
+  });
   /** A different set of results (new search, mode, retry): nothing carries over. */
   const resetSelectionAndCursor = () => {
     carrying.current = null;
@@ -533,6 +769,12 @@ export function Browser({
         onSelectionChange={setSelection}
         activeIndex={cursorLive ? cursor.index : -1}
         activeId={cursorLive ? cursor.id : null}
+        anchorIndex={
+          anchor.generation === t.generation ? anchor.index : cursorLive ? cursor.index : null
+        }
+        onAnchorChange={(index) => {
+          setAnchor({ generation: t.generationRef.current, index });
+        }}
         onActiveIndexChange={(index, id) => {
           setCursor({ generation: t.generationRef.current, index, id });
         }}
@@ -556,6 +798,8 @@ export function Browser({
         }}
         retry={rowRetry}
         refetch={saves}
+        rowsShownRef={rowsShown}
+        viewRef={view}
         sort={sort}
         onSortChange={(next) => {
           // The same results in another order: the selection and the cursor follow their cards.
@@ -743,7 +987,7 @@ export function Browser({
             start={center}
             end={
               <Inspector
-                api={api}
+                api={claimed}
                 mode={t.query.mode}
                 selectedCount={selectedCount}
                 activeId={selectedCount <= 1 ? active.id : null}
@@ -752,6 +996,7 @@ export function Browser({
                   setRowRetry((n) => n + 1);
                 }}
                 revision={noteRevision}
+                elsewhere={elsewhere}
                 onSaved={() => {
                   editedSinceOp.mark();
                   setSaves((n) => n + 1);
@@ -767,6 +1012,18 @@ export function Browser({
         className="h-full min-h-0 w-full flex-1"
       />
       {bulk.dialogs}
+      {info && (
+        <Suspense fallback={null}>
+          <CardInfoSheet
+            open={info.open}
+            cardId={info.cardId}
+            onOpenChange={(open) => {
+              // Kept while it closes, so its exit plays and focus goes back.
+              if (!open) setInfo({ ...info, open: false });
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

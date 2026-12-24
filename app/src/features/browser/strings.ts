@@ -123,6 +123,8 @@ export const STRINGS = {
   inspector: {
     tabs: t("browser.inspector.tabs"),
     editor: t("browser.inspector.editor"),
+    editMasks: t("browser.inspector.editMasks"),
+    masksTitle: t("browser.inspector.masksTitle"),
     preview: t("browser.inspector.preview"),
     none: t("browser.inspector.none"),
     noneBody: t("browser.inspector.noneBody"),

@@ -68,7 +68,7 @@ export function addCardsTo(
  * what the new deck made stale (the screen's `settleOp`).
  */
 export function useNewDeck(
-  api: Pick<HomeApi, "decksAdd">,
+  api: Pick<HomeApi, "decksAdd" | "decksGet">,
   settle: (changes: OpChanges) => Promise<void>,
 ) {
   const [open, setOpen] = useState(false);
@@ -78,8 +78,13 @@ export function useNewDeck(
       toast.show({ title: STRINGS.toast.createFailed, kind: "error" });
       return false;
     }
-    await settle(r.data.changes);
-    toast.show({ title: STRINGS.toast.created(name), kind: "success" });
+    // Core may have saved another name ("Spanish+" when Spanish exists): the toast says that one.
+    const [saved] = await Promise.all([
+      api.decksGet(r.data.output).catch(() => null),
+      settle(r.data.changes),
+    ]);
+    const real = saved?.status === "ok" ? saved.data?.name : undefined;
+    toast.show({ title: STRINGS.toast.created(real ?? name), kind: "success" });
     return true;
   };
   return { open, setOpen, create };

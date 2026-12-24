@@ -78,8 +78,15 @@ describe("Import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
     expect(files.reveal).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg");
     await userEvent.click(screen.getByRole("button", { name: "Browse Imported" }));
-    const ids = onBrowse.mock.calls[0]?.[0] as number[];
-    expect(ids.length).toBeGreaterThan(0);
+    // Exactly the notes the log lists as added or updated, as a search Browse can run.
+    const first = importApkg.mock.results[0];
+    const log = first?.type === "return" ? await first.value : undefined;
+    if (log?.status !== "ok") throw new Error("mock");
+    const { new: added, updated } = log.data.output;
+    expect(added.length + updated.length).toBeGreaterThan(0);
+    expect(onBrowse).toHaveBeenCalledExactlyOnceWith(
+      `nid:${[...added, ...updated].map((n) => n.id).join(",")}`,
+    );
   });
 
   it("shows live progress and cancels through jobsCancel", async () => {

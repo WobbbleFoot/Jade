@@ -793,6 +793,7 @@ function CardStage({
             >
               <CardFrame
                 card={card?.rendered ?? BLANK_CARD}
+                cardId={card?.queued.card.id}
                 side={side}
                 theme={scheme}
                 platform={platform}
