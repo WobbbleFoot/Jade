@@ -223,6 +223,7 @@ crates/core/src/import_export/mod.rs: pub fn export_colpkg( &mut self, out_path:
 crates/core/src/import_export/mod.rs: pub fn get_csv_metadata( &mut self, path: &Path, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns>, ) -> Result<CsvMetadata>
 crates/core/src/import_export/mod.rs: pub fn import_csv( &mut self, path: &Path, metadata: CsvMetadata, job: &JobContext, ) -> Result<OpOutput<ImportLog>>
 crates/core/src/import_export/mod.rs: pub fn export_note_csv( &mut self, out_path: &Path, options: ExportNoteCsvOptions, job: &JobContext, ) -> Result<u32>
+crates/core/src/import_export/mod.rs: pub const NOT_PUT_BACK: &str = "notPutBack";
 crates/core/src/import_export/mod.rs: pub fn undo_interrupted_restore(col_path: &Path) -> Result<()>
 crates/core/src/import_export/mod.rs: pub fn import_colpkg( colpkg: &Path, col_path: &Path, media_folder: &Path, backup: &Path, not_before: crate::time::TimestampSecs, job: &JobContext, ) -> Result<u32>
 crates/core/src/latex/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct LatexOutput { pub generated: u32, pub toolchain_available: bool, pub errors: Vec<(NoteId, String)>, }
@@ -820,11 +821,14 @@ app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub
 app/src-tauri/src/commands/notetypes.rs: #[tauri::command] #[specta::specta] pub async fn notetypes_check_draft( original: jade_core::notetype::Notetype, draft: jade_core::notetype::Notetype, ) -> Result<jade_core::notetype::NotetypeDraftCheck, AppError>
 app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct ProfileInfo { pub name: String, pub last_opened: Option<i64>, }
 app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub enum OpenFailure { Missing, Damaged, InUse, Newer, Unreadable, }
+app/src-tauri/src/commands/profiles.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct OpenProblem { pub profile: String, pub reason: OpenFailure, pub folder: String, pub backups: Vec<jade_core::backup::BackupInfo>, }
+app/src-tauri/src/commands/profiles.rs: #[serde(rename_all = "camelCase")] #[tauri_specta(event_name = "collection_health")] pub struct CollectionHealth { pub open_problem: Option<OpenProblem>, }
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_health(state: State<'_, AppState>) -> Result<CollectionHealth, AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_list(state: State<'_, AppState>) -> Result<Vec<ProfileInfo>, AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_current(state: State<'_, AppState>) -> Result<Option<String>, AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_open( app: tauri::AppHandle, state: State<'_, AppState>, name: String, ) -> Result<(), AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_create(state: State<'_, AppState>, name: String) -> Result<(), AppError>
-app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename( state: State<'_, AppState>, old_name: String, new_name: String, ) -> Result<(), AppError>
+app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_rename( app: tauri::AppHandle, state: State<'_, AppState>, old_name: String, new_name: String, ) -> Result<(), AppError>
 app/src-tauri/src/commands/profiles.rs: #[tauri::command] #[specta::specta] pub async fn profiles_remove(state: State<'_, AppState>, name: String) -> Result<(), AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_card( state: State<'_, AppState>, card_id: jade_core::ids::CardId, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
 app/src-tauri/src/commands/render.rs: #[tauri::command] #[specta::specta] pub async fn render_note_preview( state: State<'_, AppState>, note: jade_core::notes::Note, template_idx: u16, options: jade_core::template::RenderOptions, ) -> Result<jade_core::template::RenderedCard, AppError>
