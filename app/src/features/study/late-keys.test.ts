@@ -101,6 +101,16 @@ describe("late keys", () => {
     expect(done).toEqual(["  on 2"]);
   });
 
+  // WebKitGTK takes the time from the desktop, whose clock need not be the browser's.
+  it("a press time days ago is another clock's: the key counts from when it arrived", () => {
+    const { late, done } = setup();
+    const at = Date.now() - 50 * 86_400_000;
+    late.add(key(" ", at));
+    late.add(key("3", at));
+    vi.advanceTimersByTime(250);
+    expect(done).toEqual(["  on 2", "3 on 2"]);
+  });
+
   it("a key of the app itself waits behind the ones that wait, and only then", () => {
     const { late, done } = setup();
     expect(late.follow(key(" "))).toBe(false);
