@@ -362,7 +362,9 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
       const save = vi.fn(w.api.notesUpdate);
       w.api.notesUpdate = save;
       const inspector = screen.getByRole("complementary", { name: "Inspector" });
-      const back = within(inspector).getAllByRole("textbox")[1] as HTMLElement & { editor?: Editor };
+      const back = within(inspector).getAllByRole("textbox")[1] as HTMLElement & {
+        editor?: Editor;
+      };
       act(() => {
         back.editor?.commands.insertContent("mine");
       });

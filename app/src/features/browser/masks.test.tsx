@@ -1,5 +1,5 @@
 /**
- * BROWSE-WIRE #30: masks of an Image Occlusion note are edited from Browse. A note made in Anki
+ * BROWSE-WIRE #30: masks of an Image Occlusion note are edited from Browse. A note made in the reference app
  * keeps every mask it isn't asked to change, ovals included: the shapes below are the ones core
  * reads from the real package (`io_shapes.apkg`, crates/core .../export/io_tests.rs).
  */
@@ -139,7 +139,7 @@ const sheet = async () => {
 };
 
 describe("Edit Masks in Browse", { timeout: 30_000 }, () => {
-  it("another change to a note from Anki sends every mask back as it was", async () => {
+  it("another change to an imported note sends every mask back as it was", async () => {
     const t = await open();
     const dialog = await sheet();
     const header = within(dialog).getByRole("textbox", { name: "Header" });
