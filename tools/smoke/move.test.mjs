@@ -19,6 +19,8 @@ const folder = (app, base, id = APP_ID) => path.join(app.s.root, base, id);
 const old = (app, base = "data") => folder(app, base, PREVIOUS_APP_ID);
 const now = (app, base = "data") => folder(app, base);
 const names = (app) => readdirSync(path.join(app.s.root, "data")).filter((n) => n.startsWith("io.github.")).sort();
+/** `names` after a move: the last one says that the new folder was in use. */
+const MOVED = [PREVIOUS_APP_ID, APP_ID, `${APP_ID}.moved`].sort();
 
 /** Everything in a folder: bytes, mode, time, or where a link leads. */
 function tree(root, { times = true } = {}) {
@@ -159,7 +161,7 @@ scenario("move the data of the previous version", (check, app) => {
     assert.equal(found.fromId, PREVIOUS_APP_ID);
     assert.deepEqual(found.warnings, []);
     assert.equal(lstatSync(now(app)).mode & 0o777, 0o700);
-    assert.deepEqual(names(app), [PREVIOUS_APP_ID, APP_ID].sort());
+    assert.deepEqual(names(app), MOVED);
   }, { step: true });
 
   check("the user hears that the old folder is still there", async () => {
@@ -207,7 +209,7 @@ scenario("move the data of the previous version", (check, app) => {
     assert.deepEqual(codes().filter((code) => code !== null), [0], starts.map(printed).join("\n---\n"));
     const copied = starts.map((c) => printed(c).match(/copied \d+ files .* to .*\/data\//g)?.length ?? 0);
     assert.deepEqual(copied.sort(), [0, 1]);
-    assert.deepEqual(names(app), [PREVIOUS_APP_ID, APP_ID].sort());
+    assert.deepEqual(names(app), MOVED);
     assert.deepEqual(["data", "config"].map((base) => tree(old(app, base))), before);
   });
 }, { opening: ["walk.apkg"] });
@@ -227,6 +229,36 @@ scenario("profiles in both folders", (check, app) => {
     await dismiss(app, "Return", () => readMarker(app));
     assert.deepEqual(readMarker(app), { version: 1, leftAlone: old(app), told: true });
     assert.deepEqual(tree(old(app)), before);
+  });
+});
+
+scenario("the moved data is on a disk that is away", (check, app) => {
+  check("the app says so, and the old copy does not take its place", async () => {
+    await app.welcome("Start empty");
+    await quit(app);
+    app.db = null;
+    renameSync(now(app), old(app));
+    await app.launch();
+    await soon("the dialog", async () => !(await app.wd.exec("return document.hasFocus()")));
+    await dismiss(app, "Escape", () => readMarker(app).told);
+    await quit(app);
+
+    const profiles = path.join(now(app), "profiles");
+    const disk = path.join(app.s.root, "home/disk");
+    renameSync(profiles, disk);
+    symlinkSync("/not/connected/profiles", profiles);
+    await refused(app, "notConnected");
+    rmSync(profiles);
+  }, { step: true });
+
+  check("without the profiles, the app asks what to do and copies nothing", async () => {
+    const before = [names(app), tree(old(app))];
+    await app.s.wd.start(app.s.binary);
+    await soon("the missing profile", async () => (await invoke(app, "profiles_health")).ok?.openProblem != null);
+    await app.sees("User 1");
+    assert.deepEqual(readdirSync(path.join(now(app), "profiles")), []);
+    assert.deepEqual([names(app), tree(old(app))], before);
+    await app.wd.stop();
   });
 });
 

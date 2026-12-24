@@ -146,6 +146,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - **Never start the real app on the owner's machine outside `tools/smoke/session.mjs`**: a first start copies his data at that moment, and what he does later in the old version would then stay behind.
 - No event loop runs twice in a process: the notice of a long move is a second process (`--moving-data-notice`, ends when its stdin closes); a failed move shows its dialog in a Tauri app without windows and exits 1.
 - Links: `profiles`, `profiles/<name>` are followed (copied), `collection.db*` refused, all others kept. A target inside the old folder is rewritten to the new one.
+- A new folder that was in use is never replaced (`plan`, `in_use`): marker, used profile in `profiles.json`, anything (also a link) under `profiles`, or the file `<new>.moved` beside it, which is all that is left when a disk mounted on the folder is away. The old copy comes in again only when the user removes or renames the new folder. Next to the data folder there can be `.migrating`, `.set-aside[-n]`, `.moving.lock` and `.moved`.
+- Errors without `details.oldPath` are about the new folder: the dialog must not say that the cards are in the old one.
 - v1 has no keychain re-key (sync off): see `sync_auth.rs`, "The app id".
 - What the user hears once (`News`: moved, or older profiles left alone) is kept as `told` in `.migrated-from.json`, so a cut-off start says it again.
 - `Session.startWith(mounts, program, ...args)` starts any program in the walk's sandbox without the driver; `tools/smoke/move.test.mjs` proves the move in the real app. Pictures of GTK dialogs: `Xwayland :97 -listen local` in the session, `GDK_BACKEND=x11`, then `import -window root`.

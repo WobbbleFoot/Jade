@@ -406,7 +406,8 @@ fn t03_a_new_folder_stays_when_the_old_one_has_no_profile_either() {
     assert_eq!(outcome(&report, RootKind::Data), &Outcome::BothExist);
 }
 
-/// A link at the new path was made by someone, for a reason: say so instead of replacing it.
+/// A link at the new path was made by someone, for a reason: say so instead of replacing it. One
+/// that leads nowhere is a disk that is away, and removing it would be the wrong advice.
 #[cfg(unix)]
 #[test]
 fn t03_a_link_at_the_new_path_that_leads_to_no_profile_stops_the_start() {
@@ -420,9 +421,13 @@ fn t03_a_link_at_the_new_path_that_leads_to_no_profile_stops_the_start() {
         std::os::unix::fs::symlink(elsewhere(&world), world.new_data()).unwrap();
         let err = with_ok_hooks(|hooks| world.run(hooks)).unwrap_err();
         let details = err.details.unwrap();
-        assert_eq!(details["reason"], reason::NEW_IS_LINK);
         assert_eq!(details["path"], world.new_data().display().to_string());
-        assert_eq!(details["oldPath"], world.old_data().display().to_string());
+        if exists {
+            assert_eq!(details["reason"], reason::NEW_IS_LINK);
+            assert_eq!(details["oldPath"], world.old_data().display().to_string());
+        } else {
+            assert_eq!(details["reason"], reason::NOT_CONNECTED);
+        }
     }
     // One that leads to profiles is the user's own arrangement.
     let world = World::new();
@@ -465,7 +470,9 @@ fn t05_lock_and_shm_files_are_not_copied_but_the_wal_is() {
         &world.old_data().join("profiles/User 1/collection.db-shm"),
         &[9u8; 32768],
     );
-    put(&world.old_data().join("webview/x.shm"), &[9u8; 10]);
+    let web = world.old_data().join("webview/ls.sqlite3");
+    put(&web, &sqlite_bytes(500, 3));
+    put(&web.with_file_name("ls.sqlite3-shm"), &[9u8; 10]);
     let report = migrate_ok(&world);
     let (_, _, skipped, _) = migrated(&report, RootKind::Data);
     let reasons: Vec<_> = skipped.iter().map(|s| s.reason.as_str()).collect();
@@ -474,7 +481,8 @@ fn t05_lock_and_shm_files_are_not_copied_but_the_wal_is() {
     let new = world.new_data();
     assert!(!new.join("profiles/User 1/collection.lock").exists());
     assert!(!new.join("profiles/User 1/collection.db-shm").exists());
-    assert!(!new.join("webview/x.shm").exists());
+    assert!(!new.join("webview/ls.sqlite3-shm").exists());
+    assert!(new.join("webview/ls.sqlite3").is_file());
     assert!(new.join("profiles/User 1/collection.db-wal").is_file());
 }
 
@@ -1567,8 +1575,11 @@ fn t15_a_refused_rename_is_tried_again_for_a_while() {
 // 16. The start of the app
 // ---------------------------------------------------------------------------------------------
 
+/// Later than anything these tests write, so nobody has worked with the old folder since.
+const MOVED_AT: i64 = 4_000_000_000;
+
 fn start_with(world: &World, hooks: &Hooks<'_>) -> Result<Report, AppError> {
-    let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
+    let clock = FixedClock::new(TimestampMillis(MOVED_AT * 1000));
     at_start(Os::Linux, &world.base, NEW_ID, &clock, hooks, || ())
 }
 
@@ -1747,6 +1758,53 @@ fn t16_of_many_starts_at_once_exactly_one_moves() {
     }
 }
 
+/// The first of several starts fails and lets the lock go: only one of the others may work on the
+/// half-made folder at a time.
+#[test]
+fn t16_after_a_failed_start_only_one_of_the_waiting_ones_moves() {
+    for _ in 0..10 {
+        let world = World::new();
+        world.seed_old();
+        let old = snapshot(world.tmp.path());
+        let barrier = std::sync::Barrier::new(4);
+        let (first, inside) = (AtomicUsize::new(0), AtomicUsize::new(0));
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let start = || {
+                barrier.wait();
+                let fails = std::cell::Cell::new(false);
+                let at = |kind, step| match (kind, step) {
+                    (RootKind::Data, Step::Staging) => {
+                        assert_eq!(inside.fetch_add(1, Ordering::SeqCst), 0, "two at once");
+                        fails.set(first.fetch_add(1, Ordering::SeqCst) == 0);
+                        Ok(())
+                    }
+                    (RootKind::Data, Step::Flushing) => {
+                        inside.fetch_sub(1, Ordering::SeqCst);
+                        if fails.get() {
+                            return Err(AppError::io("the first one fails"));
+                        }
+                        Ok(())
+                    }
+                    _ => Ok(()),
+                };
+                let integrity = |_: &Path| Ok(true);
+                start_with(
+                    &world,
+                    &Hooks {
+                        integrity: &integrity,
+                        at: &at,
+                        ..Hooks::core()
+                    },
+                )
+            };
+            let starts: Vec<_> = (0..4).map(|_| scope.spawn(start)).collect();
+            starts.into_iter().map(|s| s.join().unwrap()).collect()
+        });
+        assert_eq!(results.iter().filter(|r| r.is_err()).count(), 1);
+        assert_moved(&world, &old);
+    }
+}
+
 /// Every step of a move of both roots, as `(root, step)`, with something in the way or not.
 fn steps(in_the_way: bool) -> Vec<(RootKind, Step)> {
     let world = World::new();
@@ -1914,22 +1972,45 @@ fn t19_what_the_user_must_hear_is_said_once() {
     assert_eq!(news(&world), None, "a fresh install");
     world.seed_old();
     start_ok(&world).unwrap();
-    let [data, _] = &world.roots()[..] else {
-        panic!("two roots");
-    };
+    let told = News::Moved(Moved {
+        data: world.roots()[0].clone(),
+        others: vec![world.old_config()],
+        not_found: Vec::new(),
+        shares_folders: false,
+    });
     // Every start says it until the user has seen it.
     for _ in 0..2 {
-        assert_eq!(news(&world), Some(News::Moved(data.clone())));
+        assert_eq!(news(&world), Some(told.clone()));
         assert_eq!(start_ok(&world).unwrap(), Report::default());
     }
     let before = snapshot(world.tmp.path());
-    settle(&News::Moved(data.clone())).unwrap();
+    settle(&told).unwrap();
     assert_eq!(news(&world), None, "said again");
     let marker = world.new_data().join(MARKER_FILE);
     let after = snapshot(world.tmp.path());
     assert_nothing_deleted(&before, &after, std::slice::from_ref(&marker));
     let marker: serde_json::Value = serde_json::from_slice(&fs::read(marker).unwrap()).unwrap();
     assert_eq!(marker["fromId"], OLD_ID, "the rest of the marker stays");
+
+    // The previous version was used again before the user heard of the move. The old folder is no
+    // copy any more, and nobody may say that it can be deleted.
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    let later = SystemTime::UNIX_EPOCH + Duration::from_secs(MOVED_AT as u64 + 60);
+    let wal = world.old_data().join("profiles/User 1/collection.db-wal");
+    set_modified(&wal, later).unwrap();
+    let left = News::LeftAlone(world.roots()[0].clone());
+    assert_eq!(news(&world), Some(left.clone()));
+    settle(&left).unwrap();
+    assert_eq!(news(&world), None, "said again");
+
+    // The new profiles are gone: "all your cards are here" would be wrong.
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    fs::remove_dir_all(world.new_data().join("profiles")).unwrap();
+    assert_eq!(news(&world), None);
 
     // The user deleted the old folder first: nothing to say.
     let world = World::new();
@@ -1946,7 +2027,408 @@ fn t19_what_the_user_must_hear_is_said_once() {
     assert_eq!(start_ok(&world).unwrap(), Report::default());
     let left = News::LeftAlone(world.roots()[0].clone());
     assert_eq!(news(&world), Some(left.clone()));
-    assert_eq!(snapshot(world.tmp.path()), before);
+    let mut after = snapshot(world.tmp.path());
+    let (used, _) = after.remove(&used_path(&world.new_data())).unwrap();
+    assert_eq!(after, before);
+    let used = String::from_utf8(used).unwrap();
+    assert!(used.contains(OLD_ID) && used.contains(NEW_ID), "{used}");
     settle(&left).unwrap();
     assert_eq!(news(&world), None, "said again");
+}
+
+// ---------------------------------------------------------------------------------------------
+// 20. After the move the old copy never comes in again over newer work
+// ---------------------------------------------------------------------------------------------
+
+/// Moved and told, then the user studied on.
+#[cfg(unix)]
+fn moved_and_used() -> World {
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    settle(&news(Os::Linux, &world.base, NEW_ID).unwrap()).unwrap();
+    let one = world.new_data().join("profiles/User 1");
+    put(&one.join("collection.db"), b"newer work");
+    world
+}
+
+/// A start in this state copies nothing and sets nothing aside. Returns what it said.
+#[cfg(unix)]
+fn start_changes_nothing(world: &World) -> Result<Report, AppError> {
+    let before = snapshot(world.tmp.path());
+    let result = start_ok(world);
+    assert_eq!(snapshot(world.tmp.path()), before);
+    result
+}
+
+/// A: the profiles were put on another disk afterwards, and that disk is away. With and without
+/// the marker of the move.
+#[cfg(unix)]
+#[test]
+fn t20_profiles_on_a_disk_that_is_away_are_not_replaced_by_the_old_ones() {
+    for marker in [true, false] {
+        let world = moved_and_used();
+        let profiles = world.new_data().join("profiles");
+        fs::rename(&profiles, world.tmp.path().join("away")).unwrap();
+        link("/not/connected/profiles", &profiles);
+        if !marker {
+            fs::remove_file(world.new_data().join(MARKER_FILE)).unwrap();
+        }
+        let details = start_changes_nothing(&world).unwrap_err().details.unwrap();
+        assert_eq!(details["reason"], reason::NOT_CONNECTED, "marker: {marker}");
+        assert_eq!(details["path"], profiles.display().to_string());
+        // The newer cards are not in the old folder: it must not be named as their place.
+        assert_eq!(details["oldPath"], serde_json::Value::Null);
+    }
+}
+
+/// J: the profiles were removed by hand. The app says itself that the profile is missing.
+#[cfg(unix)]
+#[test]
+fn t20_profiles_removed_by_hand_do_not_come_back_from_the_old_copy() {
+    let world = moved_and_used();
+    fs::remove_dir_all(world.new_data().join("profiles")).unwrap();
+    assert_eq!(start_changes_nothing(&world).unwrap(), Report::default());
+}
+
+/// B: the whole new folder was put on another disk, and that disk is away.
+#[cfg(unix)]
+#[test]
+fn t20_a_new_folder_on_a_disk_that_is_away_is_not_replaced() {
+    let world = moved_and_used();
+    fs::rename(world.new_data(), world.tmp.path().join("away")).unwrap();
+    link("/not/connected/jade", &world.new_data());
+    let details = start_changes_nothing(&world).unwrap_err().details.unwrap();
+    assert_eq!(details["reason"], reason::NOT_CONNECTED);
+    assert_eq!(details["path"], world.new_data().display().to_string());
+    assert_eq!(details["oldPath"], serde_json::Value::Null);
+}
+
+/// A disk mounted on the new folder is away: the folder is there and empty, or a link leads to such
+/// a folder. The marker is on that disk too, so only the file next to the folder tells.
+#[cfg(unix)]
+#[test]
+fn t20_an_empty_new_folder_that_was_in_use_is_not_replaced() {
+    let empty = |world: &World| fs::create_dir(world.new_data()).unwrap();
+    let web_view = |world: &World| put(&world.new_data().join("localstorage/x"), b"x");
+    let mount = |world: &World| {
+        let disk = world.tmp.path().join("mnt");
+        fs::create_dir(&disk).unwrap();
+        link(&disk, &world.new_data());
+    };
+    let states: [&dyn Fn(&World); 3] = [&empty, &web_view, &mount];
+    for (n, state) in states.iter().enumerate() {
+        // Moved, or started on its own while the old profiles stayed where they were.
+        for moved in [true, false] {
+            let world = if moved {
+                moved_and_used()
+            } else {
+                let world = World::new();
+                world.seed_old();
+                put(
+                    &world.new_data().join("profiles/A/collection.db"),
+                    b"newer work",
+                );
+                assert_eq!(start_ok(&world).unwrap(), Report::default());
+                world
+            };
+            fs::rename(world.new_data(), world.tmp.path().join("away")).unwrap();
+            state(&world);
+            let details = start_changes_nothing(&world).unwrap_err().details.unwrap();
+            assert_eq!(details["reason"], reason::EMPTIED, "{n}, moved: {moved}");
+            assert_eq!(details["path"], world.new_data().display().to_string());
+            assert_eq!(details["olderPath"], world.old_data().display().to_string());
+            // The disk is back.
+            if fs::remove_dir_all(world.new_data()).is_err() {
+                fs::remove_file(world.new_data()).unwrap();
+            }
+            fs::rename(world.tmp.path().join("away"), world.new_data()).unwrap();
+            assert_eq!(start_changes_nothing(&world).unwrap(), Report::default());
+        }
+    }
+}
+
+/// What the dialogs tell the user to do for the older cards: rename the new folder. They come in,
+/// the renamed one stays, and nobody says that all cards are here now.
+#[cfg(unix)]
+#[test]
+fn t20_the_old_copy_comes_in_again_only_when_the_user_takes_the_new_folder_away() {
+    let world = moved_and_used();
+    let renamed = world.tmp.path().join("renamed");
+    fs::rename(world.new_data(), &renamed).unwrap();
+    let report = start_ok(&world).unwrap();
+    migrated(&report, RootKind::Data);
+    assert_eq!(report.roots[0].set_aside, None);
+    assert_eq!(news(Os::Linux, &world.base, NEW_ID), None);
+    assert_eq!(
+        fs::read(renamed.join("profiles/User 1/collection.db")).unwrap(),
+        b"newer work"
+    );
+}
+
+/// A network folder that doesn't answer is there, though it can't be looked at.
+#[test]
+fn t20_a_folder_that_does_not_answer_is_not_connected() {
+    for kind in [ErrorKind::NotConnected, ErrorKind::StaleNetworkFileHandle] {
+        let err = io_err("could not read", Path::new("/x"), kind.into());
+        assert_eq!(err.details.unwrap()["reason"], reason::NOT_CONNECTED);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 21. Links where the move keeps its own files
+// ---------------------------------------------------------------------------------------------
+
+/// A link instead of the lock file: nobody can hold that lock, so the start says so.
+#[cfg(unix)]
+#[test]
+fn t21_a_link_instead_of_the_lock_file_is_refused() {
+    let world = World::new();
+    world.seed_old();
+    let target = world.tmp.path().join("elsewhere.lock");
+    link(&target, &lock_file(&world));
+    let at = lock_file(&world).display().to_string();
+    let (said, answer) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = start_ok(&world);
+        let _ = said.send((result, world));
+    });
+    let answer = answer.recv_timeout(std::time::Duration::from_secs(10));
+    let (result, _world) = answer.expect("it never ends");
+    let details = result.unwrap_err().details.unwrap();
+    assert_eq!(details["reason"], reason::STRAY_LINK);
+    assert_eq!(details["path"], at);
+    assert!(!target.exists(), "written through it");
+}
+
+/// The old folder has a link where the marker goes. The marker is a file of the new folder.
+#[cfg(unix)]
+#[test]
+fn t21_the_marker_is_never_written_through_a_link() {
+    let world = World::new();
+    world.seed_old();
+    let target = world.tmp.path().join("notes.json");
+    put(&target, b"the user's");
+    link(&target, &world.old_data().join(MARKER_FILE));
+    let report = start_ok(&world).unwrap();
+    migrated(&report, RootKind::Data);
+    settle(&news(Os::Linux, &world.base, NEW_ID).unwrap()).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"the user's");
+    let marker = fs::symlink_metadata(world.new_data().join(MARKER_FILE)).unwrap();
+    assert!(marker.is_file());
+}
+
+/// A rename that changes only the case keeps the profile in `profiles/.renaming` for a moment. A
+/// linked profile that was left there is one more collection the new version must not share.
+#[test]
+fn t21_a_linked_profile_in_the_middle_of_a_rename_is_followed() {
+    for (path, want) in [
+        ("profiles/.renaming/Ann", Through::Follow),
+        ("profiles/.renaming/collection.db", Through::Follow),
+        ("profiles/.renaming/Ann/collection.db", Through::Refuse),
+        ("profiles/.renaming/Ann/collection.db-wal", Through::Refuse),
+        ("profiles/.renaming/Ann/collection.media", Through::Keep),
+    ] {
+        assert_eq!(through_link(Path::new(path)), want, "{path}");
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 22. What the second review of the move found
+// ---------------------------------------------------------------------------------------------
+
+/// D1: the list of profiles shows that the new folder was in use, even with no other sign: the
+/// marker and the file next to the folder are gone, and `profiles` is an unmounted mount point.
+#[test]
+fn t22_a_new_folder_with_a_used_profile_in_its_list_is_not_replaced() {
+    for index in [
+        r#"{"lastUsed":"Ann","lastOpened":{}}"#,
+        r#"{"lastUsed":null,"lastOpened":{"Ann":7}}"#,
+    ] {
+        let world = World::new();
+        world.seed_old();
+        put(&world.new_data().join("profiles.json"), index.as_bytes());
+        fs::create_dir(world.new_data().join("profiles")).unwrap();
+        let report = migrate_ok(&world);
+        assert_eq!(outcome(&report, RootKind::Data), &Outcome::BothExist);
+    }
+    // A list of nothing is no use.
+    let world = World::new();
+    world.seed_old();
+    put(&world.new_data().join("profiles.json"), b"{}");
+    let new = [world.new_data()];
+    let report = with_ok_hooks(|hooks| world.run_roots(&world.roots(), hooks, &new)).unwrap();
+    migrated(&report, RootKind::Data);
+}
+
+/// D3: the old profiles are on a disk that is away, and a new folder without one is there. The
+/// start must not go on with an empty app.
+#[cfg(unix)]
+#[test]
+fn t22_old_profiles_on_a_disk_that_is_away_stop_the_start() {
+    for new_exists in [true, false] {
+        let world = World::new();
+        put(&world.old_data().join("profiles.json"), b"{}");
+        let profiles = world.old_data().join("profiles");
+        link("/not/connected/profiles", &profiles);
+        if new_exists {
+            put(&world.new_data().join("localstorage/x"), b"x");
+        }
+        let details = start_changes_nothing(&world).unwrap_err().details.unwrap();
+        assert_eq!(details["reason"], reason::NOT_CONNECTED, "{new_exists}");
+        assert_eq!(details["path"], profiles.display().to_string());
+    }
+}
+
+/// D4: a profile whose disk was not mounted is an empty folder in the old data. It is no reason to
+/// refuse the move (the user may have deleted it by hand), but it must not go unsaid.
+#[test]
+fn t22_a_listed_profile_without_a_collection_is_a_warning() {
+    let world = World::new();
+    world.seed_old();
+    fs::create_dir_all(world.old_data().join("profiles/Ann")).unwrap();
+    let index = r#"{"lastUsed":"User 1","lastOpened":{"Ann":5,"User 1":7,"bob":6,"Zoe":4}}"#;
+    put(&world.old_data().join("profiles.json"), index.as_bytes());
+    let report = migrate_ok(&world);
+    let (.., warnings) = migrated(&report, RootKind::Data);
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    assert!(
+        warnings[0].contains("Ann") && warnings[1].contains("Zoe"),
+        "{warnings:?}"
+    );
+    let marker = fs::read(world.new_data().join(MARKER_FILE)).unwrap();
+    let marker: serde_json::Value = serde_json::from_slice(&marker).unwrap();
+    assert_eq!(marker["notFound"], serde_json::json!(["Ann", "Zoe"]));
+    assert_eq!(marker["sharesFolders"], false);
+}
+
+/// What the dialog says depends on what the move found: a used profile that is not in the old
+/// folder, and a folder that both versions use now, are no reason to call it a copy or to delete it.
+#[cfg(unix)]
+#[test]
+fn t22_what_the_move_found_reaches_the_user() {
+    let world = World::new();
+    world.seed_old();
+    let index = r#"{"lastUsed":"Ann","lastOpened":{"User 1":7}}"#;
+    put(&world.old_data().join("profiles.json"), index.as_bytes());
+    let media = world.old_data().join("profiles/Bob/collection.media");
+    fs::remove_dir(&media).unwrap();
+    // Into the old folder: the new version has its own.
+    link("../User 1/collection.media", &media);
+    let found = |world: &World| match news(Os::Linux, &world.base, NEW_ID) {
+        Some(News::Moved(moved)) => (moved.not_found, moved.shares_folders),
+        other => panic!("{other:?}"),
+    };
+    start_ok(&world).unwrap();
+    assert_eq!(found(&world), (vec!["Ann".to_owned()], false));
+
+    let world = World::new();
+    world.seed_old();
+    let backups = world.old_data().join("profiles/Bob/backups");
+    let disk = world.tmp.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    link(&disk, &backups);
+    start_ok(&world).unwrap();
+    assert_eq!(found(&world), (Vec::new(), true));
+}
+
+/// D5: a folder that can't be looked at is not a folder that isn't there.
+#[cfg(unix)]
+#[test]
+fn t22_an_error_is_not_the_same_as_nothing_there() {
+    let world = World::new();
+    world.seed_old();
+    let loop_ = world.tmp.path().join("loop");
+    link(&loop_, &loop_);
+    let roots = |old: PathBuf, new: PathBuf| {
+        [Root {
+            kind: RootKind::Data,
+            old,
+            new,
+            essential: true,
+        }]
+    };
+    let unreadable = loop_.join("io.github.x");
+    for roots in [
+        roots(unreadable.clone(), world.new_data()),
+        roots(world.old_data(), unreadable.clone()),
+    ] {
+        with_ok_hooks(|hooks| world.run_roots(&roots, hooks, &[])).unwrap_err();
+        assert!(!world.new_data().exists());
+    }
+    // After the move the old folder may break: the app has its own.
+    start_ok(&world).unwrap();
+    let roots = roots(unreadable, world.new_data());
+    let report = with_ok_hooks(|hooks| world.run_roots(&roots, hooks, &[])).unwrap();
+    assert_eq!(outcome(&report, RootKind::Data), &Outcome::BothExist);
+}
+
+/// The new cards are not there (yet): "all your cards are here" must not be said.
+#[test]
+fn t22_nothing_is_said_about_cards_that_are_not_there() {
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    assert!(news(Os::Linux, &world.base, NEW_ID).is_some());
+    fs::remove_dir_all(world.new_data().join("profiles")).unwrap();
+    assert_eq!(news(Os::Linux, &world.base, NEW_ID), None);
+}
+
+/// D6: the copy is only taken when all of it is on the disk, its folders too.
+#[cfg(unix)]
+#[test]
+fn t22_a_folder_that_can_not_be_flushed_stops_the_move() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    world.seed_old();
+    let staged = world.base.data.join(format!("{NEW_ID}{STAGING_SUFFIX}"));
+    let empty = staged.join("profiles/Bob/collection.media");
+    let mode = |mode| fs::set_permissions(&empty, fs::Permissions::from_mode(mode));
+    let result = start_with(
+        &world,
+        &Hooks {
+            integrity: &|_| Ok(true),
+            at: &|kind, step| {
+                if (kind, step) == (RootKind::Data, Step::Flushing) {
+                    mode(0o000).unwrap();
+                }
+                Ok(())
+            },
+            ..Hooks::core()
+        },
+    );
+    let readable = fs::read_dir(&empty).is_ok();
+    let _ = mode(0o700);
+    if readable {
+        return; // root may read anything, so the fault cannot be injected
+    }
+    let details = result.unwrap_err().details.unwrap();
+    assert_eq!(details["step"], "flush");
+    assert!(!world.new_data().exists());
+}
+
+/// D7: only SQLite's own shared-memory files are left out. A picture may be called anything.
+#[test]
+fn t22_a_media_file_is_copied_whatever_its_name_is() {
+    let world = World::new();
+    world.seed_old();
+    let media = world.old_data().join("profiles/User 1/collection.media");
+    put(&media.join("diagram.shm"), b"1");
+    put(&media.join("scan-shm"), b"2");
+    put(&media.join("notes.db"), &sqlite_bytes(100, 1));
+    put(&media.join("notes.db-shm"), b"3");
+    put(&world.old_data().join("web/plain.txt"), b"no database");
+    put(&world.old_data().join("web/plain.txt-shm"), b"4");
+    let report = migrate_ok(&world);
+    let (_, _, skipped, _) = migrated(&report, RootKind::Data);
+    assert!(
+        skipped.iter().all(|s| s.reason == "lock file"),
+        "{skipped:?}"
+    );
+    let new = world.new_data();
+    let copied = new.join("profiles/User 1/collection.media");
+    for name in ["diagram.shm", "scan-shm", "notes.db-shm"] {
+        assert!(copied.join(name).is_file(), "{name}");
+    }
+    assert!(new.join("web/plain.txt-shm").is_file());
 }

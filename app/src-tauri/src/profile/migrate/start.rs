@@ -8,15 +8,18 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, UNIX_EPOCH};
 
 use jade_core::AppError;
+use jade_core::brand::APP_NAME;
 use jade_core::time::Clock;
 
 use super::{
-    BaseDirs, Hooks, MARKER_FILE, Move, Os, Report, Root, RootKind, holds_profiles, io_err,
-    migrate_roots, plan, present, roots, with_context,
+    BaseDirs, Hooks, MARKER_FILE, Move, Os, Report, Root, RootKind, WINDOWS_TRIES, holds_profiles,
+    in_use, io_err, migrate_roots, patiently, plan, present, reason, refused, roots, used_path,
+    with_context, write_new,
 };
-use crate::profile::store::create_private_dir;
+use crate::profile::store::{COLLECTION_FILE, PROFILES_DIR, create_private_dir};
 
 /// End of the lock file's name.
 pub const LOCK_SUFFIX: &str = ".moving.lock";
@@ -40,7 +43,9 @@ pub fn at_start<T>(
     };
     let lock_path = lock_path(&data.new);
     // The folders first, then the lock: a move that ends in between has finished both.
-    if !waits(data)? && !present(&lock_path) {
+    let waits = matches!(plan(data)?, Move::Yes { .. });
+    if !waits && !present(&lock_path)? {
+        remember(data);
         return Ok(Report::default());
     }
     let _lock = StartLock::take(&lock_path).map_err(|e| with_context(e, data, "start-lock"))?;
@@ -48,12 +53,30 @@ pub fn at_start<T>(
         .iter()
         .any(|root| matches!(plan(root), Ok(Move::Yes { .. })))
         .then(begin);
-    migrate_roots(&roots, clock, hooks)
+    let report = migrate_roots(&roots, clock, hooks)?;
+    remember(data);
+    Ok(report)
 }
 
-fn waits(data: &Root) -> Result<bool, AppError> {
-    let plan = plan(data).map_err(|e| with_context(e, data, "look"))?;
-    Ok(matches!(plan, Move::Yes { .. }))
+/// Leaves the file next to the new folder that says it was in use ([`used_path`]), while there is an
+/// old one that could take its place.
+fn remember(data: &Root) {
+    let path = used_path(&data.new);
+    let needed = matches!((present(&data.old), present(&path)), (Ok(true), Ok(false)));
+    if !needed || !in_use(&data.new) {
+        return;
+    }
+    let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
+    let note = format!(
+        "{APP_NAME} keeps its data in the folder {}.\nWhile the older folder {} is still here, this \
+         file keeps {APP_NAME} from copying it a second time. You can delete the two together.\n",
+        name(&data.new),
+        name(&data.old),
+    );
+    if let Err(err) = write_new(&path, note.as_bytes()) {
+        // The marker in the folder still says it, as long as the folder can be read.
+        eprintln!("{}", err.message);
+    }
 }
 
 fn lock_path(new: &Path) -> PathBuf {
@@ -65,30 +88,81 @@ fn lock_path(new: &Path) -> PathBuf {
 /// What the user hears once, over the running app ([`settle`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
-    /// The profiles were moved. The old folder is still there, and nothing here ever deletes it.
-    Moved(Root),
+    /// The profiles were moved. The old folders are still there, and nothing here ever deletes them.
+    Moved(Moved),
     /// This version has profiles of its own that did not come from the old ones, so those were
     /// left alone.
     LeftAlone(Root),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub data: Root,
+    /// The other old folders that exist: window sizes, the web view's own.
+    pub others: Vec<PathBuf>,
+    /// Used profiles that were not in the old folder. Their disk may have been away.
+    pub not_found: Vec<String>,
+    /// A folder in the old one is a link to a place that both versions use.
+    pub shares_folders: bool,
+}
+
 /// What the user has not heard yet. Kept in the marker, so a start that is cut off says it again.
 pub fn news(os: Os, base: &BaseDirs, new_id: &str) -> Option<News> {
-    let mut roots = roots(os, base, new_id).into_iter();
-    let data = roots.find(|root| root.kind == RootKind::Data)?;
-    if !present(&data.old) {
+    let mut roots = roots(os, base, new_id);
+    let data = roots.iter().position(|root| root.kind == RootKind::Data)?;
+    let data = roots.remove(data);
+    if !present(&data.old).unwrap_or(false) {
         return None;
     }
-    match read_marker(&data.new) {
-        Ok(marker) => (marker["told"] == false).then_some(News::Moved(data)),
-        Err(err) if err.kind() == ErrorKind::NotFound => {
-            let both = holds_profiles(&data.new).unwrap_or(false)
-                && holds_profiles(&data.old).unwrap_or(false);
-            both.then_some(News::LeftAlone(data))
-        }
+    let holds = |folder| holds_profiles(folder).unwrap_or(false);
+    let marker = match read_marker(&data.new) {
+        Ok(marker) => Some(marker),
+        Err(err) if err.kind() == ErrorKind::NotFound => None,
         // Better silent than wrong.
-        Err(_) => None,
+        Err(_) => return None,
+    };
+    // Told before, or there are no cards to speak of.
+    if marker.as_ref().is_some_and(|m| m["told"] != false) || !holds(&data.new) || !holds(&data.old)
+    {
+        return None;
     }
+    // "You can delete it" is only true of a copy that nobody has worked with since.
+    let Some(marker) = marker.filter(|m| {
+        let moved = m["migratedAt"].as_i64();
+        moved.is_some_and(|at| !changed_since(&data.old, at))
+    }) else {
+        return Some(News::LeftAlone(data));
+    };
+    let names = marker["notFound"].as_array().into_iter().flatten();
+    Some(News::Moved(Moved {
+        others: roots.iter().filter_map(old_folder).collect(),
+        not_found: names
+            .filter_map(|n| n.as_str().map(str::to_owned))
+            .collect(),
+        shares_folders: marker["sharesFolders"] == true,
+        data,
+    }))
+}
+
+/// The folder of a root that has the old id in its name, if it exists.
+fn old_folder(root: &Root) -> Option<PathBuf> {
+    let old = match root.kind {
+        RootKind::WebKitStore => root.old.parent()?,
+        _ => &root.old,
+    };
+    present(old).unwrap_or(false).then(|| old.to_owned())
+}
+
+/// Whether the previous version has written in a collection since `secs` (Unix time).
+fn changed_since(old: &Path, secs: i64) -> bool {
+    let since = u64::try_from(secs).map(|secs| UNIX_EPOCH + Duration::from_secs(secs));
+    let profiles = fs::read_dir(old.join(PROFILES_DIR));
+    profiles.into_iter().flatten().flatten().any(|profile| {
+        [COLLECTION_FILE, "collection.db-wal"].iter().any(|file| {
+            let written = fs::metadata(profile.path().join(file)).and_then(|meta| meta.modified());
+            matches!((written, &since), (Ok(written), Ok(since)) if written > *since)
+        })
+    })
 }
 
 fn read_marker(new: &Path) -> std::io::Result<serde_json::Value> {
@@ -97,22 +171,24 @@ fn read_marker(new: &Path) -> std::io::Result<serde_json::Value> {
 
 /// The user has heard it: don't say it again.
 pub fn settle(news: &News) -> Result<(), AppError> {
-    let (new, mut marker) = match news {
-        News::Moved(data) => (&data.new, read_marker(&data.new)?),
-        News::LeftAlone(data) => (
-            &data.new,
-            serde_json::json!({ "version": 1, "leftAlone": data.old.display().to_string() }),
-        ),
-    };
+    let (News::Moved(Moved { data, .. }) | News::LeftAlone(data)) = news;
+    let mut marker = read_marker(&data.new).unwrap_or_else(
+        |_| serde_json::json!({ "version": 1, "leftAlone": data.old.display().to_string() }),
+    );
     marker["told"] = true.into();
-    let path = new.join(MARKER_FILE);
-    fs::write(&path, serde_json::to_vec_pretty(&marker)?)
-        .map_err(|e| io_err("could not write", &path, e))
+    // A new file in its place: whole or not at all, and never through a link.
+    let path = data.new.join(MARKER_FILE);
+    let next = data.new.join(format!("{MARKER_FILE}.tmp"));
+    let _ = fs::remove_file(&next);
+    write_new(&next, &serde_json::to_vec_pretty(&marker)?)?;
+    fs::rename(&next, &path).map_err(|e| io_err("could not write", &path, e))
 }
 
-/// Held by the one start that moves the data. Taking it waits for the start that holds it.
+/// Held by the one start that moves the data. Taking it waits for the start that holds it. Only the
+/// holder may touch a half-made folder.
 pub(super) struct StartLock {
-    file: File,
+    /// `None` only while it is dropped.
+    file: Option<File>,
     path: PathBuf,
 }
 
@@ -122,18 +198,18 @@ impl StartLock {
         let dir = path.parent().unwrap_or(path);
         create_private_dir(dir).map_err(|e| io_err("could not create", dir, e))?;
         loop {
-            let file = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(path)
+            // Through a link, this would lock (and make) a file somewhere else.
+            if fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink()) {
+                return Err(refused(reason::STRAY_LINK, path, "is a link"));
+            }
+            let file = patiently(WINDOWS_TRIES, || open_lock(path))
                 .map_err(|e| io_err("could not create a file in", dir, e))?;
             file.lock().map_err(|e| io_err("could not lock", path, e))?;
             // The one before removed the file when it was done. A lock on a removed file keeps
             // nobody out.
             if is_at(&file, path) {
                 return Ok(Self {
-                    file,
+                    file: Some(file),
                     path: path.to_owned(),
                 });
             }
@@ -142,8 +218,8 @@ impl StartLock {
 
     /// As when another process ends whose file is already removed.
     #[cfg(all(test, unix))]
-    pub(super) fn release_only(self) {
-        let _ = self.file.unlock();
+    pub(super) fn release_only(mut self) {
+        drop(self.file.take());
         std::mem::forget(self);
     }
 }
@@ -151,9 +227,23 @@ impl StartLock {
 impl Drop for StartLock {
     fn drop(&mut self) {
         // Removed while still locked, so that whoever waits for it sees that it is gone.
+        #[cfg(unix)]
         let _ = fs::remove_file(&self.path);
-        let _ = self.file.unlock();
+        drop(self.file.take());
+        // Refused while any other start has it open: the last one removes it.
+        #[cfg(not(unix))]
+        let _ = fs::remove_file(&self.path);
     }
+}
+
+fn open_lock(path: &Path) -> std::io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    // Shared for reading and writing, not for deleting: nobody can remove or replace the file while
+    // a start has it open, so the path always names it (`is_at`).
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut options, 0x1 | 0x2);
+    options.open(path)
 }
 
 /// Whether `path` still names the open `file`.
@@ -167,8 +257,8 @@ fn is_at(file: &File, path: &Path) -> bool {
     }
 }
 
-/// The standard library can't compare two files here: it is there or it isn't.
+/// It does as long as `file` is open ([`open_lock`]).
 #[cfg(not(unix))]
-fn is_at(_: &File, path: &Path) -> bool {
-    present(path)
+fn is_at(_: &File, _: &Path) -> bool {
+    true
 }

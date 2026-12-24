@@ -16,6 +16,8 @@ use crate::commands::profiles::ProfileInfo;
 
 /// Collection file name inside a profile folder.
 pub const COLLECTION_FILE: &str = "collection.db";
+/// Folder of all profiles inside the root.
+pub(super) const PROFILES_DIR: &str = "profiles";
 /// Backup folder name inside a profile folder.
 pub const BACKUP_DIR: &str = "backups";
 /// Index file name in the root.
@@ -23,7 +25,7 @@ pub const INDEX_FILE: &str = "profiles.json";
 /// Start of the hidden folder name a removed profile gets until it is deleted.
 const REMOVED_PREFIX: &str = ".removed-";
 /// Holds a profile, under its old name, while a rename changes only the case of that name.
-const RENAMING_DIR: &str = ".renaming";
+pub(super) const RENAMING_DIR: &str = ".renaming";
 /// Start of the hidden name such a profile had before [`RENAMING_DIR`], in no released version. It
 /// doesn't say whose it is, so it is only reported.
 const OLD_RENAMING_PREFIX: &str = ".rename-";
@@ -45,6 +47,15 @@ struct Index {
 }
 
 impl Index {
+    /// A missing or corrupt index loses "last used" and which profiles were opened; never block
+    /// startup on it.
+    fn read(root: &Path) -> Self {
+        fs::read(root.join(INDEX_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
     /// Drops what is known about `name`.
     fn forget(&mut self, name: &str) {
         if self.last_used.as_deref() == Some(name) {
@@ -64,6 +75,14 @@ impl Index {
             None => self.last_opened.remove(new),
         };
     }
+}
+
+/// The profiles that were used in the data folder `root`, by its index alone, in order.
+pub(super) fn used_profiles(root: &Path) -> Vec<String> {
+    let index = Index::read(root);
+    let mut names: BTreeSet<String> = index.last_opened.into_keys().collect();
+    names.extend(index.last_used);
+    names.into_iter().collect()
 }
 
 /// What a case-only rename has done so far.
@@ -229,7 +248,7 @@ impl ProfileStore {
     }
 
     fn profiles_dir(&self) -> PathBuf {
-        self.root.join("profiles")
+        self.root.join(PROFILES_DIR)
     }
 
     fn index_path(&self) -> PathBuf {
@@ -278,12 +297,7 @@ impl ProfileStore {
     }
 
     fn read_index(&self) -> Index {
-        // A missing or corrupt index loses "last used" and which profiles were opened; never
-        // block startup on it.
-        fs::read(self.index_path())
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        Index::read(&self.root)
     }
 
     fn write_index(&self, index: &Index) -> Result<(), AppError> {
