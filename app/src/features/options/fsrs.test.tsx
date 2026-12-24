@@ -129,7 +129,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
 
   it.each([
     ["cancelled", "Interrupted", /^Cancelled\. Smart scheduling is on/, "status"],
-    ["failed", "Internal", /^Card memory couldn’t be updated\. FSRS is on/, "alert"],
+    ["failed", "Internal", /^Card memory couldn’t be updated\. Smart scheduling is on/, "alert"],
   ] as const)(
     "a %s memory update says that smart scheduling is on (G26)",
     async (_, kind, text, role) => {
