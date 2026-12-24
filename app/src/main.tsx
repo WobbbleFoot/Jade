@@ -5,6 +5,7 @@ import "./design/global.css";
 import { ThemeProvider } from "./design/theme";
 import { AppSettingsProvider } from "./features/settings/AppSettings";
 import { IpcQueryProvider } from "./ipc/queries";
+import { RecoveryGate } from "./app-frame/RecoveryGate";
 import { preloadScreen } from "./app-frame/screens";
 import { markStartup } from "./app-frame/startup-marks";
 import { afterPaint } from "./design/primitives/lazy-popup";
@@ -31,16 +32,17 @@ async function start() {
   if (!rootElement) {
     throw new Error("Root element #root is missing from index.html");
   }
+  const app = (
+    <IpcQueryProvider>
+      <AppSettingsProvider>
+        <ThemeProvider>
+          <App />
+        </ThemeProvider>
+      </AppSettingsProvider>
+    </IpcQueryProvider>
+  );
   createRoot(rootElement).render(
-    <StrictMode>
-      <IpcQueryProvider>
-        <AppSettingsProvider>
-          <ThemeProvider>
-            <App />
-          </ThemeProvider>
-        </AppSettingsProvider>
-      </IpcQueryProvider>
-    </StrictMode>,
+    <StrictMode>{MAIN_WINDOW ? <RecoveryGate>{app}</RecoveryGate> : app}</StrictMode>,
   );
   if (MAIN_WINDOW) {
     afterPaint(() => {

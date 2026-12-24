@@ -23,6 +23,7 @@ use crate::collection::Collection;
 use crate::decks::Deck;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckId, NoteId, NotetypeId};
+use crate::limits::cut_name;
 use crate::notes::{FIELD_SEPARATOR, Note};
 use crate::notetype::Notetype;
 use crate::ops::{Op, OpOutput};
@@ -322,6 +323,7 @@ impl Collection {
                 notetypes: HashMap::new(),
                 decks: HashMap::new(),
                 renamed_decks: 0,
+                cut_tags: HashSet::new(),
                 log: ImportLog::default(),
             };
             let total = u32::try_from(records.len()).unwrap_or(u32::MAX);
@@ -335,7 +337,8 @@ impl Collection {
                 importer.import_record(col, record)?;
             }
             importer.log.found_notes = total;
-            importer.log.fixed_values = importer.renamed_decks;
+            let cut_tags = u32::try_from(importer.cut_tags.len()).unwrap_or(u32::MAX);
+            importer.log.fixed_values = importer.renamed_decks.saturating_add(cut_tags);
             Ok(importer.log)
         })
     }
@@ -504,6 +507,8 @@ struct CsvImporter<'a> {
     decks: HashMap<String, Option<DeckId>>,
     /// Deck names cleaned up on creation (A-Q20, reported per A-P08.02).
     renamed_decks: u32,
+    /// Tags that were too long, as shortened (NAME-CAP; reported with the deck names).
+    cut_tags: HashSet<String>,
     log: ImportLog,
 }
 
@@ -545,19 +550,19 @@ impl CsvImporter<'_> {
             None => {
                 // A-Q20: `A::::B` is created as `A::B`; report the cleanup. A filtered deck's
                 // name gets a new normal deck made unique with `+`, as Anki's `add_deck_inner`.
-                let native = crate::decks::NativeDeckName::from_human_name(&name)?;
-                let flat = native.flattened();
-                if flat.is_some() || native.human_name() != name {
+                let native = crate::decks::NativeDeckName::from_human_name(&name)?.for_import()?;
+                let stored = native.human_name();
+                let mut known = None;
+                if stored != name {
                     self.renamed_decks = self.renamed_decks.saturating_add(1);
+                    // A name that is too long or has too many levels: an earlier import may have
+                    // made the deck. By name only: `1::` is the deck `1`, not the id of Default.
+                    let deck = col.get_deck_by_name(&stored)?;
+                    known = deck.filter(|d| !d.is_filtered()).map(|d| d.id);
                 }
-                // A name with too many levels: an earlier import may have made the flat deck.
-                let known = match &flat {
-                    Some(flat) => col.deck_id_by_name_or_id(&flat.human_name())?,
-                    None => None,
-                };
                 match known {
                     Some(id) => Some(id),
-                    None => Some(col.add_normal_deck_inner(flat.unwrap_or(native))?),
+                    None => Some(col.add_normal_deck_inner(native)?),
                 }
             }
         };
@@ -595,10 +600,17 @@ impl CsvImporter<'_> {
         fields
     }
 
-    fn tags_for(&self, record: &[String]) -> Vec<String> {
+    /// The row's tags and the global ones, shortened if too long.
+    fn tags_for(&mut self, record: &[String]) -> Vec<String> {
         let mut tags = self.meta.global_tags.clone();
         if let Some(value) = cell(record, self.meta.tags_column) {
             tags.extend(value.split_whitespace().map(str::to_owned));
+        }
+        for tag in &mut tags {
+            if let Some(cut) = cut_name(tag) {
+                self.cut_tags.insert(cut.clone());
+                *tag = cut;
+            }
         }
         tags
     }

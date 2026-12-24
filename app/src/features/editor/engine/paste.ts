@@ -284,11 +284,21 @@ export function cleanPastedHtml(html: string): string {
   return cleanPasted(html).html;
 }
 
-/** Plain-paste variant: text only, with line breaks as `<br>`. */
+/**
+ * Plain-paste variant: text only, written as the reference editor writes it (`processText` in
+ * ts/routes/editor/rich-text-input/data-transfer.ts): one `<br>` per line break, a tab as four
+ * spaces, and of several spaces in a row all but the last as `&nbsp;`.
+ */
 export function plainTextToHtml(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
     .split("\n")
-    .map((line) => escapeText(line))
+    .map((line) =>
+      escapeText(
+        line
+          .replace(/\t/g, "    ")
+          .replace(/ {2,}/g, (run) => `${"\u00a0".repeat(run.length - 1)} `),
+      ),
+    )
     .join("<br>");
 }

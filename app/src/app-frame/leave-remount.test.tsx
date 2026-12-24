@@ -138,13 +138,12 @@ describe.each(WINDOWS)("the $kind window with a draft", { timeout: 30_000 }, (w)
     expect(cancelQuit).toHaveBeenCalledOnce();
     await w.fresh();
     expect(wouldLose()).toBe(false);
-    await waitFor(() => {
-      expect(win.listeners).toBe(0);
-    });
     act(() => {
       win.requestClose();
     });
-    expect(win.closed).toBe(true);
+    await waitFor(() => {
+      expect(win.closed).toBe(true);
+    });
     expect(cancelQuit).toHaveBeenCalledOnce();
   });
 

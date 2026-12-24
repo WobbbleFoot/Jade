@@ -164,11 +164,90 @@ export function setAttr(attrs: HtmlAttrs, name: string, value: string): HtmlAttr
   return out;
 }
 
-/** Parses an HTML fragment inertly (no scripts run, no resources load). */
+/**
+ * Parses an HTML fragment inertly (no scripts run, no resources load). Ask `reopensTooMuch` first
+ * for stored text.
+ */
 export function parseFragment(html: string): DocumentFragment {
   const template = document.createElement("template");
   template.innerHTML = html;
   return template.content;
+}
+
+/** The HTML formatting elements: the parser opens unclosed ones again in every later block. */
+const FORMATTING_TAGS: ReadonlySet<string> = new Set(
+  "a b big code em font i nobr s small strike strong tt u".split(" "),
+);
+/** Tags that keep nothing from being closed: with only these inside, `</b>` does close its `<b>`. */
+const PLAIN_TAGS: ReadonlySet<string> = new Set([
+  ...FORMATTING_TAGS,
+  ..."blockquote del div h1 h2 h3 h4 h5 h6 ins li mark ol p span sub sup ul".split(" "),
+]);
+const PLAIN_VOID_TAGS: ReadonlySet<string> = new Set(["br", "hr", "img", "wbr"]);
+
+/** Every "<", with the tag it starts, if any: "/", name, attributes and the ">" when next. */
+const TAG = /<(?:(\/?)([a-z][a-z0-9]*)(?=[\t\n\f\r />])([^<>]*)(>?))?/gi;
+/** Attributes with every quote closed, so the ">" after them does end the tag. */
+const CLOSED_ATTRS =
+  /^(?:[\t\n\f\r ]+[^\t\n\f\r "'=/]+(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r "'=`]+))?)*[\t\n\f\r ]*\/?$/;
+/** The parser keeps at most three open formatting elements with the same tag and attributes. */
+const SAME_OPEN = 3;
+
+/**
+ * How many tags `html` has, and the most formatting elements that can be open at once in it. Read
+ * from the text in linear time, before any parser sees it. `open` may be too high, never too low:
+ * a closing tag counts only when it surely closes its element, which it need not do inside a
+ * comment, an attribute value or a table cell. A parse makes about `tags * open` elements at most.
+ */
+export function formattingLoad(html: string): { tags: number; open: number } {
+  const counts = new Map<string, number>();
+  let tags = 0;
+  let now = 0;
+  let open = 0;
+  /** The elements around this point, as long as every tag since the first is a plain one. */
+  let around: { name: string; key: string }[] = [];
+  const add = (key: string) => {
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    if (count <= SAME_OPEN) now += 1;
+    open = Math.max(open, now);
+  };
+  for (const [, slash, tag, attrs = "", end] of html.matchAll(TAG)) {
+    tags += 1;
+    const name = (tag ?? "").toLowerCase();
+    const sure = end === ">" && CLOSED_ATTRS.test(attrs);
+    if (sure && PLAIN_VOID_TAGS.has(name)) continue;
+    const plain = sure && PLAIN_TAGS.has(name);
+    if (slash === "/") {
+      const last = around.at(-1);
+      if (!plain || last?.name !== name) around = [];
+      else {
+        around.pop();
+        const count = counts.get(last.key) ?? 0;
+        if (count > 0) counts.set(last.key, count - 1);
+        if (count > 0 && count <= SAME_OPEN) now -= 1;
+      }
+      continue;
+    }
+    const key = sure ? `${name}${attrs}` : `${name} ${String(tags)}`;
+    if (FORMATTING_TAGS.has(name)) add(key);
+    if (plain) around.push({ name, key });
+    else around = [];
+  }
+  return { tags, open };
+}
+
+/** Up to here a parse is linear in the text, however many blocks there are. */
+const FEW_OPEN = 8;
+const REOPEN_LIMIT = 20_000;
+
+/**
+ * True if parsing `html` could make far more elements than it has tags: formatting that is never
+ * closed is opened again in each later block, so a short imported text can take minutes.
+ */
+export function reopensTooMuch(html: string): boolean {
+  const { tags, open } = formattingLoad(html);
+  return open > FEW_OPEN && tags * open > REOPEN_LIMIT;
 }
 
 export function tagOf(node: Node): string | null {

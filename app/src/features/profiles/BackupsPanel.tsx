@@ -1,4 +1,4 @@
-/** Backups tab: list, back up now, restore (destructive, with a safety backup first), show in folder. */
+/** Backups tab: list, back up now, restore (destructive; the core keeps a copy first), show in folder. */
 import { useId, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
@@ -7,12 +7,30 @@ import { FormSection } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
 import { toast } from "../../design/primitives/toast-store";
 import type { BackupInfo } from "../../ipc/bindings";
-import { newJobId, type ProfilesApi, type Reveal, useAsync } from "./api";
+import { newJobId, type ProfilesApi, type Result, type Reveal, useAsync } from "./api";
+import { isInUse, isNoCopy, isOtherProfile, restoreOutcome } from "./restore";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.backups;
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
+
+/**
+ * The open profile and its backups. The name comes first: if another profile opens in between, a
+ * restore still names the profile it is for, or the core refuses it.
+ */
+async function readBackups(
+  api: ProfilesApi,
+): Promise<Result<{ profile: string; backups: BackupInfo[] }>> {
+  const current = await api.profilesCurrent();
+  if (current.status === "error") return current;
+  if (current.data === null)
+    return { status: "error", error: { kind: "NotFound", message: "no profile is open" } };
+  const list = await api.exportListBackups();
+  return list.status === "error"
+    ? list
+    : { status: "ok", data: { profile: current.data, backups: list.data } };
+}
 
 export function BackupsPanel({
   api,
@@ -24,11 +42,11 @@ export function BackupsPanel({
   /** Called after a restore replaced the collection. */
   onRestored?: (() => void) | undefined;
 }) {
-  const [list, reloadList] = useAsync(() => api.exportListBackups(), true);
+  const [list, reloadList] = useAsync(() => readBackups(api), true);
   const [busy, setBusy] = useState(false);
   const rowIds = useId();
   const [notice, setNotice] = useState<Notice>(null);
-  const [pending, setPending] = useState<BackupInfo | null>(null);
+  const [pending, setPending] = useState<{ profile: string; backup: BackupInfo } | null>(null);
 
   const showFolder = async (path: string) => {
     try {
@@ -51,26 +69,45 @@ export function BackupsPanel({
     await reloadList();
   };
 
-  /** Safety backup first, then replace the collection. Any failure leaves the collection alone. */
-  const restore = async (backup: BackupInfo) => {
+  /** The command makes the safety copy itself. Whatever it refuses leaves the collection alone. */
+  const restore = async ({ profile, backup }: { profile: string; backup: BackupInfo }) => {
     setNotice(null);
-    const safety = await api.exportBackupNow();
-    if (safety.status === "error") {
-      setNotice({ tone: "error", text: s.safetyFailed });
-      return;
-    }
     const id = await newJobId(api);
-    const r = id.status === "error" ? id : await api.importColpkg(backup.path, id.data);
+    const r =
+      id.status === "error"
+        ? id
+        : restoreOutcome(await api.importColpkg(backup.path, profile, id.data));
     if (r.status === "error") {
-      setNotice({ tone: "error", text: s.restoreFailed });
+      const text = isNoCopy(r.error)
+        ? s.safetyFailed
+        : isOtherProfile(r.error)
+          ? s.otherProfile
+          : isInUse(r.error)
+            ? s.inUse(profile)
+            : s.restoreFailed;
+      setNotice({ tone: "error", text });
+      // The backup may be gone: an automatic one can have thinned it away meanwhile.
+      await reloadList();
       return;
     }
-    toast.show({ title: s.restored, kind: "success" });
+    const { opened, rawCopyPath: copy } = r.data;
+    const when = formatDate(backup.created);
+    toast.show({
+      title: opened ? s.restored : s.notOpened(profile),
+      description: [
+        opened ? s.restoredInto(profile, when) : s.restoredAnyway(when),
+        ...(copy === null ? [] : [s.rawCopyKept]),
+      ].join(" "),
+      kind: opened ? "success" : "error",
+      // What it says is nowhere else.
+      duration: opened && copy === null ? undefined : Infinity,
+      action: copy === null ? undefined : { label: s.show, onAction: () => void showFolder(copy) },
+    });
     onRestored?.();
     await reloadList();
   };
 
-  const first = list.state === "ok" ? list.data[0] : undefined;
+  const first = list.state === "ok" ? list.data.backups[0] : undefined;
 
   return (
     <section className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-4 overflow-y-auto p-5">
@@ -126,12 +163,12 @@ export function BackupsPanel({
             </Button>
           }
         />
-      ) : list.data.length === 0 ? (
+      ) : list.data.backups.length === 0 ? (
         <EmptyState size="inline" title={s.empty} description={s.emptyBody} />
       ) : (
         <FormSection header={s.list}>
           <ul aria-label={s.list} className="flex flex-col divide-y divide-separator">
-            {list.data.map((b, i) => {
+            {list.data.backups.map((b, i) => {
               const when = formatDate(b.created);
               // The row's date describes its buttons; "Show in Folder" keeps its visible name.
               const whenId = `${rowIds}-${i}`;
@@ -165,7 +202,7 @@ export function BackupsPanel({
                       size="sm"
                       aria-label={s.restoreNamed(when)}
                       onClick={() => {
-                        setPending(b);
+                        setPending({ profile: list.data.profile, backup: b });
                       }}
                     >
                       {s.restore}
@@ -184,8 +221,8 @@ export function BackupsPanel({
           onOpenChange={(o) => {
             if (!o) setPending(null);
           }}
-          title={s.restoreTitle(formatDate(pending.created))}
-          message={s.restoreMessage(formatDate(pending.created))}
+          title={s.restoreTitle(formatDate(pending.backup.created))}
+          message={s.restoreMessage(pending.profile, formatDate(pending.backup.created))}
           confirmLabel={s.restoreConfirm}
           cancelLabel={STRINGS.common.cancel}
           onConfirm={() => restore(pending)}

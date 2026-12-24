@@ -64,6 +64,7 @@ export const SECTION_IDS = [
   "maintenance-error",
   "occlusion-empty",
   "occlusion-filled",
+  "occlusion-dark-picture",
   "occlusion-image-error",
   "occlusion-worst",
   "occlusion-load-error",
@@ -119,6 +120,7 @@ export const FEATURE_GALLERIES = [
       "study-reviewer-worst",
       "study-reviewer-done",
       "study-reviewer-error",
+      "study-reviewer-error-unsaved",
       "study-parts",
       "study-end",
       "study-end-day-one",
@@ -241,6 +243,13 @@ export const FEATURE_GALLERIES = [
   {
     dir: "profiles",
     exportName: "PROFILES_SECTIONS",
-    ids: ["profiles", "profiles-many", "profiles-backups", "profiles-error"],
+    ids: [
+      "profiles",
+      "profiles-many",
+      "profiles-backups",
+      "profiles-error",
+      "recovery-states",
+      "recovery-restore",
+    ],
   },
 ] as const;

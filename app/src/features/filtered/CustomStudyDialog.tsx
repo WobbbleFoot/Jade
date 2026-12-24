@@ -310,8 +310,13 @@ function TagPicker({
               {visible.map((t) => (
                 <Checkbox
                   key={t}
-                  className="min-h-(--row-list) px-3 py-2"
-                  label={<span className="text-reading [overflow-wrap:anywhere]">{t}</span>}
+                  // One line per tag: every tag is drawn, and long names that wrap are slow to lay out.
+                  className="min-h-(--row-list) px-3 py-2 [&>span:last-child]:min-w-0"
+                  label={
+                    <span title={t} className="block truncate text-reading">
+                      {t}
+                    </span>
+                  }
                   checked={selected.includes(t)}
                   onCheckedChange={(on) => {
                     onChange(on ? [...selected, t] : selected.filter((x) => x !== t));

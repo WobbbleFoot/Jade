@@ -628,6 +628,82 @@ mod security {
         let err = reader.extract_collection_in(dir.path()).unwrap_err();
         assert_eq!(reason(&err), "tooLarge");
         assert_eq!(dir.entries(), 0, "partial extraction is cleaned up");
+        let limit = limits().max_entry_bytes;
+        assert!(err.message.contains(&limit.to_string()), "{}", err.message);
+        assert_eq!(err.details.unwrap()["limit"], json!(limit));
+    }
+
+    /// A package whose directory says that its collection file unpacks to `size` bytes, written by
+    /// hand: a size past 4 GiB is in a zip64 field.
+    fn package_declaring(path: &std::path::Path, size: u64) {
+        let name = b"collection.anki2";
+        let name_len = u16::try_from(name.len()).unwrap().to_le_bytes();
+        let mut zip = Vec::new();
+        zip.extend(b"PK\x03\x04\x2d\0\0\0\0\0\0\0\0\0"); // version, flags, method, time, date
+        zip.extend([0; 12]); // crc, sizes
+        zip.extend(name_len);
+        zip.extend([0; 2]);
+        zip.extend(name);
+        let directory = u32::try_from(zip.len()).unwrap();
+        zip.extend(b"PK\x01\x02\x2d\0\x2d\0\0\0\0\0\0\0\0\0");
+        zip.extend([0; 8]); // crc, compressed size
+        zip.extend([0xff; 4]); // the size is in the extra field
+        zip.extend(name_len);
+        zip.extend(12u16.to_le_bytes());
+        zip.extend([0; 14]); // comment, disk, attributes, offset of the entry
+        zip.extend(name);
+        zip.extend([1, 0, 8, 0]);
+        zip.extend(size.to_le_bytes());
+        let length = u32::try_from(zip.len()).unwrap() - directory;
+        zip.extend(b"PK\x05\x06\0\0\0\0\x01\0\x01\0");
+        zip.extend(length.to_le_bytes());
+        zip.extend(directory.to_le_bytes());
+        zip.extend([0; 2]);
+        std::fs::write(path, zip).unwrap();
+    }
+
+    /// NAME-CAP N3: 4 GiB for a stranger's deck, 8 GiB for the user's own backup; the error names
+    /// the limit that applies.
+    #[test]
+    fn a_collection_file_may_take_4_gib_in_an_apkg_and_8_gib_in_a_colpkg() {
+        const GIB: u64 = 1 << 30;
+        let dir = TestDir::new();
+        let path = dir.file("large.zip");
+        let too_large = |err: AppError, limit: u64| {
+            assert_eq!(reason(&err), "tooLarge");
+            assert!(err.message.contains(&limit.to_string()), "{}", err.message);
+            assert_eq!(err.details.unwrap()["limit"], json!(limit));
+        };
+        let mut col = Collection::new_in_memory(crate::time::FixedClock::at_secs(0)).unwrap();
+        let mut import = || {
+            let options = crate::import_export::ImportAnkiPackageOptions::default();
+            col.import_apkg(&path, options, &crate::progress::JobContext::none())
+                .unwrap_err()
+        };
+        let restore = || {
+            crate::import_export::import_colpkg(
+                &path,
+                &dir.file("col.anki2"),
+                &dir.file("media"),
+                &dir.file("no backup needed"),
+                crate::time::TimestampSecs(0),
+                &crate::progress::JobContext::none(),
+            )
+            .unwrap_err()
+        };
+        package_declaring(&path, 4 * GIB);
+        assert_eq!(
+            reason(&import()),
+            "corrupt",
+            "within: it is read, and empty"
+        );
+        package_declaring(&path, 4 * GIB + 1);
+        too_large(import(), 4 * GIB);
+        package_declaring(&path, 8 * GIB);
+        assert_eq!(reason(&restore()), "corrupt", "a backup this large is read");
+        assert!(Collection::inspect_package(&path).is_ok());
+        package_declaring(&path, 8 * GIB + 1);
+        too_large(restore(), 8 * GIB);
     }
 
     #[test]

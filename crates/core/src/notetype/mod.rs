@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{DeckId, NoteId, NotetypeId, Usn};
+use crate::limits::{check_cut_mark, check_name_length, shown_name};
 use crate::ops::{Op, OpOutput};
 use crate::progress::JobContext;
 use crate::time::{TimestampMillis, TimestampSecs};
@@ -311,9 +312,16 @@ impl Collection {
         }
     }
 
-    /// All note types with note counts, sorted by name.
+    /// All note types with note counts, sorted by name. A name past the length limit is shortened
+    /// (NAME-CAP); [`Self::get_notetype`] has the real one.
     pub fn get_notetype_names(&self) -> Result<Vec<NotetypeNameIdUse>> {
-        self.storage.get_notetype_names_with_use()
+        let mut names = self.storage.get_notetype_names_with_use()?;
+        for entry in &mut names {
+            if let Some(cut) = crate::limits::cut_name(&entry.name) {
+                entry.name = cut;
+            }
+        }
+        Ok(names)
     }
 
     /// Inserts a note type (id assigned if 0; unicase-unique name; contiguous ords).
@@ -559,6 +567,22 @@ fn ords_changed(fields: &[NoteField], previous_len: usize) -> bool {
             .any(|(i, f)| f.ord.and_then(|o| usize::try_from(o).ok()) != Some(i))
 }
 
+/// Refuses a user op that makes the note type's name, a field's or a card template's too long
+/// (NAME-CAP); one that is stored too long already doesn't block the save.
+fn check_name_lengths(notetype: &Notetype, original: Option<&Notetype>) -> Result<()> {
+    check_name_length(&notetype.name, original.map(|o| o.name.as_str()))?;
+    let stored = |ord: Option<u32>| ord.and_then(|o| usize::try_from(o).ok());
+    for field in &notetype.fields {
+        let old = stored(field.ord).and_then(|o| original?.fields.get(o));
+        check_name_length(&field.name, old.map(|f| f.name.as_str()))?;
+    }
+    for template in &notetype.templates {
+        let old = stored(template.ord).and_then(|o| original?.templates.get(o));
+        check_name_length(&template.name, old.map(|t| t.name.as_str()))?;
+    }
+    Ok(())
+}
+
 /// Field and template ids come from core only (CCR-FIELD-ID): for a user op, a field or template
 /// that already exists (its `ord` names one in `original`) keeps the stored id, whatever the
 /// client sent; a new one (`ord` `None`, or no `original`) gets a random id, as Anki's
@@ -620,6 +644,7 @@ impl Collection {
     pub fn add_notetype(&mut self, notetype: Notetype) -> Result<OpOutput<NotetypeId>> {
         self.transact(Op::AddNotetype, |col| {
             let mut notetype = notetype;
+            check_name_lengths(&notetype, None)?;
             assign_config_ids(&mut notetype, None);
             col.add_notetype_with(&mut notetype, TemplateChecks::Run, SaveMtime::Now)?;
             Ok(notetype.id)
@@ -643,6 +668,14 @@ impl Collection {
             if original.as_ref().is_some_and(|o| o.mtime != notetype.mtime) {
                 return Err(notetype_changed());
             }
+            if let Some(original) = &original {
+                // The screen has the name from the list, which is shortened (NAME-CAP).
+                if shown_name(&original.name) == notetype.name {
+                    notetype.name.clone_from(&original.name);
+                }
+                check_cut_mark(&notetype.name, &original.name)?;
+            }
+            check_name_lengths(&notetype, original.as_ref())?;
             assign_config_ids(&mut notetype, original.as_ref());
             col.update_notetype_schema(&notetype, schema::SchemaSave::UserOp, &JobContext::none())
         })
@@ -659,6 +692,7 @@ impl Collection {
         id: NotetypeId,
         new_name: &str,
     ) -> Result<OpOutput<NotetypeId>> {
+        check_name_length(new_name, None)?;
         self.transact(Op::AddNotetype, |col| {
             col.clone_notetype_inner(id, new_name)
         })

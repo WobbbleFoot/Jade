@@ -304,6 +304,29 @@ describe("Table", () => {
     expect(screen.getAllByRole("columnheader")[1]).toHaveStyle({ width: "48px" });
   });
 
+  it.each(["click", "Enter", "Space"])(
+    "the first %s on a header after a column drag sorts (LIST-CLICKS, finding 64)",
+    async (how) => {
+      const user = userEvent.setup();
+      renderThemed(<Example />);
+      const front = screen.getByRole("button", { name: "Sort Field" });
+      fireEvent.pointerDown(front, { button: 0, clientX: 0 });
+      fireEvent.pointerMove(window, { clientX: 50 });
+      // Released over another header: the browser sends no click to either one.
+      fireEvent.pointerUp(window);
+      const sort = () => front.closest('[role="columnheader"]')?.getAttribute("aria-sort");
+      const before = sort();
+      if (how === "click") await user.click(front);
+      else {
+        act(() => {
+          front.focus();
+        });
+        await user.keyboard(how === "Enter" ? "{Enter}" : " ");
+      }
+      expect(sort()).not.toBe(before);
+    },
+  );
+
   it("shows placeholders for rows that are still loading and reports the visible range", () => {
     const onVisibleRangeChange = vi.fn();
     renderThemed(

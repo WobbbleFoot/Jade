@@ -33,6 +33,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         menu::menu_set_undo_labels,
         profiles::profiles_list,
         profiles::profiles_current,
+        profiles::profiles_health,
         profiles::profiles_open,
         profiles::profiles_create,
         profiles::profiles_rename,

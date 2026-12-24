@@ -593,6 +593,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // Profiles & jobs (platform)
     profilesList: () => [{ name: "User 1", lastOpened: NOW_SECS }],
     profilesCurrent: () => "User 1",
+    profilesHealth: () => ({ openProblem: null }),
     profilesOpen: () => null,
     profilesCreate: () => null,
     profilesRename: () => null,
@@ -1490,7 +1491,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         "cards",
         "studyQueues",
       ),
-    importColpkg: () => 0,
+    importColpkg: () => ({ mediaFiles: 0, rawCopyPath: null }),
     exportApkg: () => store.notes.length,
     exportColpkg: () => [],
     exportNoteCsv: () => store.notes.length,

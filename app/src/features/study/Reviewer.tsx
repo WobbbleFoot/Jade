@@ -39,6 +39,7 @@ import { IconButton } from "../../design/primitives/IconButton";
 import { Kbd } from "../../design/primitives/Kbd";
 import { SessionBar } from "../../design/primitives/Progress";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { keepToastsClear } from "../../design/primitives/toast-room";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
 import type {
@@ -61,6 +62,7 @@ import {
   useTimeLimit,
 } from "./ReviewerModes";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
+import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { type ActionHandler, DECLINED, modalOpen } from "../../platform";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
@@ -791,6 +793,7 @@ function CardStage({
             >
               <CardFrame
                 card={card?.rendered ?? BLANK_CARD}
+                cardId={card?.queued.card.id}
                 side={side}
                 theme={scheme}
                 platform={platform}
@@ -1392,22 +1395,30 @@ export function Reviewer({
           />
         ))
       ) : snap.phase === "error" ? (
-        <EmptyState
-          title={STUDY_STRINGS.error.title}
-          description={snap.error ?? undefined}
-          action={
-            <Button
-              variant="primary"
-              data-screen-action=""
-              onClick={() => {
-                void session.start();
-              }}
-            >
-              {STUDY_STRINGS.error.retry}
-            </Button>
-          }
-          className="flex-1"
-        />
+        // The wrapper has the box the EmptyState had, so the block stays where it was.
+        <div role="alert" className="flex min-h-full flex-1 flex-col">
+          <EmptyState
+            title={
+              snap.error?.unsaved
+                ? STUDY_STRINGS.error.unsaved(snap.error.unsaved)
+                : STUDY_STRINGS.error.title
+            }
+            description={snap.error?.sentence}
+            action={
+              <Button
+                variant="primary"
+                data-screen-action=""
+                onClick={() => {
+                  void session.start();
+                }}
+              >
+                {STUDY_STRINGS.error.retry}
+              </Button>
+            }
+            secondaryAction={snap.error && <ErrorDetails error={snap.error.raw} />}
+            className="flex-1"
+          />
+        </div>
       ) : (
         <>
           {/* Focusable so keyboard users can scroll long cards (axe scrollable-region-focusable);
@@ -1464,6 +1475,7 @@ export function Reviewer({
             </div>
           </div>
           <footer
+            ref={keepToastsClear}
             className={cx(
               "shrink-0 border-t border-separator bg-material-bar px-6 py-3 material-bar",
               edgeBarClass(fullScreen.full, fullScreen.edge === "bottom"),

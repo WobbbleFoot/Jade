@@ -292,7 +292,7 @@ impl Collection {
             decks: self
                 .get_all_decks()?
                 .into_iter()
-                .map(|d| (d.id, d))
+                .map(|d| (d.id, d.shown()))
                 .collect(),
             notetypes: HashMap::new(),
         })

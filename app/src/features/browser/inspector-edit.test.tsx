@@ -33,6 +33,11 @@ import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
 
+/** Another window edits note 1's second field (one that didn't change is left alone). */
+const editElsewhere = (w: World) => {
+  const note = w.notes.get(1);
+  if (note) w.notes.set(1, { ...note, fields: [note.fields[0] ?? "", "theirs"] });
+};
 const NOTE_CHANGES: OpChanges = {
   cards: false,
   notes: true,
@@ -648,6 +653,183 @@ describe(
       expect(w.notesUpdate).toHaveBeenCalledTimes(1);
     });
 
+    /** Another window (an import) rewrote note 1: every field and the tags. */
+    const theirs = (w: World) => {
+      const note = w.notes.get(1);
+      if (!note) throw new Error("no note");
+      const fields = note.fields.map((_, i) => `their field ${String(i + 1)}`);
+      w.notes.set(1, { ...note, fields, tags: ["theirs"] });
+      return fields;
+    };
+    const typeTag = async (inspector: HTMLElement, value: string) => {
+      const tags = within(inspector).getByRole<HTMLInputElement>("combobox", { name: "Tags" });
+      act(() => {
+        tags.focus();
+      });
+      fireEvent.change(tags, { target: { value } });
+      await settle();
+      return tags;
+    };
+    const tagInput = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Tags" });
+
+    it("reveals bug: a tag still being typed never saves the note as it was before another window's change", async () => {
+      const w = world();
+      const { client, inspector } = await mount(w, { client: true });
+      await typeTag(inspector, "zzver");
+      const fields = theirs(w);
+      await act(async () => {
+        await applyChanges(client, NOTE_CHANGES);
+      });
+      await settle();
+      await tick(2000);
+      expect(w.notesUpdate).not.toHaveBeenCalled();
+      expect(w.notes.get(1)).toMatchObject({ fields, tags: ["theirs"] });
+      expect(field(front()).box).toHaveTextContent("their field 1");
+      // Still being typed, and saved with the note as it is now once the field is left.
+      expect(tagInput()).toHaveValue("zzver");
+      act(() => {
+        tagInput().focus();
+        tagInput().blur();
+      });
+      await settle();
+      expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+      expect(w.notes.get(1)).toMatchObject({ fields, tags: ["theirs", "zzver"] });
+    });
+
+    it("the lock taking the focus away neither saves the tag being typed nor drops it", async () => {
+      const w = world();
+      const { client, inspector } = await mount(w, { client: true });
+      const input = await typeTag(inspector, "zzver");
+      theirs(w);
+      const reads = holdReads(w);
+      await act(async () => {
+        void applyChanges(client, NOTE_CHANGES);
+        await Promise.resolve();
+      });
+      await settle();
+      await reads.next();
+      expect(input.closest("[inert]")).not.toBeNull();
+      // What a browser does as the focused field turns inert.
+      fireEvent.blur(input);
+      await settle();
+      while (reads.waiting() > 0) await reads.next();
+      await settle();
+      expect(tagInput()).toHaveValue("zzver");
+      expect(w.notesUpdate).not.toHaveBeenCalled();
+      expect(reloadToasts()).toBe(0);
+    });
+
+    it("reveals bug: text not saved yet goes on top of another window's change, which stays", async () => {
+      const w = world();
+      const { client } = await mount(w, { client: true });
+      typeInto(front(), "mine");
+      const fields = theirs(w);
+      await act(async () => {
+        await applyChanges(client, NOTE_CHANGES);
+      });
+      await settle();
+      expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+      expect(w.notes.get(1)?.fields).toEqual(["mine", ...fields.slice(1)]);
+      expect(w.notes.get(1)?.tags).toEqual(["theirs"]);
+      expect(field(front()).box).toHaveTextContent("mine");
+    });
+
+    it("a tag added here and not saved yet joins the other window's tags", async () => {
+      const w = world();
+      const { client, inspector } = await mount(w, { client: true });
+      await typeTag(inspector, "own ");
+      const fields = theirs(w);
+      await act(async () => {
+        await applyChanges(client, NOTE_CHANGES);
+      });
+      await settle();
+      expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+      expect(w.notes.get(1)).toMatchObject({ fields, tags: ["theirs", "own"] });
+    });
+
+    it("text typed while an op of this window runs goes on top of what the op wrote", async () => {
+      const w = world();
+      const { inspector } = await mount(w);
+      let finish: () => void = () => undefined;
+      const real = w.browserToggleMark.getMockImplementation();
+      w.browserToggleMark.mockImplementationOnce(async () => {
+        await new Promise<void>((r) => {
+          finish = r;
+        });
+        const note = w.notes.get(1);
+        if (note) w.notes.set(1, { ...note, tags: ["marked"] });
+        if (!real) throw new Error("no fake");
+        return real();
+      });
+      fireEvent.keyDown(inspector, { key: "K", ctrlKey: true, shiftKey: true });
+      await settle();
+      expect(w.browserToggleMark).toHaveBeenCalledOnce();
+      typeInto(front(), "mine");
+      finish();
+      await settle();
+      expect(w.notes.get(1)?.fields[0]).toBe("mine");
+      expect(w.notes.get(1)?.tags).toEqual(["marked"]);
+    });
+
+    it("a reload that can't read the note: the tag typed on is saved with the note as it is by then", async () => {
+      const w = world();
+      const { client, inspector } = await mount(w, { client: true });
+      await typeTag(inspector, "zzver");
+      const fields = theirs(w);
+      // The watch's read lands, the reload's own fails: the form stays, with the old text.
+      const get = w.notesGet.getMockImplementation();
+      if (!get) throw new Error("no fake");
+      w.notesGet.mockImplementationOnce(get).mockResolvedValueOnce(FAILED as never);
+      await act(async () => {
+        await applyChanges(client, NOTE_CHANGES);
+      });
+      await settle();
+      expect(tagInput()).toHaveValue("zzver");
+      expect(w.notesUpdate).not.toHaveBeenCalled();
+      act(() => {
+        tagInput().focus();
+        tagInput().blur();
+      });
+      await settle();
+      expect(w.notes.get(1)).toMatchObject({ fields, tags: ["theirs", "zzver"] });
+      expect(field(front()).box).toHaveTextContent("their field 1");
+    });
+
+    it("an op's result that can't be read is not written over: Try Again reads it first", async () => {
+      const w = world();
+      const { inspector } = await mount(w);
+      let finish: () => void = () => undefined;
+      const real = w.browserToggleMark.getMockImplementation();
+      w.browserToggleMark.mockImplementationOnce(async () => {
+        await new Promise<void>((r) => {
+          finish = r;
+        });
+        const note = w.notes.get(1);
+        if (note) w.notes.set(1, { ...note, tags: ["marked"] });
+        if (!real) throw new Error("no fake");
+        return real();
+      });
+      fireEvent.keyDown(inspector, { key: "K", ctrlKey: true, shiftKey: true });
+      await settle();
+      typeInto(front(), "mine");
+      const get = w.notesGet.getMockImplementation();
+      w.notesGet.mockResolvedValue(FAILED as never);
+      finish();
+      await settle();
+      const alert = within(inspector).getByRole("alert");
+      // Typing on doesn't write the old copy either.
+      typeInto(front(), "mine too");
+      await tick(600);
+      await settle();
+      expect(w.notesUpdate).not.toHaveBeenCalled();
+      if (get) w.notesGet.mockImplementation(get);
+      fireEvent.click(within(alert).getByRole("button", { name: "Try Again" }));
+      await settle();
+      expect(w.notes.get(1)?.fields[0]).toBe("mine too");
+      expect(w.notes.get(1)?.tags).toEqual(["marked"]);
+      expect(field(front()).box).toHaveTextContent("mine too");
+    });
+
     it("the editor's own saves never reload it, so typing is not clobbered", async () => {
       const w = world();
       await mount(w, { client: true });
@@ -713,10 +895,9 @@ describe(
       const update = w.order.indexOf("update 1 mine");
       expect(update).toBeGreaterThanOrEqual(0);
       expect(w.order.lastIndexOf("get 1")).toBeGreaterThan(update);
-      // The save wrote the whole note as edited (last save wins, as in the reference editor), and
-      // the reload shows what core has.
+      // The save wrote only what was edited here; the other window's tags stay.
       expect(field(front()).box).toHaveTextContent("mine");
-      expect(w.notes.get(1)?.tags).toEqual([]);
+      expect(w.notes.get(1)?.tags).toEqual(["theirs"]);
       await tick(2000);
       expect(w.notesUpdate).toHaveBeenCalledTimes(1);
     });
@@ -1146,6 +1327,7 @@ describe("BROWSE-EDIT review round 2 (v2)", { timeout: 30_000 }, () => {
     const { client } = await mount(w, { client: true });
     w.notesUpdate.mockResolvedValue(notFound("InvalidInput"));
     typeInto(front(), "refused");
+    editElsewhere(w);
     const gets = w.notesGet.mock.calls.length;
     await act(async () => {
       await applyChanges(client, NOTE_CHANGES);
@@ -1321,6 +1503,7 @@ describe("BROWSE-EDIT v3 review round 1", { timeout: 30_000 }, () => {
       });
       return FAILED as never;
     });
+    editElsewhere(w);
     await act(async () => {
       await applyChanges(client, NOTE_CHANGES);
     });
@@ -1338,6 +1521,7 @@ describe("BROWSE-EDIT v3 review round 1", { timeout: 30_000 }, () => {
   it("b: a change that arrives while the form is locked is not dropped silently: one toast", async () => {
     const w = world();
     const { client } = await mount(w, { client: true });
+    editElsewhere(w);
     const reads = holdReads(w);
     await act(async () => {
       void applyChanges(client, NOTE_CHANGES);
@@ -1427,7 +1611,8 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
     fireEvent.drop(host, { dataTransfer: { files: [file], types: ["Files"] } });
     await settle();
     expect(w.api.mediaAddFile).toHaveBeenCalled();
-    w.notesGet.mockResolvedValue(FAILED as never);
+    // Only the reload can't read the note: a save against a note it never read would be refused.
+    w.notesGet.mockResolvedValueOnce(FAILED as never);
     fireEvent.keyDown(grid, { key: "K", ctrlKey: true, shiftKey: true });
     await settle();
     expect(formLocked()).toBe(false);
@@ -1442,6 +1627,7 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
   it("c: a change ignored while the note reloads says so in its own words, once", async () => {
     const w = world();
     const { client } = await mount(w, { client: true });
+    editElsewhere(w);
     const reads = holdReads(w);
     await act(async () => {
       void applyChanges(client, NOTE_CHANGES);

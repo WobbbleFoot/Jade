@@ -18,6 +18,7 @@ import {
   setFieldHtml,
   type MediaApi,
 } from "./index";
+import { formattingLoad, parseFragment, reopensTooMuch } from "./html";
 import { parseFieldHtml } from "./parse";
 
 const ROUND_TRIP_SNIPPETS: readonly string[] = fixture.snippets;
@@ -308,7 +309,63 @@ describe("media insertion", () => {
   });
 });
 
+/** Units numbered from 0, so no two of their tags are the same, up to about `n` characters. */
+function numbered(unit: (i: string) => string) {
+  return (n: number) => {
+    let html = "";
+    for (let i = 0; html.length < n; i += 1) html += unit(String(i));
+    return html;
+  };
+}
+/** What the browser makes of `html`, in elements. */
+const elementsOf = (html: string) => parseFragment(html).querySelectorAll("*").length;
+
 describe("long imported fields (DESC-CAP)", () => {
+  // Each unclosed one is opened again in every later paragraph, so the page would not come back.
+  it.each([
+    ["on its own", (i: string) => `<b id=${i}><p>`],
+    ["with a bracket in a value", (i: string) => `<b id=">${i}"><p>`],
+    ["closed only in a comment", (i: string) => `<b id=${i}><!-- </b> --><p>`],
+    ["closed only in a value", (i: string) => `<b id=${i}><p title="</b>">`],
+    ["closed only in a table cell", (i: string) => `<b id=${i}><table><td></b></table><p>`],
+  ])("opens a field with formatting that is never closed in linear time (%s)", (_, unit) => {
+    const html = numbered(unit)(8_000);
+    const editor = make(html);
+    expect(editor.view.dom.querySelectorAll("*").length).toBeLessThan(100);
+    expect(editor.view.dom.textContent).toContain(html.slice(0, 100));
+    expect(getFieldHtml(editor)).toBe(html);
+    expectLinear(numbered(unit), (text) => getFieldHtml(make(text)), 4_000);
+  });
+
+  it("opens long but ordinary fields as before", () => {
+    const fields = [
+      numbered((i) => `<p>See <a href="https://a.b/${i}"><b>page</b> <i>${i}</i></a></p>`)(60_000),
+      numbered((i) => `<div><font color="#${i}">word <br>${i}</font></div>`)(60_000),
+      numbered((i) => `<a href="${i}"><div>card ${i}</div></a>`)(60_000),
+      numbered((i) => `<b>word<b> ${i}<p>`)(20_000),
+      `<img src="data:image/png;base64,${"A".repeat(200_000)}"><b>word</b>`,
+    ];
+    for (const html of fields) expect(reopensTooMuch(html), html.slice(0, 80)).toBe(false);
+  });
+
+  it("counts at least what the browser makes of odd formatting", () => {
+    const pieces = ["<p>", "</p>", "<div>", "</div>", "<li>", "</li>", "<h1>", "</h1>", "</b>"];
+    pieces.push("<b>", "<i>", "</i>", "</a>", "<table>", "<td>", "</td>", "</table>", "x", "<br>");
+    pieces.push("<!--", "-->", '"', "'", ">", "<b x", '<p t="', "<svg>", "</svg>", "<b/>");
+    pieces.push("<textarea>", "</textarea>", "<object>", "</object>", "<!-- </b> -->", "<span>");
+    pieces.push("<a href=1>", "<b id=1>", "<b id=2>", "<b id='3'>", '<b id="4>">', "<i id=5 >");
+    let highest = 0;
+    for (const start of samples(pieces, 3_000, 20)) {
+      // The same start with many paragraphs after it shows how much of it is opened each time.
+      const html = `${start}${"<p>x".repeat(40)}`;
+      const { tags, open } = formattingLoad(html);
+      const elements = elementsOf(html);
+      highest = Math.max(highest, elements);
+      expect(elements, html).toBeLessThanOrEqual(tags * (open + 2));
+    }
+    expect(highest).toBeGreaterThan(150);
+  });
+
   it.each([["\\("], ["\\["], ["[sound:"], ["\\[sound:"]])(
     "reads repeated %s in linear time",
     (open) => {

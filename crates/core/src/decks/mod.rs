@@ -8,6 +8,7 @@ use crate::collection::Collection;
 use crate::edits::apply_edits;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
+use crate::limits::cut_name;
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::time::TimestampSecs;
 
@@ -201,6 +202,29 @@ impl Deck {
     pub fn is_filtered(&self) -> bool {
         matches!(self.kind, DeckKind::Filtered(_))
     }
+
+    /// The deck for the UI: a name past the length limit is shortened (NAME-CAP). Saving takes it
+    /// back: `save_deck_edits` writes only what differs from its base, and `update_deck` and
+    /// `rename_deck` look up the real name.
+    pub fn shown(mut self) -> Self {
+        if let Some(cut) = cut_name(&self.name) {
+            self.name = cut;
+        }
+        self
+    }
+
+    /// [`Self::shown`] for the list of all decks, which has a filtered deck's searches empty: they
+    /// have no length limit and nothing reads them there (`get_or_create_filtered_deck` has them).
+    /// Don't save a filtered deck from the list.
+    pub fn listed(self) -> Self {
+        let mut deck = self.shown();
+        if let DeckKind::Filtered(filtered) = &mut deck.kind {
+            for term in &mut filtered.search_terms {
+                term.search.clear();
+            }
+        }
+        deck
+    }
 }
 
 /// A node of the deck hierarchy (no counts; see `scheduler::queue::DeckTreeNodeWithCounts`).
@@ -260,7 +284,9 @@ impl Collection {
 
     /// Adds a normal deck named `name`, creating missing parents; a unicase clash appends `+`.
     pub fn add_deck(&mut self, name: &str) -> Result<OpOutput<DeckId>> {
-        let native = NativeDeckName::from_human_name(name)?;
+        let native = self.stored_deck_name(NativeDeckName::from_human_name(name)?)?;
+        let native = native.limit_levels();
+        native.check_length(None)?;
         self.transact_reporting(Op::AddDeck, |col| {
             let id = col.add_normal_deck_inner(native)?;
             Ok((id, update::deck_changes(true, true)))
@@ -275,8 +301,8 @@ impl Collection {
 
     /// Saves changes to an existing deck (description, limits, preset link, kind settings).
     pub fn update_deck(&mut self, deck: Deck) -> Result<OpOutput<()>> {
-        let new_name = NativeDeckName::from_human_name(&deck.name)?;
         let (original_name, original) = self.require_deck(deck.id)?;
+        let new_name = self.renamed_deck_name(&deck.name, &original_name)?;
         if deck.is_filtered() != original.is_filtered() {
             return Err(AppError::invalid_input(
                 "a deck can't switch between normal and filtered",
@@ -342,8 +368,8 @@ impl Collection {
 
     /// Renames a deck; children move with it.
     pub fn rename_deck(&mut self, id: DeckId, new_name: &str) -> Result<OpOutput<()>> {
-        let new_name = NativeDeckName::from_human_name(new_name)?;
         let (original_name, original) = self.require_deck(id)?;
+        let new_name = self.renamed_deck_name(new_name, &original_name)?;
         self.transact_reporting(Op::RenameDeck, |col| {
             let deck = original.clone();
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;

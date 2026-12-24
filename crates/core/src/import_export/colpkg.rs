@@ -12,11 +12,12 @@ use std::sync::Arc;
 
 use serde_json::json;
 
+use super::NOT_PUT_BACK;
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
 use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
-use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TempFile, is_restore_media_temp};
+use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TEMP_PREFIX, TempFile, is_restore_media_temp};
 use crate::backup::{has_content_beside, is_raw_copy};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::config::{BoolKey, ConfigKey};
@@ -42,7 +43,7 @@ pub(crate) fn restore_colpkg(
     media_folder: &Path,
     job: &JobContext,
 ) -> Result<u32> {
-    let mut reader = PackageReader::open(colpkg)?;
+    let mut reader = PackageReader::open_colpkg(colpkg)?;
     let mut set = ImportSet::read_package(&mut reader, job)?;
     // Anki restores a scheduler v1 collection as it is and won't schedule until the user runs this
     // upgrade (`SchedulerUpgradeRequired`); Jade has no v1, so it runs here. Jade's own packages
@@ -56,48 +57,162 @@ pub(crate) fn restore_colpkg(
     // leaves the collection and the media folder untouched.
     let media = plan_media(&mut reader, &set, media_folder)?;
     job.check_cancelled()?;
-    let dir = col_path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
+    let dir = folder_of(col_path);
     // Becomes the live collection: 0600 on Unix, as Anki's `NamedTempFile`.
-    let (temp, file) = TempFile::create_private_in(dir, ".restore.anki2")?;
+    let (temp, file) = TempFile::create_private_in(dir, NEW_COLLECTION_SUFFIX)?;
     drop(file);
     build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
     let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
     job.check_cancelled()?;
-    replace_file(temp.path(), col_path)?;
+    replace_file(temp, col_path, &|from, to| std::fs::rename(from, to))?;
     Ok(restored)
+}
+
+/// The new collection's temporary name ends with this until it replaces the old one.
+pub(super) const NEW_COLLECTION_SUFFIX: &str = ".restore.anki2";
+
+const SIBLINGS: [&str; 3] = ["-wal", "-shm", "-journal"];
+
+/// Follows the new collection's temporary name in the name of an old sibling moved aside.
+const ASIDE: &str = ".old";
+
+fn folder_of(col_path: &Path) -> &Path {
+    col_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
 }
 
 /// Renames `new` over the database `target`. The old file's siblings go first, or SQLite would
 /// read them with the new file. They are only moved aside until the rename has worked, and put
-/// back if it fails: the old `-wal` can hold rows the old file alone doesn't have.
-fn replace_file(new: &Path, target: &Path) -> Result<()> {
+/// back if it fails: the old `-wal` can hold rows the old file alone doesn't have. After a crash
+/// in between, or if they can't be put back now ([`NOT_PUT_BACK`]), [`undo_interrupted_restore`]
+/// does it.
+///
+/// `rename` is `std::fs::rename`, except in tests.
+pub(super) fn replace_file(
+    new: TempFile,
+    target: &Path,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<()> {
     let mut aside: Vec<(PathBuf, PathBuf)> = Vec::new();
-    let replace = |aside: &mut Vec<(PathBuf, PathBuf)>| {
-        for sibling in ["-wal", "-shm", "-journal"] {
-            let from = sidecar(target, sibling);
-            // Named after the temp file, so the sweep that clears those after a crash knows it.
-            let to = sidecar(new, &format!(".old{sibling}"));
-            match std::fs::rename(&from, &to) {
-                Ok(()) => aside.push((from, to)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(e),
-            }
+    let replaced = move_aside(new.path(), target, &mut aside).and_then(|()| {
+        // On disk in this order: the new file must never be there with the old siblings, nor the
+        // old siblings gone before the new file is there.
+        sync_dir(folder_of(target));
+        rename(new.path(), target)?;
+        sync_dir(folder_of(target));
+        Ok(())
+    });
+    let Err(err) = replaced else {
+        for (_, old) in aside {
+            // Best effort: one that stays is swept as a stale temporary.
+            let _ = std::fs::remove_file(old);
         }
-        std::fs::rename(new, target)
+        return Ok(());
     };
-    let replaced = replace(&mut aside);
-    for (from, to) in aside {
-        // Best effort both ways: a file left aside is swept as a stale temporary, and the
-        // caller's safety copy has its rows.
-        let _ = match replaced {
-            Ok(()) => std::fs::remove_file(to),
-            Err(_) => std::fs::rename(to, from),
-        };
+    let mut put_back = true;
+    for (from, to) in &aside {
+        put_back &= try_a_few_times(|| rename(to, from)).is_ok();
     }
-    Ok(replaced?)
+    if put_back {
+        return Err(err.into());
+    }
+    // While the new file is there, `undo_interrupted_restore` knows whose rows those are.
+    new.keep();
+    Err(AppError::io(format!(
+        "the old collection's files are not all in place: {err}"
+    ))
+    .with_details(json!({ "reason": NOT_PUT_BACK })))
+}
+
+/// A virus scanner or a backup tool holds a file it has just seen renamed, but not for long.
+fn try_a_few_times(step: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+    for _ in 0..3 {
+        if step().is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    step()
+}
+
+/// Moves the siblings of `target` aside, each noted in `aside` as (old name, new name).
+pub(super) fn move_aside(
+    new: &Path,
+    target: &Path,
+    aside: &mut Vec<(PathBuf, PathBuf)>,
+) -> std::io::Result<()> {
+    for sibling in SIBLINGS {
+        let from = sidecar(target, sibling);
+        // Named after the temp file: undone while that is there, swept as its leftover later.
+        let to = sidecar(new, &format!("{ASIDE}{sibling}"));
+        match std::fs::rename(&from, &to) {
+            Ok(()) => aside.push((from, to)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// See [`super::undo_interrupted_restore`].
+pub(super) fn undo_interrupted_restore(col_path: &Path) -> Result<()> {
+    let undo = || -> std::io::Result<()> {
+        let folder = folder_of(col_path);
+        let names: Vec<PathBuf> = match std::fs::read_dir(folder) {
+            Ok(entries) => entries
+                .map(|entry| Ok(entry?.path()))
+                .collect::<std::io::Result<_>>()?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let mut undone = false;
+        for aside in &names {
+            let Some((new, sibling)) = moved_aside(aside) else {
+                continue;
+            };
+            let to = sidecar(col_path, sibling);
+            let in_use = std::fs::symlink_metadata(&to).is_ok_and(|m| m.is_file() && m.len() > 0);
+            if in_use || !belongs_to_old_file(&new, col_path)? {
+                continue;
+            }
+            std::fs::rename(aside, to)?;
+            undone = true;
+        }
+        if undone {
+            sync_dir(folder);
+        }
+        Ok(())
+    };
+    undo().map_err(|e| AppError::from(e).with_details(json!({ "reason": "unreadable" })))
+}
+
+/// For the name [`move_aside`] gives a sibling: the new collection's temporary name and which
+/// sibling it was.
+fn moved_aside(path: &Path) -> Option<(PathBuf, &'static str)> {
+    let name = path.file_name()?.to_str()?;
+    SIBLINGS.into_iter().find_map(|sibling| {
+        let new = name.strip_suffix(sibling)?.strip_suffix(ASIDE)?;
+        (new.starts_with(TEMP_PREFIX) && new.ends_with(NEW_COLLECTION_SUFFIX))
+            .then(|| (path.with_file_name(new), sibling))
+    })
+}
+
+/// Whether siblings moved aside for `new` still belong to `target`: `new` was not renamed over
+/// it, and nothing has written to `target` since `new` was built. SQLite would put the old pages
+/// of a `-wal` over newer ones.
+fn belongs_to_old_file(new: &Path, target: &Path) -> std::io::Result<bool> {
+    let modified = |path: &Path| match std::fs::metadata(path) {
+        Ok(m) => m.modified().map(Some),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    };
+    // A missing `target` was missing before the restore too: only its siblings were left.
+    Ok(match (modified(new)?, modified(target)?) {
+        (Some(new), Some(target)) => target <= new,
+        (new, _) => new.is_some(),
+    })
 }
 
 /// A-FIX-IMPORT-1: `backup` must exist and be written at or after `not_before` (an older file is
@@ -143,7 +258,7 @@ pub(crate) fn verify_fresh_backup(
             Err(refuse("the raw backup copy is empty or not a file".into()))
         };
     }
-    PackageReader::open(backup)
+    PackageReader::open_colpkg(backup)
         .map(|_| ())
         .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }
@@ -339,16 +454,14 @@ fn restore_extras(col: &crate::collection::Collection, set: &ImportSet) -> Resul
             rusqlite::params![id, flags, data],
         )?;
     }
-    if let Some([modified, scm, dty, usn, ls]) = extras.col_row {
-        // The scheduler upgrade asks for a full sync (`set_schema_modified`).
-        let scm = if set.sched_v1 {
-            col.clock().now_millis().0
-        } else {
-            scm
-        };
+    if let Some([_, _, dty, usn, ls]) = extras.col_row {
+        // `mod` and `scm` are now, as in Anki (`check_collection_and_mod_schema`, anki-ref
+        // `rslib/src/import_export/package/colpkg/import.rs:59-78`): the next sync has to be a
+        // full one and asks. An ordinary one would bring back what the restore undid.
+        let now = col.clock().now_millis().0;
         tx.execute(
-            "UPDATE col SET mod = ?1, scm = ?2, dty = ?3, usn = ?4, ls = ?5",
-            rusqlite::params![modified, scm, dty, usn, ls],
+            "UPDATE col SET mod = ?1, scm = ?1, dty = ?2, usn = ?3, ls = ?4",
+            rusqlite::params![now, dty, usn, ls],
         )?;
     }
     tx.commit()?;

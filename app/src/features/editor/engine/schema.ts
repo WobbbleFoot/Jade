@@ -35,6 +35,7 @@ import {
   attrsOf,
   isWhitespace,
   parseFragment,
+  reopensTooMuch,
 } from "./html";
 
 // ---------------------------------------------------------------------------------------------
@@ -280,6 +281,7 @@ export const FieldMathjax = Node.create({
 });
 
 function rawLabel(html: string): { tag: string; text: string } {
+  if (reopensTooMuch(html)) return { tag: "", text: html.slice(0, 200) };
   const first = parseFragment(html).firstChild;
   const tag = first === null ? "" : first.nodeType === 8 ? "!--" : first.nodeName.toLowerCase();
   const text = (first?.nodeType === 8 ? "" : (first?.textContent ?? "")).slice(0, 200);

@@ -10,7 +10,7 @@ use crate::collection::CollectionBuilder;
 use crate::ids::{NoteId, Usn};
 use crate::import_export::package::test_writer::TestDir;
 use crate::import_export::{ImportAnkiPackageOptions, import_colpkg};
-use crate::time::{FixedClock, TimestampSecs};
+use crate::time::{Clock, FixedClock, SystemClock, TimestampSecs};
 
 /// 2026-11-26 12:00:00 UTC.
 const NOW: i64 = 1_795_694_400;
@@ -57,9 +57,11 @@ fn note_id(col: &Collection, guid: &str) -> NoteId {
 /// Builds a collection with non-default values everywhere, backs it up, restores the backup
 /// into a new file and compares a dump of every table.
 ///
-/// Fields expected to differ: only `app_meta`'s `migration:*` timestamps (when the restored
-/// file's schema was created). Everything else round-trips: the `col` counters (`mod`, `scm`,
-/// `dty`, `usn`, `ls`), every row's usn and mtime, every config key, tag usn/collapsed/config,
+/// Fields expected to differ: `app_meta`'s `migration:*` timestamps (when the restored file's
+/// schema was created), and `col.mod` and `col.scm`, which are the time of the restore as in Anki
+/// (`check_collection_and_mod_schema`, `package/colpkg/import.rs:59-78`): the next sync must be a
+/// full one, or the server's newer rows would undo the restore. Everything else round-trips: the
+/// other `col` counters (`dty`, `usn`, `ls`), every row's usn and mtime, every config key, tag usn/collapsed/config,
 /// graves and `notes.flags`/`notes.data`.
 #[test]
 fn restored_backup_equals_the_original() {
@@ -130,6 +132,7 @@ fn restored_backup_equals_the_original() {
     col.export_colpkg(&pkg, true, false, &JobContext::none())
         .unwrap();
     let target = dir.file("restored.anki2");
+    let started = SystemClock.now_millis().0;
     import_colpkg(
         &pkg,
         &target,
@@ -142,6 +145,24 @@ fn restored_backup_equals_the_original() {
     let back = CollectionBuilder::new(&target)
         .clock(clock)
         .build()
+        .unwrap();
+    let ended = SystemClock.now_millis().0;
+    let stamps = "SELECT mod, scm FROM col";
+    let (modified, scm): (i64, i64) = back
+        .storage
+        .db()
+        .query_row(stamps, [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    for stamp in [modified, scm] {
+        assert!((started..=ended).contains(&stamp), "{stamp}");
+    }
+    // The rest of the row is compared below.
+    back.storage
+        .db()
+        .execute(
+            "UPDATE col SET mod = ?1, scm = ?2",
+            [col.modified().unwrap().0, col.schema_modified().unwrap().0],
+        )
         .unwrap();
     let after = dump(&back);
 

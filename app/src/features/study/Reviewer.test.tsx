@@ -8,11 +8,14 @@ import { flushSync } from "react-dom";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { changes } from "../../ipc/mock/base";
+import { CommandError } from "../../ipc/queries";
 import type { ReviewerActionsApi } from "./actions";
 import {
   ANSWER_MARK,
   ANSWER_TO_NEXT_MEASURE,
   answerToNextDurations,
+  markAnswer,
+  markNextShown,
   NEXT_SHOWN_MARK,
   percentile,
 } from "./perf";
@@ -678,6 +681,101 @@ describe("Reviewer", () => {
     expect(
       await screen.findByRole("button", { name: /Show Answer/ }, { timeout: 5000 }),
     ).toBeInTheDocument();
+  });
+
+  // PASS-C: what the error screen says, and what it lets the keyboard do.
+  describe("the error screen", () => {
+    const FULL = "database or disk is full";
+    const DB =
+      "Your collection couldn’t be read or saved. Close other programs using it and try again.";
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    });
+    // An answer that showed no next card leaves its performance pair open for the next test.
+    afterEach(() => {
+      markAnswer();
+      markNextShown();
+    });
+    const good = (t: Awaited<ReturnType<typeof mount>>) => {
+      act(() => {
+        t.session.reveal();
+        t.session.answer("good");
+      });
+    };
+    const lose = async (answers: number) => {
+      const t = await mount(4);
+      const sent = vi.fn(() => Promise.reject(new CommandError({ kind: "Db", message: FULL })));
+      t.api.answer = sent;
+      for (let i = 0; i < answers; i += 1) good(t);
+      await flush();
+      return { ...t, sent };
+    };
+    const alert = () => within(screen.getByRole("alert"));
+
+    it.each([
+      [1, "Your last answer wasn’t saved"],
+      [2, "Your last 2 answers weren’t saved"],
+    ])("%i lost: the title says so, in an alert with the sentence", async (lost, title) => {
+      const t = await lose(lost);
+      expect(t.sent).toHaveBeenCalledTimes(1);
+      expect(alert().getByRole("heading", { name: title })).toBeInTheDocument();
+      expect(alert().getByText(DB)).toBeInTheDocument();
+      expect(alert().getByText(FULL)).toBeInTheDocument();
+    });
+
+    it("a saved answer whose refresh failed is not called lost", async () => {
+      const t = await mount(4);
+      t.api.fail.queue = true;
+      good(t);
+      await flush();
+      expect(t.answers).toHaveLength(1);
+      expect(
+        alert().getByRole("heading", { name: "Couldn’t load the next card" }),
+      ).toBeInTheDocument();
+      expect(alert().getByText("queue failed")).toBeInTheDocument();
+    });
+
+    it("Try Again takes the focus the undo chip had", async () => {
+      const t = await mount(4);
+      t.api.answer = () => Promise.reject(new CommandError({ kind: "Db", message: FULL }));
+      good(t);
+      act(() => {
+        screen.getByRole("button", { name: "Undo Good" }).focus();
+      });
+      await flush();
+      expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
+      expect(document.querySelectorAll("[data-screen-action]")).toHaveLength(1);
+    });
+
+    it("Space and Enter on Details and Copy stay theirs: no grade, reveal or reload", async () => {
+      const t = await lose(1);
+      const user = userEvent.setup();
+      const reads = t.calls.queuedCards;
+      const taken: boolean[] = [];
+      const after = (e: KeyboardEvent) => taken.push(e.defaultPrevented);
+      window.addEventListener("keydown", after);
+      try {
+        for (const el of [
+          screen.getByText("Details"),
+          screen.getByRole("button", { name: "Copy", hidden: true }),
+        ]) {
+          act(() => {
+            el.focus();
+          });
+          expect(el).toHaveFocus();
+          await user.keyboard(" {Enter}");
+        }
+      } finally {
+        window.removeEventListener("keydown", after);
+      }
+      await flush();
+      // Not prevented, so the browser's own press opens Details and presses Copy.
+      expect(taken).toEqual([false, false, false, false]);
+      expect(await navigator.clipboard.readText()).toBe(FULL);
+      expect(t.session.getSnapshot().phase).toBe("error");
+      expect(t.sent).toHaveBeenCalledTimes(1);
+      expect(t.calls.queuedCards).toBe(reads);
+    });
   });
 
   it("pauses the answer timer while the document is hidden", async () => {

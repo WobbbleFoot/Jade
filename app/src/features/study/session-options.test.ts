@@ -1,6 +1,7 @@
 // STUDY-OPTIONS-LIVE: another window saves deck options (or undoes a change) while a session runs.
 // The shown card gets its new states where it is, and no grade is lost or given twice.
 import type { QueuedCard, QueuedCards } from "../../ipc/bindings";
+import { errorSentence } from "../../i18n/errors";
 import { CommandError } from "../../ipc/queries";
 import { StudySession } from "./session";
 import { fakeApi, fakeCard, withDeckOptions } from "./test-fixtures";
@@ -375,6 +376,10 @@ describe("StudySession: an answer with states from before the options were saved
     await settle();
     expect(answer).toHaveBeenCalledTimes(4);
     expect(t.snap().phase).toBe("error");
+    // Not "That clashes with something that already exists": there is no name to change here.
+    expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.raw).toEqual({ kind: "Conflict", message: "card 1 was modified" });
+    expect(t.snap().error?.unsaved).toBe(2); // the grade before the restart, and this one
     const reads = t.calls.queuedCards;
     await settle();
     expect(answer).toHaveBeenCalledTimes(4);

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
 import { APP_NAME } from "../../config/brand";
-import { commands, type ExportScope } from "../../ipc/bindings";
+import { type AppError, commands, type ExportScope, type OpenFailure } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
@@ -78,8 +78,15 @@ describe("Import", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
     expect(files.reveal).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg");
     await userEvent.click(screen.getByRole("button", { name: "Browse Imported" }));
-    const ids = onBrowse.mock.calls[0]?.[0] as number[];
-    expect(ids.length).toBeGreaterThan(0);
+    // Exactly the notes the log lists as added or updated, as a search Browse can run.
+    const first = importApkg.mock.results[0];
+    const log = first?.type === "return" ? await first.value : undefined;
+    if (log?.status !== "ok") throw new Error("mock");
+    const { new: added, updated } = log.data.output;
+    expect(added.length + updated.length).toBeGreaterThan(0);
+    expect(onBrowse).toHaveBeenCalledExactlyOnceWith(
+      `nid:${[...added, ...updated].map((n) => n.id).join(",")}`,
+    );
   });
 
   it("shows live progress and cancels through jobsCancel", async () => {
@@ -272,11 +279,209 @@ describe("Import", () => {
     expect(alert).not.toHaveTextContent("damaged");
   });
 
-  it("warns before replacing the collection with a .colpkg", async () => {
-    renderThemed(<ImportFlow initialPath="/x/all.colpkg" files={fakeFiles()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Replace your whole collection?");
-    await userEvent.click(screen.getByRole("button", { name: "Replace Collection" }));
+  /** Once the sheet knows which profile it asks about. */
+  const replaceButton = async () => {
+    await screen.findByText("Replace your whole collection?");
+    return screen.getByRole("button", { name: "Replace Collection" });
+  };
+
+  it("warns before replacing a profile's collection with a .colpkg, and names the profile", async () => {
+    const importColpkg = vi.fn(commands.importColpkg);
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    const button = await replaceButton();
+    expect(screen.getByRole("alert")).toHaveTextContent("in the profile “User 1”");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Pictures and sounds with the same names are replaced too, and the backup doesn’t include them.",
+    );
+    await userEvent.click(button);
     expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
+    expect(screen.getByText(/in “User 1” now come from this file/)).toBeInTheDocument();
+    expect(importColpkg).toHaveBeenCalledWith("/x/all.colpkg", "User 1", expect.any(Number));
+  });
+
+  // The core puts the media in place before the collection, so those may be new already.
+  const STOPPED =
+    "Your decks, notes and reviews are unchanged. Some pictures and sounds may already have been replaced.";
+
+  it("doesn't call the media unchanged after a .colpkg import that stopped", async () => {
+    const error: AppError = { kind: "ImportFailed", message: "x" };
+    const importColpkg = vi.fn<TransferApi["importColpkg"]>(() =>
+      Promise.resolve({ status: "error", error }),
+    );
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent(`unsupported version. ${STOPPED}`);
+    // Cancelled: the same, without blaming the file.
+    importColpkg.mockResolvedValue({
+      status: "error",
+      error: { kind: "Interrupted", message: "x" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText(STOPPED)).toBeInTheDocument();
+    expect(screen.queryByText("Nothing was imported.")).toBeNull();
+  });
+
+  it("says that nothing was imported when a .colpkg was cancelled before it was sent", async () => {
+    const importColpkg = vi.fn(commands.importColpkg);
+    const jobsNewId = () =>
+      Promise.resolve({
+        status: "error" as const,
+        error: { kind: "Interrupted" as const, message: "x" },
+      });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg, jobsNewId })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText("Nothing was imported.")).toBeInTheDocument();
+    expect(importColpkg).not.toHaveBeenCalled();
+  });
+
+  const none = () => Promise.resolve({ status: "ok" as const, data: null });
+  const failedToOpen = (reason: OpenFailure) => () =>
+    Promise.resolve({
+      status: "ok" as const,
+      data: { openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] } },
+    });
+
+  it.each(["damaged", "missing"] as const)(
+    "names and replaces the profile that didn't open (%s)",
+    async (reason) => {
+      const importColpkg = vi.fn(commands.importColpkg);
+      const api = withApi({
+        importColpkg,
+        profilesCurrent: none,
+        profilesHealth: failedToOpen(reason),
+      });
+      renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+      const button = await replaceButton();
+      expect(screen.getByRole("alert")).toHaveTextContent("in the profile “Bio”");
+      await userEvent.click(button);
+      await waitFor(() => {
+        expect(importColpkg).toHaveBeenCalledWith("/x/all.colpkg", "Bio", expect.any(Number));
+      });
+    },
+  );
+
+  // The collection may be fine, or there is none; and a failed read is something else again.
+  const failed = () =>
+    Promise.resolve({
+      status: "error" as const,
+      error: { kind: "Internal" as const, message: "x" },
+    });
+  it.each([
+    ["in use", none, failedToOpen("inUse"), "No profile is open, so there is nothing to replace."],
+    [
+      "nothing tried yet",
+      none,
+      () => Promise.resolve({ status: "ok" as const, data: { openProblem: null } }),
+      "No profile is open, so there is nothing to replace.",
+    ],
+    [
+      "unknown",
+      failed,
+      failedToOpen("damaged"),
+      "The open profile couldn’t be read, so nothing was replaced. Try again in a moment.",
+    ],
+  ])("replaces nothing without a profile to name: %s", async (_, current, health, text) => {
+    const api = withApi({ profilesCurrent: current, profilesHealth: health });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replace Collection" })).toBeDisabled();
+  });
+
+  it("blames the program that holds the collection, not the file", async () => {
+    const error: AppError = { kind: "Db", message: "busy", details: { reason: "inUse" } };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    const api = withApi({ importColpkg });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    await userEvent.click(await replaceButton());
+    const alert = await screen.findByText(/another program is using “User 1”/);
+    expect(alert).not.toHaveTextContent(/damaged/);
+  });
+
+  // The old collection is gone then: "nothing was imported" would be false.
+  it("says so when the replaced collection doesn't open, and where the copy is", async () => {
+    const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
+    const error: AppError = {
+      kind: "Io",
+      message: "x",
+      details: { reason: "replacedNotOpened", rawCopyPath },
+    };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    const files = fakeFiles();
+    renderThemed(
+      <ImportFlow initialPath="/x/all.colpkg" api={withApi({ importColpkg })} files={files} />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(
+      await screen.findByText("“User 1” now uses this file, but it couldn’t be opened."),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
+    expect(files.reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("says that nothing was replaced when another profile is open by now", async () => {
+    const error: AppError = { kind: "Conflict", message: "x", details: { reason: "otherProfile" } };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText(/^Another profile is open now/)).toBeInTheDocument();
+  });
+
+  // DAMAGED-WAY-OUT: the newest backup is then not of the collection that was replaced.
+  it("shows the copy kept of a collection that could not be backed up, not a backup", async () => {
+    const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
+    const importColpkg = () =>
+      Promise.resolve({ status: "ok" as const, data: { mediaFiles: 0, rawCopyPath } });
+    const files = fakeFiles();
+    renderThemed(
+      <ImportFlow initialPath="/x/all.colpkg" api={withApi({ importColpkg })} files={files} />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(
+      await screen.findByText(/a copy of the old collection file was kept/),
+    ).toBeInTheDocument();
+    // The only one: no older backup beside it.
+    await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
+    expect(files.reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("blames the missing copy, not the file, when nothing could be replaced", async () => {
+    const error: AppError = { kind: "Io", message: "x", details: { reason: "noCopy" } };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    const alert = await screen.findByText(/couldn’t back up your collection/);
+    expect(alert).toBeInTheDocument();
   });
 
   describe("CSV", () => {
@@ -500,6 +705,35 @@ describe("Import", () => {
       );
       expect(await screen.findByText(/Map a column to the first field/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+    });
+
+    it("says so when a package is over the size limit, not that it is damaged", async () => {
+      const failing = (limit: number): Partial<TransferApi> => ({
+        importApkg: () =>
+          Promise.resolve({
+            status: "error",
+            error: { kind: "ImportFailed", message: "x", details: { reason: "tooLarge", limit } },
+          }),
+      });
+      const show = async (limit: number) => {
+        const { unmount } = renderThemed(
+          <ImportFlow
+            initialPath="/x/deck.apkg"
+            api={withApi(failing(limit))}
+            files={fakeFiles()}
+          />,
+        );
+        await userEvent.click(await screen.findByRole("button", { name: "Import" }));
+        const text = (await screen.findByRole("alert")).textContent;
+        unmount();
+        return text;
+      };
+      const large = await show(4 * 1024 ** 3);
+      expect(large).toContain("This file is too large.");
+      expect(large).toContain("up to 4 GB");
+      expect(large).not.toContain("damaged");
+      // The limit on one file inside the package is another one: this sentence would be wrong.
+      expect(await show(1024 ** 3)).not.toContain("too large");
     });
 
     it("says so when the file is not UTF-8, and Try Again reads it again", async () => {
