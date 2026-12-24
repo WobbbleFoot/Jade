@@ -81,21 +81,28 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
     const age = now - (key.at ?? now);
     return age > 0 && age < OTHER_CLOCK_MS ? now - age : now;
   };
-  const add = (key: FrameKey): void => {
+  /** The last time from the cards and from the app: the clocks are read apart, so 1 ms may be off. */
+  const last = { card: 0, app: 0 };
+  const take = (key: FrameKey, from: "card" | "app"): void => {
     if (waiting.length === 0) meant();
-    waiting.push({ ...key, at: pressedAt(key) });
+    const at = Math.min(Math.max(pressedAt(key), last[from]), Date.now());
+    last[from] = at;
+    waiting.push({ ...key, at });
     waiting.sort((a, b) => a.at - b.at);
     if (timer === undefined) run();
   };
   return {
-    add,
+    /** A key pressed in a card that has left. */
+    add(key: FrameKey): void {
+      take(key, "card");
+    },
     /** A key the app got itself: true when it is taken care of here, to wait its turn or as too old. */
     follow(key: FrameKey): boolean {
       if (!showsOrGrades(key)) return false;
       const at = pressedAt(key);
       if (at < shownAt && Date.now() - at > MAX_AGE_MS) return true;
       if (waiting.length === 0 && Date.now() >= heldUntil) return false;
-      add(key);
+      take(key, "app");
       return true;
     },
     /** Another card has come on screen; `keyboard`: the one that left had the keyboard. */
