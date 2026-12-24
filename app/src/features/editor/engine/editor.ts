@@ -8,6 +8,7 @@ import type { JSONContent } from "@tiptap/core";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
+import { leaveBlock } from "./beside";
 import { type CarrierLedger, CarrierCheck } from "./carrier-check";
 import { FieldCloze } from "./cloze";
 import { FieldFormatting } from "./formatting";
@@ -147,6 +148,9 @@ export async function insertMediaFile(
   api: MediaApi = defaultMediaApi,
 ): ReturnType<typeof addMediaFile> {
   const result = await addMediaFile(name, data, api);
-  if (result.status === "ok") insertFieldHtml(editor, result.html);
+  if (result.status === "ok") {
+    leaveBlock(editor);
+    insertFieldHtml(editor, result.html);
+  }
   return result;
 }

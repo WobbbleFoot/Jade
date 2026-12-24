@@ -12,6 +12,7 @@ import {
   attrsOf,
   isBlockElement,
   isWhitespace,
+  outerHtmlOf,
   parseFragment,
   reopensTooMuch,
   tagOf,
@@ -169,7 +170,7 @@ function implicitParagraph(content: JSONContent[]): JSONContent {
 }
 
 function rawBlock(el: Element): JSONContent {
-  return { type: "rawBlock", attrs: { html: el.outerHTML } };
+  return { type: "rawBlock", attrs: { html: outerHtmlOf(el) } };
 }
 
 function setAttr(node: JSONContent, name: string, value: unknown): void {
@@ -243,7 +244,7 @@ function parseList(el: Element, seen: Seen): JSONContent {
 }
 
 function parseBlock(el: Element, seen: Seen): JSONContent {
-  const tag = el.localName;
+  const tag = tagOf(el) ?? "";
   if (tag === "ul" || tag === "ol") return parseList(el, seen);
   const children = Array.from(el.childNodes);
   const attrs = { tag, htmlAttrs: attrsOf(el) };

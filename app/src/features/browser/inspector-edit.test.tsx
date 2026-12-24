@@ -693,6 +693,37 @@ describe(
     };
     const tagInput = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Tags" });
 
+    it("a tag that is too long stays in its field; the rest of the note is saved", async () => {
+      const w = world();
+      const { inspector, grid } = await mount(w);
+      const long = "x".repeat(1_001);
+      const tags = await typeTag(inspector, long);
+      typeInto(front(), "mine");
+      await tick(600);
+      fireEvent.keyDown(grid, { key: "ArrowDown" });
+      await settle();
+      expect(w.notes.get(1)).toMatchObject({ tags: [] });
+      expect(w.notes.get(1)?.fields[0]).toBe("mine");
+      expect(tags).toHaveValue(long);
+      expect(within(inspector).getByText(/at most 1,000 characters/)).toBeInTheDocument();
+      expect(lostToasts()).toBe(0);
+    });
+
+    it("a tag core refuses: the note keeps every edit, and is saved without that tag", async () => {
+      const w = world();
+      const { inspector } = await mount(w);
+      w.notesUpdate.mockResolvedValueOnce({
+        status: "error",
+        error: { kind: "InvalidInput", message: "x", details: { reason: "nameTooLong" } },
+      } as never);
+      await typeTag(inspector, "verb ");
+      await tick(600);
+      await settle();
+      expect(lostToasts()).toBe(0);
+      expect(within(inspector).getByText(SAVE_FAILED)).toBeInTheDocument();
+      expect(within(inspector).getByText("verb")).toBeInTheDocument();
+    });
+
     it("reveals bug: a tag still being typed never saves the note as it was before another window's change", async () => {
       const w = world();
       const { client, inspector } = await mount(w, { client: true });

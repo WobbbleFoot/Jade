@@ -320,6 +320,35 @@ describe("where and whether the button's file goes in", { timeout: 20_000 }, () 
     });
   });
 
+  const TABLE = "<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>";
+
+  it.each([
+    [TABLE, `${TABLE}<img src="dog.png">`],
+    [`notes${TABLE}`, `notes${TABLE}<img src="dog.png">`],
+    [`${TABLE}notes`, `${TABLE}notes<img src="dog.png">`],
+    ["<hr>", '<hr><img src="dog.png">'],
+  ])("goes beside a table or a line, never in its place: %s", async (initial, stored) => {
+    const onValues = vi.fn();
+    renderThemed(<Harness initial={["", initial]} onValues={onValues} mediaApi={storing()} />);
+    await pick("Back", [new File(["x"], "dog.png")]);
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(["", stored]);
+    });
+  });
+
+  it("goes after a table the user has selected", async () => {
+    const onValues = vi.fn();
+    const initial = ["", `${TABLE}notes`];
+    renderThemed(<Harness initial={initial} onValues={onValues} mediaApi={storing()} />);
+    act(() => {
+      engine("Back").chain().focus().setNodeSelection(0).run();
+    });
+    await pick("Back", [new File(["x"], "dog.png")]);
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(["", `${TABLE}<img src="dog.png">notes`]);
+    });
+  });
+
   it("goes at the caret of a field that had it", async () => {
     const onValues = vi.fn();
     renderThemed(<Harness initial={["", "Hund"]} onValues={onValues} mediaApi={storing()} />);

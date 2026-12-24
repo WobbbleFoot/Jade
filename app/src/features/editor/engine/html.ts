@@ -306,8 +306,13 @@ export function plainTextOf(html: string): string {
   return `\n${root.textContent}\n`.replace(/\n(?:[ \t]*\n)+/g, "\n").slice(1, -1);
 }
 
+/** An element's own HTML and text, read past a form's fields: `form.outerHTML` can be one. */
+export const outerHtmlOf = (el: Element): string => Reflect.get(Element.prototype, "outerHTML", el);
+export const textOf = (node: Node): string =>
+  Reflect.get(Node.prototype, "textContent", node) ?? "";
+
 export function tagOf(node: Node): string | null {
-  return node.nodeType === Node.ELEMENT_NODE ? (node as Element).localName : null;
+  return node instanceof Element ? Reflect.get(Element.prototype, "localName", node) : null;
 }
 
 export function isBlockElement(node: Node): boolean {
