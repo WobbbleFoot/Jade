@@ -8,7 +8,7 @@ use crate::collection::Collection;
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, Usn};
-use crate::limits::{check_name_length, shown_name};
+use crate::limits::{check_cut_mark, check_name_length, shown_name};
 use crate::ops::OpChanges;
 use crate::time::TimestampSecs;
 
@@ -33,6 +33,9 @@ pub(super) fn validated_name(name: &str, current: Option<&str>) -> Result<String
     }
     if let Some(current) = current.filter(|current| shown_name(current) == name) {
         return Ok(current.to_owned());
+    }
+    if let Some(current) = current {
+        check_cut_mark(name, current)?;
     }
     check_name_length(name, current)?;
     Ok(name.to_owned())

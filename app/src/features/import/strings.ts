@@ -68,6 +68,7 @@ export const STRINGS = {
     idOutOfRange: (what: string) => t("import.import.idOutOfRange", { what }),
     kindMergeConflict: t("import.import.kindMergeConflict"),
     notUtf8: t("import.import.notUtf8"),
+    tooLarge: t("import.import.tooLarge"),
     idObjects: {
       note: t("import.import.idObjects.note"),
       card: t("import.import.idObjects.card"),

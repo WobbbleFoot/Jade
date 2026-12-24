@@ -147,5 +147,6 @@
   "import.import.running": "Importing…",
   "import.import.start": "Import",
   "import.import.title": "Import",
+  "import.import.tooLarge": "This file is too large. {appName} opens .apkg files up to 4 GB and .colpkg files up to 8 GB.",
   "import.import.unsupported": "“{name}” isn’t a file type that can be imported. Choose an .apkg, .colpkg, .csv, .tsv or .txt file."
 }

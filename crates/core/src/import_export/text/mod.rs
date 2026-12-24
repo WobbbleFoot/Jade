@@ -556,8 +556,9 @@ impl CsvImporter<'_> {
                 if stored != name {
                     self.renamed_decks = self.renamed_decks.saturating_add(1);
                     // A name that is too long or has too many levels: an earlier import may have
-                    // made the deck.
-                    known = col.deck_id_by_name_or_id(&stored)?;
+                    // made the deck. By name only: `1::` is the deck `1`, not the id of Default.
+                    let deck = col.get_deck_by_name(&stored)?;
+                    known = deck.filter(|d| !d.is_filtered()).map(|d| d.id);
                 }
                 match known {
                     Some(id) => Some(id),

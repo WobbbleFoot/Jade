@@ -32,6 +32,7 @@ import {
   isBackupFailure,
   isKindMergeConflict,
   isNotUtf8,
+  isTooLarge,
   DEFAULT_APKG_OPTIONS,
   detectKind,
   type ImportKind,
@@ -283,6 +284,7 @@ function errorBody(error: AppError): string {
   if (isBackupFailure(error)) return S.backupFailed;
   if (isOtherProfile(error)) return S.otherProfile;
   if (isNotUtf8(error)) return S.notUtf8;
+  if (isTooLarge(error)) return S.tooLarge;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
   const object = idOutOfRange(error);
   if (object === null) return S.errorBody;

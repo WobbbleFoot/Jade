@@ -1695,3 +1695,35 @@ fn csv_columns_are_one_based_and_an_edited_mapping_fills_the_right_field() {
             .unwrap_or_default();
     assert_eq!(actual, committed, "the committed fixture is out of date");
 }
+
+/// NAME-CAP review 3: `1::` is cleaned to the name `1`, which is not the id of Default.
+#[test]
+fn a_cleaned_deck_name_is_not_taken_as_an_id() {
+    use crate::import_export::package::test_writer::TestDir;
+    let dir = TestDir::new();
+    let path = dir.file("notes.txt");
+    std::fs::write(
+        &path,
+        "#separator:tab\n#deck column:1\n1::\tq1\ta\n::1\tq2\ta\n",
+    )
+    .unwrap();
+    let mut col =
+        Collection::new_in_memory(crate::time::FixedClock::at_secs(1_795_600_000)).unwrap();
+    for _ in 0..2 {
+        let meta = col.get_csv_metadata(&path, None, None, None).unwrap();
+        col.import_csv(&path, meta, &JobContext::none()).unwrap();
+    }
+    let deck = col.get_deck_by_name("1").unwrap().expect("a deck named 1");
+    assert_ne!(deck.id, DeckId::DEFAULT);
+    assert_eq!(col.get_all_decks().unwrap().len(), 2);
+    let cards: i64 = col
+        .storage
+        .db()
+        .query_row(
+            "SELECT count() FROM cards WHERE did = ?1",
+            [deck.id.0],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(cards, 2);
+}

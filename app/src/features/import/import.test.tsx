@@ -599,6 +599,35 @@ describe("Import", () => {
       expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
     });
 
+    it("says so when a package is over the size limit, not that it is damaged", async () => {
+      const failing = (limit: number): Partial<TransferApi> => ({
+        importApkg: () =>
+          Promise.resolve({
+            status: "error",
+            error: { kind: "ImportFailed", message: "x", details: { reason: "tooLarge", limit } },
+          }),
+      });
+      const show = async (limit: number) => {
+        const { unmount } = renderThemed(
+          <ImportFlow
+            initialPath="/x/deck.apkg"
+            api={withApi(failing(limit))}
+            files={fakeFiles()}
+          />,
+        );
+        await userEvent.click(await screen.findByRole("button", { name: "Import" }));
+        const text = (await screen.findByRole("alert")).textContent;
+        unmount();
+        return text;
+      };
+      const large = await show(4 * 1024 ** 3);
+      expect(large).toContain("This file is too large.");
+      expect(large).toContain("up to 4 GB");
+      expect(large).not.toContain("damaged");
+      // The limit on one file inside the package is another one: this sentence would be wrong.
+      expect(await show(1024 ** 3)).not.toContain("too large");
+    });
+
     it("says so when the file is not UTF-8, and Try Again reads it again", async () => {
       let calls = 0;
       const importCsvMetadata: TransferApi["importCsvMetadata"] = (...args) => {

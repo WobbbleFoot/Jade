@@ -11,7 +11,7 @@ use super::{
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
-use crate::limits::{MAX_NAME_MARKS, is_long_name, may_be_cut, shown_name};
+use crate::limits::{MAX_NAME_MARKS, check_cut_mark, is_long_name, may_be_cut, shown_name};
 use crate::ops::OpChanges;
 use crate::storage::{CardDeckColumn, GraveKind};
 
@@ -127,6 +127,24 @@ impl Collection {
             Some((depth, stored)) => name.rerooted(&stored, depth),
             None => name,
         })
+    }
+
+    /// The name a user gives deck `current`: [`Self::stored_deck_name`], refused if a level is a
+    /// shortened name that stands for no stored deck (`limits::check_cut_mark`).
+    pub(super) fn renamed_deck_name(
+        &self,
+        name: &str,
+        current: &NativeDeckName,
+    ) -> Result<NativeDeckName> {
+        let name = self.stored_deck_name(NativeDeckName::from_human_name(name)?)?;
+        let mut level = Some(name.clone());
+        while let Some(at) = level {
+            if may_be_cut(&at.0) && self.storage.get_deck_id(&at)?.is_none() {
+                check_cut_mark(&at.0, &current.0)?;
+            }
+            level = at.parent();
+        }
+        Ok(name)
     }
 
     /// Anki's `ensure_deck_name_unique`: append `+` while another deck has the name (unicase).
