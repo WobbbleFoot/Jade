@@ -551,13 +551,13 @@ describe("Reviewer", () => {
       ).toBe(false);
       fireEvent.keyDown(document.body, { key: "2" });
       expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
-      vi.advanceTimersByTime(250);
+      await vi.advanceTimersByTimeAsync(300);
       expect(t.session.getSnapshot()).toMatchObject({
         phase: "answer",
         shownSeq: 3,
         lastRating: "easy",
       });
-      vi.advanceTimersByTime(250);
+      await vi.advanceTimersByTimeAsync(300);
       expect(t.session.getSnapshot()).toMatchObject({
         phase: "question",
         shownSeq: 4,

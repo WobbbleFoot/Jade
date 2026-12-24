@@ -15,7 +15,16 @@ const key = (k: string, at?: number): FrameKey => ({
 
 /** A session as far as the keys are concerned: Space reveals, a digit grades and shows the next. */
 function setup() {
-  const snap = { phase: "question" as StudyPhase, shownSeq: 2 };
+  const snap = {
+    phase: "question" as StudyPhase,
+    shownSeq: 2,
+    /** The next card has to be read first. */
+    slow: false,
+    arrive() {
+      snap.phase = "question";
+      snap.shownSeq += 1;
+    },
+  };
   let revealedAt = 0;
   const done: string[] = [];
   const late = createLateKeys(
@@ -26,8 +35,8 @@ function setup() {
         snap.phase = "answer";
         revealedAt = Date.now();
       } else {
-        snap.phase = "question";
-        snap.shownSeq += 1;
+        if (snap.slow) snap.phase = "loading";
+        else snap.arrive();
       }
     },
   );
@@ -155,5 +164,18 @@ describe("late keys", () => {
     const later = Date.now();
     vi.advanceTimersByTime(3000);
     expect(late.follow(key("Enter", later))).toBe(false);
+  });
+
+  it("keys wait for a card that is still being read", () => {
+    const { late, done, snap } = setup();
+    late.add(key(" "));
+    late.add(key("3"));
+    late.add(key(" "));
+    snap.slow = true;
+    vi.advanceTimersByTime(400);
+    expect(done).toEqual(["  on 2", "3 on 2"]);
+    snap.arrive();
+    vi.advanceTimersByTime(20);
+    expect(done).toEqual(["  on 2", "3 on 2", "  on 3"]);
   });
 });
