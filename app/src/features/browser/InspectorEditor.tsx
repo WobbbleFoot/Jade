@@ -76,6 +76,24 @@ function refusedName(error: AppError): boolean {
   return details["reason"] === "nameTooLong" || details["reason"] === "nameShortened";
 }
 
+/** A tag as core compares it (`normalize_tag_name`, without case). */
+const tagKey = (tag: string): string =>
+  tag
+    .normalize("NFC")
+    .split("::")
+    .map((level) => level.replace(/^:|:$/g, "") || "blank")
+    .join("::")
+    .toLowerCase();
+/**
+ * What says whether two texts are the same note to core, which stores what is sent in its own form:
+ * composed letters, and the tags sorted, once each, in the spelling it knows them by.
+ */
+const stored = (c: Content): string =>
+  JSON.stringify([
+    c.fields.map((f) => f.normalize("NFC")),
+    [...new Set(c.tags.flatMap((t) => t.split(/\s+/).filter(Boolean)).map(tagKey))].sort(),
+  ]);
+
 async function load(api: BrowserApi, id: NoteId, tries = 3): Promise<Result<Loaded>> {
   const note = await api.notesGet(id);
   if (note.status === "error") return note;
@@ -431,7 +449,7 @@ function Form({
   /** The note as last read or saved here: core saves what was edited since (NOTE-BASE). */
   const saved = useRef<Content>({ fields: initial.note.fields, tags: initial.note.tags });
   /** Every text of the note that core had from here: a read can be from before the last save. */
-  const own = useRef(new Set([signature(initial.note)]));
+  const own = useRef(new Set([stored(initial.note)]));
   /** The last reload could not read the note: the form still shows the text from before it. */
   const behind = useRef(false);
   /** What a save on its way is writing: core may have it before its answer is here. */
@@ -504,7 +522,7 @@ function Form({
     }
     setStatus((s) => (s === "failed" ? s : "saving"));
     setWriting(true);
-    sending.current = sig;
+    sending.current = stored(value);
     const r = await api
       .notesUpdate(
         { ...initial.note, fields: value.fields, tags: value.tags },
@@ -534,7 +552,7 @@ function Form({
       return "failed";
     }
     saved.current = value;
-    own.current.add(sig);
+    own.current.add(stored(value));
     setStatus(signature(latest.current) === sig ? "saved" : "pending");
     host.current.onSaved();
     // Not in the middle of typing, which the reload would lock.
@@ -638,9 +656,9 @@ function Form({
    * watch has just read.
    */
   const changedElsewhere = async (read?: Note | null): Promise<boolean> => {
-    const text = read ? signature(read) : null;
+    const text = read ? stored(read) : null;
     // Ours from before the last save: that read was too early.
-    const early = text !== null && text !== signature(saved.current) && own.current.has(text);
+    const early = text !== null && text !== stored(saved.current) && own.current.has(text);
     let note = early ? undefined : read;
     for (;;) {
       const before = saved.current;
@@ -650,8 +668,8 @@ function Form({
         note = r.data;
       }
       if (note === null) return true;
-      const has = signature(note);
-      if (has === signature(saved.current) || has === sending.current) {
+      const has = stored(note);
+      if (has === stored(saved.current) || has === sending.current) {
         if (note.notetypeId !== initial.notetype.id) return true;
         const nt = await api.notetypesGet(initial.notetype.id).catch(() => null);
         return nt?.status !== "ok" || JSON.stringify(nt.data) !== JSON.stringify(initial.notetype);

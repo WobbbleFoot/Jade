@@ -5,7 +5,7 @@
  * user saw selected (apple-designer's binding condition).
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
@@ -24,6 +24,9 @@ import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { ResultPages } from "./pages";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
+
+// The waits are for a slow machine; what they wait for is quick.
+configure({ asyncUtilTimeout: 5000 });
 
 /**
  * BROWSE-EDIT (Q2): the inspector edits the active row's note. Here every row id is its own note

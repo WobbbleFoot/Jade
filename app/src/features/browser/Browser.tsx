@@ -233,6 +233,8 @@ export function Browser({
   const [noteRevision, setNoteRevision] = useState(0);
   /** Bumped after notes changed here outside the Browser: the editor looks whether its note did. */
   const [elsewhere, setElsewhere] = useState(0);
+  /** Bumped after notes or note types changed in another window: the card preview is drawn again. */
+  const [foreign, setForeign] = useState(0);
   /** An inspector edit landed since the last op: the op's undo toast must not undo it. */
   const [editedSinceOp] = useState(() => new EditedSinceOp());
   /** The bulk actions' commands wait for the inspector's save (BROWSE-EDIT R2, R4). */
@@ -259,9 +261,9 @@ export function Browser({
   const total = t.search.state === "ok" ? t.search.total : 0;
   const selectedCount = current ? (picked.held?.length ?? selection.size) : 0;
   // Latest state for code that runs after an await.
-  const latest = useRef({ picked, pages, cursor, anchor });
+  const latest = useRef({ picked, pages, cursor, anchor, active });
   useEffect(() => {
-    latest.current = { picked, pages, cursor, anchor };
+    latest.current = { picked, pages, cursor, anchor, active };
   });
 
   /** The selected ids as cards or notes, or `stale` when the results moved since selecting. */
@@ -316,7 +318,8 @@ export function Browser({
       cur.generation === before && cur.index >= 0
         ? (cur.id ?? oldPages?.idAt(cur.index) ?? null)
         : (pending?.cursorId ?? null);
-    if (cursorId === null) setActive(NO_ACTIVE);
+    // Without a cursor a note that left the results is still open (`refreshOnce`): it stays.
+    if (cursorId === null && cur !== NO_CURSOR) setActive(NO_ACTIVE);
     let ids: Promise<number[]> | null = null;
     if (sel.generation === before) {
       if (sel.held) {
@@ -466,6 +469,14 @@ export function Browser({
     const cursorAt =
       typeof asked.cursorId === "number" ? (places.get(asked.cursorId) ?? null) : null;
     if (cursorAt !== null) await next.loadRows({ start: cursorAt, end: cursorAt + 1 });
+    // An edit can take the open note out of its own search. It is still the one being edited, so it
+    // stays open until the user picks another row or it is really gone.
+    const openId = at.active.id;
+    let gone = false;
+    if (openId !== null && (places.get(openId) ?? null) === null) {
+      const row = await api.browserRows([openId], q.mode, t.columns.slice(0, 1)).catch(() => null);
+      gone = row?.status === "ok" && row.data.length === 0;
+    }
     const trusted =
       wanted.length === 0 ||
       (found?.status === "ok" &&
@@ -499,7 +510,7 @@ export function Browser({
       setCursor({ generation: next.generation, index, id: cursorId });
     else {
       setCursor(NO_CURSOR);
-      setActive(NO_ACTIVE);
+      if (gone && is.active.id === openId) setActive(NO_ACTIVE);
     }
     return false;
   };
@@ -509,12 +520,16 @@ export function Browser({
    * many changes by one. While the window is hidden they only mark the results (and the sidebar)
    * stale; it catches up when it is seen again.
    */
-  const stale = useRef({ running: false, results: false, sidebar: false });
+  const stale = useRef({ running: false, results: false, sidebar: false, preview: false });
   const catchUp = async () => {
     const s = stale.current;
     if (s.sidebar && !hidden()) {
       s.sidebar = false;
       void refreshSidebar();
+    }
+    if (s.preview && !hidden()) {
+      s.preview = false;
+      setForeign((n) => n + 1);
     }
     if (s.running) return;
     s.running = true;
@@ -563,6 +578,10 @@ export function Browser({
       void catchUp();
     };
     if (!own) {
+      if (changes.notes || changes.notetypes) {
+        stale.current.preview = true;
+        void catchUp();
+      }
       if (movesRows(changes, op) || hidden()) searchAgain();
       else setSaves((n) => n + 1);
       return;
@@ -1027,6 +1046,7 @@ export function Browser({
                 }}
                 revision={noteRevision}
                 elsewhere={elsewhere}
+                foreign={foreign}
                 onSaved={() => {
                   editedSinceOp.mark();
                   setSaves((n) => n + 1);

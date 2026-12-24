@@ -82,6 +82,7 @@ export function Inspector({
   onRetry,
   revision,
   elsewhere,
+  foreign,
   onSaved,
   onFind,
   onEditMasks,
@@ -98,6 +99,8 @@ export function Inspector({
   revision: number;
   /** Bumped after notes changed in this window outside the Browser: the open one may have. */
   elsewhere: number;
+  /** Bumped after another window changed notes: for the preview (the editor watches its note). */
+  foreign: number;
   /** The editor saved the note. */
   onSaved: () => void;
   /** Mod+F with the card preview focused: to the search box. */
@@ -224,7 +227,7 @@ export function Inspector({
             <Preview
               api={api}
               cardId={shown.id}
-              revision={`${String(revision)}:${String(elsewhere)}`}
+              revision={[revision, elsewhere, foreign].join(":")}
               onFind={onFind}
             />
           ) : (
