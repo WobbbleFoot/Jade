@@ -206,7 +206,12 @@ export function displayImage(
  * pasted carrier was copied out of a field is the carrier ledger's to say (`carrier-check.ts`).
  */
 export function encodeCarrier(type: string, attrs: Readonly<Record<string, unknown>>): string {
-  const bytes = new TextEncoder().encode(JSON.stringify({ n: type, a: attrs }));
+  return encodeJson({ n: type, a: attrs });
+}
+
+/** Base64 of the UTF-8 of a value's JSON. */
+export function encodeJson(value: unknown): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
   let binary = "";
   for (let i = 0; i < bytes.length; i += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -229,10 +234,15 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const read = new WeakMap<Element, { raw: string; value: Carried | null }>();
 
+/** The value `encodeJson` encoded; throws if `raw` is anything else. */
+export function decodeJson(raw: string): unknown {
+  const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+}
+
 function parseCarrier(raw: string): Carried | null {
   try {
-    const bytes = Uint8Array.from(atob(raw), (c) => c.charCodeAt(0));
-    const value: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const value = decodeJson(raw);
     if (!isRecord(value) || typeof value["n"] !== "string" || !isRecord(value["a"])) return null;
     return { n: value["n"], a: value["a"] };
   } catch {

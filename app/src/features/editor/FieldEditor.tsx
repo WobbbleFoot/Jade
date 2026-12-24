@@ -61,7 +61,7 @@ import { useAppSettings } from "../settings/AppSettings";
 import { commands, type FilesDroppedEvent, MAX_MEDIA_FILE_BYTES } from "../../ipc/bindings";
 import { useDroppedFiles } from "./dropped";
 import { editorMediaUrl } from "./media";
-import { pasteMode } from "./paste";
+import { pasteMode, pastesText } from "./paste";
 import { RecorderDialog } from "./recording/RecorderDialog";
 import type { RecorderEnv } from "./recording/recorder";
 import { RECORDING_STRINGS } from "./recording/strings";
@@ -785,7 +785,10 @@ export function FieldEditor({
                 shiftHeld.current = e.shiftKey;
               }}
               onPasteCapture={(e) => {
-                if (e.clipboardData.files.length > 0) {
+                if (
+                  e.clipboardData.files.length > 0 &&
+                  !pastesText(e.clipboardData.getData("text/html"))
+                ) {
                   e.preventDefault();
                   e.stopPropagation();
                   void onFiles(Array.from(e.clipboardData.files));

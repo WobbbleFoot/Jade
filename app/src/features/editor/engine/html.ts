@@ -241,13 +241,39 @@ export function formattingLoad(html: string): { tags: number; open: number } {
 const FEW_OPEN = 8;
 const REOPEN_LIMIT = 20_000;
 
+/** Word writes `<o:p>` into its formatting. No such element keeps a `</b>` from closing its `<b>`. */
+const NAMESPACED = /<\/?[a-z]+:[a-z]+[^<>]*>/gi;
+
 /**
  * True if parsing `html` could make far more elements than it has tags: formatting that is never
- * closed is opened again in each later block, so a short imported text can take minutes.
+ * closed is opened again in each later block, so a short imported or pasted text can take minutes.
  */
 export function reopensTooMuch(html: string): boolean {
-  const { tags, open } = formattingLoad(html);
+  const { tags, open } = formattingLoad(html.replace(NAMESPACED, ""));
   return open > FEW_OPEN && tags * open > REOPEN_LIMIT;
+}
+
+const FORMATTING = new RegExp(
+  `<(/?)(?=(?:${[...FORMATTING_TAGS].join("|")})[\\t\\n\\f\\r />])`,
+  "gi",
+);
+
+/**
+ * The text of `html` with its line ends, for one that `reopensTooMuch`: its formatting tags are
+ * renamed before the parse, so none is opened again.
+ */
+export function plainTextOf(html: string): string {
+  const root = parseFragment(html.replace(FORMATTING, "<$1x-"));
+  for (const el of Array.from(root.querySelectorAll("*"))) {
+    if (el.matches("style, script, title, template")) el.remove();
+    else if (el.localName === "br") el.replaceWith("\n");
+    else if (el.matches("td, th")) el.append("\t");
+    else if (isBlockElement(el)) {
+      el.prepend("\n");
+      el.append("\n");
+    }
+  }
+  return root.textContent.replace(/\n{2,}/g, "\n").trim();
 }
 
 export function tagOf(node: Node): string | null {
