@@ -513,6 +513,37 @@ describe("Reviewer", () => {
       expect(blur).toHaveBeenCalledOnce();
     });
 
+    // The user goes on typing while the grade is still on its way from the frame to the app.
+    it("a key pressed in the card before the app had taken its grade counts for the next card", async () => {
+      const t = await mount(4);
+      const key = connectKeyPort(frameIn("active"));
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      // Past the 250 ms a grade from the card's frame has to wait (A-P11.04).
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      key("3");
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
+      key(" ");
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+      vi.mocked(Date.now).mockRestore();
+    });
+
+    it("but is no shortcut when the next card has a type-in box: it was meant for the box", async () => {
+      const f = fakeApi(4);
+      f.typeCards.add(2);
+      const session = new StudySession(f.api);
+      const onEditNote = vi.fn();
+      renderThemed(<Reviewer session={session} deckName="Spanish" onEditNote={onEditNote} />);
+      await act(() => session.start());
+      await flush();
+      const key = connectKeyPort(frameIn("active"));
+      answerGood();
+      expect(session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
+      key(" ");
+      key("e");
+      expect(session.getSnapshot().phase).toBe("question");
+      expect(onEditNote).not.toHaveBeenCalled();
+    });
+
     it("the page of the card that left is closed after the next card's fade, not during it", async () => {
       await mount(4);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
