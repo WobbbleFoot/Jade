@@ -1154,7 +1154,7 @@ export function Reviewer({
   useLeechNotice(session);
   const lateKeys = useRef<ReturnType<typeof createLateKeys>>(null);
   /** Before anything else the user does: gives the grade that still waits (`late-keys.ts`). */
-  const flushLate = () => lateKeys.current?.flush() === true;
+  const flushLate = useCallback(() => lateKeys.current?.flush() === true, []);
   useAutoAdvance(session, snap, autoAdvance, true, {
     answer: (r) => {
       if (flushLate()) return;
@@ -1310,7 +1310,7 @@ export function Reviewer({
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [session, platform, twoButton, limit.open, sheetOpen]);
+  }, [session, flushLate, platform, twoButton, limit.open, sheetOpen]);
 
   // New card: back to the top. Reveal: bring #answer into view once if it's below the fold.
   const scrolledFor = useRef(-1);
