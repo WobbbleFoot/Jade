@@ -26,6 +26,8 @@ beforeAll(() => {
 const containing = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 
 /** A controlled NoteEditor with spies on its outputs. */
+const TABLE = "<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>";
+
 function Harness({
   fields,
   initial,
@@ -258,6 +260,22 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     expect(onTags).toHaveBeenLastCalledWith(["verbs", "lang::spanish"]);
   });
 
+  it("keeps a tag that is too long in its field and says why", () => {
+    const onTags = vi.fn();
+    renderThemed(<Harness fields={FIELDS} initial={["", ""]} onTags={onTags} />);
+    const input = screen.getByRole("combobox", { name: "Tags" });
+    const long = "x".repeat(1_001);
+    fireEvent.change(input, { target: { value: `verb ${long} ` } });
+    expect(input).toHaveValue(`verb ${long} `);
+    expect(screen.getByRole("alert")).toHaveTextContent("at most 1,000 characters");
+    fireEvent.blur(input);
+    expect(input).toHaveValue(`verb ${long} `);
+    expect(onTags).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: `verb ${long.slice(1)} ` } });
+    expect(onTags).toHaveBeenLastCalledWith(expect.arrayContaining(["verb", long.slice(1)]));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("commits a typed tag when the tag field loses focus (BROWSE-EDIT Q3)", async () => {
     const onTags = vi.fn();
     renderThemed(<Harness fields={FIELDS} initial={["", ""]} onTags={onTags} />);
@@ -327,7 +345,11 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     });
   });
 
-  it("records audio and inserts a [sound:] reference through media_add_file", async () => {
+  it.each([
+    ["", ""],
+    ["a table alone", TABLE],
+    ["a table and text", `${TABLE}notes`],
+  ])("records audio and inserts a [sound:] reference after the content %s", async (_n, back) => {
     class Rec {
       static isTypeSupported = () => true;
       state = "inactive";
@@ -355,7 +377,7 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     renderThemed(
       <Harness
         fields={FIELDS}
-        initial={["", ""]}
+        initial={[back, ""]}
         onValues={onValues}
         mediaApi={{ mediaAddFile }}
         recorderEnv={recorderEnv}
@@ -368,10 +390,10 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
       expect(mediaAddFile).toHaveBeenCalledWith(expect.stringMatching(/^rec-.*\.webm$/), [7]);
     });
     await waitFor(() => {
-      expect(onValues).toHaveBeenLastCalledWith([
-        expect.stringMatching(/^\[sound:rec-.*\.webm\]$/),
-        "",
-      ]);
+      const [front, other] = (onValues.mock.lastCall as [string[]] | undefined)?.[0] ?? [];
+      expect(front?.slice(0, back.length)).toBe(back);
+      expect(front?.slice(back.length)).toMatch(/^\[sound:rec-.*\.webm\]$/);
+      expect(other).toBe("");
     });
   });
 

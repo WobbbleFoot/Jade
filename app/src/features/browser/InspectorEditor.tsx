@@ -17,14 +17,14 @@ import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
-import type { BrowserMode, Note, NoteId, Notetype } from "../../ipc/bindings";
+import type { AppError, BrowserMode, Note, NoteId, Notetype } from "../../ipc/bindings";
 import { CommandError, queryKey } from "../../ipc/queries";
 import { EDIT_STRINGS } from "../editor/edit-strings";
 import type { Editor } from "@tiptap/core";
 import { getFieldHtml, parseFieldHtml } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
 import { isOcclusionNotetype } from "../editor/occlusion/host";
-import { withTypedTags } from "../editor/tags";
+import { hasLongTag, withTypedTags } from "../editor/tags";
 import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
 import { useLeaveGuard } from "../../platform/leave";
@@ -67,6 +67,13 @@ type Reload = (forced: boolean) => Promise<boolean>;
 
 /** What a save compares: the fields and tags (nothing else is edited here). */
 const signature = (c: Content) => JSON.stringify([c.fields, c.tags]);
+
+/** Whether core refused a name in what was sent, which here is a tag: too long, or shortened. */
+function refusedName(error: AppError): boolean {
+  const { details } = error;
+  if (typeof details !== "object" || details === null || Array.isArray(details)) return false;
+  return details["reason"] === "nameTooLong" || details["reason"] === "nameShortened";
+}
 
 async function load(api: BrowserApi, id: NoteId, tries = 3): Promise<Result<Loaded>> {
   const note = await api.notesGet(id);
@@ -243,7 +250,9 @@ function NoteLoader({
     try {
       // During a reload nothing can be saved: what is typed (a tag) goes to the form it ends with.
       while (form.current?.reloading()) await form.current.reloading();
-      return (await form.current?.saveAll()) ?? "none";
+      const r = (await form.current?.saveAll()) ?? "none";
+      // A tag that is too long stays in its field: whoever wants to leave is told so.
+      return hasLongTag(latestTagText.current) ? "failed" : r;
     } finally {
       setLeavers((n) => n - 1);
     }
@@ -504,8 +513,14 @@ function Form({
       .catch(() => null);
     setWriting(false);
     sending.current = null;
-    const kind = r?.status === "error" ? r.error.kind : null;
-    if (kind === "NotFound" || kind === "InvalidInput" || kind === "Conflict") {
+    const error = r?.status === "error" ? r.error : null;
+    const kind = error?.kind;
+    if (
+      kind === "NotFound" ||
+      kind === "Conflict" ||
+      // A refused tag can be taken off again: that edit stays.
+      (kind === "InvalidInput" && error && !refusedName(error))
+    ) {
       // It can never land (the note is gone, or its note type or field layout changed
       // elsewhere): the edit is given up and the form shows the note as core has it, so
       // nothing stays locked.
@@ -585,7 +600,7 @@ function Form({
   /** The tag still being typed becomes one of the note's (reference: saveNow, `$commitTagEdits`). */
   const finishTag = () => {
     const text = latestTagText.current;
-    if (text === "" || lockedRef.current) return;
+    if (text === "" || lockedRef.current || hasLongTag(text)) return;
     typeTag("");
     const next = withTypedTags(latest.current.tags, text);
     if (next.length !== latest.current.tags.length) edit({ tags: next });

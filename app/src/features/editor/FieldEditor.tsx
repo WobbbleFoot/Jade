@@ -48,10 +48,13 @@ import { TextField } from "../../design/primitives/TextField";
 import { toast } from "../../design/primitives/toast-store";
 import {
   addMediaFile,
+  caretToEnd,
   createFieldEditor,
+  focusEnd,
   getFieldHtml,
   insertFieldHtml,
   insertMediaFile,
+  leaveBlock,
   mediaKind,
   mediaReferenceHtml,
   type MediaApi,
@@ -409,6 +412,7 @@ function MathDialog({
   const source = display ? `\\[${latex}\\]` : `\\(${latex}\\)`;
   const submit = () => {
     if (latex.trim() === "") return;
+    leaveBlock(editor);
     editor
       .chain()
       .focus()
@@ -438,6 +442,12 @@ function MathDialog({
       <label className="flex flex-col gap-1 text-ui text-label-2">
         {s.latex}
         <textarea
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              submit();
+            }
+          }}
           value={latex}
           spellCheck={false}
           rows={3}
@@ -554,7 +564,7 @@ export function FieldEditor({
     ed.on("update", markEmpty);
     ed.on("transaction", markEmpty);
     setEditor(ed);
-    if (focusOnMount) ed.commands.focus("end");
+    if (focusOnMount) focusEnd(ed);
     return () => {
       ed.destroy();
       setEditor(null);
@@ -582,6 +592,7 @@ export function FieldEditor({
     if (!mounted.current || editor?.isDestroyed) {
       toast.show({ title: s.mediaLate, kind: "error" });
     } else if (editor) {
+      leaveBlock(editor);
       insertFieldHtml(editor, refs);
     } else {
       latest.current.html += refs;
@@ -608,7 +619,7 @@ export function FieldEditor({
   const onDrop = (e: DragEvent) => {
     if (e.dataTransfer.files.length === 0) return;
     e.preventDefault();
-    editor?.commands.focus("end");
+    if (editor) focusEnd(editor);
     void onFiles(Array.from(e.dataTransfer.files));
   };
   // In the app the shell takes the drop and stores the files; the names say which ones to ask for.
@@ -619,7 +630,7 @@ export function FieldEditor({
     const unsupported = indexes.length < names.length;
     setMediaError(unsupported ? s.mediaFailed : null);
     setSource(false);
-    editor?.commands.focus("end");
+    if (editor) focusEnd(editor);
     if (indexes.length === 0) return;
     const r = await commands
       .editorAddDroppedMedia(dropId, indexes)
@@ -703,7 +714,8 @@ export function FieldEditor({
                 const files = Array.from(e.currentTarget.files ?? []);
                 e.currentTarget.value = "";
                 // At the user's caret; a field never visited has none, so after its content.
-                editor?.commands.focus(visited.current ? null : "end");
+                if (visited.current) editor?.commands.focus();
+                else if (editor) focusEnd(editor);
                 void onFiles(files);
               }}
             />
@@ -840,6 +852,7 @@ export function FieldEditor({
           env={recorderEnv}
           onInsert={async (rec) => {
             setMediaError(null);
+            if (!visited.current) caretToEnd(editor);
             const r = await insertMediaFile(editor, rec.filename, rec.bytes, mediaApi);
             return r.status === "ok";
           }}

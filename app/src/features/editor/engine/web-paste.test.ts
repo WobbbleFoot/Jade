@@ -114,6 +114,34 @@ describe("a pasted code block keeps its lines and indentation", () => {
   });
 });
 
+describe("typing in text with line ends keeps them", () => {
+  /** Changes the text the browser shows, as a key does, and waits until the editor has read it. */
+  async function type(html: string, change: (text: string) => string): Promise<string> {
+    const editor = createFieldEditor({ html, element: document.createElement("div") });
+    editors.push(editor);
+    document.body.append(editor.view.dom);
+    const walker = document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
+    const text = walker.nextNode() as Text;
+    text.data = change(text.data);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    editor.view.dom.remove();
+    return getFieldHtml(editor);
+  }
+
+  it.each([
+    ["at the end of code", `<pre>${CODE}</pre>`, (t: string) => `${t}0`, `<pre>${CODE}0</pre>`],
+    [
+      "in the middle of code",
+      `<pre>${CODE}</pre>`,
+      (t: string) => t.replace("if x", "if xy"),
+      `<pre>${CODE.replace("if x", "if xy")}</pre>`,
+    ],
+    ["in an imported text", "one\ntwo  three", (t: string) => `${t}!`, "one\ntwo  three!"],
+  ])("%s", async (_name, html, change, stored) => {
+    expect(await type(html, change)).toBe(stored);
+  });
+});
+
 describe("a pasted table keeps its cells apart", () => {
   const CITIES = cells(["Paris", "France"], ["Rome", "Italy"]);
 

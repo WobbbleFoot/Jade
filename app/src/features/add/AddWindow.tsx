@@ -24,6 +24,7 @@ import { currentWindowKind, openBrowseOn } from "../../platform";
 import { commitField, leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import { type Result, useAsync } from "../maintenance/api";
+import { focusEnd } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
@@ -155,7 +156,10 @@ function focusFieldBox(root: HTMLElement, index: number) {
     if (document.activeElement !== box) continue;
     if (box instanceof HTMLTextAreaElement)
       box.setSelectionRange(box.value.length, box.value.length);
-    else (box as HTMLElement & { editor?: Editor }).editor?.commands.focus("end");
+    else {
+      const { editor } = box as HTMLElement & { editor?: Editor };
+      if (editor) focusEnd(editor);
+    }
     return;
   }
 }
@@ -318,6 +322,8 @@ export function AddWindow({
     const mod = e.metaKey || e.ctrlKey;
     // The Edit sheet's keys bubble here through React's tree.
     if (edit.noteId !== null) return;
+    // So do those of a field's own dialog (a formula, a link, a recording).
+    if (dialogOpen) return;
     if (mod && e.key === "Enter" && occlusion) return;
     if (mod && e.key === "Enter") {
       e.preventDefault();
