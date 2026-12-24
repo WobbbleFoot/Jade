@@ -686,6 +686,9 @@ export function AnswerBar({
 const CARD_FRAME =
   "overflow-hidden rounded-xl border border-separator bg-content contrast-more:border-control-border";
 
+/** Nothing goes along with it: the native side only gives the page a turn (CCR-USER-GESTURE). */
+const askUserGesture = () => commands.windowsUserGesture();
+
 function CardStage({
   snap,
   scheme,
@@ -860,7 +863,6 @@ function CardStage({
             >
               <CardFrame
                 key={page}
-                askUserGesture={commands.windowsUserGesture}
                 card={card?.rendered ?? BLANK_CARD}
                 cardId={card?.queued.card.id}
                 side={side}
@@ -873,6 +875,7 @@ function CardStage({
                 // One voice for the three frames: only the card on stage may use or stop it.
                 tts={role === "active" ? tts : null}
                 {...(role === "active" && { ref: frameRef, answerHtml: snap.typedAnswer?.html })}
+                {...(role === "active" && !showAnswer && { askUserGesture })}
                 {...(role !== "next" && {
                   onKey: (k: FrameKey) => {
                     onKey(k, committed.current.active !== slot);

@@ -5,7 +5,7 @@
  */
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { t } from "../i18n/ns/study";
-import type { AvTag, EmptyCard, RenderedCard } from "../ipc/bindings";
+import type { AvTag, CardId, EmptyCard, RenderedCard } from "../ipc/bindings";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
   CARD_COLOR_KEYS,
@@ -216,7 +216,10 @@ export interface CardFrameProps {
    * engine. `null` = the caller speaks (via `onAudio`) and calls `ttsDone()` itself.
    */
   tts?: TtsEngine | null;
-  /** Has the native side fire `USER_GESTURE_EVENT` (TYPE-FOCUS). Without it a refused focus stays so. */
+  /**
+   * Has the native side fire `USER_GESTURE_EVENT` (TYPE-FOCUS). Only the question on stage has it;
+   * without it a refused focus stays so.
+   */
   askUserGesture?: () => Promise<unknown>;
   ref?: Ref<CardFrameHandle>;
 }
@@ -290,8 +293,10 @@ export function CardFrame({
   const [taint, setTaint] = useState<{ card: RenderedCard; n: number } | null>(null);
   const tainted = taint?.card === card;
   const cardRef = useRef(card);
+  const cardIdRef = useRef(cardId);
   useEffect(() => {
     cardRef.current = card;
+    cardIdRef.current = cardId;
     taintedRef.current = tainted;
     seqRef.current = rendering.seq;
   });
@@ -300,8 +305,10 @@ export function CardFrame({
     readySeen.current = false;
     keyPort.current = null;
   }, [tainted, taint?.n]);
-  /** `focusTypeBox` may be tried once more, in a user gesture (TYPE-FOCUS). */
+  /** The app has asked for the box, and that may be tried once more in a user gesture (TYPE-FOCUS). */
   const mayAskAgain = useRef(false);
+  /** The card that had its one try. */
+  const gestureFor = useRef<CardId | RenderedCard | null>(null);
   const [height, setHeight] = useState(0);
   const handlers = useRef({
     onHeight,
@@ -424,14 +431,19 @@ export function CardFrame({
           h.onTypeAnswer?.(msg.value, false);
           break;
         case "focusRefused": {
-          // TYPE-FOCUS: once per request, as a card's script can send this too.
-          if (!mayAskAgain.current || !h.askUserGesture) break;
+          // TYPE-FOCUS: a card's script can send this too. So it counts only after the app asked for
+          // the box, once per card, for a card that has one, and while the user is here.
+          const id = cardIdRef.current ?? cardRef.current;
+          const here = () =>
+            document.hasFocus() &&
+            document.activeElement === iframe.current &&
+            iframe.current?.contentWindow === win;
+          if (!mayAskAgain.current || !h.askUserGesture || gestureFor.current === id) break;
+          if (!hasTypeBox(cardRef.current) || !here()) break;
           mayAskAgain.current = false;
+          gestureFor.current = id;
           inUserGesture(h.askUserGesture, () => {
-            const el = iframe.current;
-            // The user may have gone elsewhere, or on to another card.
-            if (el?.contentWindow === win && document.activeElement === el)
-              win.postMessage({ v: 1, type: "focus" } satisfies HostToFrame, "*");
+            if (here()) win.postMessage({ v: 1, type: "focus" } satisfies HostToFrame, "*");
           });
           break;
         }
