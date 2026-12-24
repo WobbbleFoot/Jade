@@ -37,8 +37,8 @@ a constant script, nothing from the caller in it. In: command, registry, permiss
 - WebKitGTK takes a key's time from the desktop. An age over 10 minutes is taken for another clock's, and the key counts from its arrival.
   Measured in the real app: 11 ms for an ordinary key, 2.7 s for one pressed while the page was busy.
 - **Not solved:** a card's page closes 150 ms after the card has left. A key that takes longer to get there is lost. My first test pressed five
-  keys with no pause at all, on a loaded machine: it failed in about half of its runs before and after all of this, so I took it out. It was never
-  on main. The order is tested in `late-keys.test.ts` and `Reviewer.test.tsx`.
+  keys with no pause at all, on a loaded machine: red in 78 of 80 runs before the fix and still in 14 to 32 of 40 after, so I took it
+  out. It was never on main. The order is tested in `late-keys.test.ts` and `Reviewer.test.tsx`.
 - `card-frames.spec.ts:413` under load. Before the fix: Chromium 1 of 30 and 3 of 40 lost a key, WebKit 2 of 30 and 2 of 40 runs red. The final code:
   Chromium 30 of 30 green; WebKit 27 of 30, and the 3 red ones timed out while opening Study, before any key. Steps between: Chromium 0 of 190
   red; WebKit red runs only under heavy load, and those I read had not got as far as the keys.
