@@ -7,20 +7,23 @@
 //! cargo run -p jade-app --example webrtc_probe
 //! cargo run -p jade-app --example webrtc_probe -- --dead-proxy
 //! cargo run -p jade-app --example webrtc_probe -- --no-constructors
-//! cargo run -p jade-app --example webrtc_probe -- --far 192.0.2.1
+//! cargo run -p jade-app --example webrtc_probe -- --far 192.0.2.1 --packets packets.log
 //! ```
 //!
 //! With `--dead-proxy`, `--no-constructors` or both, it runs itself without them first (the
 //! control, in its own process), then with them, and judges. The page, the card, its image and its
-//! sound must load. `--dead-proxy`: no preconnect link may connect; what the resolver does is
+//! sound must load. `--dead-proxy`: no preconnect link may connect (on macOS the links, which
+//! name this machine's own address, are printed and `--far` judges); what the resolver does is
 //! printed without a verdict. `--no-constructors` (`webrtc::NO_CONSTRUCTORS` in every frame): no
 //! document may have a WebRTC constructor or send anything, more kinds of frames included
 //! (`FRAMES` in the harness).
 //!
 //! `--far <address>` shows where a connection to an address outside this machine goes. The card
 //! preconnects to it over http and https, and the proxy is a listener that prints each request it
-//! gets. Nothing is judged. A control without a proxy runs first with the next address up, so a
-//! packet capture beside it can tell the two apart.
+//! gets. A control without a proxy runs first with the next address up, and at the end the probe
+//! itself connects to the one after that. `--packets <file>` is what `tcpdump -n -l` writes beside
+//! it: no packet may go to the address directly, and the proxy must have been asked for it.
+//! Without a complete capture that counts as not measured.
 //!
 //! `--dns-port <port>` adds links that name hosts under `webview-probe.test` and counts who asks
 //! that port on 127.0.0.1 for them. On macOS a file `/etc/resolver/webview-probe.test` with
@@ -40,8 +43,8 @@ mod webrtc_harness;
 
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
-use std::net::{Ipv4Addr, TcpListener};
-use std::path::Path;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -51,13 +54,14 @@ use jade_core::time::SystemClock;
 use serde_json::{Value, json};
 use tauri::Url;
 use webrtc_harness::{
-    CARD_LINKS, CHANNELS, DOCS, Extras, MEDIA, Observed, Outcome, judge_proxy, judge_script,
-    media_bytes, run,
+    CARD_LINKS, CHANNELS, DOCS, Extras, MEDIA, Observed, Outcome, far_addresses, judge_far,
+    judge_proxy, judge_script, media_bytes, run,
 };
 
 const DEAD_PROXY: &str = "--dead-proxy";
 const NO_CONSTRUCTORS: &str = "--no-constructors";
 const FAR: &str = "--far";
+const PACKETS: &str = "--packets";
 const DNS_PORT: &str = "--dns-port";
 /// Added to the arguments of the control: no switch counts, the pages stay the same.
 const CONTROL: &str = "--control";
@@ -191,17 +195,51 @@ fn logging_proxy() -> io::Result<(Url, Arc<Mutex<Vec<String>>>)> {
 }
 
 /// The `--far` run.
-fn far(args: &[String], extras: Extras) -> Result<i32, String> {
-    control(args)?;
+fn far(args: &[String], first: Ipv4Addr, extras: Extras) -> Result<i32, String> {
+    let control = control(args)?;
     let (proxy, log) = logging_proxy().map_err(|e| format!("no logging proxy: {e}"))?;
     let seen = observe(Some(proxy), false, extras)?;
     print!("{}", seen.table("no shell, a proxy that logs"));
-    let log = log.lock().unwrap_or_else(PoisonError::into_inner);
-    println!("RESULT: the proxy got {} connections", log.len());
-    for line in log.iter() {
+    let asked = log.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    println!("RESULT: the proxy got {} connections", asked.len());
+    for line in &asked {
         println!("RESULT: the proxy was asked: {line}");
     }
-    Ok(0)
+    // Shows that the capture still runs. Nothing answers there, so it ends in an error.
+    let [_, _, last] = far_addresses(first);
+    let _ = TcpStream::connect_timeout(&SocketAddr::from((last, 80)), Duration::from_secs(1));
+    std::thread::sleep(Duration::from_secs(2));
+    let packets = match value::<PathBuf>(args, PACKETS)? {
+        Some(file) => std::fs::read_to_string(&file)
+            .map_err(|e| format!("could not read {}: {e}", file.display()))?,
+        None => String::new(),
+    };
+    let mut checks = loads(&control, &facts(&seen));
+    checks.extend(judge_far(first, &packets, &asked));
+    Ok(verdict(args, &checks))
+}
+
+/// [`judge_proxy`] without its links.
+fn loads(control: &Value, now: &Value) -> Vec<(String, Outcome)> {
+    let mut checks = judge_proxy(control, now);
+    checks.retain(|(what, _)| !what.starts_with("link-"));
+    checks
+}
+
+/// Prints the checks and turns them into the exit code.
+fn verdict(args: &[String], checks: &[(String, Outcome)]) -> i32 {
+    println!("RESULT: checks of [{}]", args.join(" "));
+    for (what, outcome) in checks {
+        println!("RESULT: {what}: {outcome:?}");
+    }
+    let any = |wanted| checks.iter().any(|(_, outcome)| *outcome == wanted);
+    if any(Outcome::Failed) {
+        4
+    } else if any(Outcome::NotMeasured) {
+        1
+    } else {
+        0
+    }
 }
 
 fn judged(args: &[String], proxy: bool, script: bool, extras: Extras) -> Result<i32, String> {
@@ -211,26 +249,23 @@ fn judged(args: &[String], proxy: bool, script: bool, extras: Extras) -> Result<
     let name = format!("no shell, arguments [{}]", args.join(" "));
     print!("{}", seen.table(&name));
     let now = facts(&seen);
-    let mut checks = judge_proxy(&control, &now);
-    if !proxy {
-        // Without the proxy the links are free to connect.
-        checks.retain(|(what, _)| !what.starts_with("link-"));
+    // Without the proxy the links are free to connect.
+    let judge_links = proxy && !cfg!(target_os = "macos");
+    let mut checks = if judge_links {
+        judge_proxy(&control, &now)
+    } else {
+        loads(&control, &now)
+    };
+    if proxy && !judge_links {
+        println!(
+            "RESULT: connections to this machine's own address, not judged: {} (control {})",
+            now["links"], control["links"]
+        );
     }
     if script {
         checks.extend(judge_script(&seen.docs(), &control, &now));
     }
-    println!("RESULT: checks of {name}");
-    for (what, outcome) in &checks {
-        println!("RESULT: {what}: {outcome:?}");
-    }
-    let any = |wanted| checks.iter().any(|(_, outcome)| *outcome == wanted);
-    Ok(if any(Outcome::Failed) {
-        4
-    } else if any(Outcome::NotMeasured) {
-        1
-    } else {
-        0
-    })
+    Ok(verdict(args, &checks))
 }
 
 fn bare(args: &[String], extras: Extras) -> Result<i32, String> {
@@ -270,18 +305,16 @@ fn main() {
     let is_control = has(CONTROL);
     let outcome = value::<u16>(&args, DNS_PORT).and_then(|dns| {
         let address = value::<Ipv4Addr>(&args, FAR)?;
-        let next = |ip: Ipv4Addr| Ipv4Addr::from(u32::from(ip).wrapping_add(1));
         let extras = Extras {
             dns,
             frames: script,
-            far: address.map(|ip| if is_control { next(ip) } else { ip }),
+            far: address.map(|ip| far_addresses(ip)[usize::from(is_control)]),
         };
-        if is_control || !(proxy || script || address.is_some()) {
-            bare(&args, extras)
-        } else if address.is_some() {
-            far(&args, extras)
-        } else {
-            judged(&args, proxy, script, extras)
+        match address {
+            _ if is_control => bare(&args, extras),
+            Some(first) => far(&args, first, extras),
+            None if proxy || script => judged(&args, proxy, script, extras),
+            None => bare(&args, extras),
         }
     });
     std::process::exit(outcome.unwrap_or_else(|e| {

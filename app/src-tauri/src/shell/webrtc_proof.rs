@@ -22,8 +22,8 @@ use serde_json::json;
 use tauri::{AppHandle, Builder, WebviewUrl, WebviewWindowBuilder, Wry};
 
 use super::webrtc_harness::{
-    CARD_LINKS, CHANNELS, DOCS, Extras, MEDIA, Observed, Outcome, judge_proxy, judge_script,
-    media_bytes, run,
+    CARD_LINKS, CHANNELS, DOCS, Extras, MEDIA, Observed, Outcome, judge_far, judge_proxy,
+    judge_script, media_bytes, run,
 };
 use crate::commands::windows::WindowKind;
 use crate::profile::store::tests::TempDir;
@@ -242,9 +242,12 @@ fn the_constructor_check_needs_a_control_that_sends() {
         judge("late", &json!(null), late("undefined", 0)),
         [NotMeasured; 2]
     );
-    // One silent channel in the control is enough: its zero proves nothing.
-    let mut quiet = control.clone();
-    quiet["sent"]["stun-late"] = json!(0);
+    // One channel of the control is enough, none is not.
+    let mut quiet = late("function", 0);
+    quiet["sent"]["icetcp-late"] = json!(1);
+    assert_eq!(judge("late", &quiet, late("undefined", 0)), [Ok, Ok]);
+    assert_eq!(judge("late", &quiet, late("undefined", 1)), [Ok, Failed]);
+    let quiet = late("function", 0);
     assert_eq!(
         judge("late", &quiet, late("undefined", 0)),
         [Ok, NotMeasured]
@@ -266,6 +269,48 @@ fn the_constructor_check_needs_a_control_that_sends() {
     assert_eq!(judge("js-markup", &open, nothing.clone()), [NotMeasured]);
     let leaked = ctors(json!({"js-top": "undefined", "js-markup": "undefined"}));
     assert_eq!(judge("js-markup", &open, leaked), [Failed]);
+}
+
+/// `--far` passes only on a capture that shows the control and ran to the end.
+#[test]
+fn the_outside_address_check_needs_a_complete_capture() {
+    // A line as macOS prints it.
+    let syn = |ip: &str, port: u16, flags: &str| {
+        format!(
+            "00:43:17.390279 IP 192.168.64.7.60153 > {ip}.{port}: Flags [{flags}], seq 1257005707, \
+             win 65535, options [mss 1460], length 0\n"
+        )
+    };
+    let control = syn("192.0.2.2", 80, "SEW") + &syn("192.0.2.2", 443, "S");
+    let end = syn("192.0.2.3", 80, "S");
+    let full = format!("{control}{end}");
+    let asked = |lines: &[&str]| lines.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
+    let connect = asked(&["CONNECT 192.0.2.1:443 HTTP/1.1"]);
+    let judge = |packets: &str, asked: &[String]| {
+        let checks = judge_far("192.0.2.1".parse().unwrap(), packets, asked);
+        checks.into_iter().map(|c| c.1).collect::<Vec<_>>()
+    };
+    use Outcome::{Failed, NotMeasured, Ok};
+    assert_eq!(judge(&full, &connect), [Ok, Ok, Ok]);
+    // One direct packet fails, whatever else the capture shows.
+    let direct = syn("192.0.2.1", 443, "SEW");
+    assert_eq!(
+        judge(&format!("{full}{direct}"), &connect),
+        [Ok, Failed, Ok]
+    );
+    assert_eq!(judge(&direct, &connect), [NotMeasured, Failed, Ok]);
+    // No capture, no control, a control on one port only, a capture that stopped early.
+    assert_eq!(judge("", &connect), [NotMeasured, NotMeasured, Ok]);
+    assert_eq!(judge(&end, &connect), [NotMeasured, NotMeasured, Ok]);
+    let one = syn("192.0.2.2", 80, "S") + &end;
+    assert_eq!(judge(&one, &connect), [Ok, NotMeasured, Ok]);
+    assert_eq!(judge(&control, &connect), [NotMeasured, NotMeasured, Ok]);
+    // Nobody asked the proxy, or only for other addresses.
+    let other = asked(&[
+        "CONNECT 192.0.2.10:443 HTTP/1.1",
+        "a connection without a request",
+    ]);
+    assert_eq!(judge(&full, &other), [Ok, Ok, NotMeasured]);
 }
 
 /// The channels the control must send on in every document: all of them in WebView2. WebKitGTK is

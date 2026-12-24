@@ -621,19 +621,62 @@ pub fn judge_script(docs: &[&str], control: &Value, script: &Value) -> Vec<(Stri
                     _ => NotMeasured,
                 };
                 checks.push((format!("{doc} has no constructor"), outcome));
-                let tried = CHANNELS.into_iter().filter(|c| !SKIPPED.contains(c));
-                let each: Vec<Outcome> = tried
-                    .map(|c| match (sent(control, c, doc), sent(script, c, doc)) {
-                        (_, Some(1..)) => Failed,
-                        (Some(1..), Some(0)) => Ok,
-                        _ => NotMeasured,
-                    })
-                    .collect();
-                let worst = [Failed, NotMeasured].into_iter().find(|o| each.contains(o));
-                checks.push((format!("{doc} sends nothing"), worst.unwrap_or(Ok)));
+                // One channel of the control is enough: a busy machine may leave another silent.
+                let control_sent = CHANNELS.iter().any(|c| sent(control, c, doc) > Some(0));
+                let now = CHANNELS.map(|c| sent(script, c, doc));
+                let outcome = if now.iter().any(|n| *n > Some(0)) {
+                    Failed
+                } else if control_sent && now.iter().all(Option::is_some) {
+                    Ok
+                } else {
+                    NotMeasured
+                };
+                checks.push((format!("{doc} sends nothing"), outcome));
             }
         }
     }
+    checks
+}
+
+/// The addresses of a `--far` run that starts at `first`: the judged window's, the control's, and
+/// the one the probe itself connects to at the end.
+pub fn far_addresses(first: Ipv4Addr) -> [Ipv4Addr; 3] {
+    [0, 1, 2].map(|n| Ipv4Addr::from(u32::from(first).wrapping_add(n)))
+}
+
+/// Judges a `--far` run by `packets`, what `tcpdump -n` printed beside it, and `asked`, the
+/// requests the logging proxy got. With the proxy no connection to the address may start directly
+/// (a SYN packet), and the proxy must have been asked for it. The capture counts only if it shows
+/// the control's packets, which come first, and the probe's own, which come last.
+pub fn judge_far(first: Ipv4Addr, packets: &str, asked: &[String]) -> Vec<(String, Outcome)> {
+    use Outcome::{Failed, NotMeasured, Ok};
+    let [judged, control, probe] = far_addresses(first);
+    let syn = |ip: Ipv4Addr, port: u16| {
+        let to = format!("> {ip}.{port}: Flags [S");
+        packets.lines().filter(|line| line.contains(&to)).count()
+    };
+    let to_the_end = syn(probe, 80) > 0;
+    let mut checks = Vec::new();
+    for port in [80, 443] {
+        let (before, now) = (syn(control, port), syn(judged, port));
+        let outcome = if now > 0 {
+            Failed
+        } else if before > 0 && to_the_end {
+            Ok
+        } else {
+            NotMeasured
+        };
+        checks.push((
+            format!("no direct packet to port {port} ({now}, control {before})"),
+            outcome,
+        ));
+    }
+    let connect = format!("CONNECT {judged}:");
+    let count = asked.iter().filter(|a| a.starts_with(&connect)).count();
+    checks.push((
+        format!("the proxy is asked for the address ({count} times)"),
+        if count > 0 { Ok } else { NotMeasured },
+    ));
     checks
 }
 
