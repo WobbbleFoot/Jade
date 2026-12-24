@@ -26,7 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type CardPlatform, hasTypeBox } from "../../card-frame/protocol";
+import { type CardPlatform, type FrameKey, hasTypeBox } from "../../card-frame/protocol";
 import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import { openCardLink } from "../../card-frame/open-link";
@@ -706,7 +706,8 @@ function CardStage({
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
-  onKey: (key: StudyKey & { shiftKey: boolean; code?: string }) => void;
+  /** `left`: pressed in a card that has gone since, before the app had taken its grade. */
+  onKey: (key: FrameKey, left: boolean) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
   /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
@@ -868,9 +869,12 @@ function CardStage({
                 title={STUDY_STRINGS.card}
                 // One voice for the three frames: only the card on stage may use or stop it.
                 tts={role === "active" ? tts : null}
-                {...(role === "active"
-                  ? { onKey, ref: frameRef, answerHtml: snap.typedAnswer?.html }
-                  : {})}
+                {...(role === "active" && { ref: frameRef, answerHtml: snap.typedAnswer?.html })}
+                {...(role !== "next" && {
+                  onKey: (k: FrameKey) => {
+                    onKey(k, committed.current.active !== slot);
+                  },
+                })}
                 onTypeAnswer={(text, submit) => {
                   // Only the card on screen: a card's script can post this from any slot, and a
                   // leaving frame's handlers are refreshed late (see `committed`).
@@ -1525,8 +1529,10 @@ export function Reviewer({
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}
-                onKey={(k) => {
+                onKey={(k, left) => {
                   if (limit.open || sheetOpen || modalOpen()) return;
+                  // It counts for the card that is up now, unless that one has a box to type in.
+                  if (left && typeCardShown(session.getSnapshot())) return;
                   if (!handleStudyKey(session, k, twoButton, true))
                     runActionKey(k, platform, false, true);
                 }}
