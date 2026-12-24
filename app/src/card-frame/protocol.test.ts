@@ -371,5 +371,9 @@ describe("parseFrameMessage", () => {
     expect(parseFrameMessage({ ...key, code: "Digit3" })).toEqual({ ...key, code: "Digit3" });
     expect(parseFrameMessage({ ...key, code: "x".repeat(33) })).toBeNull();
     for (const code of [3, null, {}]) expect(parseFrameMessage({ ...key, code })).toBeNull();
+    // TYPE-FOCUS: when it was pressed, optional too.
+    expect(parseFrameMessage({ ...key, at: 1234.5 })).toEqual({ ...key, at: 1234.5 });
+    for (const at of ["1", null, NaN, Infinity])
+      expect(parseFrameMessage({ ...key, at })).toBeNull();
   });
 });

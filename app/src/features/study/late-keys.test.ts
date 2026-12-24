@@ -3,7 +3,8 @@ import type { FrameKey } from "../../card-frame/protocol";
 import { createLateKeys } from "./late-keys";
 import type { StudyPhase } from "./session";
 
-const key = (k: string): FrameKey => ({
+const key = (k: string, at?: number): FrameKey => ({
+  ...(at === undefined ? {} : { at }),
   key: k,
   ctrlKey: false,
   metaKey: false,
@@ -67,5 +68,50 @@ describe("late keys", () => {
     late.dispose();
     vi.advanceTimersByTime(1000);
     expect(done).toEqual(["  on 2", "  on 3"]);
+  });
+
+  // A card can keep the page busy: what was pressed meanwhile arrives together, long after.
+  it("five Space presses that arrive together 3 s late do nothing", () => {
+    const { late, done } = setup();
+    const at = Date.now();
+    vi.advanceTimersByTime(3000);
+    for (let i = 0; i < 5; i++) late.add(key(" ", at + i * 200));
+    vi.advanceTimersByTime(5000);
+    expect(done).toEqual([]);
+    // What is pressed from then on counts.
+    late.add(key(" ", Date.now()));
+    expect(done).toEqual(["  on 2"]);
+  });
+
+  it("a key that has grown older than a second while it waited does nothing", () => {
+    const { late, done, snap } = setup();
+    late.add(key(" ", Date.now() - 900));
+    late.add(key("3", Date.now() - 900));
+    vi.advanceTimersByTime(5000);
+    expect(done).toEqual(["  on 2"]);
+    expect(snap.phase).toBe("answer");
+  });
+
+  it("a press time that lies ahead (a clock that was set back) keeps no key longer", () => {
+    const { late, done } = setup();
+    late.add(key(" ", Date.now() + 60_000));
+    late.add(key("3", Date.now() + 60_000));
+    vi.setSystemTime(Date.now() + 3000);
+    vi.advanceTimersByTime(5000);
+    expect(done).toEqual(["  on 2"]);
+  });
+
+  it("a key of the app itself waits behind the ones that wait, and only then", () => {
+    const { late, done } = setup();
+    expect(late.follow(key(" "))).toBe(false);
+    late.add(key(" "));
+    expect(late.follow(key("4"))).toBe(false);
+    late.add(key("3"));
+    expect(late.follow(key("Enter"))).toBe(true);
+    expect(late.follow(key("2"))).toBe(true);
+    // Not one of the keys that show or grade.
+    expect(late.follow(key("e"))).toBe(false);
+    vi.advanceTimersByTime(500);
+    expect(done).toEqual(["  on 2", "3 on 2", "Enter on 3", "2 on 3"]);
   });
 });
