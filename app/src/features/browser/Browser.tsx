@@ -48,17 +48,20 @@ import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
 import { useCloseHold } from "../../platform/leave";
 import { Inspector } from "./Inspector";
+import { MasksSheet } from "./MasksSheet";
 import { ResultsTable, type TableView } from "./ResultsTable";
 import { claimOps, movesRows, OwnOps, touchesRows } from "./own-ops";
 import { EditedSinceOp, saveFirst } from "./save-first";
 import { saveOpenEditors } from "../editor/useAutosave";
 import { registerBeforeUndo } from "../../platform/before-undo";
+import { leaving } from "../../platform/leave";
 import { useSearchConfigRefresh } from "./useSearchConfigRefresh";
 import {
   columnsForMode,
   combineFor,
   completions,
   deckNames,
+  PAGE_SIZE,
   sidebarNodes,
   tagNames,
   termOf,
@@ -211,8 +214,13 @@ export function Browser({
   const [picked, setPicked] = useState<Picked>(NO_PICKED);
   const current = picked.generation === t.generation;
   const selection = current ? picked.keys : NO_SELECTION;
+  /**
+   * The results on screen: rows the user picks are theirs. A click that comes as newer ones are
+   * about to be drawn is about rows that are going, so what was carried into the new ones stays.
+   */
+  const drawn = { generation: t.generation };
   const setSelection = (keys: ReadonlySet<number | string>) => {
-    setPicked({ generation: t.generationRef.current, keys, held: null });
+    setPicked((p) => (p.generation > t.generation ? p : { ...drawn, keys, held: null }));
   };
   const [active, setActive] = useState<Active>(NO_ACTIVE);
   const [cursor, setCursor] = useState<Cursor>(NO_CURSOR);
@@ -410,25 +418,25 @@ export function Browser({
     const at = latest.current;
     const now = next.generation - 1;
     const old = at.pages?.generation === now ? at.pages : null;
-    // Null: it reaches past the loaded pages (Select All), or a sort is still looking it up.
-    const kept =
-      at.picked.generation !== now
-        ? null
-        : (at.picked.held ?? old?.knownIds(indicesOf(at.picked)) ?? null);
-    const idAt = (row: { generation: number; index: number | null }) =>
+    const idAt = (row: { generation: number; index: number | null }): number | "none" | null =>
       row.generation !== now || row.index === null || row.index < 0
         ? "none"
         : (old?.idAt(row.index) ?? null);
-    const cursorId = idAt(at.cursor);
-    const anchorId = idAt(at.anchor);
+    const idsOf = ({ picked: p, cursor: c, anchor: a }: typeof at) => ({
+      // Null: it reaches past the loaded pages (Select All), or a sort is still looking it up.
+      kept: p.generation !== now ? null : (p.held ?? old?.knownIds(indicesOf(p)) ?? null),
+      cursorId: idAt(c),
+      anchorId: idAt(a),
+    });
+    const asked = idsOf(at);
     // The first rows in view, in case the very first is one that went. At the top it stays there.
     const top = Math.floor(view.current?.topRow() ?? 0);
     const inView = Array.from({ length: top > 0 ? ANCHOR_ROWS : 0 }, (_, i) => ({
       index: top + i,
       id: old?.idAt(top + i),
     })).filter((a): a is { index: number; id: number } => a.id !== undefined);
-    const ends = [cursorId, anchorId].filter((id) => typeof id === "number");
-    const wanted = [...(kept ?? []), ...ends, ...inView.map((a) => a.id)];
+    const ends = [asked.cursorId, asked.anchorId].filter((id) => typeof id === "number");
+    const wanted = [...(asked.kept ?? []), ...ends, ...inView.map((a) => a.id)];
     const q = next.query;
     const found =
       wanted.length === 0
@@ -445,27 +453,31 @@ export function Browser({
     });
     const usual = [...shifts].sort((a, b) => a - b)[Math.floor(shifts.length / 2)] ?? 0;
     const rows = shifts.find((shift) => Math.abs(shift - usual) <= ANCHOR_ROWS) ?? 0;
-    if (rows !== 0) {
+    if (rows !== 0 || last) {
       const { start, end } = rowsShown.current;
-      await next.loadRows({ start: Math.max(0, start + rows), end: Math.max(0, end + rows) });
+      // The last try takes the cursor where the user has it by then: a page more on either side.
+      const more = last ? PAGE_SIZE : 0;
+      await next.loadRows({
+        start: Math.max(0, start + rows - more),
+        end: Math.max(0, end + rows + more),
+      });
     }
     // The cursor may be far from the view: its page is read too, or it could never be seen there.
-    const cursorAt = typeof cursorId === "number" ? (places.get(cursorId) ?? null) : null;
+    const cursorAt =
+      typeof asked.cursorId === "number" ? (places.get(asked.cursorId) ?? null) : null;
     if (cursorAt !== null) await next.loadRows({ start: cursorAt, end: cursorAt + 1 });
     const trusted =
-      latest.current.picked === at.picked &&
-      latest.current.cursor === at.cursor &&
-      latest.current.anchor === at.anchor &&
-      (wanted.length === 0 ||
-        (found?.status === "ok" &&
-          found.data.total === next.total &&
-          wanted.every((id) => next.fits(id, places.get(id) ?? null))));
-    if (!trusted && !last) return true;
-    /** Where `id` is, if a loaded page shows it there. */
-    const seenAt = (id: number | "none" | null): number | null => {
-      const index = typeof id === "number" ? (places.get(id) ?? null) : null;
-      return trusted && index !== null && next.idAt(index) === id ? index : null;
-    };
+      wanted.length === 0 ||
+      (found?.status === "ok" &&
+        found.data.total === next.total &&
+        wanted.every((id) => next.fits(id, places.get(id) ?? null)));
+    const is = latest.current;
+    const moved = is.picked !== at.picked || is.cursor !== at.cursor || is.anchor !== at.anchor;
+    if ((!trusted || moved) && !last) return true;
+    const { kept, cursorId, anchorId } = idsOf(is);
+    /** Where a loaded page shows `id`, if the answers fit together. */
+    const seenAt = (id: number | "none" | null): number | null =>
+      trusted && typeof id === "number" ? next.indexOf(id) : null;
     // The view as it is now, not as it was when the rows were asked for.
     next.movedBy = rows;
     next.top = (view.current?.topRow() ?? 0) + rows;
@@ -479,7 +491,7 @@ export function Browser({
       (index !== null || cursorId === "none") &&
       (start !== null || anchorId === "none") &&
       // A deleted card (no place) only leaves the selection.
-      kept.every((id) => (places.get(id) ?? null) === null || seenAt(id) !== null);
+      kept.every((id) => places.get(id) === null || seenAt(id) !== null);
     const keys = whole ? kept.map(seenAt).filter((i) => i !== null) : [];
     setPicked({ generation: next.generation, keys: new Set(keys), held: null });
     setAnchor(start === null ? NO_ANCHOR : { generation: next.generation, index: start });
@@ -562,6 +574,11 @@ export function Browser({
   });
   // Edit > Find and the toolbar's Search are this screen's own search here (the frame's opens the
   // palette). Card Info is about the row under the cursor; a note shows its first card.
+  /**
+   * The note whose masks are being edited. Kept here and not in the inspector: the row can go (a
+   * search from another window, a refresh), and what was drawn must not go with it.
+   */
+  const [masks, setMasks] = useState<{ noteId: NoteId; open: boolean; n: number } | null>(null);
   const [info, setInfo] = useState<{ cardId: CardId | null; open: boolean } | null>(null);
   const openCardInfo = async () => {
     // Its Edit reads the note from core: what is typed here goes there first.
@@ -573,11 +590,13 @@ export function Browser({
     }
     setInfo({ cardId, open: true });
   };
+  /** The next key replaces the search, however the user got here. */
+  const focusSearch = () => {
+    searchInput.current?.focus();
+    searchInput.current?.select();
+  };
   useActionHandlers({
-    find: () => {
-      searchInput.current?.focus();
-      searchInput.current?.select();
-    },
+    find: focusSearch,
     openCardInfo: () => openCardInfo(),
   });
   /** A different set of results (new search, mode, retry): nothing carries over. */
@@ -613,9 +632,20 @@ export function Browser({
     if (next.trim() !== "") setRecents((r) => [next, ...r.filter((x) => x !== next)].slice(0, 10));
     t.apply({ ...t.query, text: next });
   };
-  const latestRun = useRef(runText);
+  /** Asked for by another window: unsaved masks ask first; the inspector keeps its own edit. */
+  const runAsked = (search: string) => {
+    if (!masks?.open) {
+      runText(search);
+      return;
+    }
+    leaving(() => {
+      setMasks({ ...masks, open: false });
+      runText(search);
+    });
+  };
+  const latestRun = useRef(runAsked);
   useEffect(() => {
-    latestRun.current = runText;
+    latestRun.current = runAsked;
   });
   useEffect(
     () =>
@@ -694,7 +724,7 @@ export function Browser({
     if (find && matchesShortcut(find, e, resolved.platform)) {
       // Taken behind a dialog too, or WebView2 opens its own Find bar.
       e.preventDefault();
-      if (!covered) searchInput.current?.focus();
+      if (!covered) focusSearch();
     } else if (mod && e.altKey && (e.key.toLowerCase() === "t" || e.code === "KeyT")) {
       e.preventDefault();
       setMode(notes ? "cards" : "notes");
@@ -773,10 +803,10 @@ export function Browser({
           anchor.generation === t.generation ? anchor.index : cursorLive ? cursor.index : null
         }
         onAnchorChange={(index) => {
-          setAnchor({ generation: t.generationRef.current, index });
+          setAnchor((a) => (a.generation > t.generation ? a : { ...drawn, index }));
         }}
         onActiveIndexChange={(index, id) => {
-          setCursor({ generation: t.generationRef.current, index, id });
+          setCursor((c) => (c.generation > t.generation ? c : { ...drawn, index, id }));
         }}
         onActiveChange={(id, row, failed) => {
           // The same card whose cells are still being refetched (after a sort or an op) keeps
@@ -1001,8 +1031,9 @@ export function Browser({
                   editedSinceOp.mark();
                   setSaves((n) => n + 1);
                 }}
-                onFind={() => {
-                  searchInput.current?.focus();
+                onFind={focusSearch}
+                onEditMasks={(noteId) => {
+                  setMasks((m) => ({ noteId, open: true, n: (m?.n ?? 0) + 1 }));
                 }}
               />
             }
@@ -1012,6 +1043,24 @@ export function Browser({
         className="h-full min-h-0 w-full flex-1"
       />
       {bulk.dialogs}
+      {masks && (
+        <MasksSheet
+          key={masks.n}
+          api={api}
+          noteId={masks.noteId}
+          open={masks.open}
+          onClose={() => {
+            // Kept while it closes, so its exit plays and focus goes back.
+            setMasks({ ...masks, open: false });
+          }}
+          onSaved={() => {
+            // The rows on screen and the inspector; cards a new mask made come with the save's event.
+            editedSinceOp.mark();
+            setSaves((n) => n + 1);
+            setElsewhere((n) => n + 1);
+          }}
+        />
+      )}
       {info && (
         <Suspense fallback={null}>
           <CardInfoSheet

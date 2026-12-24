@@ -5,7 +5,7 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import {
@@ -13,13 +13,14 @@ import {
   type ImageOcclusionNote,
   type Note,
   type Notetype,
+  type Op,
   type OpChangesEvent,
 } from "../../ipc/bindings";
 import { changes } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import type { BrowserApi } from "./api";
-import { InspectorEditor } from "./InspectorEditor";
+import { Browser } from "./Browser";
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const NOTE = 42;
@@ -86,7 +87,7 @@ async function open(stockKind: "imageOcclusion" | null = "imageOcclusion") {
     ...got.data,
     config: { ...got.data.config, originalStockKind: stockKind },
   };
-  const w = { header: ANKI.header };
+  const w = { header: ANKI.header, ids: [NOTE, 43] };
   const note = (): Note => ({
     id: NOTE,
     guid: "io",
@@ -102,35 +103,86 @@ async function open(stockKind: "imageOcclusion" | null = "imageOcclusion") {
     w.header = next.header;
     return ok({ output: null, changes: changes("notes"), op: "updateNote", undoStep: 3 });
   });
+  const rows = vi.fn<BrowserApi["browserRows"]>((ids, _m, cols) =>
+    ok(
+      ids
+        .filter((id) => w.ids.includes(id))
+        .map((id) => ({
+          id,
+          cells: cols.map(() => ({
+            value: { kind: "text" as const, value: `row ${String(id)}` },
+            isRtl: false,
+          })),
+          state: "default" as const,
+        })),
+    ),
+  );
+  const read = vi.fn<BrowserApi["notesGetImageOcclusion"]>(() => ok({ ...ANKI, header: w.header }));
   const api: BrowserApi = {
     ...commands,
+    browserSearchPage: () => ok({ ids: w.ids, total: w.ids.length }),
+    browserSearch: () => ok(w.ids),
+    browserIndexOf: (_s, _m, _c, _r, ids) =>
+      ok({
+        positions: ids.map((id) => w.ids.indexOf(id)).map((i) => (i < 0 ? null : i)),
+        total: w.ids.length,
+      }),
+    browserRows: rows,
     notesGet: () => ok(note()),
     notetypesGet: () => ok(notetype),
-    notesGetImageOcclusion: () => ok({ ...ANKI, header: w.header }),
+    notesGetImageOcclusion: read,
     notesUpdateImageOcclusion: update,
   };
-  const onSaved = vi.fn();
+  let search: (text: string) => void = () => undefined;
+  const searches = (run: (text: string) => void) => {
+    search = run;
+    return () => undefined;
+  };
   renderThemed(
     <IpcQueryProvider client={createQueryClient()}>
-      <InspectorEditor
-        api={api}
-        mode="notes"
-        id={NOTE}
-        revision={0}
-        onSaved={onSaved}
-        onDirty={() => undefined}
-        controlRef={{ current: null }}
-      />
+      <Browser api={api} storage={null} initialMode="notes" searches={searches} />
     </IpcQueryProvider>,
   );
+  await userEvent.click(await screen.findByRole("row", { name: /row 42/ }));
+  const inspector = () => screen.getByRole("complementary", { name: "Inspector" });
   await waitFor(
     () => {
-      expect(screen.getAllByRole("textbox")[0]).toHaveTextContent("Heart");
+      expect(within(inspector()).getAllByRole("textbox")[0]).toHaveTextContent("Heart");
     },
     { timeout: 10_000 },
   );
-  return { w, api, update, onSaved };
+  return {
+    w,
+    api,
+    update,
+    rows,
+    read,
+    inspector,
+    search: (text: string) => {
+      act(() => {
+        search(text);
+      });
+    },
+  };
 }
+/** Another window's change, heard here; the search runs again for one that adds or removes rows. */
+const heard = (op: Op) =>
+  act(async () => {
+    await emit("op_changes", {
+      changes: changes("notes", "noteText", "cards", "browserTable"),
+      op,
+      originWindow: "browse",
+    } satisfies OpChangesEvent);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  });
+const answer = async (name: string) => {
+  const question = await screen.findByRole("alertdialog", { name: "Discard your changes?" });
+  await userEvent.click(within(question).getByRole("button", { name }));
+};
+const gone = () =>
+  waitFor(() => {
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
 const sheet = async () => {
   await userEvent.click(screen.getByRole("button", { name: "Edit Masks…" }));
   const dialog = await screen.findByRole("dialog", { name: "Edit Masks" });
@@ -144,6 +196,7 @@ describe("Edit Masks in Browse", { timeout: 30_000 }, () => {
     const dialog = await sheet();
     const header = within(dialog).getByRole("textbox", { name: "Header" });
     await userEvent.type(header, " (left)");
+    t.rows.mockClear();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(t.update).toHaveBeenCalledTimes(1);
@@ -154,9 +207,11 @@ describe("Edit Masks in Browse", { timeout: 30_000 }, () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     await waitFor(() => {
-      expect(screen.getAllByRole("textbox")[0]).toHaveTextContent("Heart (left)");
+      expect(within(t.inspector()).getAllByRole("textbox")[0]).toHaveTextContent("Heart (left)");
     });
-    expect(t.onSaved).toHaveBeenCalled();
+    expect(t.rows).toHaveBeenCalled();
+    // The form was built anew; the keyboard goes on from the button that opened the sheet.
+    expect(screen.getByRole("button", { name: "Edit Masks…" })).toHaveFocus();
   });
 
   it("moving one mask leaves the others alone, the oval too", async () => {
@@ -211,6 +266,76 @@ describe("Edit Masks in Browse", { timeout: 30_000 }, () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(t.update).not.toHaveBeenCalled();
+  });
+
+  it("a search from another window asks first; Keep Editing keeps the masks, Discard searches", async () => {
+    const t = await open();
+    const header = within(await sheet()).getByRole("textbox", { name: "Header" });
+    await userEvent.type(header, "!");
+    t.search("nid:43");
+    await answer("Keep Editing");
+    expect(header).toBeInTheDocument();
+    expect(header).toHaveValue("Heart!");
+    const box = screen.getByRole("combobox", { name: "Search notes", hidden: true });
+    expect(box).toHaveValue("");
+    t.search("nid:43");
+    await answer("Discard Changes");
+    await gone();
+    expect(box).toHaveValue("nid:43");
+    expect(t.update).not.toHaveBeenCalled();
+  });
+
+  it("the note leaves the list by a change elsewhere: what was drawn stays and can be saved", async () => {
+    const t = await open();
+    const dialog = await sheet();
+    const header = within(dialog).getByRole("textbox", { name: "Header" });
+    await userEvent.type(header, "!");
+    t.w.ids = [43];
+    await heard("removeNotes");
+    await waitFor(() => {
+      expect(screen.queryByRole("row", { name: /row 42/, hidden: true })).toBeNull();
+    });
+    expect(header).toBeInTheDocument();
+    expect(header).toHaveValue("Heart!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(t.update).toHaveBeenCalledWith(NOTE, { ...ANKI, header: "Heart!" });
+    });
+  });
+
+  it("Cancel closes it, also when the masks can't be loaded, and asks about unsaved ones", async () => {
+    const t = await open();
+    let dialog = await sheet();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Header" }), "!");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await answer("Discard Changes");
+    await gone();
+    t.read.mockResolvedValue({ status: "error", error: { kind: "Db", message: "x" } });
+    await userEvent.click(screen.getByRole("button", { name: "Edit Masks…" }));
+    dialog = await screen.findByRole("dialog", { name: "Edit Masks" });
+    await within(dialog).findByRole("alert");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await gone();
+  });
+
+  it("Escape while drawing a polygon drops the polygon, not the sheet", async () => {
+    await open();
+    const dialog = await sheet();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "Polygon" }));
+    const svg = within(dialog).getByRole("group", { name: "Image with occlusion masks" });
+    const finish = within(dialog).getByRole("button", { name: "Finish Polygon" });
+    act(() => {
+      svg.focus();
+    });
+    for (const at of [5, 9, 13]) fireEvent.pointerDown(svg, { clientX: at, clientY: at });
+    expect(finish).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+    expect(finish).toBeDisabled();
+    expect(dialog).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // Nothing is being drawn now: the next one closes the sheet.
+    await userEvent.keyboard("{Escape}");
+    await gone();
   });
 
   it("only Image Occlusion notes have the button", async () => {

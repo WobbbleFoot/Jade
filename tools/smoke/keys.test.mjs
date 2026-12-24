@@ -51,7 +51,7 @@ scenario("0 keys", (check, app) => {
     await press(app, "ctrl+f");
     const focus = await app.wd.exec("return document.activeElement.getAttribute('aria-label') + ' in ' + !!document.activeElement.closest('[role=dialog]')");
     assert.match(focus, /^Search.* in false$/, focus);
-  }, { knownBug: "audit S1 and row 18" });
+  });
 
   for (const n of [1, 2, 3, 4, 5, 6, 7])
     check(`Ctrl+${n} in Browse sets a flag on the selected card`, async () => {

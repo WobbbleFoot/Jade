@@ -29,7 +29,6 @@ import { type Result, useAsync } from "../maintenance/api";
 import { useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
-import { MasksSheet } from "./MasksSheet";
 import { selectionIds } from "./bulk";
 import { STRINGS } from "./strings";
 
@@ -177,6 +176,8 @@ interface EditorProps {
   /** Whether the editor has edits core does not have yet (waiting, saving or failed). */
   onDirty: (dirty: boolean) => void;
   controlRef: EditorControl;
+  /** Opens the mask editor; the Browser has it, as it outlives the row shown here. */
+  onEditMasks?: ((noteId: NoteId) => void) | undefined;
 }
 
 export function InspectorEditor({
@@ -198,14 +199,12 @@ export function InspectorEditor({
   return <NoteLoader key={noteId} noteId={noteId} {...props} />;
 }
 
-function NoteLoader({ noteId, ...props }: EditorProps & { noteId: NoteId }) {
+function NoteLoader({ noteId, onEditMasks, ...props }: EditorProps & { noteId: NoteId }) {
   const [loaded, run, setLoaded] = useAsync(() => load(props.api, noteId), true);
   /** Bumped when a reload lands: the form starts again from the note as core has it. */
   const [version, setVersion] = useState(0);
   /** The latest reload (an older one that lands later is ignored), and whether one was forced. */
   const reloads = useRef({ at: 0, forced: false });
-  /** The mask editor is open over the note. */
-  const [masks, setMasks] = useState(false);
   /** The tag being typed when the last reload landed: the fresh form goes on with it. */
   const [tagText, setTagText] = useState("");
   if (loaded.state === "error") {
@@ -226,6 +225,12 @@ function NoteLoader({ noteId, ...props }: EditorProps & { noteId: NoteId }) {
     );
   }
   if (loaded.state !== "ok") return <Loading label={EDIT_STRINGS.loading} />;
+  /** The mask editor reads and writes the whole note: what is typed here goes to core first. */
+  const editMasks = () => {
+    void (props.controlRef.current?.saveAll() ?? Promise.resolve("none")).then((r) => {
+      if (r !== "failed") onEditMasks?.(noteId);
+    });
+  };
   const reload: Reload = async (forced, typed = "") => {
     const mine = reloads.current;
     const at = ++mine.at;
@@ -251,31 +256,15 @@ function NoteLoader({ noteId, ...props }: EditorProps & { noteId: NoteId }) {
   };
   return (
     <>
-      <Form
-        key={version}
-        initial={loaded.data}
-        tagText={tagText}
-        onReload={reload}
-        onEditMasks={() => {
-          setMasks(true);
-        }}
-        {...props}
-      />
-      {/* Beside the form, which a change elsewhere can start again: drawn masks outlive that. */}
-      {masks && (
-        <MasksSheet
-          api={props.api}
-          noteId={noteId}
-          onClose={() => {
-            setMasks(false);
-          }}
-          onSaved={() => {
-            // The rows on screen; cards a new mask made come with the save's own event.
-            props.onSaved();
-            void reload(false);
-          }}
-        />
+      {/* Outside the form, which starts again after a mask save: focus comes back to this button. */}
+      {isOcclusionNotetype(loaded.data.notetype) && (
+        <div className="px-3 pt-3">
+          <Button size="sm" onClick={editMasks}>
+            {STRINGS.inspector.editMasks}
+          </Button>
+        </div>
       )}
+      <Form key={version} initial={loaded.data} tagText={tagText} onReload={reload} {...props} />
     </>
   );
 }
@@ -292,13 +281,7 @@ function Form({
   onDirty,
   controlRef,
   onReload,
-  onEditMasks,
-}: EditorProps & {
-  initial: Loaded;
-  tagText: string;
-  onReload: Reload;
-  onEditMasks: () => void;
-}) {
+}: EditorProps & { initial: Loaded; tagText: string; onReload: Reload }) {
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
   const [status, setStatus] = useState<Status>("idle");
@@ -590,12 +573,6 @@ function Form({
       if (changed && mounted.current) void reloadRef.current(changed.note);
     });
   };
-  /** The mask editor reads and writes the whole note: what is typed here goes to core first. */
-  const editMasks = () => {
-    void autosave.saveAll().then((r) => {
-      if (r !== "failed" && !gaveUp.current && mounted.current) onEditMasks();
-    });
-  };
   useNoteWatch(api, initial.note, reloadIfChanged);
   const [firstElsewhere] = useState(elsewhere);
   const checkRef = useRef(reloadIfChanged);
@@ -624,11 +601,6 @@ function Form({
           if (!leave.open && !lockedRef.current) void autosave.saveNow();
         }}
       >
-        {isOcclusionNotetype(initial.notetype) && (
-          <Button size="sm" className="self-start" onClick={editMasks}>
-            {STRINGS.inspector.editMasks}
-          </Button>
-        )}
         <NoteEditor
           fields={initial.notetype.fields.map((f) => ({
             name: f.name,

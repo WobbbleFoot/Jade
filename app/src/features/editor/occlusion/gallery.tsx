@@ -5,6 +5,7 @@
  */
 import { commands, type ImageOcclusionNote, type Occlusion } from "../../../ipc/bindings";
 import type { GallerySection } from "../../dev-gallery/layout";
+import type { ImageProblem } from "./host";
 import { OcclusionEditor } from "./OcclusionEditor";
 import { OcclusionNoteEditor, type OcclusionApi } from "./OcclusionNoteEditor";
 
@@ -73,7 +74,11 @@ const frame = (node: React.ReactNode) => (
   </div>
 );
 
-const editor = (initial: Occlusion[], imageSrc: string | null, imageError = false) => (
+const editor = (
+  initial: Occlusion[],
+  imageSrc: string | null,
+  imageError: ImageProblem | null = null,
+) => (
   <OcclusionEditor
     imageSrc={imageSrc}
     imageError={imageError}
@@ -112,7 +117,7 @@ export const OCCLUSION_SECTIONS: GallerySection[] = [
     title: "Image occlusion — bad image",
     group: "Frame",
     covers: [],
-    render: () => frame(editor([], null, true)),
+    render: () => frame(editor([], null, "notImage")),
   },
   {
     id: "occlusion-worst",

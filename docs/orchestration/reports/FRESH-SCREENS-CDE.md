@@ -46,7 +46,7 @@ The Browse ones ran before a last change to how the table reports its rows on sc
 `import.test.tsx`: Browse Imported expected an array of ids, which was the bug (row 12); it now expects the exact search text.
 
 ## Known limits
-- If rows come or go elsewhere while one of Browse's action dialogs is open, confirming says "The results changed, so nothing was changed", as after a new search. Nothing wrong is done; the user repeats it.
+- If rows come or go elsewhere while one of Browse's action dialogs is open and the selection can't be followed, confirming closes the dialog and says "The results changed, so nothing was changed" (since BROWSE-r3; revision 2 did nothing there, without a word). Where the selection can be followed, the action runs on the same cards.
 - A selection that reaches past the loaded pages (Select All on a long list) is dropped when rows come or go elsewhere, as after an own op today.
 - An edit elsewhere that makes a row stop matching the search leaves it listed, as Browse's own edits do.
 

@@ -82,6 +82,20 @@ describe("the menu's actions in Browse", { timeout: 30_000 }, () => {
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
+  it("Ctrl+F from a row selects the search too, so typing replaces it", async () => {
+    renderThemed(
+      <CommandBusContext value={bus}>
+        <Browser storage={null} initialMode="cards" initialSearch="is:due" />
+      </CommandBusContext>,
+    );
+    const box = await screen.findByRole<HTMLInputElement>("combobox", { name: "Search cards" });
+    screen.getByRole("grid", { name: "Cards" }).focus();
+    await userEvent.keyboard("{Control>}f{/Control}");
+    expect(box).toHaveFocus();
+    await userEvent.keyboard("tag:verb");
+    expect(box).toHaveValue("tag:verb");
+  });
+
   it("Card Info shows the card under the cursor, then the next one", async () => {
     const asked = vi.spyOn(commands, "statsCard");
     browse();

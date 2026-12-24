@@ -75,6 +75,15 @@ export class ResultPages {
     return this.pages.get(Math.floor(index / PAGE_SIZE))?.[index % PAGE_SIZE];
   }
 
+  /** Where a loaded page shows `id`, or null. */
+  indexOf(id: number): number | null {
+    for (const [page, ids] of this.pages) {
+      const at = ids.indexOf(id);
+      if (at >= 0) return page * PAGE_SIZE + at;
+    }
+    return null;
+  }
+
   loaded(page: number): readonly number[] | undefined {
     return this.pages.get(page);
   }

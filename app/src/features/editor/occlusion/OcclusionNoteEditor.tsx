@@ -13,6 +13,7 @@ import { Spinner } from "../../../design/primitives/Spinner";
 import { TextField } from "../../../design/primitives/TextField";
 import { useLoad } from "../../import/shared";
 import { OcclusionEditor } from "./OcclusionEditor";
+import type { ImageProblem, StoredImage } from "./host";
 import { OCC_STRINGS as S } from "./strings";
 
 export type OcclusionApi = Pick<
@@ -28,8 +29,8 @@ export interface OcclusionNoteEditorProps {
   api?: OcclusionApi;
   /** Media filename → URL for the image. Default: the media protocol. */
   imageUrl?: (filename: string) => string;
-  /** Pasted/dropped/chosen file: the host stores it as media and returns its filename. */
-  onImage?: (file: File) => Promise<string | null>;
+  /** Pasted/dropped/chosen file: the host stores it as media, or says why it can't. */
+  onImage?: (file: File) => Promise<StoredImage>;
   onSaved?: () => void;
   /** Whether the note differs from what it opened with. Pass a stable function (a state setter). */
   onDirtyChange?: (dirty: boolean) => void;
@@ -120,14 +121,14 @@ function Form({
   target: OcclusionTarget;
   api: OcclusionApi;
   imageUrl: (f: string) => string;
-  onImage: ((file: File) => Promise<string | null>) | undefined;
+  onImage: ((file: File) => Promise<StoredImage>) | undefined;
   onSaved: (() => void) | undefined;
   onDirtyChange: ((dirty: boolean) => void) | undefined;
   onSavingChange: ((saving: boolean) => void) | undefined;
 }) {
   const [note, setNote] = useState(initial);
   const [busy, setBusy] = useState<"idle" | "saving" | "error" | "saved">("idle");
-  const [imageError, setImageError] = useState(false);
+  const [imageError, setImageError] = useState<ImageProblem | null>(null);
   const dirty = JSON.stringify(note) !== JSON.stringify(initial);
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -174,9 +175,11 @@ function Form({
           }}
           onImage={(file) => {
             void (async () => {
-              const name = onImage ? await onImage(file) : null;
-              setImageError(name === null);
-              if (name !== null) setNote((n) => ({ ...n, image: name }));
+              // Cleared first: the same words for a second refusal are said again.
+              setImageError(null);
+              const r = await onImage?.(file);
+              if (r?.status === "ok") setNote((n) => ({ ...n, image: r.filename }));
+              else setImageError(r?.problem ?? "failed");
             })();
           }}
         />
