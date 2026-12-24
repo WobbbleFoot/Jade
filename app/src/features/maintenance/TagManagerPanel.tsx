@@ -11,7 +11,15 @@ import { toast } from "../../design/primitives/toast-store";
 import { useVirtualRows } from "../../design/primitives/virtual";
 import type { TagTreeNode } from "../../ipc/bindings";
 import { defaultApi, type MaintenanceApi, useAsync } from "./api";
-import { allTagNames, canReparent, flattenTags, isValidTagName, type TagRow } from "./logic";
+import {
+  allTagNames,
+  canReparent,
+  flattenTags,
+  isValidTagName,
+  reparentedName,
+  type TagRow,
+  visiblePlace,
+} from "./logic";
 import { ErrorView, Loading, Panel } from "./shared";
 import { STRINGS } from "./strings";
 
@@ -20,17 +28,32 @@ const S = STRINGS.tags;
 const MAX_MOVE_TARGETS = 50;
 const DRAG_TYPE = "application/x-jade-tag";
 
+/**
+ * The row to land on after a change. It takes over `row`, the React key of the row that was changed,
+ * so it is the same element: a dialog or menu still closing gives the focus back to it.
+ */
+interface Landing {
+  tag: string;
+  row: string;
+  /** The focus was in the list when the change landed. */
+  focus: boolean;
+}
+
 type Pending = { kind: "rename" | "delete"; tag: string } | null;
 
 export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) {
-  const [tree, reload] = useAsync(() => api.tagsTree(), true);
+  const [tree, reload, , refresh] = useAsync(() => api.tagsTree(), true);
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<Pending>(null);
   const [newName, setNewName] = useState("");
+  const [landing, setLanding] = useState<Landing | null>(null);
 
   const after = async (
     p: Promise<{ status: "ok" } | { status: "error" }>,
     done: string,
+    /** The tag that changed, and its name now (null: deleted). */
+    from: string,
+    to: string | null,
   ): Promise<void> => {
     const r = await p;
     toast.show(
@@ -38,12 +61,29 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         ? { title: done, kind: "success" }
         : { title: STRINGS.common.errorTitle, kind: "error" },
     );
-    void reload();
+    await readAgain((now) => {
+      if (r.status === "error") return;
+      const place = Math.max(0, visiblePlace(rows, from));
+      const next = flattenTags(now, toggled);
+      const at = to === null ? Math.min(place, next.length - 1) : visiblePlace(next, to);
+      const tag = next[at]?.fullName;
+      // The old rows are still on the page here: this runs just before the new ones are drawn.
+      const focus = document.activeElement?.closest('[role="tree"]') != null;
+      if (tag !== undefined) setLanding({ tag, row: rowKey(from, landing), focus });
+    });
+  };
+
+  /** Reads the tags again with the list still on screen, so it keeps its place. */
+  const readAgain = async (landed?: (now: readonly TagTreeNode[]) => void) => {
+    const r = await refresh((got) => {
+      if (got.status === "ok") landed?.(got.data);
+    });
+    if (r.status === "error") await reload();
   };
 
   const reparent = (tag: string, parent: string | null) => {
     if (!canReparent(tag, parent)) return;
-    void after(api.tagsReparent([tag], parent), S.moved);
+    void after(api.tagsReparent([tag], parent), S.moved, tag, reparentedName(tag, parent));
   };
 
   const clearUnused = async () => {
@@ -53,7 +93,7 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         ? { title: S.cleared(r.data.output), kind: "success" }
         : { title: STRINGS.common.errorTitle, kind: "error" },
     );
-    void reload();
+    await readAgain();
   };
 
   const nodes: readonly TagTreeNode[] = tree.state === "ok" ? tree.data : [];
@@ -76,6 +116,7 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         <TagTree
           rows={rows}
           nodes={nodes}
+          landing={landing}
           onToggle={(tag) => {
             setToggled((prev) => {
               const next = new Set(prev);
@@ -109,7 +150,8 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
               variant="primary"
               disabled={!renameValid || newName === pending?.tag}
               onClick={() => {
-                if (pending) void after(api.tagsRename(pending.tag, newName), S.renamed);
+                if (pending)
+                  void after(api.tagsRename(pending.tag, newName), S.renamed, pending.tag, newName);
                 setPending(null);
               }}
             >
@@ -138,12 +180,18 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         cancelLabel={STRINGS.common.cancel}
         destructive
         onConfirm={() => {
-          if (pending) void after(api.tagsRemove([pending.tag]), S.deleted);
+          if (pending) void after(api.tagsRemove([pending.tag]), S.deleted, pending.tag, null);
           setPending(null);
         }}
       />
     </Panel>
   );
+}
+
+/** A row's React key: its tag, unless `landing` gave it another row's (which then takes this one). */
+function rowKey(tag: string, landing: Landing | null): string {
+  if (tag === landing?.tag) return landing.row;
+  return tag === landing?.row ? landing.tag : tag;
 }
 
 interface TagActions {
@@ -167,12 +215,22 @@ const PAGE_FALLBACK = 10;
 function TagTree({
   rows,
   nodes,
+  landing,
   ...actions
-}: { rows: readonly TagRow[]; nodes: readonly TagTreeNode[] } & TagActions) {
+}: {
+  rows: readonly TagRow[];
+  nodes: readonly TagTreeNode[];
+  landing: Landing | null;
+} & TagActions) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [rowHeight, setRowHeight] = useState(ROW_HEIGHT_FALLBACK);
   const [measured, setMeasured] = useState<HTMLElement | null>(null);
   const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [landed, setLanded] = useState(landing);
+  if (landed !== landing) {
+    setLanded(landing);
+    setActiveTag(landing?.tag ?? null);
+  }
   const [dragged, setDragged] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const moveFocus = useRef(false);
@@ -211,6 +269,18 @@ function TagTree({
       ?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')
       ?.focus({ preventScroll: true });
   }, [active]);
+
+  // After a change: shows the row it left, with the focus when that was in the list. Focus in a
+  // dialog that is still closing comes back by itself, to the same element.
+  useEffect(() => {
+    if (landing === null) return;
+    virtual.scrollToIndex(active);
+    const row = scrollRef.current?.querySelector('[role="treeitem"][tabindex="0"]');
+    if (landing.focus && row instanceof HTMLElement && !row.contains(document.activeElement))
+      row.focus({ preventScroll: true });
+    // Once per landing, with the rows it came with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landing]);
 
   const go = (to: number) => {
     const index = Math.max(0, Math.min(rows.length - 1, to));
@@ -268,7 +338,7 @@ function TagTree({
           return (
             row && (
               <TagItem
-                key={row.fullName}
+                key={rowKey(row.fullName, landing)}
                 row={row}
                 nodes={nodes}
                 top={index * rowHeight}
