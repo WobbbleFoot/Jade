@@ -66,13 +66,18 @@ export function useAutoAdvance(
  * The session time limit (preferences `timeLimitMins`): once reached, the sheet shows before the
  * next card. Continue starts a new period; End leaves the reviewer. The sheet names what this
  * period really had: its cards (one answered twice is one card) and the minutes that passed, which
- * can be more than the limit, as a card is never interrupted.
+ * can be more than the limit, as a card is never interrupted. A limit reached on the end
+ * screen has no sheet: a session that goes on from there starts a new period with its first card.
+ * One that goes on before that (Keep going) stays in its period.
  */
 export function useTimeLimit(snap: StudySnapshot, limitMins: number, now: () => number) {
   const [periodStart, setPeriodStart] = useState(now);
   const [open, setOpen] = useState(false);
   const [had, setHad] = useState({ cards: 0, minutes: 0 });
-  const { shownSeq, history } = snap;
+  const { phase, shownSeq, history } = snap;
+  /** The end screen showed since the last card. */
+  const [ended, setEnded] = useState(false);
+  if (phase === "done" && !ended) setEnded(true);
   // How many of the session's answers are from before this period. An Undo can take some away.
   const [before, setBefore] = useState(0);
   if (before > history.length) setBefore(history.length);
@@ -81,7 +86,12 @@ export function useTimeLimit(snap: StudySnapshot, limitMins: number, now: () => 
   if (seenSeq !== shownSeq) {
     setSeenSeq(shownSeq);
     const at = now();
-    if (!open && timeLimitReached(periodStart, at, limitMins)) {
+    if (ended) setEnded(false);
+    const reached = !open && timeLimitReached(periodStart, at, limitMins);
+    if (reached && ended) {
+      setBefore(history.length);
+      setPeriodStart(at);
+    } else if (reached) {
       setHad({
         cards: new Set(history.slice(before).map((q) => q.card.id)).size,
         minutes: Math.floor((at - periodStart) / 60_000),
