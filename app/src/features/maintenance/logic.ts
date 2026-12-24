@@ -69,6 +69,16 @@ export function flattenTags(tree: readonly TagTreeNode[], toggled: ReadonlySet<s
   return rows;
 }
 
+/** Where `tag` stands in `rows`, or the nearest tag above it when it is folded away; -1 for neither. */
+export function visiblePlace(rows: readonly TagRow[], tag: string): number {
+  for (let at: string | null = tag; at !== null; at = parentOf(at)) {
+    const name = at;
+    const index = rows.findIndex((r) => same(r.fullName, name));
+    if (index >= 0) return index;
+  }
+  return -1;
+}
+
 /** Every full tag name in the tree (for the "Move to" list). */
 export function allTagNames(tree: readonly TagTreeNode[]): string[] {
   const out: string[] = [];

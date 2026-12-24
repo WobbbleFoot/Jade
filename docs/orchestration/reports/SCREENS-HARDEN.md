@@ -33,3 +33,9 @@ Green: `tsc` 0, `eslint` 0 and `prettier` clean on the touched files; vitest 26 
 | `maintenance/maintenance.test.tsx` | 8,000 tags: under 60 rows drawn, places given, every tag reached by keyboard, focus and drag kept while scrolling, a far drop, 50 places in the menu |
 
 No existing test changed. Not run: Playwright, the full suites, the quick gate script, the real app (a real drag with scrolling is worth one try there).
+
+## Revision 1 (SCREENS-HARDEN-r1, on master/BATCH-330)
+- After a rename, move, delete or Clear Unused the Tag Manager reads the tags again with the list on screen (`refresh`), so it no longer jumps to the top. If that read fails, it falls back to `reload` and its error view.
+- The renamed or moved tag becomes the active row; folded away, the nearest tag above it does; after a delete, the row now at the same place. The list scrolls only as far as needed to show it.
+- Focus: that row takes over the changed row's React key, so it is the same element. A dialog or menu that is still closing then gives the focus back to that row's actions button, as Cancel does. When the focus was in the list itself (a drag), the row gets it.
+- Test, red first on the focus after the first rename: rename a far row, delete it, then rename one so that it sorts to the top. The drag test also checks the focus. `tsc` 0, `eslint` 0, vitest `src/features/maintenance` 9 files, 139 tests. Not run: Playwright, full suites, the real app.

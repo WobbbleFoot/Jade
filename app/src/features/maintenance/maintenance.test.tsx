@@ -407,6 +407,56 @@ describe("Tag Manager", () => {
     const rows = () => screen.getAllByRole("treeitem");
     const row = (i: number) => screen.getByRole("treeitem", { name: new RegExp(name(i)) });
 
+    it("keeps its place and the focus after a rename and a delete (SCREENS-HARDEN r1)", async () => {
+      let tags = Array.from({ length: COUNT }, (_, i) => name(i));
+      const done = (next: string[]) => {
+        tags = next.sort();
+        return commands.tagsClearUnused();
+      };
+      const api = withApi({
+        tagsTree: () => Promise.resolve({ status: "ok", data: buildTagTree(tags) }),
+        tagsRename: (from, to) => done(tags.map((t) => (t === from ? to : t))),
+        tagsRemove: ([gone]) => done(tags.filter((t) => t !== gone)),
+      });
+      renderThemed(<TagManagerPanel api={api} />);
+      const list = await screen.findByRole("tree", { name: "Tags" });
+      const at = 37 * 5000;
+      list.scrollTop = at;
+      fireEvent.scroll(list);
+      const choose = async (tag: string, item: string) => {
+        await userEvent.click(screen.getByRole("button", { name: `Actions for tag ${tag}` }));
+        await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+      };
+      const rename = async (from: string, to: string) => {
+        await choose(from, "Rename…");
+        await userEvent.clear(await screen.findByRole("textbox", { name: "New name" }));
+        await userEvent.type(screen.getByRole("textbox", { name: "New name" }), to);
+        await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+      };
+      const focused = async (tag: string, posinset: number) => {
+        await waitFor(() => {
+          const item = screen.getByText(tag).closest("[role=treeitem]");
+          expect(item).toHaveAttribute("aria-posinset", String(posinset));
+          expect(item).toContainElement(document.activeElement as HTMLElement);
+          expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+        });
+      };
+      await rename(name(5005), "t5005x");
+      await focused("t5005x", 5006);
+      expect(list).toBeInTheDocument();
+      expect(list.scrollTop).toBe(at);
+
+      await choose("t5005x", "Delete…");
+      await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+      await focused(name(5006), 5006);
+      expect(list.scrollTop).toBe(at);
+
+      // Sorted elsewhere, the list follows it.
+      await rename(name(5006), "a");
+      await focused("a", 1);
+      expect(list.scrollTop).toBe(0);
+    });
+
     it("draws only the rows on screen, and says where each stands", async () => {
       const { list } = await many();
       expect(rows().length).toBeLessThan(60);
@@ -466,6 +516,11 @@ describe("Tag Manager", () => {
       expect(screen.queryByText(name(5))).not.toBeInTheDocument();
       fireEvent.drop(row(5005), { dataTransfer });
       expect(tagsReparent).toHaveBeenCalledExactlyOnceWith([name(3)], name(5005));
+      // The focus was in the list, so it goes to the moved tag (here the one it was dropped on: this
+      // backend moves nothing).
+      await waitFor(() => {
+        expect(row(5005)).toHaveFocus();
+      });
     });
 
     it("offers the first 50 places to move to, once a menu is open", async () => {
