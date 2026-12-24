@@ -96,12 +96,17 @@ pub(crate) fn register_search_functions(db: &Connection) -> rusqlite::Result<()>
 fn memory_data(ctx: &Context<'_>) -> CardData {
     ctx.get_raw(0)
         .as_str()
-        .ok()
-        .filter(|text| !text.is_empty())
-        .and_then(|text| {
-            plain_memory_data(text)
-                .or_else(|| serde_json::from_str::<MemoryData>(text).ok().map(|d| d.0))
-        })
+        .map(read_memory_data)
+        .unwrap_or_default()
+}
+
+/// [`memory_data`] of a `cards.data` text; the Statistics graphs read every card with it too.
+pub(crate) fn read_memory_data(text: &str) -> CardData {
+    if text.is_empty() {
+        return CardData::default();
+    }
+    plain_memory_data(text)
+        .or_else(|| serde_json::from_str::<MemoryData>(text).ok().map(|d| d.0))
         .unwrap_or_default()
 }
 
