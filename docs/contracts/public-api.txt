@@ -131,7 +131,7 @@ crates/core/src/deckconfig/mod.rs: pub fn get_deck_config(&self, id: DeckConfigI
 crates/core/src/deckconfig/mod.rs: pub fn get_deck_configs(&self) -> Result<Vec<DeckConfigWithUse>>
 crates/core/src/deckconfig/mod.rs: pub fn add_deck_config( &mut self, name: &str, inner: Option<DeckConfigInner>, ) -> Result<OpOutput<DeckConfigId>>
 crates/core/src/deckconfig/mod.rs: pub fn update_deck_config(&mut self, config: DeckConfig) -> Result<OpOutput<()>>
-crates/core/src/deckconfig/mod.rs: pub fn save_deck_config_edits( &mut self, config: DeckConfig, base: &DeckConfig, ) -> Result<OpOutput<()>>
+crates/core/src/deckconfig/mod.rs: pub fn save_deck_config_edits( &mut self, mut config: DeckConfig, base: &DeckConfig, ) -> Result<OpOutput<()>>
 crates/core/src/deckconfig/mod.rs: pub fn remove_deck_config(&mut self, id: DeckConfigId) -> Result<OpOutput<()>>
 crates/core/src/deckconfig/mod.rs: pub fn config_for_deck(&self, deck_id: DeckId) -> Result<DeckConfig>
 crates/core/src/decks/mod.rs: pub const DECK_NAME_SEPARATOR: &str = "::";
