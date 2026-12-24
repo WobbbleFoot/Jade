@@ -306,6 +306,37 @@ describe("Card Detail: previous and next", () => {
     expect(next).toHaveFocus();
   });
 
+  // FRAME-PER-CARD: a card's script lives as long as its page, and both cards may be loaded already.
+  it("a card never gets the frame page of another, also when it was seen before", async () => {
+    install();
+    const client = createQueryClient();
+    const at = (cardId: number) => (
+      <IpcQueryProvider client={client}>
+        <CardDetail
+          cardId={cardId}
+          orderedIds={IDS}
+          fsrs
+          now={() => NOW}
+          onNavigate={vi.fn()}
+          onBack={vi.fn()}
+        />
+      </IpcQueryProvider>
+    );
+    const frame = async () => {
+      await waitFor(() => {
+        expect(document.querySelector("iframe")).not.toBeNull();
+      });
+      return document.querySelector("iframe");
+    };
+    const [first = 0, second = 0] = IDS;
+    const view = renderThemed(at(first));
+    await frame();
+    view.rerender(at(second));
+    const other = await frame();
+    view.rerender(at(first));
+    expect(await frame()).not.toBe(other);
+  });
+
   it("Left and Right arrow keys walk it too", async () => {
     install();
     const user = userEvent.setup();

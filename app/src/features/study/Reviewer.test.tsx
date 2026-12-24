@@ -21,7 +21,7 @@ import {
 } from "./perf";
 import { Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
-import { fakeApi, fakeRendered } from "./test-fixtures";
+import { fakeApi, fakeCard, fakeRendered } from "./test-fixtures";
 
 async function flush() {
   await act(async () => {
@@ -426,6 +426,64 @@ describe("Reviewer", () => {
       for (const seen of cards.values()) expect(seen.size).toBeLessThanOrEqual(1);
       const all = [...cards.values()].flatMap((seen) => [...seen]);
       expect(new Set(all).size, "every card had one page").toBe(all.length);
+    });
+
+    // The prefetched page had its card, scripts and all, though nobody saw it.
+    it.each<[string, (t: Awaited<ReturnType<typeof mount>>) => Promise<void>]>([
+      [
+        "an undo that brings back an earlier card",
+        async (t) => {
+          answerGood();
+          await flush();
+          await act(() => t.session.idle());
+          t.queue.unshift(fakeCard(90, "review"));
+          await act(() => t.session.start());
+        },
+      ],
+      [
+        "a bury of the card on stage and the one after it",
+        async (t) => {
+          t.queue.splice(0, 2);
+          await act(() => t.session.start());
+        },
+      ],
+      [
+        "a queue rebuilt with another card next",
+        async (t) => {
+          t.queue.splice(1, 0, fakeCard(91, "review"));
+          await act(() => t.session.refreshQueue());
+        },
+      ],
+      [
+        "a queue rebuilt without the card on stage",
+        async (t) => {
+          t.queue.splice(0, 1, fakeCard(92, "review"), fakeCard(93, "review"));
+          await act(() => t.session.refreshQueue());
+        },
+      ],
+    ])("no page gets another card after %s", async (_name, change) => {
+      const t = await mount(8);
+      const cards = new Map<HTMLIFrameElement, Set<string>>();
+      const look = () => {
+        for (const role of ["active", "next", "outgoing"]) {
+          const frame = frameIn(role);
+          const seen = cards.get(frame) ?? new Set<string>();
+          cards.set(frame, seen);
+          for (const html of draw(frame))
+            for (const [, id = ""] of html.matchAll(/Question (\d+)/g)) seen.add(id);
+        }
+      };
+      look();
+      await change(t);
+      await flush();
+      look();
+      for (let i = 0; i < 3; i++) {
+        answerGood();
+        await flush();
+        look();
+      }
+      expect(cards.size).toBeGreaterThan(4);
+      for (const seen of cards.values()) expect(seen.size).toBeLessThanOrEqual(1);
     });
 
     it("a slot whose card left has a new, empty page before its next card comes", async () => {
