@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { BUTTON_VARIANTS } from "../../design/primitives/Button";
 import { renderThemed } from "../../design/testing";
@@ -383,6 +383,97 @@ describe("Tag Manager", () => {
     await userEvent.type(input, "two words");
     expect(screen.getByText(/can’t be empty or contain spaces/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Rename" })).toBeDisabled();
+  });
+
+  describe("with thousands of tags (SCREENS-HARDEN)", () => {
+    const COUNT = 8000;
+    const name = (i: number) => `t${String(i).padStart(4, "0")}`;
+    const many = async () => {
+      const tree = Array.from({ length: COUNT }, (_, i) => ({
+        name: name(i),
+        fullName: name(i),
+        collapsed: false,
+        children:
+          i === 0 ? [{ name: "sub", fullName: "t0000::sub", collapsed: false, children: [] }] : [],
+      }));
+      const tagsReparent = vi.fn(commands.tagsReparent);
+      const api = withApi({
+        tagsTree: () => Promise.resolve({ status: "ok", data: tree }),
+        tagsReparent,
+      });
+      renderThemed(<TagManagerPanel api={api} />);
+      return { list: await screen.findByRole("tree", { name: "Tags" }), tagsReparent };
+    };
+    const rows = () => screen.getAllByRole("treeitem");
+    const row = (i: number) => screen.getByRole("treeitem", { name: new RegExp(name(i)) });
+
+    it("draws only the rows on screen, and says where each stands", async () => {
+      const { list } = await many();
+      expect(rows().length).toBeLessThan(60);
+      const first = within(list).getByText(name(0)).closest("[role=treeitem]");
+      expect(first).toHaveAttribute("aria-posinset", "1");
+      expect(first).toHaveAttribute("aria-setsize", String(COUNT));
+      const sub = within(list).getByText("sub").closest("[role=treeitem]");
+      expect(sub).toHaveAttribute("aria-level", "2");
+      expect(sub).toHaveAttribute("aria-setsize", "1");
+    });
+
+    it("reaches every tag from the keyboard, one Tab stop for the rows", async () => {
+      const user = userEvent.setup();
+      await many();
+      expect(rows().filter((r) => r.tabIndex === 0)).toHaveLength(1);
+      act(() => {
+        rows()[0]?.focus();
+      });
+      await user.keyboard("{ArrowDown}{ArrowDown}");
+      expect(row(1)).toHaveFocus();
+      await user.keyboard("{End}");
+      expect(row(COUNT - 1)).toHaveFocus();
+      await user.keyboard("{ArrowUp}");
+      expect(row(COUNT - 2)).toHaveFocus();
+      // Tab goes to that row's own actions.
+      await user.tab();
+      expect(
+        screen.getByRole("button", { name: `Actions for tag ${name(COUNT - 2)}` }),
+      ).toHaveFocus();
+      act(() => {
+        row(COUNT - 2).focus();
+      });
+      await user.keyboard("{Home}{ArrowLeft}");
+      expect(row(0)).toHaveFocus();
+      expect(row(0)).toHaveAttribute("aria-expanded", "false");
+    });
+
+    it("keeps the focused and the dragged row while others scroll away; a far drop moves the tag", async () => {
+      const { list, tagsReparent } = await many();
+      const data = new Map<string, string>();
+      const dataTransfer = {
+        setData: (type: string, value: string) => data.set(type, value),
+        getData: (type: string) => data.get(type) ?? "",
+        get types() {
+          return [...data.keys()];
+        },
+      };
+      act(() => {
+        row(1).focus();
+      });
+      const [focused, dragged] = [row(1), row(3)];
+      fireEvent.dragStart(dragged, { dataTransfer });
+      list.scrollTop = 37 * 5000;
+      fireEvent.scroll(list);
+      expect(focused).toHaveFocus();
+      expect(dragged).toBeInTheDocument();
+      expect(screen.queryByText(name(5))).not.toBeInTheDocument();
+      fireEvent.drop(row(5005), { dataTransfer });
+      expect(tagsReparent).toHaveBeenCalledExactlyOnceWith([name(3)], name(5005));
+    });
+
+    it("offers the first 50 places to move to, once a menu is open", async () => {
+      await many();
+      await userEvent.click(screen.getByRole("button", { name: `Actions for tag ${name(1)}` }));
+      await screen.findByRole("menuitem", { name: `Move to ${name(0)}` });
+      expect(screen.getAllByRole("menuitem", { name: /^Move to t/ })).toHaveLength(50);
+    });
   });
 
   it("shows the empty state", async () => {

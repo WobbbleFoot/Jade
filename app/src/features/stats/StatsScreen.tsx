@@ -39,7 +39,9 @@ import {
   binDays,
   dayLabel,
   dueSearch,
+  foldFar,
   futureSpan,
+  hasFar,
   isEmpty,
   overdueAsToday,
   pastSpan,
@@ -244,13 +246,23 @@ export function StatsScreen({
           <BarChart
             title={STRINGS.futureDue.title}
             xLabel={STRINGS.futureDue.xLabel}
-            data={binDays(dayCountData(overdueAsToday(g.futureDue), 0, future - 1, dayLabel))}
+            data={binDays(
+              dayCountData(
+                foldFar(overdueAsToday(g.futureDue), future - 1),
+                0,
+                future - 1,
+                dayLabel,
+              ),
+            )}
             series={[{ key: "due", label: STRINGS.futureDue.cards, color: "chart-young" }]}
             headingLevel={2}
             timeAxis
           />
           {g.futureDueHasBacklog && (
             <p className="text-ui text-label-2">{STRINGS.futureDue.backlog}</p>
+          )}
+          {hasFar(g.futureDue, future - 1) && (
+            <p className="text-ui text-label-2">{STRINGS.futureDue.far}</p>
           )}
           <div className="flex flex-wrap gap-2">
             <Button
@@ -304,12 +316,17 @@ export function StatsScreen({
               />
             }
             xLabel={STRINGS.reviews.xLabel}
-            data={binDays(reviewData(g.reviews, reviewsFrom, 0, dayLabel, metric))}
+            data={binDays(
+              reviewData(foldFar(g.reviews, reviewsFrom), reviewsFrom, 0, dayLabel, metric),
+            )}
             series={REVIEW_SERIES}
             formatValue={metric === "time" ? STRINGS.reviews.minutes : undefined}
             headingLevel={2}
             timeAxis
           />
+          {hasFar(g.reviews, reviewsFrom) && (
+            <p className="text-ui text-label-2">{STRINGS.reviews.far}</p>
+          )}
         </Card>
 
         <Card>
@@ -401,11 +418,12 @@ export function StatsScreen({
           <BarChart
             title={STRINGS.added.title}
             xLabel={STRINGS.added.xLabel}
-            data={binDays(dayCountData(g.added, 1 - past, 0, dayLabel))}
+            data={binDays(dayCountData(foldFar(g.added, 1 - past), 1 - past, 0, dayLabel))}
             series={[{ key: "added", label: STRINGS.added.series, color: "chart-new" }]}
             headingLevel={2}
             timeAxis
           />
+          {hasFar(g.added, 1 - past) && <p className="text-ui text-label-2">{STRINGS.added.far}</p>}
         </Card>
 
         <Card wide>

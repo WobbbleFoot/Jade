@@ -1,4 +1,5 @@
 {
+  "stats.added.far": "The first bar also counts cards added earlier.",
   "stats.added.series": "Cards added",
   "stats.added.title": "Added",
   "stats.added.xLabel": "Day",
@@ -45,6 +46,7 @@
   "stats.futureDue.browseToday": "Browse Cards Due Today",
   "stats.futureDue.browseTomorrow": "Browse Cards Due Tomorrow",
   "stats.futureDue.cards": "Cards",
+  "stats.futureDue.far": "The last bar also counts cards due later.",
   "stats.futureDue.title": "Coming up",
   "stats.futureDue.xLabel": "Day",
   "stats.hours.correct": "Remembered",
@@ -86,6 +88,7 @@
   "stats.reviewKinds.relearn": "Relearning",
   "stats.reviewKinds.young": "Recently learned",
   "stats.reviews.count": "Count",
+  "stats.reviews.far": "The first bar also counts older reviews.",
   "stats.reviews.metric": "Show",
   "stats.reviews.minutes": "{n, number} min",
   "stats.reviews.time": "Time",
