@@ -15,6 +15,7 @@ import type { StudySession } from "./session";
 const MAX_AGE_MS = 1000;
 /** After a card with the keyboard has left: how long keys pressed in it may still be under way. */
 const UNDER_WAY_MS = 250;
+const LOOK_AGAIN_MS = 16;
 /**
  * No page is busy this long. WebKitGTK takes a key's time from the desktop, which may count on another
  * clock than the browser: then the time says nothing, and the key counts from its arrival.
@@ -34,8 +35,16 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The card the first waiting key is for: another one means that the user has acted since. */
   let card = -1;
+  /** That card is still being read: it is the next one that comes. */
+  let coming = false;
   let shownAt = 0;
   let heldUntil = 0;
+  /** The next key is for the card that is on screen now, or for the one being read. */
+  const meant = () => {
+    const now = session.getSnapshot();
+    card = now.shownSeq;
+    coming = now.phase === "loading";
+  };
   const run = () => {
     timer = undefined;
     const held = heldUntil - Date.now();
@@ -45,11 +54,17 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
     }
     for (let key = waiting[0]; key; key = waiting[0]) {
       const { phase, shownSeq } = session.getSnapshot();
-      if (shownSeq !== card) break;
       if (Date.now() - key.at > MAX_AGE_MS) {
         waiting.shift();
         continue;
       }
+      if (phase === "loading") {
+        timer = setTimeout(run, LOOK_AGAIN_MS);
+        return;
+      }
+      if (coming) card = shownSeq;
+      coming = false;
+      if (shownSeq !== card) break;
       const wait = studyKeyAction(key, phase)?.type === "answer" ? session.frameGradeWait() : 0;
       if (wait > 0) {
         timer = setTimeout(run, wait);
@@ -57,7 +72,7 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
       }
       waiting.shift();
       press(key);
-      card = session.getSnapshot().shownSeq;
+      meant();
     }
     waiting = [];
   };
@@ -67,7 +82,7 @@ export function createLateKeys(session: Session, press: (key: FrameKey) => void)
     return age > 0 && age < OTHER_CLOCK_MS ? now - age : now;
   };
   const add = (key: FrameKey): void => {
-    if (waiting.length === 0) card = session.getSnapshot().shownSeq;
+    if (waiting.length === 0) meant();
     waiting.push({ ...key, at: pressedAt(key) });
     waiting.sort((a, b) => a.at - b.at);
     if (timer === undefined) run();
