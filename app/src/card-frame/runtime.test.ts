@@ -357,6 +357,14 @@ describe("frame runtime", () => {
       },
     );
 
+    it("a card told to be silent before it was drawn never plays", () => {
+      const { render, rt, audio } = setup();
+      render({ html: '<img src="slow.png">', autoplay: true, avTags });
+      rt.receive({ v: 1, type: "audio:stop" });
+      render({ seq: 2, html: "drawn at once", keepAudio: true, avTags });
+      expect(audio.played).toEqual([]);
+    });
+
     it("a normal render still stops the queue", () => {
       const { render, audio, posted } = setup();
       render({ autoplay: true, avTags });
@@ -1176,6 +1184,23 @@ describe("frame runtime", () => {
       render({ seq: 3, side: "answer" });
       expect(answers(posted)).toEqual([]);
     });
+  });
+
+  // FRAME-PER-CARD: a card's script shares the page with the runtime and may replace its getters.
+  it("forwards the key that was really pressed, whatever the page's getters say", () => {
+    const { render, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({ html: '<p id="p">x</p>' });
+    for (const [name, lie] of [
+      ["key", "1"],
+      ["ctrlKey", false],
+      ["repeat", true],
+    ] as const)
+      vi.spyOn(KeyboardEvent.prototype, name, "get").mockReturnValue(lie);
+    document
+      .getElementById("p")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", ctrlKey: true, bubbles: true }));
+    expect(keys).toMatchObject([{ type: "key", key: "3", ctrlKey: true, repeat: false }]);
   });
 
   it("drops scripted (untrusted) key events: card JS cannot reveal by dispatching keys (F4)", () => {

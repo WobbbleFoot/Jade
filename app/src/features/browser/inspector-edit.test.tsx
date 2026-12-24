@@ -550,8 +550,8 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     expect(renderCard).toHaveBeenCalled();
   });
 
-  // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the card has a formula.
-  it("the preview keeps its frame from row to row, and shows no old card when one fails", async () => {
+  // G2: a card's script stays alive as long as its frame, so no other card is shown in it.
+  it("the preview gives each card a new frame, and shows no old card when one fails", async () => {
     const w = world();
     const card = {
       questionHtml: "q",
@@ -574,10 +574,24 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     const frame = inspector.querySelector("iframe");
     expect(frame).not.toBeNull();
     grid.focus();
+    let read: () => void = () => undefined;
+    renderCard.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          read = () => {
+            void ok({ ...card, answerHtml: "a2" }).then(resolve);
+          };
+        }),
+    );
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     await settle();
     expect(renderCard.mock.lastCall?.[0]).toBe(2);
+    // The new card is never drawn in the old frame, and nothing blinks while it is read.
     expect(inspector.querySelector("iframe")).toBe(frame);
+    read();
+    await settle();
+    expect(inspector.querySelector("iframe")).not.toBeNull();
+    expect(inspector.querySelector("iframe")).not.toBe(frame);
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     await settle();
     expect(renderCard.mock.lastCall?.[0]).toBe(3);

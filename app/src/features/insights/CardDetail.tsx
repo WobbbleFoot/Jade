@@ -254,6 +254,8 @@ export function CardDetail({
       <>
         <Tile padding="none" className={`overflow-hidden ${QUESTION_INSET}`}>
           <CardFrame
+            // A frame page serves one card (FRAME-PER-CARD), also when both cards are loaded already.
+            key={cardId}
             card={rendered.load.data}
             side={answer ? "answer" : "question"}
             theme={resolved.scheme}

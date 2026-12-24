@@ -813,6 +813,7 @@ export function createFrameRuntime({
           break;
         case "audio:stop":
           queue.stop();
+          autoplayDue = false;
           break;
         case "audio:ttsDone":
           queue.ttsDone();

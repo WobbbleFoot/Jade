@@ -117,22 +117,6 @@ export function appCardColors(root: Element = document.documentElement): CardCol
   );
 }
 
-/**
- * The question with its type-in box as the reference has it (qt/aqt/reviewer.py:742-751): centred, in
- * the field's font and size. The core writes those, escaped, on the answer's placeholder; as in
- * its comparison (template/card.rs), size 0 is 20 and no font is the card's.
- */
-function questionHtml(card: RenderedCard): string {
-  const [, font = "", size = "0"] =
-    /<code id="typeans"[^>]* data-font="([^"]*)" data-size="(\d+)">/.exec(card.answerHtml) ?? [];
-  const family = font && `font-family: '${font}'; `;
-  const style = `${family}font-size: ${size === "0" ? "20" : size}px`;
-  return card.questionHtml.replace(
-    /<input type="text" (id="typeans"[^>]*>)/g,
-    (_box, rest: string) => `<center><input type="text" style="${style}" ${rest}</center>`,
-  );
-}
-
 export function buildRenderPayload(
   card: RenderedCard,
   side: CardSide,
@@ -148,7 +132,7 @@ export function buildRenderPayload(
 ): RenderPayload {
   return {
     html:
-      (side === "question" ? questionHtml(card) : answerHtml) +
+      (side === "question" ? card.questionHtml : answerHtml) +
       (card.empty ? emptyCardHtml(card.empty) : ""),
     css: card.css,
     side,
@@ -474,10 +458,9 @@ export function CardFrame({
       prev !== null &&
       prev[1] === s &&
       (sameRenderedCard(prev[0], c) || (id !== undefined && prev[7] === id));
-    // Nothing about its audio is new, autoplay turned on since included: what plays goes on, and what
-    // was to play once it is drawn still does (the frame knows whether it has).
-    const keepAudio =
-      sameSide && (prev[4] === true || !a) && sideAudio(prev[0], s) === sideAudio(c, s);
+    // Nothing about its audio is new: what plays goes on, and what was to play once it is drawn still
+    // does (the frame knows whether it has). Autoplay turned off (the card leaves) ends both.
+    const keepAudio = sameSide && prev[4] === a && sideAudio(prev[0], s) === sideAudio(c, s);
     lastSent.current = content;
     // A new card or side silences the previous one's speech.
     if (!lookOnly && !keepAudio) {
