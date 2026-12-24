@@ -535,7 +535,7 @@ describe("Reviewer", () => {
 
     it("a card graded before it was drawn is silenced, and its page can't speak any more", async () => {
       const speak = vi.fn();
-      vi.stubGlobal("SpeechSynthesisUtterance", class {});
+      vi.stubGlobal("SpeechSynthesisUtterance", vi.fn());
       vi.stubGlobal("speechSynthesis", {
         cancel: vi.fn(),
         speak,
