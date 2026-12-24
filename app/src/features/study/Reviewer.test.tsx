@@ -519,12 +519,19 @@ describe("Reviewer", () => {
       const key = connectKeyPort(frameIn("active"));
       fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
       // Past the 250 ms a grade from the card's frame has to wait (A-P11.04).
-      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      const past = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
       key("3");
+      past.mockRestore();
       expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
+      vi.useFakeTimers();
       key(" ");
       expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
-      vi.mocked(Date.now).mockRestore();
+      // Its grade too, once this answer has been up for as long (A-P11.04).
+      key("3");
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+      vi.advanceTimersByTime(250);
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 3 });
+      vi.useRealTimers();
     });
 
     it("but is no shortcut when the next card has a type-in box: it was meant for the box", async () => {
