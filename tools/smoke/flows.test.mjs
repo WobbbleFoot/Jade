@@ -212,7 +212,7 @@ scenario("10 an input method", (check, app) => {
     assert.equal(await value(), KA, "the Return that commits showed the answer");
     await app.s.press("Return");
     await soon("the answer", async () => (await app.inCard("return document.getElementById('typeans').innerText"))?.includes(KA));
-  }, { knownBug: "WALK-IME: no input method in the type-in box until it is clicked" });
+  });
 }, { opening: ["typed-font.apkg"], inputMethod: true });
 
 scenario("11 cards made by Anki", (check, app) => {
