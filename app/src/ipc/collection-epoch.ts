@@ -11,13 +11,14 @@ const listeners = new Set<() => void>();
 
 export const collectionEpoch = (): number => epoch;
 
-/** Another collection is open (called by `applyProfileSwitch` only). */
+/** Another collection is open (called by `applyProfileSwitch`, and by `RecoveryGate` on its way out). */
 export function nextCollection(): void {
   epoch += 1;
   for (const listener of [...listeners]) listener();
 }
 
-function subscribe(listener: () => void): () => void {
+/** Calls `listener` once this window is on another collection. Returns the way to stop. */
+export function onNextCollection(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -25,5 +26,5 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useCollectionEpoch(): number {
-  return useSyncExternalStore(subscribe, collectionEpoch);
+  return useSyncExternalStore(onNextCollection, collectionEpoch);
 }

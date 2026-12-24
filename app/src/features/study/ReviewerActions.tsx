@@ -6,6 +6,7 @@
  */
 import { Flag as FlagIcon, MoreHorizontal } from "lucide-react";
 import { memo, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { showUndoRefused } from "../../app-frame/undo-refusal";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import type { CardFrameHandle } from "../../card-frame/CardFrame";
@@ -16,6 +17,7 @@ import { toast } from "../../design/primitives/toast-store";
 import type { Platform } from "../../design/theme";
 import { errorSentence } from "../../i18n/errors";
 import type { AppError, CardId, MenuAction, NoteId } from "../../ipc/bindings";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import { actionShortcut } from "../../platform/catalogue";
 import { shortcutToString } from "../../platform/shortcuts";
 import {
@@ -100,6 +102,18 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     });
   };
 
+  /**
+   * Resolves once the grades before what was pressed are saved. Throws when another collection was
+   * opened meanwhile: the press was for the closed one.
+   */
+  const graded = async () => {
+    const collection = collectionEpoch();
+    await o.session.idle();
+    if (collectionEpoch() === collection) return;
+    const cause = { kind: "Conflict", details: { reason: "anotherCollection" } };
+    throw new Error("another collection was opened", { cause });
+  };
+
   const undo = async (which: "undo" | "redo", onlyStep: number | null = null) => {
     if (busy.current) return;
     busy.current = true;
@@ -108,7 +122,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       // meanwhile would be the entry `undoAnswer` drops (Z, then 3 quickly).
       const outcome = await o.session.whileReverting(async () => {
         // Pending answers reach the backend first, so Undo reverts the latest one.
-        await o.session.idle();
+        await graded();
         const result = await runUndo(o.api, which, onlyStep);
         // The session bar counts answers from the session's history: keep it in step.
         if (result.answer) {
@@ -126,6 +140,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       if (showUndoRefused(cause, "reviewer-action")) return;
       // Core's answer to an empty list; any other failure is told as what it is.
       if (cause?.kind === "InvalidInput") nothingTo(which);
+      else if (isForAnotherCollection(cause)) fail();
       else fail(errorSentence(cause?.kind ?? "Internal"));
     } finally {
       busy.current = false;
@@ -134,20 +149,24 @@ export function useReviewerActions(o: ReviewerActionOptions) {
 
   /** The undo chip: undoes the answer it names, or nothing when something newer was done (T3). */
   const undoAnswer = () =>
-    o.session.whileReverting(async () => {
-      // The answer may still be on its way to the backend, which numbers it.
-      await o.session.idle();
-      const step = o.session.lastAnswerStep();
-      if (step === null) nothingTo("undo");
-      else await undo("undo", step);
-    });
+    o.session
+      .whileReverting(async () => {
+        // The answer may still be on its way to the backend, which numbers it.
+        await graded();
+        const step = o.session.lastAnswerStep();
+        if (step === null) nothingTo("undo");
+        else await undo("undo", step);
+      })
+      .catch(() => {
+        fail();
+      });
 
   const cardAction = async (action: MenuAction) => {
     const card = current();
     if (!card || busy.current) return;
     busy.current = true;
     try {
-      await o.session.idle();
+      await graded();
       const outcome = await runCardAction(
         o.api,
         action,

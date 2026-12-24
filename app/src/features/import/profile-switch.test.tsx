@@ -7,7 +7,6 @@
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { announceRestore } from "../../app-frame/restore";
 import { ToastViewport } from "../../design/primitives/Toast";
 import { renderThemed } from "../../design/testing";
 import { commands, type CsvMetadata, type Deck } from "../../ipc/bindings";
@@ -116,12 +115,13 @@ describe("the Import sheet when another collection opens", { timeout: 20_000 }, 
           api={{
             ...commands,
             exportListBackups: () => Promise.resolve({ status: "ok", data: backups }),
+            // Tells the windows, as the shell does.
+            importColpkg: (...args) => {
+              c.at.now = 22;
+              return commands.importColpkg(...args);
+            },
           }}
           reveal={() => Promise.resolve()}
-          onRestored={() => {
-            c.at.now = 22;
-            void announceRestore(commands);
-          }}
         />
         <ToastViewport label="Notifications" closeLabel="Close" />
       </IpcQueryProvider>,

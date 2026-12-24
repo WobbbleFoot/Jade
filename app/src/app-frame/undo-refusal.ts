@@ -7,27 +7,12 @@
  * was done, core refuses in the same way with `"notLatest"`.
  */
 import { toast } from "../design/primitives/toast-store";
-import type { AppError } from "../ipc/bindings";
+import { refusedFor } from "../ipc/invoke";
 import { STRINGS } from "./strings";
 
 /** The `refuseOp` of a window's undo calls: an answer is left to the main window's Study. */
 export function refuseOpFor(secondary: boolean): "answerCard" | null {
   return secondary ? "answerCard" : null;
-}
-
-/** Whether `error` is a `Conflict` with `details.reason = reason`. */
-export function refusedFor(
-  error: unknown,
-  reason: "refusedOp" | "notLatest" | "anotherCollection",
-): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const { kind, details } = error as Partial<AppError>;
-  return (
-    kind === "Conflict" &&
-    typeof details === "object" &&
-    details !== null &&
-    (details as { reason?: unknown }).reason === reason
-  );
 }
 
 /** Whether core refused the undo/redo because the entry was the one asked to be refused. */

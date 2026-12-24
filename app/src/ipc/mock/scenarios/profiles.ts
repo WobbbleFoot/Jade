@@ -13,6 +13,7 @@
  */
 import type { BackupCause, OpenFailure, OpenProblem } from "../../bindings";
 import { fail } from "../base";
+import { tellSwitched } from "../switched";
 import type { Scenario } from "./types";
 
 const REASONS: readonly OpenFailure[] = ["missing", "damaged", "inUse", "newer", "unreadable"];
@@ -82,6 +83,7 @@ export const profilesScenario: Scenario = () => {
       if (outcome === "fail") fail("ImportFailed", "damaged package");
       if (profile === problem?.profile) problem = null;
       current = profile;
+      await tellSwitched(profile);
       return { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
     },
   };

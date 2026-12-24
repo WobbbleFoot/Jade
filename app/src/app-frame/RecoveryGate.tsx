@@ -20,6 +20,7 @@ import {
 } from "react";
 import { ThemeProvider } from "../design/theme";
 import type { OpenProblem } from "../ipc/bindings";
+import { nextCollection } from "../ipc/collection-epoch";
 import { followHealth } from "./collection-health";
 import { followHeading } from "./follow-heading";
 
@@ -37,7 +38,11 @@ export function RecoveryGate({ children }: { children: ReactNode }) {
   const current = useRef<OpenProblem | null>(null);
 
   const settle = useCallback((next: OpenProblem | null) => {
-    if (current.current !== null && next === null) setOpened((n) => n + 1);
+    if (current.current !== null && next === null) {
+      // Nobody down there heard `profile_switched`: it is all gone while the screen is up.
+      nextCollection();
+      setOpened((n) => n + 1);
+    }
     current.current = next;
     setProblem(next);
     if (next === null) return;

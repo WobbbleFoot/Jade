@@ -3,7 +3,7 @@
  * `commands` and events) so tests and the gallery can inject any backend. All sync logic is in
  * core; this only calls commands and listens for events.
  */
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "../../ipc/invoke";
 import {
   commands,
   events,

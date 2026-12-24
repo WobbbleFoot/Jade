@@ -1,13 +1,15 @@
 /** SHELL-WIRE-1: what the main window's frame hosts (welcome flow, plugins, profiles, sync). */
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
 import { listen } from "@tauri-apps/api/event";
 import { vi } from "vitest";
 import { toast } from "../design/primitives/Toast";
 import { renderThemed } from "../design/testing";
 import { commands } from "../ipc/bindings";
+import { collectionEpoch } from "../ipc/collection-epoch";
 import { installMockIpc } from "../ipc/mock/install";
+import { createQueryClient, IpcQueryProvider } from "../ipc/queries";
 import type { OnboardingApi } from "../features/onboarding/api";
 import type { PluginsApi } from "../features/plugins/api";
 import type { ProfilesApi } from "../features/profiles/api";
@@ -19,7 +21,8 @@ import {
   installKeyboardShortcuts,
 } from "../platform";
 import { AppFrame, type FrameStorage } from "./AppFrame";
-import { announceRestore, type FrameMounts } from "./FrameMounts";
+import type { FrameMounts } from "./FrameMounts";
+import ProfilesSheet from "./ProfilesSheet";
 import { CommandBusContext } from "./useActionHandlers";
 
 // The frame loads everything it hosts on demand (`React.lazy`). Import those modules once before
@@ -171,18 +174,41 @@ describe("Profiles and Backups sheet", () => {
     expect(await screen.findByRole("tab", { name: "Backups", selected: true })).toBeVisible();
   });
 
-  it("a restore announces a profile switch to every window (CCR-15)", async () => {
+  // The shell tells every window (CCR-15). Told again, a window would start its screens anew once
+  // more, with whatever was typed into them by then.
+  it("a restore starts the screens on the new collection once", async () => {
     mockWindows("main");
-    mockIPC(() => null, { shouldMockEvents: true });
+    installMockIpc("?dataset=typical");
     const seen = vi.fn();
     const off = await listen("profile_switched", (event) => {
       seen(event.payload);
     });
-    await announceRestore(api);
-    await waitFor(() => {
-      expect(seen).toHaveBeenCalledWith({ profile: "User 1" });
+    const { unmount } = renderThemed(
+      <IpcQueryProvider client={createQueryClient()}>
+        <ProfilesSheet api={undefined} tab="backups" onClose={noop} />
+      </IpcQueryProvider>,
+    );
+    const [newest] = await screen.findAllByRole("button", { name: /^Restore backup from/ });
+    if (!newest) throw new Error("no backup");
+    // The window's own listener registers on demand.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
     });
+    const before = collectionEpoch();
+    await userEvent.click(newest);
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    await waitFor(() => {
+      expect(toast.getVisible().map((t) => t.title)).toEqual(["Backup restored."]);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+    expect(seen.mock.calls).toEqual([[{ profile: "User 1" }]]);
+    expect(collectionEpoch()).toBe(before + 1);
     off();
+    // The window's listeners go through the mock, too.
+    unmount();
+    await new Promise((resolve) => setTimeout(resolve, 0));
   });
 });
 
