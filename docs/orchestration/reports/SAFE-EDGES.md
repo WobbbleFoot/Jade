@@ -12,5 +12,7 @@ Checks: `packaging/smoke/repo_checks.py` (any OS) compares our texts and the del
 ## 2. Case-only rename of a profile
 - The profile now waits in `profiles/.renaming/<old name>` instead of `.rename-<pid>`, so its name isn't lost. The rename holds the lock of the data folder (`collection.lock` in the root).
 - `ProfileStore::new` finishes what was cut off, under that lock: a hidden profile gets its old name back; an index that still has the old case follows the folder. If the lock is taken, a rename is still running and the start leaves it alone.
-- A folder with the earlier hidden name comes back if exactly one profile in the index has no folder. Otherwise it stays, and a line on stderr names it. No profile is ever replaced.
+- A folder with the earlier hidden name (`.rename-<pid>`, in no released version) stays as it is; a line on stderr names it. No profile is ever replaced.
+- The index follows a folder only if the folder holds a collection or backups. If the folder has its own entry, only the old one goes. `create` drops the entries of a deleted profile whose name differs only in case.
+- `create` tries the repair again first, and refuses a name that a hidden profile still holds.
 - Tests cut the real code off after each of its four steps, and cover a start during a rename, the earlier hidden name and a name that is taken.
