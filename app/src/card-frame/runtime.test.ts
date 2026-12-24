@@ -1,9 +1,21 @@
 // ANALYSIS §14 card rendering environment; ARCHITECTURE §6 steps 2–3.
 import type { AudioBackend } from "./audio-queue";
+import type * as Native from "./native";
 import frameHtml from "./frame.html?raw";
 import { AudioQueue } from "./audio-queue";
 import { type FrameToHost, MAX_TYPED, parseFrameMessage, type RenderPayload } from "./protocol";
 import { classesFor, createFrameRuntime, defaultFontFamily, withReplayButtons } from "./runtime";
+
+/** While true the browser gives no element the focus (WebKit, with no user's act in this frame). */
+const browser = vi.hoisted(() => ({ refusesFocus: false }));
+vi.mock("./native", async (original) => {
+  const native = await original<typeof Native>();
+  return {
+    ...native,
+    focusElement: (...args: Parameters<typeof native.focusElement>) =>
+      browser.refusesFocus ? undefined : native.focusElement(...args),
+  };
+});
 
 const base: RenderPayload = {
   html: "<p>Front</p>",
@@ -66,9 +78,21 @@ beforeEach(() => {
       });
     }) as typeof add);
   });
+  const later = window.setTimeout.bind(window);
+  const timers: number[] = [];
+  const timer = vi.spyOn(window, "setTimeout").mockImplementation(((
+    ...args: Parameters<typeof later>
+  ) => {
+    const id = later(...args);
+    timers.push(id);
+    return id;
+  }) as typeof window.setTimeout);
   return () => {
     dropListeners();
     for (const spy of spies) spy.mockRestore();
+    timer.mockRestore();
+    // A reveal's last timer would run after the test page is gone.
+    for (const id of timers) window.clearTimeout(id);
   };
 });
 
@@ -334,6 +358,17 @@ describe("frame runtime", () => {
       expect(audio.played).toEqual(["a.mp3", "b.mp3"]);
     });
 
+    it("asks the host for a file only when the render says so, not by the platform", () => {
+      const { render, audio, posted } = setup();
+      const asked = () => posted.filter((m) => m.type === "audio:host").length;
+      render({ platform: "linux", autoplay: true, avTags });
+      audio.fail();
+      expect(asked()).toBe(0);
+      render({ seq: 2, platform: "win", hostPlays: true, autoplay: true, avTags });
+      audio.fail();
+      expect(asked()).toBe(1);
+    });
+
     it("zoom or an edit with the same playlist (keepAudio) keeps it playing too", () => {
       const { render, rt, audio } = setup();
       render({ autoplay: true, avTags });
@@ -356,6 +391,14 @@ describe("frame runtime", () => {
         expect(audio.played).toEqual(["a.mp3"]);
       },
     );
+
+    it("a card told to be silent before it was drawn never plays", () => {
+      const { render, rt, audio } = setup();
+      render({ html: '<img src="slow.png">', autoplay: true, avTags });
+      rt.receive({ v: 1, type: "audio:stop" });
+      render({ seq: 2, html: "drawn at once", keepAudio: true, avTags });
+      expect(audio.played).toEqual([]);
+    });
 
     it("a normal render still stops the queue", () => {
       const { render, audio, posted } = setup();
@@ -824,6 +867,33 @@ describe("frame runtime", () => {
       expect(document.activeElement).toBe(box());
     });
 
+    // WebKit gives a field in this frame the focus only inside a user's own act (TYPE-FOCUS).
+    it("says so when the browser refuses the focus, once per request, and not when it gives it", () => {
+      const { rt, render, posted } = setup();
+      const refusals = () => posted.filter((m) => m.type === "focusRefused").length;
+      render({ html: BOX });
+      browser.refusesFocus = true;
+      rt.receive({ v: 1, type: "focus" });
+      expect(refusals()).toBe(1);
+      browser.refusesFocus = false;
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(box());
+      expect(refusals()).toBe(1);
+    });
+
+    it("puts the focus in the box even when a card script has replaced focus()", () => {
+      const { rt, render, posted } = setup();
+      render({ html: BOX });
+      const own = vi.fn();
+      box().focus = own;
+      const all = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(own);
+      rt.receive({ v: 1, type: "focus" });
+      all.mockRestore();
+      expect(own).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(box());
+      expect(posted.some((m) => m.type === "focusRefused")).toBe(false);
+    });
+
     it("names a box that has no label, and leaves a deck's own name alone", () => {
       const { render } = setup();
       render({ html: BOX });
@@ -936,9 +1006,9 @@ describe("frame runtime", () => {
         const s = setup();
         s.setTrusted(true);
         s.render({ html: `<p id="p">x</p>${BOX}` });
-        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        browser.refusesFocus = true;
         s.rt.receive({ v: 1, type: "focus" });
-        no.mockRestore();
+        browser.refusesFocus = false;
         expect(document.activeElement).toBe(document.body);
         return s;
       };
@@ -976,9 +1046,9 @@ describe("frame runtime", () => {
         expect(mac.keys).toEqual([]);
         const { keys, render, rt } = refused();
         render({ html: BOX, platform: "win", seq: 2 });
-        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        browser.refusesFocus = true;
         rt.receive({ v: 1, type: "focus" });
-        no.mockRestore();
+        browser.refusesFocus = false;
         pressPage({ key: "f", altKey: true });
         expect(document.activeElement).toBe(document.body);
         expect(keys).toHaveLength(1);
@@ -987,9 +1057,9 @@ describe("frame runtime", () => {
       it("Space on a focused button in the card still presses it", () => {
         const { render, rt } = refused();
         render({ html: `<button id="b">Hint</button>${BOX}`, seq: 2 });
-        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        browser.refusesFocus = true;
         rt.receive({ v: 1, type: "focus" });
-        no.mockRestore();
+        browser.refusesFocus = false;
         const button = document.getElementById("b") as HTMLButtonElement;
         button.focus();
         button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
@@ -1178,6 +1248,23 @@ describe("frame runtime", () => {
     });
   });
 
+  // FRAME-PER-CARD: a card's script shares the page with the runtime and may replace its getters.
+  it("forwards the key that was really pressed, whatever the page's getters say", () => {
+    const { render, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({ html: '<p id="p">x</p>' });
+    for (const [name, lie] of [
+      ["key", "1"],
+      ["ctrlKey", false],
+      ["repeat", true],
+    ] as const)
+      vi.spyOn(KeyboardEvent.prototype, name, "get").mockReturnValue(lie);
+    document
+      .getElementById("p")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", ctrlKey: true, bubbles: true }));
+    expect(keys).toMatchObject([{ type: "key", key: "3", ctrlKey: true, repeat: false }]);
+  });
+
   it("drops scripted (untrusted) key events: card JS cannot reveal by dispatching keys (F4)", () => {
     const { render, keys, posted } = setup();
     render({ html: '<p id="p">x</p>' });
@@ -1224,9 +1311,29 @@ describe("frame runtime", () => {
         altKey: false,
         shiftKey: false,
         repeat: false,
+        at: expect.any(Number) as number,
       },
     ]);
     expect(posted.filter((m) => m.type === "key")).toEqual([]);
+  });
+
+  // A card can keep the page busy, so the app asks when a key was pressed, not when it arrived.
+  it("sends when the key was pressed, whatever a card script makes of the clock", () => {
+    const { render, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({ html: '<p id="p">x</p>' });
+    const e = new KeyboardEvent("keydown", { key: "3", bubbles: true });
+    const stamp = e.timeStamp;
+    Object.defineProperty(e, "timeStamp", { value: performance.now() + 9e9 });
+    // jsdom counts `timeStamp` from 1970, a browser from the page's start.
+    const pressed = Date.now() - (performance.now() - stamp);
+    const clocks = [vi.spyOn(Date, "now"), vi.spyOn(performance, "now")];
+    for (const clock of clocks) clock.mockReturnValue(9e15);
+    document.getElementById("p")?.dispatchEvent(e);
+    for (const clock of clocks) clock.mockRestore();
+    const [sent] = keys;
+    const at = sent?.type === "key" ? (sent.at ?? 0) : 0;
+    expect(Math.abs(at - pressed)).toBeLessThan(500);
   });
 
   it("sends the physical key along (KEYS-GUARD)", () => {
@@ -1719,6 +1826,113 @@ describe("audio queue", () => {
     expect(audio.played).toEqual(["a.mp3", "c.mp3"]);
     audio.finish();
     expect(posted.at(-1)).toEqual({ v: 1, type: "audio:end" });
+  });
+
+  describe("a file the frame can't play, on Linux (SOUND-UBUNTU)", () => {
+    const sounds = ["a.mp3", "b.mp3", "c.mp3"].map((filename) => ({
+      kind: "sound" as const,
+      filename,
+    }));
+    const start = (hostPlays: boolean) => {
+      const audio = fakeAudio();
+      const posted: FrameToHost[] = [];
+      const q = new AudioQueue(audio.backend, (m) => posted.push(m));
+      q.hostPlays = hostPlays;
+      q.play(sounds);
+      const since = () => posted.splice(0);
+      return { audio, q, since };
+    };
+
+    it("the host plays it, and the next ones without another try in the frame", () => {
+      const { audio, q, since } = start(true);
+      audio.fail();
+      expect(since()).toEqual([
+        { v: 1, type: "audio:start", index: 0 },
+        { v: 1, type: "audio:host", id: 1, filename: "a.mp3" },
+      ]);
+      q.hostDone(7, true); // not the one asked for
+      expect(since()).toEqual([]);
+      q.hostDone(1, true);
+      expect(since()).toEqual([
+        { v: 1, type: "audio:start", index: 1 },
+        { v: 1, type: "audio:host", id: 2, filename: "b.mp3" },
+      ]);
+      q.hostDone(2, false);
+      expect(since()).toEqual([
+        { v: 1, type: "audio:error", index: 1 },
+        { v: 1, type: "audio:start", index: 2 },
+        { v: 1, type: "audio:host", id: 3, filename: "c.mp3" },
+      ]);
+      q.hostDone(3, true);
+      expect(since()).toEqual([{ v: 1, type: "audio:end" }]);
+      expect(audio.played).toEqual(["a.mp3"]);
+    });
+
+    it("stopping stops the host, and its late answer changes nothing", () => {
+      const { audio, q, since } = start(true);
+      audio.fail();
+      since();
+      q.stop();
+      q.stop();
+      expect(since()).toEqual([{ v: 1, type: "audio:hostStop" }]);
+      q.hostDone(1, true);
+      expect(since()).toEqual([]);
+    });
+
+    describe("a page that doesn't answer", () => {
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      it("the sound counts as failed and the next one gets its turn", () => {
+        const { audio, q, since } = start(true);
+        audio.fail();
+        since();
+        vi.advanceTimersByTime(4_900);
+        expect(since()).toEqual([]);
+        vi.advanceTimersByTime(200);
+        expect(since()).toEqual([
+          { v: 1, type: "audio:hostStop" },
+          { v: 1, type: "audio:error", index: 0 },
+          { v: 1, type: "audio:start", index: 1 },
+        ]);
+        q.hostDone(1, true); // too late
+        expect(since()).toEqual([]);
+      });
+
+      it("a page that has heard may take as long as the sound does", () => {
+        const { audio, q, since } = start(true);
+        audio.fail();
+        since();
+        q.hostHeard(7); // not the one asked for
+        q.hostHeard(1);
+        vi.advanceTimersByTime(3_600_000);
+        expect(since()).toEqual([]);
+        q.hostDone(1, true);
+        expect(since()[0]).toEqual({ v: 1, type: "audio:start", index: 1 });
+      });
+
+      it("a stopped playlist reports nothing later", () => {
+        const { audio, q, since } = start(true);
+        audio.fail();
+        q.stop();
+        since();
+        vi.advanceTimersByTime(60_000);
+        expect(since()).toEqual([]);
+      });
+    });
+
+    it("the frame keeps playing what it can, and elsewhere the host is never asked", () => {
+      const linux = start(true);
+      linux.audio.finish();
+      expect(linux.audio.played).toEqual(["a.mp3", "b.mp3"]);
+      const other = start(false);
+      other.audio.fail();
+      expect(other.since()).toEqual([
+        { v: 1, type: "audio:start", index: 0 },
+        { v: 1, type: "audio:error", index: 0 },
+        { v: 1, type: "audio:start", index: 1 },
+      ]);
+    });
   });
 
   it("ignores callbacks from a cancelled playlist", () => {

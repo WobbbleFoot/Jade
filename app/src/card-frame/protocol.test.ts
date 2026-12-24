@@ -198,6 +198,30 @@ describe("formulas (MATHJAX)", () => {
   });
 });
 
+it("hostPlays: a real boolean is kept, anything else dropped", () => {
+  const read = (hostPlays: unknown) =>
+    parseHostMessage({ v: 1, type: "render", payload: { ...payload, hostPlays } });
+  expect(read(true)).toEqual({ v: 1, type: "render", payload: { ...payload, hostPlays: true } });
+  expect(read("true")).toEqual({ v: 1, type: "render", payload });
+});
+
+it("audio:hostHeard needs the number of a request", () => {
+  const heard = { v: 1, type: "audio:hostHeard", id: 3 };
+  expect(parseHostMessage(heard)).toEqual(heard);
+  expect(parseHostMessage({ ...heard, id: "3" })).toBeNull();
+});
+
+it("audio:host takes every sound name that a render takes", () => {
+  const longest = (max: number) => {
+    const avTags = [{ kind: "sound", filename: "x".repeat(max) }];
+    return parseHostMessage({ v: 1, type: "render", payload: { ...payload, avTags } }) !== null;
+  };
+  const asked = (max: number) =>
+    parseFrameMessage({ v: 1, type: "audio:host", id: 1, filename: "x".repeat(max) }) !== null;
+  for (const n of [1024, 1025, 4096, 4097]) expect(asked(n)).toBe(longest(n));
+  expect(asked(4096)).toBe(true);
+});
+
 it("keepAudio: a real boolean is kept, anything else dropped", () => {
   const read = (keepAudio: unknown) =>
     parseHostMessage({ v: 1, type: "render", payload: { ...payload, keepAudio } });
@@ -220,6 +244,13 @@ describe("lookOnly (STUDY-CARD-THEME)", () => {
 });
 
 describe("parseFrameMessage", () => {
+  it("accepts a refused focus, with nothing else in it", () => {
+    expect(parseFrameMessage({ v: 1, type: "focusRefused", key: "x" })).toEqual({
+      v: 1,
+      type: "focusRefused",
+    });
+  });
+
   it("accepts ready, resize, typeAnswer and audio messages", () => {
     expect(parseFrameMessage({ v: 1, type: "ready" })).toEqual({ v: 1, type: "ready" });
     expect(parseFrameMessage({ v: 1, type: "resize", height: 120, answerTop: null })).toEqual({
@@ -340,5 +371,9 @@ describe("parseFrameMessage", () => {
     expect(parseFrameMessage({ ...key, code: "Digit3" })).toEqual({ ...key, code: "Digit3" });
     expect(parseFrameMessage({ ...key, code: "x".repeat(33) })).toBeNull();
     for (const code of [3, null, {}]) expect(parseFrameMessage({ ...key, code })).toBeNull();
+    // TYPE-FOCUS: when it was pressed, optional too.
+    expect(parseFrameMessage({ ...key, at: 1234.5 })).toEqual({ ...key, at: 1234.5 });
+    for (const at of ["1", null, NaN, Infinity])
+      expect(parseFrameMessage({ ...key, at })).toBeNull();
   });
 });

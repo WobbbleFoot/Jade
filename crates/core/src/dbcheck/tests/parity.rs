@@ -1,7 +1,7 @@
 //! DBCHECK-PARITY: Check Database repairs card dues and `nextPos` exactly as Anki's does.
 //!
-//! Expected values are worked out by hand from Anki's SQL as quoted in
-//! docs/orchestration/reports/NEXTPOS-PARITY.md (`fix_card_properties` runs fix_due_new.sql,
+//! Expected values are worked out by hand from Anki's SQL in
+//! `tools/parity/anki-ref/rslib/src/storage/card/` (`fix_card_properties` runs fix_due_new.sql,
 //! fix_due_other.sql, fix_odue.sql in that order, each on the previous result) and the
 //! `max_new_card_position` / `update_next_new_position` lines quoted in the dispatch.
 

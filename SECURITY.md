@@ -14,13 +14,13 @@ Only the maintainers and you can see the report. We publish no email address for
 
 ## What to include
 
-- What you found and which part of Jade it affects (card display, plugins, sync, import, the updater, and so on).
-- The version or commit, and your operating system.
-- Steps to reproduce it. A small sample deck, plugin or file that triggers it is ideal.
+- What you found and which part of Jade it affects (card display, import, export, backups, links, and so on).
+- The version or commit, and your operating system. Jade runs on Linux, on Windows, and on macOS 14 or newer.
+- Steps to reproduce it. A small sample deck or file that triggers it is ideal.
 - What an attacker could do with it (for example "a shared deck can read another file").
 - Whether you have already told anyone else, and whether you want to be credited.
 
-Please test only against your own data and your own machine. Do not attack the sync service or anyone else's account.
+Please test only against your own data and your own machine.
 
 ## What to expect
 
@@ -33,10 +33,12 @@ Jade is a volunteer project, so these are goals and not guarantees.
 
 ## Supported versions
 
-Security fixes go to the **latest released version** only. Please update before reporting, and tell us if the problem is already fixed in the newest release. Pre-release builds (alpha and beta) are supported on a best-effort basis.
+Security fixes go to the newest version in this repository only. Jade has no automatic updates and never looks for them, so to get a fix you build or install the newer version yourself. Before you report a problem, please check whether the newest version still has it.
 
 ## Scope
 
-In scope: the desktop app, the card display sandbox, the plugin system, deck and package import, the update mechanism, and the sync server in this repository.
+In scope: the desktop app, the sandbox that cards run in, and the import of decks, collections and text files.
+
+Version 1 has no sync and no plugins. Their code is in this repository but switched off in the app. Reports about it are welcome, but they come after problems in what people use now.
 
 Out of scope: problems that need an attacker who already controls your computer or account, issues in third-party software we do not ship, and reports that only suggest extra hardening without a way to cross a security boundary.

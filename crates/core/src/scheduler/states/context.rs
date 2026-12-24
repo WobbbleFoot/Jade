@@ -243,10 +243,7 @@ impl Collection {
         let params = Fsrs::preset_params(config);
         let fsrs = Fsrs::new(params)?;
         let desired_retention = home_deck
-            .and_then(|d| match &d.kind {
-                DeckKind::Normal(n) => n.desired_retention,
-                DeckKind::Filtered(_) => None,
-            })
+            .and_then(Deck::own_desired_retention)
             .unwrap_or(config.desired_retention);
         let timing = self.timing_today()?;
         let last_review = match card.data.last_review_time {

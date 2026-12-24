@@ -103,7 +103,8 @@ export function splitAtNumber(sentence: string, number: string): [string, string
 }
 
 /** A number as the message formatter writes `#` (the same Intl formatting, the same locale). */
-const formatNumber = (n: number) => new Intl.NumberFormat(currentLocale()).format(n);
+const formatNumber = (n: number) =>
+  new Intl.NumberFormat(currentLocale(), { numberingSystem: "latn" }).format(n);
 
 /**
  * One copy of the number in the tick's slot: both share the slot's one grid cell. Transform

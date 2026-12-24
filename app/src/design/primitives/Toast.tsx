@@ -45,7 +45,7 @@ export const TOAST_VIEWPORT =
   "pointer-events-none fixed inset-x-0 bottom-(--toast-room,0) z-50 flex justify-center p-4";
 export const TOAST_LIST = "pointer-events-auto flex max-w-full flex-col items-center gap-2";
 export const TOAST =
-  "material flex w-max max-w-md min-w-72 items-center gap-3 rounded-md bg-material-popover py-2 ps-4 pe-2 text-ui text-label shadow-popover";
+  "material flex w-max max-w-md min-w-72 gap-3 rounded-md bg-material-popover py-2 ps-4 pe-2 text-ui text-label shadow-popover";
 
 /** The rise and its exit: the smooth spring, or the crossfade under Reduce Motion (tokens). */
 export const TOAST_MOTION = "transition-[opacity,transform] spring-smooth";
@@ -195,38 +195,46 @@ function ToastItem({ record, toaster, closeLabel, reduced, present, appear }: To
   }, [entered]);
   const variants = presence("rise", reduced);
   const state = !present ? variants.exit : entered ? variants.animate : variants.initial;
+  // Beside two lines of text a button leaves them half the width, and the toast grows tall: then it
+  // goes under them, and the icon and the close button stay with the title.
+  const below = record.action !== undefined && Boolean(record.description);
+  const action = record.action && (
+    <Button
+      variant="plain"
+      size="sm"
+      // Its text starts where the message does: the margin takes back the button's own padding.
+      className={below ? "-ms-3 mt-1" : ""}
+      onClick={() => {
+        record.action?.onAction();
+        toaster.dismiss(record.id, "action");
+      }}
+    >
+      {record.action.label}
+    </Button>
+  );
+  const icon = cx("size-4 shrink-0", below && "mt-1.5");
   return (
     <li
       // While leaving, the toast is out of the accessibility tree and inert.
       aria-hidden={present ? undefined : true}
       inert={!present}
       style={presenceStyle(state)}
-      className={cx(TOAST, TOAST_MOTION)}
+      className={cx(TOAST, TOAST_MOTION, below ? "items-start" : "items-center")}
       data-kind={record.kind}
       data-toast-id={record.id}
     >
       {record.kind === "success" && (
-        <CircleCheck aria-hidden="true" className={cx("size-4 shrink-0", TOAST_ICON.success)} />
+        <CircleCheck aria-hidden="true" className={cx(icon, TOAST_ICON.success)} />
       )}
       {record.kind === "error" && (
-        <CircleAlert aria-hidden="true" className={cx("size-4 shrink-0", TOAST_ICON.error)} />
+        <CircleAlert aria-hidden="true" className={cx(icon, TOAST_ICON.error)} />
       )}
       <div className="min-w-0 flex-1 py-1">
         <p className="text-ui text-label">{record.title}</p>
         {record.description && <p className="text-ui text-label-2">{record.description}</p>}
+        {below && action}
       </div>
-      {record.action && (
-        <Button
-          variant="plain"
-          size="sm"
-          onClick={() => {
-            record.action?.onAction();
-            toaster.dismiss(record.id, "action");
-          }}
-        >
-          {record.action.label}
-        </Button>
-      )}
+      {!below && action}
       <IconButton
         label={closeLabel}
         size="sm"

@@ -168,6 +168,28 @@ describe("text keeps its spaces and line ends, whatever the ledger answers", () 
     }
   });
 
+  it("a line cut with its line break lands as a line of its own", async () => {
+    for (const ledger of [memoryLedger(), down()]) {
+      const editor = make("one<br>two<br>three", ledger);
+      const select = (from: number, to: number) => {
+        const { tr, doc } = editor.state;
+        editor.view.dispatch(tr.setSelection(TextSelection.create(doc, from, to)));
+      };
+      select(1, 5);
+      const clip = editor.view.serializeForClipboard(editor.state.selection.content()).dom
+        .innerHTML;
+      editor.view.dispatch(editor.state.tr.deleteSelection());
+      select(5, 5);
+      editor.view.pasteHTML(clip, pasteEvent());
+      await settle();
+      expect(getFieldHtml(editor)).toBe("two<br>one<br>three");
+    }
+  });
+
+  it("an empty line stays", async () => {
+    expect(await moved("a<div><br></div><div>b</div>")).toBe("a<div><br></div><div>b</div>");
+  });
+
   it("a word cut out of a sentence takes its space along", async () => {
     const ledger = memoryLedger();
     const from = make("one two three", ledger);

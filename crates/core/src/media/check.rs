@@ -13,11 +13,13 @@ use super::{DECK_ASSET_PREFIX, MediaCheckOutput};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{NoteId, NotetypeId, Usn};
-use crate::latex::extract_latex_expanding_clozes;
+use crate::latex::{contains_latex, latex_of_field};
 use crate::notes::{FIELD_SEPARATOR, Note};
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
-use crate::text::{extract_media_refs, rewrite_media_refs};
+use crate::text::{
+    MediaRefKind, extract_media_refs, normalize_to_nfc, opened_name, rewrite_media_refs,
+};
 
 /// Tag added to notes that reference missing files (Anki's `missing-media`).
 pub(crate) const MISSING_MEDIA_TAG: &str = "missing-media";
@@ -155,6 +157,8 @@ impl Collection {
         };
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         let mut referenced: BTreeSet<String> = BTreeSet::new();
+        // Whether every LaTeX picture the notes use is known.
+        let mut latex_complete = true;
         let mut missing: BTreeSet<String> = BTreeSet::new();
         let mut missing_notes: Vec<NoteId> = Vec::new();
         let mut rewrites: Vec<(NoteId, Vec<String>)> = Vec::new();
@@ -191,23 +195,48 @@ impl Collection {
             }
             let mut note_missing = false;
             let svg = notetypes.get(ntid).is_some_and(|nt| nt.config.latex_svg);
-            for field in &fields {
-                let media = extract_media_refs(field).into_iter().map(|m| m.fname);
-                // LaTeX pictures too, as Anki (`rslib/src/media/check.rs:450-451`).
-                let latex = extract_latex_expanding_clozes(field, svg);
-                for fname in media.chain(latex.into_iter().map(|l| l.fname)) {
-                    if resolvable.contains(&fname) {
-                        referenced.insert(fname);
-                    } else if let Some(entries) = by_folded_name.get(&folded(&fname))
-                        && folder.join(&fname).is_file()
-                    {
-                        // The folder opens `Cat.JPG` as its `cat.jpg`: that file is used.
-                        referenced.extend(entries.iter().map(|e| (*e).clone()));
-                    } else {
-                        note_missing = true;
-                        missing.insert(fname);
-                    }
+            let mut uses = |name: &str| {
+                if resolvable.contains(name) {
+                    referenced.insert(name.to_owned());
+                    true
+                } else if let Some(entries) = by_folded_name.get(&folded(name))
+                    && folder.join(name).is_file()
+                {
+                    // The folder opens `Cat.JPG` as its `cat.jpg`: that file is used.
+                    referenced.extend(entries.iter().map(|e| (*e).clone()));
+                    true
+                } else {
+                    false
                 }
+            };
+            // `url`: the page opens the file through the media address. A sound's name is read as
+            // it is.
+            let mut refer = |fname: String, url: bool| {
+                let mut found = uses(&fname);
+                // Also when a file has the name as written: the page opens this one.
+                if let Some(opened) = url.then(|| opened_name(&fname)).flatten() {
+                    found |= uses(&opened);
+                }
+                found = found
+                    || uses(&normalize_to_nfc(&fname))
+                    || normalize_filename(&fname).is_some_and(|cleaned| uses(&cleaned));
+                if !found {
+                    note_missing = true;
+                    missing.insert(fname);
+                }
+            };
+            for field in &fields {
+                for media in extract_media_refs(field) {
+                    refer(media.fname, media.kind != MediaRefKind::Sound);
+                }
+                // LaTeX pictures too, as Anki (`rslib/src/media/check.rs:450-451`). They can take
+                // long, so a stop is looked for first.
+                if contains_latex(field) {
+                    job.check_cancelled()?;
+                }
+                latex_complete &= latex_of_field(field, svg, &mut |latex| {
+                    refer(latex.fname, false);
+                });
             }
             if note_missing {
                 missing_notes.push(NoteId(*id));
@@ -255,7 +284,9 @@ impl Collection {
         // any more, and copies of declined pairs that nothing uses, whether this check made them
         // or a stopped one did (a copy holding the original's bytes adds nothing). A same-file
         // pair's new name is the original itself.
-        let mut removals: Vec<(&str, &str)> = Vec::new();
+        //
+        // Each is the file to remove, the one that stays, and the SHA-1 both must have.
+        let mut removals: Vec<(&str, &str, &str)> = Vec::new();
         for (old, new) in &renamed {
             let Some(hash) = copied_hash.get(old) else {
                 continue;
@@ -265,10 +296,10 @@ impl Collection {
             }
             if declined.contains(old) {
                 if !referenced.contains(new) && !kept_copies.contains(new.as_str()) {
-                    removals.push((new, hash));
+                    removals.push((new, old, hash));
                 }
             } else if !still_used.contains(old) {
-                removals.push((old, hash));
+                removals.push((old, new, hash));
             }
         }
 
@@ -279,7 +310,7 @@ impl Collection {
         //    Its changes and op are what the check returns, so the other windows and the Undo
         //    label refresh (MEDIA-CHECK-OPCHANGES); with no transaction nothing changed.
         let (mut changes, mut op) = (OpChanges::none(), Op::CheckMedia);
-        if !rewrites.is_empty() || removals.iter().any(|(name, _)| before.contains(*name)) {
+        if !rewrites.is_empty() || removals.iter().any(|(name, ..)| before.contains(*name)) {
             let committed = self.transact(Op::SkipUndo, |col| {
                 // The transaction clears undo even when it writes no row (the only removal is an
                 // original nothing names, or every rewritten note is gone): mark `mtime` so the
@@ -304,10 +335,10 @@ impl Collection {
         hook(CheckStage::BeforeCleanup)?;
 
         // 5. Remove what nothing names any more (not cancellable: the notes are committed). A
-        //    file that changed since it was copied, or can't be removed (locked), stays; the
-        //    listing below shows it.
-        for (name, hash) in removals {
-            remove_if_unchanged(&folder.join(name), hash);
+        //    file that changed since it was copied, whose other copy did, or that can't be removed
+        //    (locked), stays; the listing below shows it.
+        for (name, stays, hash) in removals {
+            remove_if_both_unchanged(&folder.join(name), &folder.join(stays), hash);
         }
 
         let mut on_disk: BTreeSet<String> = list_files(&folder)?.into_iter().collect();
@@ -324,6 +355,8 @@ impl Collection {
         let unused: Vec<String> = on_disk
             .iter()
             .filter(|name| !name.starts_with(DECK_ASSET_PREFIX) && !referenced.contains(*name))
+            // Any of these may be one that wasn't found.
+            .filter(|name| latex_complete || !name.starts_with("latex-"))
             .cloned()
             .collect();
         let mut renamed: Vec<(String, String)> = renamed
@@ -362,14 +395,21 @@ impl Collection {
         let folder = self.media_folder()?;
         let trash = files::trash_folder(&folder);
         let mut restored = 0u32;
+        // A file that can't be flushed (on Windows a read-only one) keeps its trashed copy and
+        // doesn't stop the rest.
+        let mut unflushed = None;
         for name in list_files(&trash)? {
             let src = trash.join(&name);
             let data = fs::read(&src)?;
-            files::add_data_to_folder_uniquely(&folder, &name, &data)?;
+            let stored = files::add_data_to_folder_uniquely(&folder, &name, &data)?;
+            if let Err(err) = files::flush(&folder.join(stored)) {
+                unflushed.get_or_insert(err);
+                continue;
+            }
             fs::remove_file(&src)?;
             restored = restored.saturating_add(1);
         }
-        Ok(restored)
+        unflushed.map_or(Ok(restored), Err)
     }
 
     pub(crate) fn empty_media_trash_inner(&mut self) -> Result<u32> {
@@ -477,12 +517,13 @@ fn ref_counts(field: &str) -> HashMap<String, usize> {
     counts
 }
 
-/// Removes `path` if it still holds the bytes with SHA-1 `hash`. A file that changed, is gone,
-/// can't be read or can't be removed (locked on Windows) stays where it is: Check Media lists
+/// Removes `path` if it and `stays` both still hold the bytes with SHA-1 `hash`, so the last file
+/// with them is never removed. A file that changed, is gone, can't be read or can't be removed (locked on Windows) stays where it is: Check Media lists
 /// the folder afterwards, so it is shown in the report, and the next check deals with it. Core
 /// has no logger, so the report is where a leftover shows.
-fn remove_if_unchanged(path: &Path, hash: &str) {
-    if matches!(files::file_sha1(path), Ok(Some(now)) if now == hash) {
+fn remove_if_both_unchanged(path: &Path, stays: &Path, hash: &str) {
+    let unchanged = |path| matches!(files::file_sha1(path), Ok(Some(now)) if now == hash);
+    if unchanged(path) && unchanged(stays) {
         // Ignored on purpose (see above): the commit is done and a leftover is safe.
         let _ = fs::remove_file(path);
     }

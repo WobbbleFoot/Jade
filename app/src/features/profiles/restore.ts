@@ -42,12 +42,25 @@ export function isOpenFailure(error: AppError): boolean {
   return OPEN_FAILURES.has(reason) || reason === "notPutBack";
 }
 
+/** Another program changed the collection file while the backup was being restored: it was left. */
+export function changedMeanwhile(error: AppError): boolean {
+  return details(error)["reason"] === "changedMeanwhile";
+}
+
 /** The profile that couldn't be opened is open now, with its own collection: nothing was replaced. */
 export function opensAgain(error: AppError): boolean {
   return details(error)["reason"] === "opensAgain";
 }
 
-export interface Replaced {
+/** What was changed in the data of the file: as in the log of an import (A-P08.02, A-P08.04). */
+export interface Repairs {
+  /** Values corrected while it was read. */
+  fixedValues: number;
+  /** Items whose add-on data was too large and is gone. */
+  droppedOther: number;
+}
+
+export interface Replaced extends Repairs {
   /** Whether the profile opened again. */
   opened: boolean;
   /** The copy of the old collection file, when no normal backup of it could be made. */
@@ -56,10 +69,19 @@ export interface Replaced {
 
 /** Ok once the new collection is in place, also when it doesn't open; an error: nothing changed. */
 export function restoreOutcome(answer: Result<RestoreResult>): Result<Replaced> {
-  if (answer.status === "ok")
-    return { status: "ok", data: { opened: true, rawCopyPath: answer.data.rawCopyPath } };
-  const { reason, rawCopyPath } = details(answer.error);
+  if (answer.status === "ok") {
+    const { rawCopyPath, fixedValues, droppedOther } = answer.data;
+    return { status: "ok", data: { opened: true, rawCopyPath, fixedValues, droppedOther } };
+  }
+  const { reason, rawCopyPath, fixedValues, droppedOther } = details(answer.error);
   if (reason !== "replacedNotOpened") return answer;
-  const copy = typeof rawCopyPath === "string" ? rawCopyPath : null;
-  return { status: "ok", data: { opened: false, rawCopyPath: copy } };
+  return {
+    status: "ok",
+    data: {
+      opened: false,
+      rawCopyPath: typeof rawCopyPath === "string" ? rawCopyPath : null,
+      fixedValues: Number(fixedValues ?? 0),
+      droppedOther: Number(droppedOther ?? 0),
+    },
+  };
 }

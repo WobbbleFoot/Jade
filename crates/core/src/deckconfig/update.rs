@@ -2,15 +2,24 @@
 //! (`transact`).
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use super::{DeckConfig, DeckConfigInner};
+use crate::cards::CardType;
 use crate::collection::Collection;
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
-use crate::ids::{DeckConfigId, Usn};
+use crate::ids::{CardId, DeckConfigId, DeckId, Usn};
 use crate::limits::{check_cut_mark, check_name_length, shown_name};
 use crate::ops::OpChanges;
+use crate::scheduler::states::steps::remaining_after_change;
 use crate::time::TimestampSecs;
+
+/// Desired retentions a preset, or a deck of its own, can have.
+pub(crate) const DESIRED_RETENTION_RANGE: RangeInclusive<f32> = 0.7..=0.99;
+
+/// The highest daily limit of a preset.
+const MAX_DAILY_LIMIT: u32 = 9999;
 
 /// Name of the seeded preset 1.
 const DEFAULT_PRESET_NAME: &str = "Default";
@@ -83,6 +92,84 @@ impl DeckConfigInner {
         *self = serde_json::from_value(value)?;
         Ok(reset)
     }
+
+    /// Puts every number outside its range back to its §3.6 default. Port of Anki's
+    /// `ensure_deck_config_values_valid` (rslib/src/deckconfig/mod.rs:227-327), called as there
+    /// when a preset is read (storage/deckconfig/mod.rs:19-23). Jade deviation: a daily limit above
+    /// the highest reads as the highest, since Jade's screen used to offer up to 99,999.
+    pub(crate) fn ensure_values_valid(&mut self) {
+        fn ensure<T: PartialOrd>(value: &mut T, default: T, range: RangeInclusive<T>) {
+            // Not a number is in no range.
+            if !range.contains(value) {
+                *value = default;
+            }
+        }
+        let default = Self::default();
+        self.new_per_day = self.new_per_day.min(MAX_DAILY_LIMIT);
+        self.reviews_per_day = self.reviews_per_day.min(MAX_DAILY_LIMIT);
+        ensure(
+            &mut self.new_per_day_minimum,
+            default.new_per_day_minimum,
+            0..=9999,
+        );
+        ensure(&mut self.initial_ease, default.initial_ease, 1.31..=5.0);
+        ensure(
+            &mut self.easy_multiplier,
+            default.easy_multiplier,
+            1.0..=5.0,
+        );
+        ensure(
+            &mut self.hard_multiplier,
+            default.hard_multiplier,
+            0.5..=1.3,
+        );
+        ensure(
+            &mut self.lapse_multiplier,
+            default.lapse_multiplier,
+            0.0..=1.0,
+        );
+        ensure(
+            &mut self.interval_multiplier,
+            default.interval_multiplier,
+            0.5..=2.0,
+        );
+        ensure(
+            &mut self.maximum_review_interval,
+            default.maximum_review_interval,
+            1..=36_500,
+        );
+        ensure(
+            &mut self.minimum_lapse_interval,
+            default.minimum_lapse_interval,
+            1..=36_500,
+        );
+        ensure(
+            &mut self.graduating_interval_good,
+            default.graduating_interval_good,
+            1..=36_500,
+        );
+        ensure(
+            &mut self.graduating_interval_easy,
+            default.graduating_interval_easy,
+            1..=36_500,
+        );
+        ensure(&mut self.leech_threshold, default.leech_threshold, 1..=9999);
+        ensure(
+            &mut self.cap_answer_time_to_secs,
+            default.cap_answer_time_to_secs,
+            1..=9999,
+        );
+        ensure(
+            &mut self.desired_retention,
+            default.desired_retention,
+            DESIRED_RETENTION_RANGE,
+        );
+        ensure(
+            &mut self.historical_retention,
+            default.historical_retention,
+            0.7..=0.97,
+        );
+    }
 }
 
 /// Preset 1 with the §3.6 defaults, for a collection whose Default row is missing.
@@ -151,11 +238,14 @@ impl Collection {
             return Ok(false);
         }
         let recompute = fsrs_inputs_changed(&original.inner, &inner);
-        self.write_deck_config(DeckConfig {
+        let new = DeckConfig {
             name,
             inner,
             ..original.clone()
-        })?;
+        };
+        self.write_deck_config(new.clone())?;
+        let decks = self.decks_on_preset(original.id)?;
+        self.adjust_remaining_steps(&decks, &original.inner, &new.inner)?;
         if recompute {
             // Deferred: the app runs the recompute as a job (A-HOOK-FSRS).
             self.mark_fsrs_recompute_preset(original.id)?;
@@ -167,11 +257,84 @@ impl Collection {
     /// Returns how many decks moved.
     pub(super) fn remove_deck_config_inner(&mut self, id: DeckConfigId) -> Result<usize> {
         let before = self.deck_fsrs_inputs()?;
+        let decks = self.decks_on_preset(id)?;
         let moved = self.reassign_deck_config_inner(id, DeckConfigId::DEFAULT)?;
+        self.adjust_steps_for_new_preset(&decks, id, DeckConfigId::DEFAULT)?;
         self.storage.remove_deck_config(id)?;
         self.mark_fsrs_recompute_if_changed(&before)?;
         self.set_schema_modified()?;
         Ok(moved)
+    }
+
+    /// The normal decks linked to preset `id`.
+    fn decks_on_preset(&self, id: DeckConfigId) -> Result<Vec<DeckId>> {
+        Ok(self
+            .get_all_decks()?
+            .into_iter()
+            .filter(|deck| matches!(&deck.kind, DeckKind::Normal(n) if n.config_id == id))
+            .map(|deck| deck.id)
+            .collect())
+    }
+
+    /// `decks` went from preset `old` to `new`: their cards in learning follow the new steps. As
+    /// in Anki, nothing happens when a preset is missing. Call inside the op that moves the decks,
+    /// while both presets are stored.
+    pub(crate) fn adjust_steps_for_new_preset(
+        &mut self,
+        decks: &[DeckId],
+        old: DeckConfigId,
+        new: DeckConfigId,
+    ) -> Result<()> {
+        let old = self.storage.get_deck_config(old)?;
+        let new = self.storage.get_deck_config(new)?;
+        match (old, new) {
+            (Some(old), Some(new)) => self.adjust_remaining_steps(decks, &old.inner, &new.inner),
+            _ => Ok(()),
+        }
+    }
+
+    /// Works out the steps left on the learning and relearning cards of `decks` (also those a
+    /// filtered deck holds now) after their steps changed (ANALYSIS §6.2; Anki
+    /// `adjust_remaining_steps_in_deck`, rslib/src/deckconfig/update.rs:332-362).
+    fn adjust_remaining_steps(
+        &mut self,
+        decks: &[DeckId],
+        old: &DeckConfigInner,
+        new: &DeckConfigInner,
+    ) -> Result<()> {
+        for (ctype, old, new) in [
+            (CardType::Learn, &old.learn_steps, &new.learn_steps),
+            (CardType::Relearn, &old.relearn_steps, &new.relearn_steps),
+        ] {
+            if old == new || decks.is_empty() {
+                continue;
+            }
+            for id in self.card_ids_of_type_in_decks(ctype, decks)? {
+                let Some(mut card) = self.storage.get_card(id)? else {
+                    continue;
+                };
+                let remaining = remaining_after_change(card.remaining_steps, old, new);
+                if remaining != card.remaining_steps {
+                    card.remaining_steps = remaining;
+                    self.update_card(&card)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn card_ids_of_type_in_decks(&self, ctype: CardType, decks: &[DeckId]) -> Result<Vec<CardId>> {
+        let decks: Vec<String> = decks.iter().map(|id| id.0.to_string()).collect();
+        let decks = decks.join(",");
+        let sql = format!(
+            "SELECT id FROM cards WHERE type = ?1 \
+             AND (did IN ({decks}) OR (odid != 0 AND odid IN ({decks}))) ORDER BY id"
+        );
+        let mut stmt = self.storage.db().prepare(&sql)?;
+        let ids = stmt
+            .query_map([ctype as i64], |row| row.get(0).map(CardId))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
     }
 
     /// Stores `config` as a local change (`mtime` = now, `usn = -1`).

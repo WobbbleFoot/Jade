@@ -427,6 +427,21 @@ describe("Table", () => {
     expect(selectedIndices()).toEqual([2, 3, 4, 5, 6]);
   });
 
+  it("without a cursor an arrow key starts at the first row in view", () => {
+    const onActiveIndexChange = vi.fn();
+    renderThemed(<Controlled count={1000} onActiveIndexChange={onActiveIndexChange} />);
+    const table = screen.getByRole("grid");
+    table.scrollTop = 300 * 44;
+    fireEvent.keyDown(table, { key: "ArrowDown" });
+    expect(onActiveIndexChange).toHaveBeenLastCalledWith(300);
+    act(() => {
+      moveCursor(-1);
+    });
+    table.scrollTop = 300 * 44 + 10;
+    fireEvent.keyDown(table, { key: "ArrowUp" });
+    expect(onActiveIndexChange).toHaveBeenLastCalledWith(301);
+  });
+
   it("T3: an outside cursor change scrolls its row into view; the first render does not", () => {
     renderThemed(<Controlled count={1000} initial={300} />);
     const table = grid();

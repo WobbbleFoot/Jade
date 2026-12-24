@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use super::{LocatedRef, RefPattern, first_group, locate_media_refs, media_filename};
+use super::{LocatedRef, RefPattern, locate_media_refs, media_filename, normalize_to_nfc};
 
 /// Occurrences of the old name checked per written form inside one reference. A name capture
 /// decodes to the name, so the name rarely appears in it more than once; each check re-reads
@@ -12,6 +12,10 @@ use super::{LocatedRef, RefPattern, first_group, locate_media_refs, media_filena
 /// could otherwise make one reference cost its length squared. A reference whose name hides
 /// behind more false occurrences than this is left as it is.
 const MAX_TRIES_PER_FORM: usize = 8;
+
+/// Longest capture replaced whole when the name is spelled another way in it (`it&#39;s.png`).
+/// A 120-byte name takes less, whatever its spelling.
+const MAX_RESPELLED: usize = 2_000;
 
 /// Rounds of "drop the edits that changed how a neighbour reads, check again". One round is
 /// the rule; a second is needed only when dropping an edit uncovers another clash. Past this,
@@ -57,7 +61,12 @@ pub(crate) fn rewrite_media_refs(field: &str, renamed: &HashMap<String, String>)
         .iter()
         .enumerate()
         .filter_map(|(index, found)| {
-            let name = renamed.get(&found.media.fname)?;
+            let fname = &found.media.fname;
+            let name = renamed.get(fname).or_else(|| match found.pattern {
+                // A sound's name is read as it is; the others are URLs.
+                RefPattern::Sound => None,
+                _ => renamed.get(&percent_decoded(fname)?),
+            })?;
             let (range, to) = whole_reference_edit(field, found, name)?;
             Some(Edit {
                 index,
@@ -94,6 +103,43 @@ pub(crate) fn rewrite_media_refs(field: &str, renamed: &HashMap<String, String>)
         }
     }
     None
+}
+
+/// The file the page opens for `name` in an image, video or CSS reference, if that is another name:
+/// what stands before a `?` or `#`, percent-decoded and with split accents joined, as the media
+/// address does it (`filename_from_path` in the app's `protocols/media.rs`). Not for a sound,
+/// whose name is read as it is.
+pub(crate) fn opened_name(name: &str) -> Option<String> {
+    let path = name.split(['?', '#']).next().unwrap_or(name);
+    let decoded = percent_decoded(path);
+    let opened = normalize_to_nfc(decoded.as_deref().unwrap_or(path));
+    (opened != name).then(|| opened.into_owned())
+}
+
+/// `name` with its `%20` and the like decoded, as the media address does it (`percent_decode` in
+/// the app's `protocols/http_util.rs`): a `%` that starts no code stays. `None` if it has no `%`,
+/// or if what comes out is no text.
+fn percent_decoded(name: &str) -> Option<String> {
+    let (start, coded) = name.split_once('%')?;
+    let digit = |byte: u8| char::from(byte).to_digit(16);
+    let mut out = start.as_bytes().to_vec();
+    for part in coded.split('%') {
+        let byte = match part.as_bytes() {
+            [a, b, ..] => digit(*a).zip(digit(*b)).map(|(a, b)| a * 16 + b),
+            _ => None,
+        };
+        match byte.and_then(|byte| u8::try_from(byte).ok()) {
+            Some(byte) => {
+                out.push(byte);
+                out.extend_from_slice(&part.as_bytes()[2..]);
+            }
+            None => {
+                out.push(b'%');
+                out.extend_from_slice(part.as_bytes());
+            }
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// The field with `edits` (sorted, disjoint) applied, and where each replacement landed.
@@ -181,7 +227,8 @@ fn overlaps_any(range: &Range<usize>, spans: &[Range<usize>]) -> bool {
 }
 
 /// The edit that turns reference `found` into one naming `new`: an occurrence of its old name
-/// (as written, or HTML-escaped) inside its name capture, replaced. `None` if none of the first
+/// (as written, or HTML-escaped) inside its name capture, replaced; the whole capture if the name
+/// is spelled another way in it. `None` if none of the first
 /// [`MAX_TRIES_PER_FORM`] occurrences leaves exactly one reference of the same pattern,
 /// spanning the whole match, naming `new`.
 fn whole_reference_edit(
@@ -195,6 +242,10 @@ fn whole_reference_edit(
     let escaped = (html_escape(old), html_escape(new));
     if escaped.0 != old {
         forms.push(escaped);
+    }
+    if capture.len() <= MAX_RESPELLED && forms.iter().all(|(from, _)| !capture.contains(from)) {
+        let to = html_escape(new).replace('\'', "&#39;");
+        return reads_as_one_reference(field, found, &to, new).then(|| (found.name.clone(), to));
     }
     for (from, to) in forms {
         // One linear search per form (std's two-way matcher). It skips occurrences that
@@ -223,13 +274,10 @@ fn reads_as_one_reference(field: &str, found: &LocatedRef, capture: &str, new: &
     let whole = format!("{before}{capture}{after}");
     #[cfg(test)]
     super::scan_budget::spend(whole.len());
-    let Some(caps) = found.pattern.regex().captures(&whole) else {
+    let Some((matched, name)) = found.pattern.matches(&whole).next() else {
         return false;
     };
-    let (Some(matched), Some(name)) = (caps.get(0), first_group(&caps)) else {
-        return false;
-    };
-    matched.range() == (0..whole.len())
-        && name.range() == (before.len()..before.len() + capture.len())
-        && media_filename(name.as_str()).as_deref() == Some(new)
+    matched == (0..whole.len())
+        && name == (before.len()..before.len() + capture.len())
+        && media_filename(&whole[name]).as_deref() == Some(new)
 }

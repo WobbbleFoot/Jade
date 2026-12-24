@@ -109,9 +109,20 @@ export function todayTiles(root: DeckTreeNodeWithCounts, max = TODAY_TILE_MAX): 
   };
 }
 
-/** The names of a deck's direct subdecks, for the tile's one-line list. */
+/** More than fits on the tile's one line; a deck can have thousands of subdecks with long names. */
+const SUBDECK_NAMES = 20;
+const SUBDECK_CHARS = 300;
+
+/** The names of a deck's direct subdecks, for the tile's one-line list; "…" for those left out. */
 export function subdeckNames(node: DeckTreeNodeWithCounts): string[] {
-  return node.children.map((c) => c.name);
+  const names: string[] = [];
+  let room = SUBDECK_CHARS;
+  for (const { name } of node.children) {
+    if (names.length === SUBDECK_NAMES || room <= 0) return [...names, "…"];
+    names.push(name.length > room ? `${Array.from(name).slice(0, room).join("")}…` : name);
+    room -= name.length;
+  }
+  return names;
 }
 
 export type Lead = { kind: "waiting" | "toGo"; cards: number } | { kind: "done" | "none" };

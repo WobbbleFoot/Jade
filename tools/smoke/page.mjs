@@ -120,11 +120,12 @@ export class App {
   async find(name, { kinds = KINDS, within = null, nth = 0 } = {}) {
     return idOf(await this.wd.exec(FIND, [name, kinds, within, nth]));
   }
-  /** Waits for the control called `name` and clicks it with a real pointer event. */
+  /** Waits until the control called `name` can be used and clicks it with a real pointer event. */
   async click(name, options) {
     await soon(`a control named "${name}"`, async () => {
       const id = await this.find(name, options);
       if (!id || !(await this.#still(id))) return false;
+      if (await this.wd.exec("return arguments[0].matches(':disabled, [aria-disabled=true]')", [ref(id)])) return false;
       await this.wd.click(id);
       return true;
     });

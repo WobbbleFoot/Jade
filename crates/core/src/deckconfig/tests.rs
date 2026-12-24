@@ -327,6 +327,173 @@ fn saving_a_screens_edits_checks_the_preset_and_its_values() {
     assert_eq!(err.kind, AppErrorKind::InvalidInput);
 }
 
+// ---- parameters tuned in an older Anki (GAP-SCHED G7; Anki rslib/src/deckconfig/update.rs:96-106,
+// 186-192) ----
+
+/// Preset 1 with only `params` stored as the FSRS-5 set.
+fn col_with_fsrs5_params(params: &[f32]) -> Collection {
+    let mut col = col();
+    let mut preset = default_preset(&col);
+    preset.inner.fsrs_params_5 = params.to_vec();
+    col.update_deck_config(preset).unwrap();
+    col
+}
+
+#[test]
+fn the_screen_shows_the_older_parameters_scheduling_uses() {
+    let mut preset = default_preset(&col());
+    assert!(preset.clone().shown().inner.fsrs_params_6.is_empty());
+    preset.inner.fsrs_params_4 = vec![0.4; 17];
+    assert_eq!(preset.clone().shown().inner.fsrs_params_6, [0.4; 17]);
+    preset.inner.fsrs_params_5 = vec![0.5; 19];
+    assert_eq!(preset.clone().shown().inner.fsrs_params_6, [0.5; 19]);
+    // Scheduling passes over a damaged set, so the screen does too.
+    preset.inner.fsrs_params_6 = vec![1.0; 5];
+    assert_eq!(preset.clone().shown().inner.fsrs_params_6, [0.5; 19]);
+    preset.inner.fsrs_params_6 = vec![0.6; 21];
+    assert_eq!(preset.shown().inner.fsrs_params_6, [0.6; 21]);
+}
+
+#[test]
+fn saving_another_option_keeps_the_older_parameters_as_they_are() {
+    let mut col = col_with_fsrs5_params(&[0.5; 19]);
+    let base = default_preset(&col).shown();
+    let mut edited = base.clone();
+    edited.inner.new_per_day = 50;
+    col.save_deck_config_edits(edited, &base).unwrap();
+    let now = default_preset(&col).inner;
+    assert_eq!(now.new_per_day, 50);
+    assert_eq!(now.fsrs_params_5, [0.5; 19]);
+    assert!(now.fsrs_params_6.is_empty());
+}
+
+#[test]
+fn emptying_the_parameters_goes_back_to_the_defaults() {
+    let mut col = col_with_fsrs5_params(&[0.5; 19]);
+    let base = default_preset(&col).shown();
+    let mut edited = base.clone();
+    edited.inner.fsrs_params_6.clear();
+    col.save_deck_config_edits(edited.clone(), &base).unwrap();
+    let now = default_preset(&col);
+    assert!(now.inner.fsrs_params_5.is_empty());
+    assert!(now.shown().inner.fsrs_params_6.is_empty());
+    col.undo().unwrap();
+    assert_eq!(default_preset(&col).inner.fsrs_params_5, [0.5; 19]);
+
+    // Clone writes the screen's options, emptied field included, onto a new preset.
+    let id = add_preset(&mut col, "Copy");
+    let base = col.get_deck_config(id).unwrap().unwrap().shown();
+    let copy = DeckConfig {
+        inner: edited.inner,
+        ..base.clone()
+    };
+    col.save_deck_config_edits(copy, &base).unwrap();
+    let copy = col.get_deck_config(id).unwrap().unwrap();
+    assert!(copy.shown().inner.fsrs_params_6.is_empty());
+}
+
+// ---- values out of range (Anki rslib/src/deckconfig/mod.rs:227-327) ----
+
+fn stored_config(col: &Collection) -> serde_json::Value {
+    let text: String = col
+        .storage
+        .db()
+        .query_row("SELECT config FROM deck_config WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+/// Writes `value` for option `key` of preset 1, past every check.
+fn store_option(col: &Collection, key: &str, value: f64) {
+    let mut config = stored_config(col);
+    assert!(config.get(key).is_some(), "{key}");
+    config[key] = if value.fract() == 0.0 && config[key].is_u64() {
+        serde_json::json!(value as u64)
+    } else {
+        serde_json::json!(value)
+    };
+    col.storage
+        .db()
+        .execute(
+            "UPDATE deck_config SET config = ?1 WHERE id = 1",
+            [config.to_string()],
+        )
+        .unwrap();
+}
+
+/// Each option with Anki's lowest and highest value: those are kept, one step beyond reads as
+/// the default, or for the daily limits as the highest.
+#[test]
+fn presets_are_repaired_when_read() {
+    let col = col();
+    let defaults = serde_json::to_value(DeckConfigInner::default()).unwrap();
+    let read = |key: &str| {
+        let one = serde_json::to_value(default_preset(&col).inner).unwrap()[key].clone();
+        let all = col.storage.get_all_deck_configs().unwrap().remove(0).inner;
+        assert_eq!(serde_json::to_value(all).unwrap()[key], one, "{key}");
+        one.as_f64().unwrap()
+    };
+    let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
+    for (key, low, high) in [
+        ("newPerDay", 0.0, 9999.0),
+        ("reviewsPerDay", 0.0, 9999.0),
+        ("newPerDayMinimum", 0.0, 9999.0),
+        ("initialEase", 1.31, 5.0),
+        ("easyMultiplier", 1.0, 5.0),
+        ("hardMultiplier", 0.5, 1.3),
+        ("lapseMultiplier", 0.0, 1.0),
+        ("intervalMultiplier", 0.5, 2.0),
+        ("maximumReviewInterval", 1.0, 36_500.0),
+        ("minimumLapseInterval", 1.0, 36_500.0),
+        ("graduatingIntervalGood", 1.0, 36_500.0),
+        ("graduatingIntervalEasy", 1.0, 36_500.0),
+        ("leechThreshold", 1.0, 9999.0),
+        ("capAnswerTimeToSecs", 1.0, 9999.0),
+        ("desiredRetention", 0.7, 0.99),
+        ("historicalRetention", 0.7, 0.97),
+    ] {
+        let default = defaults[key].as_f64().unwrap();
+        let step = if defaults[key].is_u64() { 1.0 } else { 0.01 };
+        for value in [low, high] {
+            store_option(&col, key, value);
+            assert!(near(read(key), value), "{key} {value}: {}", read(key));
+        }
+        for value in [low - step, high + step] {
+            if value < 0.0 && step == 1.0 {
+                continue;
+            }
+            // A daily limit above the highest is a wish for more, not a damaged number.
+            let limit = ["newPerDay", "reviewsPerDay"].contains(&key) && value > high;
+            let expected = if limit { high } else { default };
+            store_option(&col, key, value);
+            assert!(near(read(key), expected), "{key} {value}: {}", read(key));
+        }
+        store_option(&col, key, default);
+    }
+    // What the options screen offered before.
+    store_option(&col, "reviewsPerDay", 99_999.0);
+    assert!(near(read("reviewsPerDay"), 9999.0));
+}
+
+#[test]
+fn a_repaired_preset_is_stored_only_when_it_is_saved() {
+    let mut col = col();
+    store_option(&col, "maximumReviewInterval", 0.0);
+    let shown = default_preset(&col);
+    assert_eq!(shown.inner.maximum_review_interval, 36_500);
+    col.get_queued_cards(10, false).unwrap();
+    let out = col.save_deck_config_edits(shown.clone(), &shown).unwrap();
+    assert!(out.changes.is_empty());
+    assert_eq!(stored_config(&col)["maximumReviewInterval"], 0);
+
+    let mut edited = shown.clone();
+    edited.inner.new_per_day = 21;
+    col.save_deck_config_edits(edited, &shown).unwrap();
+    assert_eq!(stored_config(&col)["maximumReviewInterval"], 36_500);
+}
+
 // ---- remove (preset 1 undeletable; decks fall back to preset 1) ----
 
 #[test]

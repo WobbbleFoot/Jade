@@ -6,6 +6,8 @@
 //! `int.from_bytes(hashlib.sha1(s.encode()).digest()[:4], "big")`.
 
 use std::borrow::Cow;
+use std::ops::Range;
+use std::sync::LazyLock;
 
 use super::entities::NAMED_ENTITIES;
 use super::*;
@@ -427,6 +429,42 @@ fn rewrite_media_refs_leaves_a_field_whose_neighbours_would_read_differently() {
     assert_eq!(rewrite_media_refs("<img src=\"a.png\">", &same), None);
 }
 
+/// A name can be spelled in ways that don't hold it as written; the reference still opens the file.
+#[test]
+fn rewrite_media_refs_follows_a_name_spelled_another_way() {
+    use std::collections::HashMap;
+    let renamed: HashMap<String, String> = [
+        ("it's.png".to_owned(), "it's-1.png".to_owned()),
+        ("é.mp3".to_owned(), "é-1.mp3".to_owned()),
+        ("my cat.png".to_owned(), "my cat-1.png".to_owned()),
+    ]
+    .into();
+    for (field, expected) in [
+        (
+            "<img src=\"it&#39;s.png\"> it&#39;s.png",
+            "<img src=\"it&#39;s-1.png\"> it&#39;s.png",
+        ),
+        ("<img src='it&#x27;s.png'>", "<img src='it&#39;s-1.png'>"),
+        ("[sound:&eacute;.mp3]", "[sound:é-1.mp3]"),
+        ("<img src=\"my%20cat.png\">", "<img src=\"my cat-1.png\">"),
+    ] {
+        assert_eq!(
+            rewrite_media_refs(field, &renamed).as_deref(),
+            Some(expected)
+        );
+    }
+    // A `%` that starts no code stays, as when the page opens the file.
+    let odd: HashMap<String, String> = [("100% my cat.png".to_owned(), "b.png".to_owned())].into();
+    assert_eq!(
+        rewrite_media_refs("<img src=\"100% my%20cat.png\">", &odd).as_deref(),
+        Some("<img src=\"b.png\">")
+    );
+    // Not a file name in percent form: a sound's name is read as it is, and this is no code.
+    for field in ["[sound:my%20cat.png]", "<img src=\"my%2.png\">"] {
+        assert_eq!(rewrite_media_refs(field, &renamed), None);
+    }
+}
+
 #[test]
 fn rewrite_media_refs_renames_a_css_url_inside_a_tag_whose_src_is_renamed_too() {
     // COLPKG-MEDIA-ANKI-NAMES round 2, finding 1: references are ordered by where their whole
@@ -670,7 +708,7 @@ fn anki_encode_iri_paths(html: &str) -> String {
             })
             .collect()
     };
-    HTML_MEDIA_TAGS
+    ANKI_MEDIA_TAGS
         .replace_all(html, |found: &regex::Captures<'_>| {
             let path = found.iter().skip(1).flatten().next().unwrap().as_str();
             if path.starts_with("https://") {
@@ -795,5 +833,167 @@ fn html_is_stripped_as_ankis_pattern_does() {
             anki.replace_all(&text, ""),
             "{text}"
         );
+    }
+}
+
+/// Anki's `HTML_MEDIA_TAGS` (`rslib/src/text.rs:104-148`), which `media_tag_spans` replaces: media
+/// tags with their `src`/`data` filename in group 1, 2 or 3.
+static ANKI_MEDIA_TAGS: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r#"(?xsi)
+            # the start of the image, audio, object, or source tag
+            <\b(?:img|audio|video|object|source)\b
+
+            # any non-`>`, except inside `"` or `'`
+            (?:
+                [^>]
+            |
+                "[^"]+?"
+            |
+                '[^']+?'
+            )+?
+
+            # capture `src` or `data` attribute
+            \b(?:src|data)\b=
+            (?:
+                    # 1: double-quoted filename
+                    "
+                    ([^"]+?)
+                    "
+                    [^>]*>
+                |
+                    # 2: single-quoted filename
+                    '
+                    ([^']+?)
+                    '
+                    [^>]*>
+                |
+                    # 3: unquoted filename
+                    ([^ >]+?)
+                    (?:
+                        # then either a space and the rest
+                        \x20[^>]*>
+                        |
+                        # or the tag immediately ends
+                        >
+                    )
+            )
+            "#,
+    )
+});
+
+/// The names and whole matches of Anki's pattern in `text`.
+fn media_tags_of_the_pattern(text: &str) -> Vec<(Range<usize>, Range<usize>)> {
+    ANKI_MEDIA_TAGS
+        .captures_iter(text)
+        .map(|caps| {
+            let name = caps.iter().skip(1).flatten().next().unwrap();
+            (caps.get(0).unwrap().range(), name.range())
+        })
+        .collect()
+}
+
+fn assert_media_tags_match(text: &str) {
+    let found: Vec<_> = spans::media_tag_spans(text).collect();
+    assert_eq!(found, media_tags_of_the_pattern(text), "{text:?}");
+    assert_eq!(
+        strip_html_preserving_media_filenames(text),
+        strip_html_exact(&ANKI_MEDIA_TAGS.replace_all(text, r" ${1}${2}${3} ")),
+        "{text:?}"
+    );
+}
+
+/// The scanner finds exactly what Anki's pattern finds (`rslib/src/text.rs:104-148`).
+#[test]
+fn media_tags_are_found_as_ankis_pattern_does() {
+    let pieces = ["<img", " ", "src=", "\"", "'", ">", "a", "é"];
+    for text in texts_of(&pieces, 5) {
+        assert_media_tags_match(&format!("<img {text}"));
+    }
+    let pieces = ["<img ", "src=", "-DATA=", "\"", "'", ">", " b"];
+    for text in texts_of(&pieces, 5) {
+        assert_media_tags_match(&format!("<img \"{text}>"));
+    }
+}
+
+#[test]
+fn media_tags_in_random_fields_are_found_as_ankis_pattern_does() {
+    let pieces = [
+        "<img ",
+        "<IMG",
+        "<audio ",
+        "<video\n",
+        "<object ",
+        "<source ",
+        "<\u{17f}ource ",
+        "<imgs ",
+        "src=",
+        "data=",
+        "SRC=",
+        "\u{17f}rc=",
+        "data-src=",
+        "mysrc=",
+        "ésrc=",
+        "src =",
+        "alt=",
+        "\"",
+        "\"",
+        "\"",
+        "'",
+        "'",
+        ">",
+        ">",
+        ">",
+        "/>",
+        " ",
+        " ",
+        "\n",
+        "a.png",
+        "b c.jpg",
+        "é.png",
+        "&amp;",
+        "https://x.org/a",
+        "<",
+        "<b>",
+        "</b>",
+        "=",
+        "\u{301}",
+        "_",
+        "text",
+        "<img src=\"heart.png\">",
+        "<img alt='a > b' src='c.png' />",
+        "\u{1f600}",
+    ];
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state >> 33).unwrap() % n
+    };
+    for _ in 0..20_000 {
+        let text: String = (0..next(40)).map(|_| pieces[next(pieces.len())]).collect();
+        assert_media_tags_match(&text);
+    }
+}
+
+/// The time grows with the field, also when its quotes don't pair up. The bound is far above
+/// what one pass takes.
+#[test]
+fn media_tags_with_odd_quotes_are_read_in_linear_time() {
+    for unit in [
+        "<img '\"'><img src=a.png>",
+        "<img \"><img src=a.png>",
+        "<img '\"><img src=a.png>",
+        "<img \">",
+        "<img src=\"a>",
+        "<img src='a.png\">",
+    ] {
+        let field = unit.repeat(400_000 / unit.len());
+        let start = std::time::Instant::now();
+        extract_media_refs(&field);
+        strip_html_preserving_media_filenames(&field);
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(3), "{unit}: {took:?}");
     }
 }

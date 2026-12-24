@@ -19,7 +19,7 @@ use super::insights::{
 };
 use crate::cards::{Card, CardData};
 use crate::collection::Collection;
-use crate::decks::{DeckKind, DeckTreeNode};
+use crate::decks::DeckTreeNode;
 use crate::error::{AppError, Result};
 use crate::ids::DeckId;
 use crate::scheduler::queue::counts::SecsPerCard;
@@ -363,8 +363,8 @@ impl Collection {
         let tree = self.deck_tree()?;
         let mut base = HashMap::new();
         for deck in self.get_all_decks()? {
-            if let DeckKind::Normal(normal) = &deck.kind {
-                let target = match normal.desired_retention {
+            if !deck.is_filtered() {
+                let target = match deck.own_desired_retention() {
                     Some(r) => r,
                     None => self.config_for_deck(deck.id)?.inner.desired_retention,
                 };

@@ -52,13 +52,12 @@ These are in Anki but not in Jade v1. The owner chose to ship v1 without them (A
 
 **State at v1.** English only. The language picker, plural rules and right-to-left layout are built, and every string goes through i18n.
 
-**Plan.** The owner chose 15 interface languages (A-I18N-LANGS, 2026-11-30), then chose to ship v1 in English and translate once the strings settle (A-V1-GAPS, 2026-12-18). Step I18N-LANGS-b translates the 14 other languages from the list in `docs/orchestration/notes/i18n-language-research.md`. Each translation needs a check by someone who reads that language.
+**Plan.** The owner chose 15 interface languages (A-I18N-LANGS, 2026-11-30), then chose to ship v1 in English and translate once the strings settle (A-V1-GAPS, 2026-12-18). Step I18N-LANGS-b translates the 14 other languages. Each translation needs a check by someone who reads that language.
 
 ## Security hardening after v1
 
-From the pre-v1 security audit (2026-12-18). The v1 fixes, steps SEC-CARD-NET and SEC-IMPORT-HARDEN, ship in v1. These follow:
-- CARD-FRAME-FRESH: give each card a fresh card frame in Study. Today the frames are reused for the whole session, so one card's script can see later cards. With the v1 fix it can't send anything out.
+From the security audits before v1. Their fixes ship in v1. These follow:
 - MEDIA-STREAM: stream media files to the card instead of reading each one into memory.
-- Plugin protocol CSP (S-02): needed before plugins are switched on.
-- MIC-PER-FRAME-TEST: prove that the card frame can't use the microphone grant on Linux.
+- Plugins: their own review and rules, before they are switched on.
+- MIC-PER-FRAME-TEST: one more test for the microphone permission on Linux.
 - PARSER-FUZZ: fuzz the template, cloze and CSV parsers.

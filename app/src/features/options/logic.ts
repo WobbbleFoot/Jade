@@ -3,6 +3,7 @@
  * types; they do no scheduling. Preset values, defaults and limits all come from the backend.
  */
 import type { Deck, DeckConfig, DeckConfigInner, NormalDeck } from "../../ipc/bindings";
+import { westernNumber } from "../../i18n/numbers";
 
 const UNIT_MINUTES: Readonly<Record<string, number>> = { s: 1 / 60, m: 1, h: 60, d: 1440 };
 
@@ -18,7 +19,7 @@ export function parseSteps(text: string): StepsParse {
     .trim()
     .split(/\s+/)
     .filter((t) => t !== "")) {
-    const m = /^(\d+(?:\.\d+)?)([smhd]?)$/i.exec(token);
+    const m = /^(\d+(?:\.\d+)?)([smhd]?)$/i.exec(westernNumber(token));
     const value = m ? Number(m[1]) * (UNIT_MINUTES[(m[2] ?? "").toLowerCase() || "m"] ?? 1) : NaN;
     if (!Number.isFinite(value) || value <= 0) return { ok: false, bad: token };
     minutes.push(value);

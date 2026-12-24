@@ -101,8 +101,13 @@ describe("plurals at 0, 1 and many", () => {
     expect([0, 1, 1234].map(NOTETYPES.list.notes)).toEqual(["0 notes", "1 note", "1,234 notes"]);
     expect([0, 1, 3].map(NOTETYPES.remove.body)).toEqual([
       "No notes use this note type.",
-      "This deletes 1 note and all their cards. You can undo this from the Edit menu.",
+      "This deletes 1 note and all its cards. You can undo this from the Edit menu.",
       "This deletes 3 notes and all their cards. You can undo this from the Edit menu.",
+    ]);
+    expect([0, 1, 3].map(NOTETYPES.remove.bodyOwnWindow)).toEqual([
+      "No notes use this note type.",
+      "This deletes 1 note and all its cards. You can undo this in the main window, from the Edit menu.",
+      "This deletes 3 notes and all their cards. You can undo this in the main window, from the Edit menu.",
     ]);
     expect([0, 1, 4].map(NOTETYPES.schema.removals)).toEqual([
       "0 cards will be deleted.",

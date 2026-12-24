@@ -17,7 +17,7 @@
   "home.decks.treeLabel": "Decks",
   "home.deleteConfirm.cancel": "Cancel",
   "home.deleteConfirm.confirm": "Delete Deck",
-  "home.deleteConfirm.message": "This also permanently deletes the deck’s statistics, review history and per-card statistics. Undo can bring them back right after.",
+  "home.deleteConfirm.message": "This deletes its cards and all decks inside it, with their statistics and review history. Undo can bring them back right after.",
   "home.deleteConfirm.title": "Delete “{name}”?",
   "home.empty.import": "Import…",
   "home.empty.newDeck": "New Deck",

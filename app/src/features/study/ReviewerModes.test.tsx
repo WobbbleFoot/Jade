@@ -7,7 +7,7 @@ import { createCommandBus } from "../../platform";
 import type { AutoAdvanceConfig } from "./modes";
 import { Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
-import { fakeApi } from "./test-fixtures";
+import { fakeApi, fakeCard } from "./test-fixtures";
 
 async function flush() {
   await act(async () => {
@@ -108,6 +108,77 @@ describe("Reviewer modes", () => {
     expect(t.answers).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "End Session" }));
     expect(onExit).toHaveBeenCalled();
+  });
+
+  // GAP-STUDY G31: the sentence counts the period it names, not the whole session.
+  it("counts each period on its own: its cards, and the minutes it really took", async () => {
+    let now = 0;
+    await mount({ timeLimitMins: 1, now: () => now }, 3);
+    const answer = async (rating: string) => {
+      key(" ");
+      key(rating);
+      await flush();
+    };
+    await answer("3");
+    now = 60_000;
+    await answer("3");
+    expect(await screen.findByText(/You studied 2 cards in 1 minute\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await flush();
+    // One card, forgotten twice and answered over three and a half minutes, is one card.
+    now = 90_000;
+    await answer("1");
+    now = 60_000 + 210_000;
+    await answer("1");
+    expect(await screen.findByText(/You studied 1 card in 3 minutes\./)).toBeInTheDocument();
+  });
+
+  it("answers undone from an earlier period don't hide the new ones", async () => {
+    let now = 0;
+    const t = await mount({ timeLimitMins: 1, now: () => now });
+    const answer = async () => {
+      key(" ");
+      key("3");
+      await flush();
+    };
+    now = 60_000;
+    await answer();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await flush();
+    act(() => {
+      t.session.undoAnswer();
+    });
+    now = 120_000;
+    await answer();
+    expect(await screen.findByText(/You studied 1 card in 1 minute\./)).toBeInTheDocument();
+  });
+
+  // STUDY-SEAMS J4: time spent on the end screen isn't studying.
+  it("a session that goes on from the end screen starts a new period", async () => {
+    let now = 0;
+    const t = await mount({ timeLimitMins: 1, now: () => now }, 1);
+    const answer = async () => {
+      key(" ");
+      key("3");
+      await flush();
+    };
+    now = 30_000;
+    await answer();
+    await act(() => t.session.idle());
+    expect(t.session.getSnapshot().phase).toBe("done");
+    // Two hours later there are cards again.
+    now = 7_200_000;
+    t.queue.push(fakeCard(8), fakeCard(9), fakeCard(10));
+    await act(() => t.session.start());
+    await flush();
+    expect(screen.getByRole("button", { name: /Show Answer/ })).toBeInTheDocument();
+    expect(screen.queryByText("Time’s up")).not.toBeInTheDocument();
+    now += 59_000;
+    await answer();
+    expect(screen.queryByText("Time’s up")).not.toBeInTheDocument();
+    now += 1_000;
+    await answer();
+    expect(await screen.findByText(/You studied 2 cards in 1 minute\./)).toBeInTheDocument();
   });
 
   it("shows the leech notice when the backend reports leeched (CCR-12)", async () => {

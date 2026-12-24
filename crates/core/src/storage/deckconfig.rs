@@ -2,7 +2,8 @@
 //!
 //! `config` is the preset's `DeckConfigInner` as JSON text (ADR-0002; Anki stores protobuf).
 //! Reading is tolerant: keys missing from the stored JSON take their §3.6 default, so presets
-//! written before a field existed still load. All writes go through the row helpers (undo, P01.10).
+//! written before a field existed still load, and numbers out of range read as their default, as
+//! in Anki. The row keeps what it holds until the preset is saved. All writes go through the row helpers (undo, P01.10).
 
 use rusqlite::types::Value;
 
@@ -66,8 +67,9 @@ fn deck_config_from_row(row: Row) -> Result<DeckConfig> {
     let usn = int(next(), "usn")?;
     let usn =
         i32::try_from(usn).map_err(|_| AppError::db(format!("preset {id}: bad usn {usn}")))?;
-    let inner = parse_inner(&text(next(), id, "config")?)
+    let mut inner = parse_inner(&text(next(), id, "config")?)
         .map_err(|err| AppError::db(format!("preset {id}: invalid config JSON: {err}")))?;
+    inner.ensure_values_valid();
     Ok(DeckConfig {
         id: DeckConfigId(id),
         name,

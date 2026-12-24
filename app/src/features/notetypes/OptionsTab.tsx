@@ -2,7 +2,6 @@
 import { FormField } from "../../design/primitives/Field";
 import { Select } from "../../design/primitives/Select";
 import { TextArea } from "../../design/primitives/TextField";
-import { Toggle } from "../../design/primitives/Toggle";
 import type { Notetype, NotetypeConfig } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
 
@@ -55,13 +54,8 @@ export function OptionsTab({
           }}
         />
       </FormField>
-      <Toggle
-        label={S.latexSvg}
-        checked={draft.config.latexSvg}
-        onCheckedChange={(latexSvg) => {
-          set({ latexSvg });
-        }}
-      />
+      {/* The stored `latexSvg` has no control in v1, which makes no LaTeX pictures: turned on, it
+          only breaks the ones a deck came with (GAP-SCREENS G11). */}
     </div>
   );
 }

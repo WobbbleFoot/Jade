@@ -4,6 +4,7 @@
 use super::*;
 use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::CollectionBuilder;
+use crate::decks::DeckKind;
 use crate::decks::NormalDeck;
 use crate::ids::{CardId, RevlogId};
 use crate::notes::Note;

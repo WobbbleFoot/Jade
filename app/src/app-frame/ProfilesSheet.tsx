@@ -2,7 +2,6 @@
 import { Sheet } from "../design/primitives/Dialog";
 import { ProfilesWindow, type ProfilesTab } from "../features/profiles/ProfilesWindow";
 import { defaultApi, type ProfilesApi } from "../features/profiles/api";
-import { announceRestore } from "./restore";
 import { STRINGS } from "./strings";
 
 export default function ProfilesSheet({
@@ -14,7 +13,6 @@ export default function ProfilesSheet({
   tab: ProfilesTab;
   onClose: () => void;
 }) {
-  const resolved = api ?? defaultApi;
   return (
     <Sheet
       open
@@ -26,13 +24,7 @@ export default function ProfilesSheet({
       dismissible
     >
       <div className="flex h-[70dvh] min-h-0 flex-col">
-        <ProfilesWindow
-          api={resolved}
-          initialTab={tab}
-          onRestored={() => {
-            void announceRestore(resolved);
-          }}
-        />
+        <ProfilesWindow api={api ?? defaultApi} initialTab={tab} />
       </div>
     </Sheet>
   );

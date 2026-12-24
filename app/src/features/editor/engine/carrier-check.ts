@@ -21,7 +21,6 @@ import { DOMParser, DOMSerializer, Slice } from "@tiptap/pm/model";
 import type { Fragment, Node as PMNode, ParseOptions, Schema } from "@tiptap/pm/model";
 import {
   type EditorState,
-  NodeSelection,
   Plugin,
   Selection,
   TextSelection,
@@ -29,6 +28,7 @@ import {
 } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { commands } from "../../../ipc/bindings";
+import { caretAfter, isBlockSelected } from "./beside";
 import { CARRIER, CARRIER_MAX_LENGTH, carrierOf } from "./display";
 import {
   FIELD_COPY,
@@ -142,14 +142,26 @@ class CopySerializer extends DOMSerializer {
   }
 }
 
-/** Reads what a field editor copied (`exact`) with its spaces and line ends as they are. */
-class PasteParser extends DOMParser {
+/**
+ * Reads the field back after each key, and a paste a field editor copied (`exact`), with every space
+ * and line end as it is. ProseMirror's own reading makes a line end in text a space, and drops the
+ * last line break of a paste.
+ */
+class FieldParser extends DOMParser {
   exact = false;
   constructor(schema: Schema) {
     super(schema, DOMParser.fromSchema(schema).rules);
   }
+  override parse(dom: Node, options: ParseOptions = {}): PMNode {
+    return super.parse(dom, { ...options, preserveWhitespace: "full" });
+  }
   override parseSlice(dom: Node, options: ParseOptions = {}): Slice {
-    return super.parseSlice(dom, this.exact ? { ...options, preserveWhitespace: "full" } : options);
+    if (!this.exact) return super.parseSlice(dom, options);
+    const { context } = options;
+    return super.parseSlice(dom, {
+      preserveWhitespace: "full",
+      ...(context ? { context } : {}),
+    });
   }
 }
 
@@ -219,7 +231,7 @@ interface Parsed extends Waiting {
 
 function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
   const serializer = new CopySerializer(schema);
-  const parser = new PasteParser(schema);
+  const parser = new FieldParser(schema);
   // Set by `transformPastedHTML`, then tied to its slice by `transformPasted` of the same parse.
   let pending: Waiting | null = null;
   // The last parse's waiting paste, if any. Every parse (a paste, a drop, plain text, a drag in
@@ -348,16 +360,11 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
     // the pasted text instead, or after a pasted table to an empty line, which stores nothing
     // there: what follows it is no text (the caret would be in that text).
     appendTransaction(transactions, _before, state) {
-      const { doc, selection, schema: types, tr } = state;
-      const isBlock = (s: Selection) => s instanceof NodeSelection && s.node.isBlock;
-      const end = isBlock(selection) ? pasteEnd(transactions) : null;
+      const { doc, selection, tr } = state;
+      const end = isBlockSelected(selection) ? pasteEnd(transactions) : null;
       if (end === null) return null;
       const last = Selection.near(doc.resolve(end), -1);
-      if (!isBlock(last)) return tr.setSelection(last);
-      const line = types.nodes["paragraph"]?.create();
-      if (!line) return null;
-      if (!doc.resolve(last.to).nodeAfter?.isTextblock) tr.insert(last.to, line);
-      return tr.setSelection(TextSelection.create(tr.doc, last.to + 1));
+      return isBlockSelected(last) ? caretAfter(tr, last.to) : tr.setSelection(last);
     },
     state: {
       init: () => null,
@@ -378,6 +385,7 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
       clipboardSerializer: serializer,
       clipboardTextSerializer: copyText,
       clipboardParser: parser,
+      domParser: parser,
       transformPastedHTML(html) {
         parser.exact = false;
         let paste: CleanedPaste;
@@ -399,6 +407,7 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
         return cleaned;
       },
       transformPasted(parsed, view, plain) {
+        if (plain) parser.exact = false;
         if (view.dragging) {
           waiting = pending = null;
           return parsed;

@@ -8,9 +8,10 @@
  * `{case, value}`); `optional` fields (`memoryState`, `customData`) and unset messages omitted.
  *
  * Differences from our contract handled here:
- * - `easeFactor` (proto `float`, default 0) ↔ ours `number | null` (null ↔ 0);
+ * - `easeFactor` (proto `float`, default 0) ↔ ours `number | null` (null → 0; 0 stays 0, since core
+ *   takes no null here);
  * - `memoryState` (proto `optional FsrsMemoryState`, absent when unset) ↔ ours `null`;
- *   `stability`/`difficulty` (proto `float`) ↔ ours `number | null` (null ↔ 0);
+ *   `stability`/`difficulty` (proto `float`) ↔ ours `number | null` (null → 0);
  * - `customData` (proto `optional string` on each state; the reference puts the card's stored
  *   data on the states) has no field in our `CardState`: we emit it from the card's `cd` and drop
  *   it on the way back (per-button custom data travels in the separate `customData` argument).
@@ -132,11 +133,10 @@ function learnIn(v: unknown): unknown {
 function reviewIn(v: unknown): unknown {
   const r = obj(v);
   only(r, ["scheduledDays", "elapsedDays", "easeFactor", "lapses", "leeched", "memoryState"]);
-  const ease = num(r["easeFactor"]);
   return {
     scheduledDays: num(r["scheduledDays"]),
     elapsedDays: num(r["elapsedDays"]),
-    easeFactor: ease === 0 ? null : ease,
+    easeFactor: num(r["easeFactor"]),
     lapses: num(r["lapses"]),
     leeched: bool(r["leeched"]),
     memoryState: memoryIn(r["memoryState"]),

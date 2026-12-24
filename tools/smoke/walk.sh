@@ -12,4 +12,4 @@ fi
 export WALK_BIN
 # The guard's own tests first: the app does not start when they fail.
 node --test --test-concurrency=1 tools/smoke/guard.test.mjs tools/smoke/session.test.mjs
-node --test --test-concurrency=1 "$@" tools/smoke/keys.test.mjs tools/smoke/walk.test.mjs
+node --test --test-concurrency=1 "$@" tools/smoke/keys.test.mjs tools/smoke/walk.test.mjs tools/smoke/undo.test.mjs tools/smoke/flows.test.mjs tools/smoke/move.test.mjs

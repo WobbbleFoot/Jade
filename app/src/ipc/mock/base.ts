@@ -594,7 +594,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     // Profiles & jobs (platform)
     profilesList: () => [{ name: "User 1", lastOpened: NOW_SECS }],
     profilesCurrent: () => "User 1",
-    profilesHealth: () => ({ openProblem: null }),
+    profilesHealth: () => ({ openProblem: null, switchProblem: null, backupTrouble: null }),
     profilesOpen: () => null,
     profilesCreate: () => null,
     profilesRename: () => null,
@@ -607,6 +607,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     windowsCloseSyncBackground: () => false,
     windowsCancelQuit: () => null,
     windowsTarget: () => null,
+    windowsUserGesture: () => null,
 
     // Undo
     collectionUndo: ({ refuseOp, onlyStep }) => {
@@ -975,6 +976,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       const note = findNote(card.noteId) ?? fail("NotFound", "note not found");
       return renderNote(store, note, card.templateIdx);
     },
+    renderCardSound: () => fail("NotFound", "there is no such sound"),
     renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
     // CCR-20: live preview with a (possibly unsaved) note type; the mock renders like a note preview.
     notetypesRenderPreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
@@ -1493,7 +1495,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         "cards",
         "studyQueues",
       ),
-    importColpkg: () => ({ mediaFiles: 0, rawCopyPath: null }),
+    importColpkg: () => ({ mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 }),
     exportApkg: () => store.notes.length,
     exportColpkg: () => [],
     exportNoteCsv: () => store.notes.length,

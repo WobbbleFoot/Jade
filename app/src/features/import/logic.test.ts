@@ -1,3 +1,4 @@
+import csvGuid from "../../../../crates/testkit/fixtures/parity/csv_guid.json";
 import type { CsvMetadata, ImportLog } from "../../ipc/bindings";
 import { expectLinear } from "../../test/linear";
 import {
@@ -11,12 +12,14 @@ import {
   isKindMergeConflict,
   logExtras,
   importedNoteIds,
+  importedSearch,
   keepChoices,
   keptColumns,
   mapField,
   mapRole,
   sanitizeFileName,
   summarize,
+  textLog,
   withExportExtension,
 } from "./logic";
 
@@ -146,6 +149,30 @@ describe("import log", () => {
     expect(summarize({ ...log, missingDeck: [note(9), note(10)] }).skipped).toBe(5);
   });
 
+  // The logs real Anki gives for one row each; core's test `csv_guid_matches_real_anki` checks that
+  // core gives the same ones.
+  it.each([
+    ["update", { added: 0, updated: 1, duplicates: 0, skipped: 0 }, "nid:42"],
+    ["duplicate", { added: 1, updated: 0, duplicates: 0, skipped: 0 }, "nid:42"],
+    ["preserve", { added: 0, updated: 0, duplicates: 1, skipped: 0 }, null],
+  ] as const)("a first-field match under %s is what happened to it (G25)", (how, want, search) => {
+    const row = csvGuid.cases.emptyGuidFirstFieldHit.options[how];
+    const real: ImportLog = {
+      ...log,
+      new: [],
+      updated: [],
+      duplicate: [],
+      conflicting: [],
+      missingNotetype: [],
+      emptyFirstField: [],
+      firstFieldMatch: row.firstFieldMatch.map((preview) => ({ id: 42, preview })),
+    };
+    expect(real.firstFieldMatch).toHaveLength(1);
+    const told = textLog(real, how);
+    expect(summarize(told)).toEqual(want);
+    expect(importedSearch(told)).toBe(search);
+  });
+
   it("browses added and updated notes", () => {
     expect(importedNoteIds(log)).toEqual([1, 2, 3]);
   });
@@ -229,14 +256,16 @@ describe("owner answers", () => {
     });
   });
 
+  // The shapes core sends are in id-contract.test.tsx.
   it("recognises A-Q6 id-range errors", () => {
-    expect(
+    const outOfRange = (object: string) =>
       idOutOfRange({
         kind: "ImportFailed",
         message: "",
-        details: { reason: "idOutOfRange", object: "deck" },
-      }),
-    ).toBe("deck");
+        details: { reason: "idOutOfRange", object },
+      });
+    expect(outOfRange("deck 5")).toBe("deck");
+    expect(outOfRange("deletion record 5 (type 1)")).toBe("");
     expect(idOutOfRange({ kind: "ImportFailed", message: "" })).toBeNull();
     expect(idOutOfRange({ kind: "Io", message: "", details: ["x"] })).toBeNull();
   });

@@ -77,5 +77,6 @@
   "editor.tags.label": "Tags",
   "editor.tags.placeholder": "Add tags",
   "editor.tags.remove": "Remove tag {tag}",
-  "editor.tags.suggestions": "Tag suggestions"
+  "editor.tags.suggestions": "Tag suggestions",
+  "editor.tags.tooLong": "A tag can have at most {limit} characters. Shorten it to add it."
 }

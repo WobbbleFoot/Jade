@@ -102,3 +102,14 @@ pub async fn windows_target(window: tauri::Window) -> Result<Option<WindowTarget
         window.label(),
     ))
 }
+
+/// Fires `jade-user-gesture` on this window's page, inside what the browser counts as the user's own
+/// act (TYPE-FOCUS): WebKit runs a script from the native side that way, and lets a field in the
+/// card's frame take the focus, with its input method, only then. Nothing from the caller is in it.
+#[tauri::command]
+#[specta::specta]
+pub async fn windows_user_gesture(window: tauri::WebviewWindow) -> Result<(), AppError> {
+    window
+        .eval("window.dispatchEvent(new Event('jade-user-gesture'))")
+        .map_err(|err| AppError::internal(format!("could not reach the page: {err}")))
+}

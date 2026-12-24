@@ -53,8 +53,11 @@ type Known =
 type Obj = Partial<Record<Known, unknown>> & Partial<Record<string, unknown>>;
 
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const isNonNegInt = (v: unknown): v is number => isNum(v) && Number.isInteger(v) && v >= 0;
+/** A number core's `f32` can hold. */
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(Math.fround(v));
+/** Every whole number in the states is a `u32` in core, which refuses the answer otherwise. */
+const isU32 = (v: unknown): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 0xffff_ffff;
 const exactKeys = (o: Obj, keys: readonly string[]) => {
   const own = Object.keys(o);
   return own.length === keys.length && keys.every((k) => own.includes(k));
@@ -67,18 +70,16 @@ const oneOf = (o: Obj, keys: readonly string[]): string | null => {
 function memory(v: unknown): v is FsrsMemoryState | null {
   if (v === null) return true;
   if (!isObj(v) || !exactKeys(v, ["stability", "difficulty"])) return false;
-  return (
-    (v.stability === null || isNum(v.stability)) && (v.difficulty === null || isNum(v.difficulty))
-  );
+  return isNum(v.stability) && isNum(v.difficulty);
 }
 
 function learn(v: unknown): v is LearnState {
   return (
     isObj(v) &&
     exactKeys(v, ["remainingSteps", "scheduledSecs", "elapsedSecs", "memoryState"]) &&
-    isNonNegInt(v.remainingSteps) &&
-    isNonNegInt(v.scheduledSecs) &&
-    isNonNegInt(v.elapsedSecs) &&
+    isU32(v.remainingSteps) &&
+    isU32(v.scheduledSecs) &&
+    isU32(v.elapsedSecs) &&
     memory(v.memoryState)
   );
 }
@@ -94,10 +95,10 @@ function review(v: unknown): v is ReviewState {
       "leeched",
       "memoryState",
     ]) &&
-    isNonNegInt(v.scheduledDays) &&
-    isNonNegInt(v.elapsedDays) &&
-    (v.easeFactor === null || isNum(v.easeFactor)) &&
-    isNonNegInt(v.lapses) &&
+    isU32(v.scheduledDays) &&
+    isU32(v.elapsedDays) &&
+    isNum(v.easeFactor) &&
+    isU32(v.lapses) &&
     typeof v.leeched === "boolean" &&
     memory(v.memoryState)
   );
@@ -107,7 +108,7 @@ function normal(v: unknown): v is NormalState {
   if (!isObj(v)) return false;
   switch (oneOf(v, ["new", "learning", "review", "relearning"])) {
     case "new":
-      return isObj(v.new) && exactKeys(v.new, ["position"]) && isNonNegInt(v.new.position);
+      return isObj(v.new) && exactKeys(v.new, ["position"]) && isU32(v.new.position);
     case "learning":
       return learn(v.learning);
     case "review":
@@ -137,7 +138,7 @@ export function isCardState(v: unknown): v is CardState {
           return (
             isObj(f.preview) &&
             exactKeys(f.preview, ["scheduledSecs", "finished"]) &&
-            isNonNegInt(f.preview.scheduledSecs) &&
+            isU32(f.preview.scheduledSecs) &&
             typeof f.preview.finished === "boolean"
           );
         case "rescheduling":
@@ -155,15 +156,21 @@ export function isCardState(v: unknown): v is CardState {
   }
 }
 
+const FAMILIES = ["normal", "filtered"] as const;
+
 /**
- * Accepts the script's states when every button is a valid `CardState` and `current` is
- * unchanged (the core rejects an answer whose current state doesn't match the card).
+ * Accepts the script's states when every button is a valid `CardState` of the family it had (core
+ * refuses a preview answer for a card in a normal deck) and `current` is unchanged (the core
+ * rejects an answer whose current state doesn't match the card).
  */
 export function validateStates(v: unknown, original: SchedulingStates): SchedulingStates | null {
   if (!isObj(v) || !exactKeys(v, STATE_KEYS)) return null;
   if (!STATE_KEYS.every((k) => isCardState(v[k]))) return null;
+  const states = v as SchedulingStates;
+  if (!STATE_KEYS.every((k) => oneOf(states[k], FAMILIES) === oneOf(original[k], FAMILIES)))
+    return null;
   if (JSON.stringify(v.current) !== JSON.stringify(original.current)) return null;
-  return v as SchedulingStates;
+  return states;
 }
 
 /** The reference's `validate_custom_data`, applied before we bother the core. */

@@ -63,6 +63,11 @@ export interface RenderPayload {
    * its caret and its focus (STUDY-WIRE). Otherwise a box starts empty.
    */
   keepTyped?: boolean;
+  /**
+   * The app page plays the files that the frame can't (SOUND-UBUNTU). Set on Linux only, by the
+   * system the app runs on: `platform` is what the card is drawn for.
+   */
+  hostPlays?: boolean;
   /** The other side has a formula: load MathJax once this one is drawn (MATHJAX). */
   mathAhead?: boolean;
 }
@@ -91,6 +96,10 @@ export type HostToFrame =
   | { v: 1; type: "audio:stop" }
   /** The host finished a TTS utterance the frame asked for (P12.05); the queue advances. */
   | { v: 1; type: "audio:ttsDone" }
+  /** The host has the frame's `audio:host` and will say how it ended. */
+  | { v: 1; type: "audio:hostHeard"; id: number }
+  /** How that sound ended. Never its bytes. */
+  | { v: 1; type: "audio:hostDone"; id: number; played: boolean }
   /** Put the keyboard in the question's type-in box, if it has one (STUDY-WIRE). */
   | { v: 1; type: "focus" };
 
@@ -109,6 +118,8 @@ export type FrameToHost =
    * like `key`: on the window card JS can forge it, and it moves focus into the app (T1).
    */
   | { v: 1; type: "typeAnswer"; value: string; submit: boolean }
+  /** The browser did not let the frame focus its type-in box when the host asked (TYPE-FOCUS). */
+  | { v: 1; type: "focusRefused" }
   | { v: 1; type: "audio:start"; index: number }
   | { v: 1; type: "audio:end" }
   | { v: 1; type: "audio:error"; index: number }
@@ -121,6 +132,10 @@ export type FrameToHost =
       voices: string[];
       speed: number | null;
     }
+  /** A `[sound:]` file this engine can't play in the frame: the host plays it (Linux only). */
+  | { v: 1; type: "audio:host"; id: number; filename: string }
+  /** Stop that sound; no answer is awaited. */
+  | { v: 1; type: "audio:hostStop" }
   /** The user opened a link. Sent and accepted only on the private port, like `key` (STUDY-WIRE B). */
   | { v: 1; type: "link:open"; url: string }
   /**
@@ -141,6 +156,8 @@ export interface FrameKey {
   altKey: boolean;
   shiftKey: boolean;
   repeat: boolean;
+  /** When it was pressed (`Date.now()`); the frame always sends it, v1 does not require it. */
+  at?: number;
 }
 
 /** Untrusted message object: every field we read is optional and unknown. */
@@ -178,7 +195,10 @@ type Obj = Partial<
     | "metaKey"
     | "altKey"
     | "shiftKey"
-    | "repeat",
+    | "repeat"
+    | "at"
+    | "id"
+    | "played",
     unknown
   >
 >;
@@ -187,6 +207,8 @@ type Obj = Partial<
 export const MAX_LINK = 2048;
 
 const MAX_STRING = 1_000_000;
+/** The longest sound name both ways: one that only the frame took would never get its answer. */
+const MAX_SOUND_NAME = 4096;
 /**
  * The longest typed answer the host accepts, in UTF-16 units; a longer one is dropped. Card scripts
  * can forge it, and the core's comparison is quadratic (STUDY-WIRE).
@@ -251,7 +273,7 @@ function isTts(x: Obj): boolean {
 
 function isAvTag(x: unknown): x is FrameAvTag {
   if (!isObj(x)) return false;
-  if (x.kind === "sound") return isStr(x.filename, 4096);
+  if (x.kind === "sound") return isStr(x.filename, MAX_SOUND_NAME);
   if (x.kind === "tts") return isTts(x);
   return false;
 }
@@ -283,12 +305,14 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
     case "render": {
       if (!isRenderPayload(data.payload)) return null;
       // A bad colour or flag is dropped, never the render (STUDY-CARD-THEME).
-      const { colors, lookOnly, keepAudio, keepTyped, mathAhead, ...rest } = data.payload;
+      const { colors, lookOnly, keepAudio, keepTyped, hostPlays, mathAhead, ...rest } =
+        data.payload;
       const safe = sanitizeCardColors(colors);
       const payload: RenderPayload = safe ? { ...rest, colors: safe } : rest;
       if (typeof lookOnly === "boolean") payload.lookOnly = lookOnly;
       if (typeof keepAudio === "boolean") payload.keepAudio = keepAudio;
       if (typeof keepTyped === "boolean") payload.keepTyped = keepTyped;
+      if (typeof hostPlays === "boolean") payload.hostPlays = hostPlays;
       if (typeof mathAhead === "boolean") payload.mathAhead = mathAhead;
       return { v: 1, type: "render", payload };
     }
@@ -296,6 +320,12 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
       if (data.avTags === undefined) return { v: 1, type: "audio:replay" };
       return Array.isArray(data.avTags) && data.avTags.every(isAvTag)
         ? { v: 1, type: "audio:replay", avTags: data.avTags }
+        : null;
+    case "audio:hostHeard":
+      return isIndex(data.id) ? { v: 1, type: "audio:hostHeard", id: data.id } : null;
+    case "audio:hostDone":
+      return isIndex(data.id) && typeof data.played === "boolean"
+        ? { v: 1, type: "audio:hostDone", id: data.id, played: data.played }
         : null;
     case "audio:stop":
     case "audio:ttsDone":
@@ -314,7 +344,9 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
   if (!isObj(data) || data.v !== PROTOCOL_VERSION) return null;
   switch (data.type) {
     case "ready":
+    case "focusRefused":
     case "audio:end":
+    case "audio:hostStop":
       return { v: 1, type: data.type };
     case "resize":
       return isNum(data.height) &&
@@ -347,6 +379,10 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
     case "audio:start":
     case "audio:error":
       return isIndex(data.index) ? { v: 1, type: data.type, index: data.index } : null;
+    case "audio:host":
+      return isIndex(data.id) && isStr(data.filename, MAX_SOUND_NAME)
+        ? { v: 1, type: "audio:host", id: data.id, filename: data.filename }
+        : null;
     case "audio:tts":
       return isIndex(data.index) && isTts(data)
         ? {
@@ -364,7 +400,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         ? { v: 1, type: "link:open", url: data.url }
         : null;
     case "key": {
-      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat } = data;
+      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat, at } = data;
       if (
         !isStr(key, 32) ||
         (code !== undefined && !isStr(code, 32)) ||
@@ -372,7 +408,8 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         typeof metaKey !== "boolean" ||
         typeof altKey !== "boolean" ||
         typeof shiftKey !== "boolean" ||
-        typeof repeat !== "boolean"
+        typeof repeat !== "boolean" ||
+        (at !== undefined && !(typeof at === "number" && Number.isFinite(at)))
       )
         return null;
       const msg: FrameToHost = {
@@ -386,6 +423,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         repeat,
       };
       if (code !== undefined) msg.code = code;
+      if (at !== undefined) msg.at = at;
       return msg;
     }
     default:

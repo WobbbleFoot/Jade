@@ -6,6 +6,7 @@ export type ProfilesApi = Pick<
   typeof commands,
   | "profilesList"
   | "profilesCurrent"
+  | "profilesHealth"
   | "profilesOpen"
   | "profilesCreate"
   | "profilesRename"

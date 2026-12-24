@@ -4,17 +4,22 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use jade_core::backup::list_backups;
 use jade_core::notetype::StockNotetypeKind;
+use jade_core::progress::JobContext;
 use jade_core::time::{FixedClock, TimestampMillis};
-use jade_core::{AppError, AppErrorKind};
+use jade_core::{AppError, AppErrorKind, Collection};
 
+use super::jobs::run_job;
 use super::lock::CollectionLock;
+use super::periodic::Periodic;
 use super::store::{BACKUP_DIR, INDEX_FILE, tests::TempDir};
-use super::{AppState, DEFAULT_PROFILE, ProfileStore};
-use crate::commands::profiles::OpenFailure;
+use super::{AppState, DEFAULT_PROFILE, JobRegistry, ProfileStore, with_col};
+use crate::commands::profiles::{BackupCause, OpenFailure};
 
 /// Starts the app over `dir` (nothing opened yet).
 fn launch(dir: &TempDir) -> AppState {
@@ -277,19 +282,71 @@ fn a_failed_backup_does_not_stop_a_switch_or_a_rename() {
     assert!(has_deck(&other));
 }
 
-// A page of notes nobody has read yet is damaged: the collection opens, its backup fails.
-#[test]
-fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
-    let dir = used_profile("broken-notes");
-    let profile = folder(&dir, DEFAULT_PROFILE);
-    let db = profile.join("collection.db");
-    let mut bytes = std::fs::read(&db).unwrap();
+/// Damages a page of notes nobody has read yet: the collection opens, its backup fails.
+fn break_a_page_of_notes(db: &Path) {
+    let mut bytes = std::fs::read(db).unwrap();
     let text = b"The answerThe answer";
     let at = bytes.windows(text.len()).position(|w| w == text).unwrap();
     let page = at / 4096 * 4096;
     bytes[page..page + 4096].fill(0xA5);
-    std::fs::write(&db, bytes).unwrap();
+    std::fs::write(db, bytes).unwrap();
+}
+
+// The failed backup of the collection that was replaced says nothing about the new one.
+#[test]
+fn a_restored_collection_is_not_blamed_for_the_old_one() {
+    let dir = used_profile("blamed");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    break_a_page_of_notes(&db);
+    let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
+    let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
+    st.open_on_launch().unwrap();
+    st.with_col_blocking(|col| col.add_deck("Newest").map(|_| ()))
+        .unwrap();
+    let mut periodic = Periodic::new();
+    assert!(periodic.tick(&st).backed_up, "its thread runs now");
+    st.replace_collection(DEFAULT_PROFILE, |file, _| {
+        std::fs::write(file, &good).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    // Until that thread has ended, been read, and the new collection has its backup.
+    for _ in 0..100 {
+        periodic.tick(&st);
+        assert_eq!(st.health().unwrap().backup_trouble, None);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
+    let dir = used_profile("broken-notes");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    break_a_page_of_notes(&profile.join("collection.db"));
     let backups = files(&profile.join(BACKUP_DIR));
+
+    // The periodic one finds it on its own thread, and says so once.
+    let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
+    let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
+    st.open_on_launch().unwrap();
+    st.with_col_blocking(|col| col.add_deck("Newest").map(|_| ()))
+        .unwrap();
+    let mut periodic = Periodic::new();
+    let mut told = 0;
+    let trouble = (0..500).find_map(|_| {
+        told += u32::from(periodic.tick(&st).health_changed);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        st.health().unwrap().backup_trouble
+    });
+    let trouble = trouble.expect("nobody was told");
+    assert_eq!(
+        (trouble.profile.as_str(), trouble.cause),
+        (DEFAULT_PROFILE, BackupCause::Data)
+    );
+    assert_eq!(told, 1);
+    st.close().unwrap();
+    assert_eq!(files(&profile.join(BACKUP_DIR)), backups);
 
     let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
     let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
@@ -301,6 +358,76 @@ fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
     st.create("Second").unwrap();
     st.open("Second").unwrap();
     assert_eq!(files(&profile.join(BACKUP_DIR)), backups);
+}
+
+// Once another profile is open, trying to switch is the only way left to a damaged one.
+#[test]
+fn a_profile_that_cannot_be_switched_to_can_be_restored() {
+    let dir = used_profile("switch-restore");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    std::fs::write(&db, "Not a database.").unwrap();
+    let st = launch(&dir);
+    for name in ["Second", "Third"] {
+        st.create(name).unwrap();
+    }
+    st.open("Second").unwrap();
+    assert_eq!(st.health().unwrap().switch_problem, None);
+    st.open(DEFAULT_PROFILE).unwrap_err();
+
+    let health = st.health().unwrap();
+    assert_eq!(
+        health.open_problem, None,
+        "the app goes on with the other one"
+    );
+    let problem = health.switch_problem.expect("nobody offers its backups");
+    assert_eq!(
+        (problem.profile.as_str(), problem.reason),
+        (DEFAULT_PROFILE, OpenFailure::Damaged)
+    );
+    assert_eq!(problem.backups.unwrap().len(), 1);
+
+    // Nothing is closed unless it works.
+    let failed = st.replace_collection(DEFAULT_PROFILE, |_, _| {
+        Err::<(), _>(AppError::io("the package is unreadable"))
+    });
+    assert_eq!(failed.unwrap_err().kind, AppErrorKind::Io);
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    let other = st.replace_collection("Third", |_, _| Ok(())).unwrap_err();
+    assert_eq!(reason(&other), "otherProfile");
+
+    let (_, raw_copy) = st
+        .replace_collection(DEFAULT_PROFILE, |file, _| {
+            std::fs::write(file, &good).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        std::fs::read(raw_copy.unwrap()).unwrap(),
+        b"Not a database."
+    );
+    assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+    assert!(has_deck(&st));
+    assert_eq!(st.health().unwrap().switch_problem, None);
+    // The other one was closed.
+    launch(&dir).open("Second").unwrap();
+}
+
+// It may be the one the user gave up: with another one open it can go, and nothing is left of it.
+#[test]
+fn a_profile_that_cannot_be_switched_to_can_be_renamed_and_deleted() {
+    let dir = used_profile("switch-delete");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    std::fs::write(&db, "Not a database.").unwrap();
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    st.open(DEFAULT_PROFILE).unwrap_err();
+    st.rename(DEFAULT_PROFILE, "Old").unwrap();
+    assert_eq!(st.health().unwrap().switch_problem, None);
+    st.open("Old").unwrap_err();
+    st.remove("Old").unwrap();
+    assert_eq!(st.health().unwrap().switch_problem, None);
 }
 
 #[test]
@@ -323,6 +450,25 @@ fn a_profile_that_cannot_be_opened_leaves_the_current_one_open() {
     // Next time the app opens the one that worked.
     st.close().unwrap();
     assert_eq!(launch(&dir).open_on_launch().unwrap(), "Second");
+}
+
+// That process goes on by the old name: pictures and backups would go to a new folder.
+#[test]
+fn a_profile_open_elsewhere_is_not_renamed() {
+    let dir = used_profile("rename-elsewhere");
+    let first = launch(&dir);
+    first.open_on_launch().unwrap();
+    let second = launch(&dir);
+    second.create("Other").unwrap();
+    second.open("Other").unwrap();
+    let err = second.rename(DEFAULT_PROFILE, "Job").unwrap_err();
+    assert_eq!(reason(&err), "inUse");
+    assert!(folder(&dir, DEFAULT_PROFILE).exists() && !folder(&dir, "Job").exists());
+    assert_eq!(first.list().unwrap().len(), 2);
+    first.close().unwrap();
+    second.rename(DEFAULT_PROFILE, "Job").unwrap();
+    first.open("Job").unwrap();
+    assert!(has_deck(&first));
 }
 
 #[test]
@@ -465,9 +611,6 @@ fn a_delete_that_was_cut_off_is_finished_at_the_next_start() {
 
 #[test]
 fn a_quit_a_switch_and_another_process_wait_for_a_restore() {
-    use std::sync::mpsc;
-    use std::time::Duration;
-
     let dir = used_profile("replace-waits");
     let st = launch(&dir);
     st.open_on_launch().unwrap();
@@ -603,13 +746,24 @@ fn a_backups_folder_that_cannot_be_read_is_not_an_empty_one() {
     let dir = used_profile("health-no-folder");
     let profile = folder(&dir, DEFAULT_PROFILE);
     std::fs::write(profile.join("collection.db"), "Not a database.").unwrap();
-    std::fs::remove_dir_all(profile.join(BACKUP_DIR)).unwrap();
+    let elsewhere = profile.join("elsewhere");
+    std::fs::rename(profile.join(BACKUP_DIR), &elsewhere).unwrap();
     std::fs::write(profile.join(BACKUP_DIR), "in the way").unwrap();
     let st = launch(&dir);
     st.open_on_launch().unwrap_err();
-    assert_eq!(st.health().unwrap().open_problem.unwrap().backups, None);
-    // Without one there are none.
+    let problem = st.health().unwrap().open_problem.unwrap();
+    assert_eq!(problem.backups, None);
+    // Show Folder: the file beside that folder.
+    let db = profile.join("collection.db");
+    assert_eq!(problem.folder, db.display().to_string());
+    // The user puts it right and tries again.
     std::fs::remove_file(profile.join(BACKUP_DIR)).unwrap();
+    std::fs::rename(&elsewhere, profile.join(BACKUP_DIR)).unwrap();
+    st.open(DEFAULT_PROFILE).unwrap_err();
+    let problem = st.health().unwrap().open_problem.unwrap();
+    assert_eq!(problem.backups.unwrap().len(), 1);
+    // Without one there are none.
+    std::fs::remove_dir_all(profile.join(BACKUP_DIR)).unwrap();
     let problem = st.health().unwrap().open_problem.unwrap();
     assert_eq!(problem.backups, Some(Vec::new()));
 }
@@ -802,4 +956,267 @@ fn only_the_profile_the_user_was_asked_about_is_replaced() {
     st.open("Third").unwrap();
     assert_eq!(reason(&swap(&st, "Second").unwrap_err()), "otherProfile");
     swap(&st, "Third").unwrap();
+}
+
+fn typed(col: &mut Collection) -> Result<(), AppError> {
+    col.add_deck("Typed").map(|_| ())
+}
+
+fn has_typed(st: &AppState) -> bool {
+    st.with_col_blocking(|col| Ok(col.get_deck_by_name("Typed")?.is_some()))
+        .unwrap()
+}
+
+type Way = fn(&AppState) -> Result<(), AppError>;
+
+/// Every way in which what a window sends reaches the open profile.
+const WAYS: [(&str, Way); 5] = [
+    ("with_col", |st| {
+        tauri::async_runtime::block_on(with_col(st, typed))
+    }),
+    ("run_job", |st| {
+        let jobs = JobRegistry::new();
+        tauri::async_runtime::block_on(run_job(st, &jobs, 7, |_| {}, |col, _| typed(col)))
+    }),
+    ("with_col_blocking", |st| st.with_col_blocking(typed)),
+    ("with_profile_blocking", |st| {
+        st.with_profile_blocking(|_, _, col| typed(col))
+    }),
+    ("current_dir", |st| st.current_dir().map(|_| ())),
+];
+
+/// Sends an edit in each way while something holds the collection; `let_go` once they all wait.
+fn edits_that_wait(
+    st: &AppState,
+    let_go: impl FnOnce(),
+) -> Vec<(&'static str, Result<(), AppError>)> {
+    let (sending, sent) = mpsc::channel();
+    let edits = WAYS.map(|(name, way)| {
+        let (st, sending) = (st.clone(), sending.clone());
+        std::thread::spawn(move || {
+            sending.send(()).unwrap();
+            (name, way(&st))
+        })
+    });
+    for _ in &edits {
+        sent.recv().unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(edits.iter().all(|edit| !edit.is_finished()), "nothing held");
+    let_go();
+    edits.map(|edit| edit.join().unwrap()).into()
+}
+
+/// None of `edits` ran, and none is in the collection that is open now. The next ones go there.
+fn refused(st: &AppState, edits: Vec<(&'static str, Result<(), AppError>)>) {
+    for (way, edit) in edits {
+        let err = edit.expect_err(way);
+        assert_eq!(err.kind, AppErrorKind::Conflict, "{way}");
+        assert_eq!(reason(&err), "anotherCollection", "{way}");
+    }
+    assert!(!has_typed(st), "written into the other collection");
+    for (name, way) in WAYS {
+        way(st).expect(name);
+    }
+    assert!(has_typed(st));
+}
+
+fn done(st: &AppState, edits: Vec<(&'static str, Result<(), AppError>)>) {
+    for (way, edit) in edits {
+        edit.expect(way);
+    }
+    assert!(has_typed(st));
+}
+
+/// A restore of `profile` that stops in its swap until the sender is used; `swap` then ends it.
+fn held_restore(
+    st: &AppState,
+    profile: &'static str,
+    swap: impl FnOnce(&Path) -> Result<(), AppError> + Send + 'static,
+) -> (JoinHandle<Result<(), AppError>>, mpsc::Sender<()>) {
+    let (started_tx, started) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let st = st.clone();
+    let restore = std::thread::spawn(move || {
+        let replaced = st.replace_collection(profile, |file, _| {
+            started_tx.send(()).unwrap();
+            released.recv().unwrap();
+            swap(file)
+        });
+        replaced.map(|_| ())
+    });
+    started.recv().unwrap();
+    (restore, release)
+}
+
+// Preset 1 is in every collection, and two profiles can have the same shared deck: what was typed
+// in one of them would be saved in the other.
+#[test]
+fn an_edit_that_waited_for_a_restore_is_not_saved_in_the_restored_profile() {
+    let dir = used_profile("waited-restore");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    std::fs::write(&db, "Not a database.").unwrap();
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    st.open(DEFAULT_PROFILE).unwrap_err();
+
+    let (restore, release) = held_restore(&st, DEFAULT_PROFILE, move |file| {
+        std::fs::write(file, &good).unwrap();
+        Ok(())
+    });
+    let edits = edits_that_wait(&st, || release.send(()).unwrap());
+    restore.join().unwrap().unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+    assert!(has_deck(&st));
+    refused(&st, edits);
+}
+
+/// A backup that isn't finished: whoever closes the profile waits for it, holding the collection.
+fn unfinished_backup(st: &AppState) -> jade_core::backup::BackupJob {
+    st.with_profile_blocking(|_, folder, col| col.start_backup(folder, true))
+        .unwrap()
+        .unwrap()
+}
+
+// The other one is open before this one is closed, and closing takes a backup.
+#[test]
+fn an_edit_that_waited_for_a_switch_is_not_saved_in_the_other_profile() {
+    let dir = used_profile("waited-switch");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let backup = unfinished_backup(&st);
+    let switch = {
+        let st = st.clone();
+        std::thread::spawn(move || st.open("Second"))
+    };
+    let opened = folder(&dir, "Second").join("collection.db");
+    while !opened.exists() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Until it is in the place of the first one, which is only being closed.
+    std::thread::sleep(Duration::from_millis(500));
+    let edits = edits_that_wait(&st, || {
+        backup.run(&JobContext::none()).unwrap();
+    });
+    switch.join().unwrap().unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    refused(&st, edits);
+}
+
+// Also under the same name: the backup, or the file that another program put there meanwhile, is
+// not what was on screen. After a restore that changed nothing it is.
+#[test]
+fn an_edit_that_waited_for_a_restore_of_its_own_profile() {
+    let changed = || {
+        let details = serde_json::json!({ "reason": "changedMeanwhile" });
+        Err(AppError::conflict("another program").with_details(details))
+    };
+    type Swap = fn() -> Result<(), AppError>;
+    let cases: [(Swap, bool); 3] = [
+        (|| Err(AppError::interrupted()), true),
+        (|| Ok(()), false),
+        (changed, false),
+    ];
+    for (swap, same) in cases {
+        let dir = used_profile("waited-same");
+        let st = launch(&dir);
+        st.open_on_launch().unwrap();
+        let (restore, release) = held_restore(&st, DEFAULT_PROFILE, move |_| swap());
+        let edits = edits_that_wait(&st, || release.send(()).unwrap());
+        assert_eq!(restore.join().unwrap().is_ok(), swap().is_ok());
+        if same {
+            done(&st, edits);
+        } else {
+            refused(&st, edits);
+        }
+    }
+}
+
+// It is closed and opened again, and stays what the windows show.
+#[test]
+fn an_edit_that_waited_for_a_rename_is_saved() {
+    let dir = used_profile("waited-rename");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    let backup = unfinished_backup(&st);
+    let rename = {
+        let st = st.clone();
+        std::thread::spawn(move || st.rename(DEFAULT_PROFILE, "Main"))
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let edits = edits_that_wait(&st, || {
+        backup.run(&JobContext::none()).unwrap();
+    });
+    rename.join().unwrap().unwrap();
+    done(&st, edits);
+    assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+}
+
+// The automatic backup of the renamed profile still fails: nothing says otherwise.
+#[test]
+fn a_rename_keeps_what_is_known_about_the_backups() {
+    let dir = used_profile("rename-trouble");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    let opening = |st: &AppState| st.with_opening_blocking(|opening, _, _, _| Ok(opening));
+    let first = opening(&st).unwrap();
+    st.note_backup(first, Some(BackupCause::Disk)).unwrap();
+    st.rename(DEFAULT_PROFILE, "Main").unwrap();
+    let trouble = st.health().unwrap().backup_trouble.expect("forgotten");
+    assert_eq!(
+        (trouble.profile.as_str(), trouble.cause),
+        ("Main", BackupCause::Disk)
+    );
+}
+
+// While nothing was open yet, no window showed anything another collection could be mistaken for.
+#[test]
+fn a_command_that_waited_for_the_first_profile_runs() {
+    let (_dir, st, _, good) = failed_to_open("waited-first", None);
+    let (restore, release) = held_restore(&st, DEFAULT_PROFILE, move |file| {
+        std::fs::write(file, &good).unwrap();
+        Ok(())
+    });
+    let edits = edits_that_wait(&st, || release.send(()).unwrap());
+    restore.join().unwrap().unwrap();
+    done(&st, edits);
+}
+
+// A drop of many files, or a sync that reads the account first.
+#[test]
+fn a_pinned_state_stays_with_its_collection() {
+    let dir = used_profile("pinned-state");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let mine = st.pinned();
+    tauri::async_runtime::block_on(with_col(&mine, typed)).unwrap();
+    st.open("Second").unwrap();
+    for (name, way) in WAYS {
+        // Pinned once more, as every step is, it stays the same.
+        let err = way(&mine.pinned()).unwrap_err();
+        assert_eq!(reason(&err), "anotherCollection", "{name}");
+    }
+    assert!(!has_typed(&st));
+}
+
+// Generating LaTeX images lets go of the collection while TeX runs.
+#[test]
+fn a_command_that_comes_back_to_the_collection_finds_its_own() {
+    let dir = used_profile("comes-back");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let user = st.clone();
+    let command = st.run_blocking(move |st| {
+        st.with_col_blocking(|_| Ok(()))?;
+        user.open("Second")?;
+        st.with_col_blocking(typed)
+    });
+    let err = tauri::async_runtime::block_on(command).unwrap_err();
+    assert_eq!(reason(&err), "anotherCollection");
+    assert!(!has_typed(&st));
 }

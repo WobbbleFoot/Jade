@@ -9,6 +9,7 @@ import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
 import { type CardId, commands, type DeckId, type QueuedCard } from "../../ipc/bindings";
 import { useOpApplied } from "../../ipc/queries";
+import { modalOpen } from "../../platform/bus";
 import { openWindow } from "../../platform/windows";
 import { useAppSettings } from "../settings/AppSettings";
 import type { EditNoteApi } from "../editor/EditNoteSheet";
@@ -16,7 +17,7 @@ import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
 import { useConfigChanged } from "./custom-scheduling/live";
-import { useOnceFocused } from "./useOnceFocused";
+import { useOnceFocused, useOnceReady } from "./useOnceFocused";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
 import { readCurrentDeck } from "../../app-frame/current-deck";
 import { loadEnd, markSession, type StudyEndApi } from "./end-data";
@@ -53,6 +54,8 @@ export interface StudyScreenProps {
    */
   limitsRaised?: number | undefined;
 }
+
+const userIsHere = () => document.hasFocus() && !modalOpen();
 
 /** The deck a card belongs to: its original deck while a filtered deck borrows it. */
 function homeDeck(queued: QueuedCard | undefined): DeckId | null {
@@ -142,13 +145,32 @@ export function StudyScreen({
   useConfigChanged(reread);
   // Deck Options (its own window) or an Undo in another window: the queue is stale, and the deck's
   // options with it (another preset chosen for the deck says `studyQueues` as well). This window's
-  // answers say `studyQueues` too, and its other changes restart the session themselves.
+  // answers say `studyQueues` too, and its other changes restart the session themselves, except those
+  // of a sheet that opens over any screen: Import, whose new cards the end screen asks for, and Empty
+  // Cards and Find Duplicates, which may have deleted the card on show.
+  // What can start a card waits until the user is here, with no other window in front and no sheet
+  // open: no card's sound or answer time starts behind one. With a card on show, a change in another
+  // window comes at once: the card stays, with its new intervals.
   const redraw = useOnceFocused(() => void session.refreshCurrent());
-  useOpApplied((changes, _op, own) => {
-    if (own) return;
+  const refreshOnceHere = useOnceReady(() => void session.refreshQueue(), userIsHere);
+  const afterSheet = useOnceReady(() => {
+    if (session.getSnapshot().phase === "done") void session.start();
+    else void session.refreshQueue();
+  }, userIsHere);
+  useOpApplied((changes, op, own) => {
+    const done = session.getSnapshot().phase === "done";
+    if (own) {
+      const deleted = op === "emptyCards" || op === "removeNotes";
+      // Study's own Delete Note, with no sheet open, restarts the session itself.
+      if (done ? deleted || op === "import" : deleted && modalOpen()) afterSheet();
+      return;
+    }
     // Its note may have been edited there, or its note type.
     if (changes.notes || changes.noteText || changes.notetypes) redraw();
-    if (changes.deckConfig || changes.studyQueues) void session.refreshQueue();
+    if (changes.deckConfig || changes.studyQueues) {
+      if (done) refreshOnceHere();
+      else void session.refreshQueue();
+    }
   });
   // The sitting's start, asked once as Study opens (before the first queue read, never waited
   // for); Keep going keeps it, so the end screen counts the whole sitting.

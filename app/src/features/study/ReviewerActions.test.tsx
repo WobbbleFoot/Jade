@@ -80,7 +80,15 @@ async function mount(props: Partial<Parameters<typeof Reviewer>[0]> = {}) {
     </CommandBusContext.Provider>,
   );
   await act(() => session.start());
-  return { ...f, ...a, studyApi: f.api, session, bus, user: userEvent.setup() };
+  return {
+    ...f,
+    ...a,
+    studyApi: f.api,
+    studyCalls: f.calls,
+    session,
+    bus,
+    user: userEvent.setup(),
+  };
 }
 
 afterEach(() => {
@@ -90,6 +98,67 @@ afterEach(() => {
 });
 
 describe("Reviewer actions", () => {
+  /** Card 2 shows its answer, and a 1 pressed in the card before it waits. */
+  const gradeWaiting = async () => {
+    const t = await mount();
+    const frame = document.querySelector<HTMLIFrameElement>("[data-slot-role=active] iframe");
+    const inCard = connectKeyPort(frame);
+    act(() => {
+      t.session.reveal();
+      t.session.answer("good");
+    });
+    await act(() => t.session.idle()); // the card after it is read
+    inCard(" ");
+    inCard("1");
+    expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+    return t;
+  };
+
+  // Space and 1 pressed in the card before, which has left: the 1 waits for its 250 ms (A-P11.04).
+  it.each([
+    ["buryCard", "bury:buryUser:3"],
+    ["undo", "undo"],
+  ] as const)("%s comes after a grade that still waits", async (action, call) => {
+    const t = await gradeWaiting();
+    act(() => {
+      t.bus.dispatch(action, "menu");
+    });
+    expect(t.session.getSnapshot()).toMatchObject({ lastRating: "again", shownSeq: 3 });
+    await waitFor(() => {
+      expect(t.calls).toEqual([call]);
+    });
+    expect(t.studyCalls.answer).toBe(2);
+  });
+
+  it.each(["recordVoice", "replayAudio", "openDeckOptions", "goToday"] as const)(
+    "%s comes after a grade that still waits, from the keyboard too",
+    async (action) => {
+      const t = await gradeWaiting();
+      act(() => {
+        t.bus.dispatch(action, "keyboard");
+      });
+      expect(t.session.getSnapshot()).toMatchObject({ lastRating: "again", shownSeq: 3 });
+      await act(() => t.session.idle());
+      expect(t.studyCalls.answer).toBe(2);
+    },
+  );
+
+  it("the keyboard layer's own look at Space and 1 to 4 gives no grade: Study's keys do", async () => {
+    const t = await gradeWaiting();
+    act(() => {
+      expect(t.bus.dispatch("answerGood", "keyboard")).toBe(false);
+    });
+    expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+  });
+
+  it("the Undo Again chip comes after a grade that still waits", async () => {
+    const t = await gradeWaiting();
+    fireEvent.click(screen.getByRole("button", { name: /^Undo Good/ }));
+    expect(t.session.getSnapshot()).toMatchObject({ lastRating: "again", shownSeq: 3 });
+    await act(() => t.session.idle());
+    expect(t.studyCalls.answer).toBe(2);
+  });
+
   it("bus actions run the backend command, reload and offer Undo", async () => {
     const t = await mount();
     const start = vi.spyOn(t.session, "start");
@@ -416,6 +485,29 @@ describe("the undo chip (§5.3 Undo)", () => {
     await wait(0);
     expect(t.calls).toEqual([]);
     expect(screen.getAllByText("Nothing to undo").length).toBeGreaterThan(0);
+  });
+
+  // GAP-STUDY G33: only core's InvalidInput is an empty list; any other failure is told as it is.
+  const NOTHING = { kind: "InvalidInput", message: "nothing to do" } as const;
+  const BUSY = { kind: "Db", message: "locked" } as const;
+  const COULD_NOT =
+    "Your collection couldn’t be read or saved. Close other programs using it and try again.";
+  it.each([
+    ["redo", NOTHING, "Nothing to redo"],
+    ["undo", NOTHING, "Nothing to undo"],
+    ["redo", BUSY, COULD_NOT],
+    ["undo", BUSY, COULD_NOT],
+  ] as const)("a refused %s (%o) says: %s", async (which, error, sentence) => {
+    const t = await mount();
+    const refuse = () => Promise.resolve({ status: "error" as const, error });
+    t.api.collectionUndo = refuse;
+    t.api.collectionRedo = refuse;
+    act(() => {
+      t.bus.dispatch(which, "menu");
+    });
+    expect((await screen.findAllByText(sentence)).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/That didn’t work/)).toHaveLength(0);
+    expect(screen.queryAllByText(/^Nothing to/).length > 0).toBe(error === NOTHING);
   });
 
   // The bar's end shows the last answer by colour only; the chip says it in words (WCAG 1.4.1).

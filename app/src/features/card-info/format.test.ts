@@ -2,11 +2,14 @@ import type { RevlogEntry } from "../../ipc/bindings";
 import {
   difficultyLevel,
   easeLevel,
+  formatDate,
+  formatDateTime,
   formatDifficulty,
   formatDuration,
   formatEase,
   formatRevlogEase,
   formatRevlogInterval,
+  formatShortDate,
   formatSpan,
   intervalInDays,
 } from "./format";
@@ -20,6 +23,15 @@ describe("card info formatting", () => {
     expect(formatRevlogInterval(-600)).toBe("10 min");
     expect(formatRevlogInterval(3)).toBe("3 d");
     expect(formatRevlogInterval(0)).toBe("—");
+  });
+
+  it("a date no calendar has is a dash, not an error", () => {
+    const never = 2_147_483_647 * 86_400;
+    expect([formatDate(never), formatShortDate(never), formatDateTime(never)]).toEqual([
+      "—",
+      "—",
+      "—",
+    ]);
   });
 
   it("formats spans across units", () => {

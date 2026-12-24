@@ -108,8 +108,11 @@ export function scopeOf(path: string): string {
   return parts[0] === "features" ? parts.slice(0, 2).join("/") : (parts[0] ?? "");
 }
 
-/** Scopes whose handlers are always mounted in the main window (the frame, the platform). */
-const GLOBAL_SCOPES = ["app-frame", "platform"];
+/**
+ * Scopes whose handlers are always mounted in the main window: the frame, the platform, and the
+ * maintenance sheets, which the frame mounts on every screen (`HeadlessMounts`, checked below).
+ */
+const GLOBAL_SCOPES = ["app-frame", "platform", "features/maintenance"];
 
 /**
  * What the sources in scope handle, plus the window actions (the default handlers) when
@@ -186,6 +189,12 @@ describe("handler coverage ratchet", () => {
   it("every dispatched action literal has a handler it can rely on or a known-gap entry", () => {
     const gaps = unhandled(APP_SOURCES).dispatched.filter((a) => !(a in DISPATCH_GAPS));
     expect(gaps).toEqual([]);
+  });
+
+  it("the maintenance handlers are in the mount that the frame always has", () => {
+    const mount = APP_SOURCES["../features/maintenance/MaintenanceMount.tsx"] ?? "";
+    expect(registeredActions(mount, MENU_ACTIONS)).toContain("checkDatabase");
+    expect(APP_SOURCES["../app-frame/HeadlessMounts.tsx"]).toContain("<MaintenanceMount ");
   });
 
   it("known dispatch gaps are real: an entry that is now handled must be deleted", () => {

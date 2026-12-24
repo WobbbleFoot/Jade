@@ -13,11 +13,13 @@ import { detectPlatform } from "../../design/theme";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import {
+  type AppError,
   type DroppedMedia,
   MAX_MEDIA_FILE_BYTES,
   mockCommands,
   type MockCommandHandlers,
 } from "../../ipc/bindings";
+import { nextCollection } from "../../ipc/collection-epoch";
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { setWebviewZoom } from "../../platform/zoom";
 import { windowPoint } from "./dropped";
@@ -310,6 +312,51 @@ describe("the Add Picture or Sound button", { timeout: 20_000 }, () => {
   });
 });
 
+describe("several files at once", { timeout: 20_000 }, () => {
+  const three = ["a", "b", "c"].map((name) => new File(["x"], `${name}.png`));
+
+  // The rest would go into its media folder.
+  it.each(["refused by the shell", "told to the window"])(
+    "stops when another collection was opened, %s",
+    async (how) => {
+      const error: AppError = {
+        kind: "Conflict",
+        message: "x",
+        details: { reason: "anotherCollection" },
+      };
+      const mediaAddFile = vi.fn<MediaApi["mediaAddFile"]>((name) => {
+        if (how === "refused by the shell") return Promise.resolve({ status: "error", error });
+        nextCollection();
+        return Promise.resolve({ status: "ok", data: name });
+      });
+      renderThemed(<Harness mediaApi={{ mediaAddFile }} />);
+      await pick("Back", three);
+      await waitFor(() => {
+        expect(mediaAddFile).toHaveBeenCalledOnce();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(mediaAddFile).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("goes on after a file that can't be stored", async () => {
+    const mediaAddFile = vi.fn<MediaApi["mediaAddFile"]>((name) =>
+      Promise.resolve(
+        name === "a.png"
+          ? { status: "error", error: { kind: "Io", message: "x" } }
+          : { status: "ok", data: name },
+      ),
+    );
+    renderThemed(<Harness mediaApi={{ mediaAddFile }} />);
+    await pick("Back", three);
+    await waitFor(() => {
+      expect(mediaAddFile).toHaveBeenCalledTimes(3);
+    });
+  });
+});
+
 describe("where and whether the button's file goes in", { timeout: 20_000 }, () => {
   it("goes after the content of a field that never had focus", async () => {
     const onValues = vi.fn();
@@ -317,6 +364,35 @@ describe("where and whether the button's file goes in", { timeout: 20_000 }, () 
     await pick("Back", [new File(["x"], "dog.png")]);
     await waitFor(() => {
       expect(onValues).toHaveBeenLastCalledWith(["", 'Hund<img src="dog.png">']);
+    });
+  });
+
+  const TABLE = "<table><tbody><tr><td>a</td><td>b</td></tr></tbody></table>";
+
+  it.each([
+    [TABLE, `${TABLE}<img src="dog.png">`],
+    [`notes${TABLE}`, `notes${TABLE}<img src="dog.png">`],
+    [`${TABLE}notes`, `${TABLE}notes<img src="dog.png">`],
+    ["<hr>", '<hr><img src="dog.png">'],
+  ])("goes beside a table or a line, never in its place: %s", async (initial, stored) => {
+    const onValues = vi.fn();
+    renderThemed(<Harness initial={["", initial]} onValues={onValues} mediaApi={storing()} />);
+    await pick("Back", [new File(["x"], "dog.png")]);
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(["", stored]);
+    });
+  });
+
+  it("goes after a table the user has selected", async () => {
+    const onValues = vi.fn();
+    const initial = ["", `${TABLE}notes`];
+    renderThemed(<Harness initial={initial} onValues={onValues} mediaApi={storing()} />);
+    act(() => {
+      engine("Back").chain().focus().setNodeSelection(0).run();
+    });
+    await pick("Back", [new File(["x"], "dog.png")]);
+    await waitFor(() => {
+      expect(onValues).toHaveBeenLastCalledWith(["", `${TABLE}<img src="dog.png">notes`]);
     });
   });
 

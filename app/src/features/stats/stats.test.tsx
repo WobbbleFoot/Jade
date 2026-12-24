@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { renderThemed } from "../../design/testing";
@@ -63,6 +63,39 @@ describe("Statistics screen", () => {
     ])
       expect(await heading(name)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Ease" })).not.toBeInTheDocument();
+  });
+
+  it("says when a card or review lies beyond the days shown (SCREENS-HARDEN)", async () => {
+    const far = (day: number): StatsApi => ({
+      statsGraphs: async (...args) => {
+        const r = await commands.statsGraphs(...args);
+        if (r.status === "error") return r;
+        const g = r.data;
+        const [review] = g.reviews;
+        if (!review) throw new Error("the mock has no reviews");
+        return {
+          ...r,
+          data: {
+            ...g,
+            futureDue: [...g.futureDue, { day, count: 1 }],
+            reviews: [{ ...review, day: -day }, ...g.reviews],
+            added: [{ day: -day, count: 1 }, ...g.added],
+          },
+        };
+      },
+    });
+    const notes = [
+      "The last bar also counts cards due later.",
+      "The first bar also counts older reviews.",
+      "The first bar also counts cards added earlier.",
+    ];
+    setup({ api: far(1_000_000), defaultRange: "all" });
+    await heading("Coming up");
+    for (const note of notes) expect(screen.getByText(note)).toBeInTheDocument();
+    cleanup();
+    setup({ api: far(400), defaultRange: "all" });
+    await heading("Coming up");
+    for (const note of notes) expect(screen.queryByText(note)).not.toBeInTheDocument();
   });
 
   it("renders the Ease and Difficulty charts without duplicate React keys", async () => {

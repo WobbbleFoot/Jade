@@ -13,6 +13,8 @@
 //!
 //! The AST is internal (`pub(crate)`); only `normalize_search`/`build_search` are contract.
 
+use std::borrow::Cow;
+
 use nom::Parser;
 use nom::branch::alt;
 use nom::bytes::complete::{escaped, is_not, tag, tag_no_case};
@@ -683,14 +685,16 @@ fn parse_tag(s: &str) -> ParseResult<'_, SearchNode> {
 
 /// `card:2` (1-based; 0 is treated as 1) or `card:Reverse`.
 fn parse_template(s: &str) -> ParseResult<'_, SearchNode> {
-    Ok(SearchNode::CardTemplate(match s.parse::<u16>() {
-        Ok(n) => TemplateKind::Ordinal(n.max(1) - 1),
-        Err(_) => TemplateKind::Name(unescape(s)?),
-    }))
+    Ok(SearchNode::CardTemplate(
+        match western_digits(s).parse::<u16>() {
+            Ok(n) => TemplateKind::Ordinal(n.max(1) - 1),
+            Err(_) => TemplateKind::Name(unescape(s)?),
+        },
+    ))
 }
 
 fn parse_flag(s: &str) -> ParseResult<'_, SearchNode> {
-    match s.parse::<u8>() {
+    match western_digits(s).parse::<u8>() {
         Ok(flag) if flag <= 7 => Ok(SearchNode::Flag(flag)),
         _ => Err(failure(s, FailKind::InvalidFlag)),
     }
@@ -711,7 +715,7 @@ fn parse_rated(s: &str) -> ParseResult<'_, SearchNode> {
 }
 
 fn parse_answer_button<'a>(b: &str, at: &'a str, keyword: &str) -> ParseResult<'a, u8> {
-    match b {
+    match western_digits(b).as_ref() {
         "1" => Ok(1),
         "2" => Ok(2),
         "3" => Ok(3),
@@ -742,11 +746,13 @@ fn parse_state(s: &str) -> ParseResult<'_, SearchNode> {
 
 /// `1,2,3`: digits separated by single commas.
 fn check_id_list<'a>(s: &'a str, keyword: &str) -> ParseResult<'a, String> {
-    let valid = !s.is_empty()
-        && s.split(',')
+    let ids = western_digits(s);
+    let valid = !ids.is_empty()
+        && ids
+            .split(',')
             .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()));
     if valid {
-        Ok(s.to_string())
+        Ok(ids.into_owned())
     } else {
         Err(failure(
             s,
@@ -760,7 +766,7 @@ fn check_id_list<'a>(s: &'a str, keyword: &str) -> ParseResult<'a, String> {
 /// `dupe:ntid,text`.
 fn parse_dupe(s: &str) -> ParseResult<'_, SearchNode> {
     match s.split_once(',') {
-        Some((ntid, text)) => match ntid.parse::<i64>() {
+        Some((ntid, text)) => match western_digits(ntid).parse::<i64>() {
             Ok(notetype_id) => Ok(SearchNode::Duplicates {
                 notetype_id,
                 text: unescape_quotes_and_backslashes(text),
@@ -916,12 +922,32 @@ fn parse_prop(clause: &str) -> ParseResult<'_, SearchNode> {
 // ---------------------------------------------------------------------------------------------
 // Numbers
 
+/// A number as typed, with Arabic-Indic, Persian and Bengali digits as `0`-`9` and the Arabic
+/// decimal sign as `.`. For numeric values only, never for text (A-I18N-DIGITS, an owner rule:
+/// Anki reads ASCII digits only, see `search_for_anki`).
+pub(super) fn western_digits(num: &str) -> Cow<'_, str> {
+    if num.is_ascii() {
+        return Cow::Borrowed(num);
+    }
+    let western = |c: char| {
+        let zero = match c {
+            '٠'..='٩' => '٠',
+            '۰'..='۹' => '۰',
+            '০'..='৯' => '০',
+            '٫' => return '.',
+            _ => return c,
+        };
+        char::from_digit(u32::from(c) - u32::from(zero), 10).unwrap_or(c)
+    };
+    Cow::Owned(num.chars().map(western).collect())
+}
+
 fn parse_u32<'a>(num: &'a str, keyword: &str) -> ParseResult<'a, u32> {
     parse_u32_at(num, num, keyword)
 }
 
 fn parse_u32_at<'a>(num: &str, at: &'a str, keyword: &str) -> ParseResult<'a, u32> {
-    num.parse().map_err(|_| {
+    western_digits(num).parse().map_err(|_| {
         failure(
             at,
             FailKind::InvalidPositiveWholeNumber {
@@ -932,7 +958,7 @@ fn parse_u32_at<'a>(num: &str, at: &'a str, keyword: &str) -> ParseResult<'a, u3
 }
 
 fn parse_i64<'a>(num: &'a str, keyword: &str) -> ParseResult<'a, i64> {
-    num.parse().map_err(|_| {
+    western_digits(num).parse().map_err(|_| {
         failure(
             num,
             FailKind::InvalidWholeNumber {
@@ -943,7 +969,7 @@ fn parse_i64<'a>(num: &'a str, keyword: &str) -> ParseResult<'a, i64> {
 }
 
 fn parse_i32_at<'a>(num: &str, at: &'a str, keyword: &str) -> ParseResult<'a, i32> {
-    num.parse().map_err(|_| {
+    western_digits(num).parse().map_err(|_| {
         failure(
             at,
             FailKind::InvalidWholeNumber {
@@ -954,7 +980,7 @@ fn parse_i32_at<'a>(num: &str, at: &'a str, keyword: &str) -> ParseResult<'a, i3
 }
 
 fn parse_non_positive_i32<'a>(num: &str, at: &'a str, keyword: &str) -> ParseResult<'a, i32> {
-    match num.parse::<i32>() {
+    match western_digits(num).parse::<i32>() {
         Ok(n) if n <= 0 => Ok(n),
         _ => Err(failure(
             at,
@@ -967,7 +993,7 @@ fn parse_non_positive_i32<'a>(num: &str, at: &'a str, keyword: &str) -> ParseRes
 
 /// A finite number (`inf`/`NaN` are rejected so the written form re-parses).
 fn parse_f32_at<'a>(num: &str, at: &'a str, keyword: &str) -> ParseResult<'a, f32> {
-    match num.parse::<f32>() {
+    match western_digits(num).parse::<f32>() {
         Ok(n) if n.is_finite() => Ok(n),
         _ => Err(failure(
             at,

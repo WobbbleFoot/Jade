@@ -5,7 +5,7 @@
 pub const APP_NAME: &str = "Jade";
 
 /// Reverse-DNS bundle identifier (owner-controlled GitHub namespace, OPEN_QUESTIONS Q5).
-pub const APP_ID: &str = "io.github.wobbblefoot.athena";
+pub const APP_ID: &str = "io.github.wobbblefoot.jade";
 
 #[cfg(test)]
 mod tests {
@@ -16,7 +16,7 @@ mod tests {
     #[test]
     fn product_name_is_jade_and_the_id_is_unchanged_in_part_a() {
         assert_eq!(APP_NAME, "Jade");
-        assert_eq!(APP_ID, "io.github.wobbblefoot.athena");
+        assert_eq!(APP_ID, "io.github.wobbblefoot.jade");
     }
 
     #[test]

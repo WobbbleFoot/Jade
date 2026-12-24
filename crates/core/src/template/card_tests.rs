@@ -1152,3 +1152,45 @@ fn rendering_time_is_linear_in_the_field() {
     }
     assert!(slow.is_empty(), "{slow:?}");
 }
+
+/// The text spoken for a cloze is a word or two. A longer one than 256 characters isn't used.
+#[test]
+fn an_overlong_cloze_blank_is_spoken_as_the_usual_one() {
+    let said = |blank: &str| {
+        let html = format!("[anki:tts lang=en_US cloze_blank={blank}]a [...] b[/anki:tts]");
+        match extract_av_tags(&html, 'q').1.remove(0) {
+            AvTag::Tts { text, .. } => text,
+            AvTag::Sound { .. } => panic!("sound"),
+        }
+    };
+    let longest = "é".repeat(256);
+    assert_eq!(said(&longest), format!("a {longest} b"));
+    assert_eq!(said(&"é".repeat(257)), "a blank b");
+}
+
+/// Speech counts towards the output limit like the HTML it comes from.
+#[test]
+fn speech_past_the_output_limit_shows_the_template_error() {
+    let blank = "x".repeat(256);
+    let times = crate::limits::MAX_RENDERED_BYTES / blank.len() + 1;
+    for (side, title) in [('q', "Front template"), ('a', "Back template")] {
+        let tag = |times: usize| {
+            let text = "[...]".repeat(times);
+            format!("[anki:tts lang=en_US cloze_blank={blank}]{text}[/anki:tts]")
+        };
+        // In one tag, and all tags together.
+        for html in [tag(times), tag(times / 100 + 1).repeat(100)] {
+            let (html, tags) = extract_av_tags(&html, side);
+            assert!(
+                html.contains("data-code=\"outputTooLarge\""),
+                "{} bytes",
+                html.len()
+            );
+            assert!(html.contains(title));
+            assert!(tags.is_empty());
+        }
+        let (html, tags) = extract_av_tags(&tag(1_000), side);
+        assert_eq!(html, format!("[anki:play:{side}:0]"));
+        assert_eq!(tags.len(), 1);
+    }
+}

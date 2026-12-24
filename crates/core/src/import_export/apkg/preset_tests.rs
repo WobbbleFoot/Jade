@@ -308,17 +308,20 @@ fn a_short_easy_days_list_with_nan_counts_once() {
 }
 
 #[test]
-fn unusual_finite_preset_numbers_are_kept() {
+fn preset_numbers_outside_ankis_range_read_as_their_defaults() {
     check_import(
         |c| {
             c.interval_multiplier = f32::MAX;
             c.lapse_multiplier = f32::MIN_POSITIVE;
             c.hard_multiplier = 0.1;
+            c.maximum_review_interval = 0;
         },
         |o| {
-            o.interval_multiplier = f32::MAX;
+            o.interval_multiplier = 1.0;
+            // Unusual, but in range.
             o.lapse_multiplier = f32::MIN_POSITIVE;
-            o.hard_multiplier = 0.1;
+            o.hard_multiplier = 1.2;
+            o.maximum_review_interval = 36_500;
         },
         0,
     );
