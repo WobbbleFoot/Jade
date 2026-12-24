@@ -2,12 +2,13 @@
 // display and no bus: `node --test tools/smoke/guard.test.mjs`.
 
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import path from "node:path";
 import { after, before, describe, it } from "node:test";
 import {
   APP_ID,
+  PREVIOUS_APP_ID,
   envLeaks,
   expectKnown,
   nearRollover,
@@ -78,7 +79,16 @@ describe("environment guard", () => {
   it("refuses a root that holds or sits in the owner's app folders", () => {
     assert.throws(() => walkEnv(home), /root/);
     assert.throws(() => walkEnv("/"), /root/);
-    assert.throws(() => walkEnv(path.join(ownerFolders()[0], "x")), /root/);
+    for (const folder of ownerFolders()) assert.throws(() => walkEnv(path.join(folder, "x")), /root/, folder);
+  });
+});
+
+describe("the owner's folders", () => {
+  it("are the ones of the app's id and of the id before it", () => {
+    const folders = ownerFolders();
+    for (const id of [APP_ID, PREVIOUS_APP_ID]) assert.ok(folders.includes(path.join(home, ".local/share", id)), id);
+    const conf = JSON.parse(readFileSync(new URL("../../app/src-tauri/tauri.conf.json", import.meta.url), "utf8"));
+    assert.equal(conf.identifier, APP_ID);
   });
 });
 
@@ -91,7 +101,7 @@ describe("running process guard", () => {
 
   it("refuses an open file in the owner's app folders, in the home folder or in the runtime folder", () => {
     for (const file of [
-      path.join(ownerFolders()[0], "profiles/x/collection.db"),
+      ...ownerFolders().map((folder) => path.join(folder, "profiles/x/collection.db")),
       path.join(home, ".bashrc"),
       `/run/user/${userInfo().uid}/wayland-1`,
       "/dev/snd/pcmC0D0p",

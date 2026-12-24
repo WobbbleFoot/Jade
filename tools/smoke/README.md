@@ -59,7 +59,8 @@ dependencies, no `tauri-driver`, no display.
    process, the private environment, no open file in those folders, no socket to a process outside
    the run, and `collection.db` open inside the new folder. Otherwise all of them are killed.
 4. **Your files.** Names, sizes and times (never contents) of the files in your own Jade folders are
-   compared before and after.
+   compared before and after. Folders with the app's previous id are not listed, only their own time
+   is compared: nothing writes in them any more.
 
 Links the app opens go to a fake `xdg-open` that only writes them down. Only processes of the run are
 killed. `guard.test.mjs` and `session.test.mjs` test all this without the app; they come first

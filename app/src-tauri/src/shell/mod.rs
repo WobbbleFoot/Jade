@@ -12,6 +12,8 @@ pub(crate) mod ipc_bootstrap;
 pub mod legal;
 pub mod media_permission;
 pub mod menu;
+#[cfg(desktop)]
+pub mod moving;
 pub mod navigation;
 pub mod open;
 pub mod webrtc;

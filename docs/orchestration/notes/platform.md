@@ -141,6 +141,13 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
+## BRAND-JADE-b2 (the move is live; id `…jade`)
+- `shell/moving.rs` `move_data()` is the first line of `run()` (source test in `lib.rs`): anything put before it may create the new folders. `profile/migrate/start.rs` decides (`plan`), takes `<new>.moving.lock` and runs the engine; the engine's `Hooks::at` is where tests fail or kill it at any `Step`.
+- **Never start the real app on the owner's machine outside `tools/smoke/session.mjs`**: a first start copies his data at that moment, and what he does later in the old version would then stay behind.
+- No event loop runs twice in a process: the notice of a long move is a second process (`--moving-data-notice`, ends when its stdin closes); a failed move shows its dialog in a Tauri app without windows and exits 1.
+- Links: `profiles`, `profiles/<name>` are followed (copied), `collection.db*` refused, all others kept. A target inside the old folder is rewritten to the new one.
+- v1 has no keychain re-key (sync off): see `sync_auth.rs`, "The app id".
+- `Session.run(args, mounts)` starts the app without the driver; `tools/smoke/move.test.mjs` proves the move in the real app. Pictures of GTK dialogs: `broadwayd` + `GDK_BACKEND=broadway` + headless Chromium.
 ## Real-app walk (REAL-APP-WALK a)
 - `tools/smoke/walk.sh`; `WALK_BIN=<jade-app>` skips the build. Everything that starts the real app on Linux goes through `session.mjs` (private bus, mutter, bubblewrap, `/proc` check). A fixed bug turns its check red until its `knownBug` mark is removed.
 - Traps: a window misses the first key ever pressed on the display (`launch` presses Shift); the driver's window and the one with the real keyboard can differ (check `document.hasFocus()`); type a file dialog's path again until it closes; gvfs in the session starts a network scanner (`GIO_USE_VFS=local`); presets are stored as JSON, not protobuf; close a window with Alt+F4, not the driver (which leaves its shell).
