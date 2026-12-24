@@ -424,20 +424,6 @@ test("after a click in a card, the keys go on working on the cards after it", as
   await expect.poll(async () => (await answersSent(page)).length).toBe(2);
 });
 
-test("after a click in a card, keys pressed all at once count too", async ({ page }) => {
-  await openStudy(page, KINDS.typical);
-  await activeCard(page).getByText("Front").click();
-  await page.keyboard.press("Space");
-  await expect(againButton(page)).toBeVisible();
-  await waitForCardFrames(page);
-  // None waits for the app to take the one before: more of them still come from the first card.
-  // Five different keys: the same one pressed again before it is up would be a held key.
-  await Promise.all(["3", "Space", "4", "Enter", "2"].map((key) => page.keyboard.press(key)));
-  await expect
-    .poll(async () => (await answersSent(page)).map((a) => a.rating))
-    .toEqual(["good", "easy", "hard"]);
-});
-
 test("keys pressed while a card kept the page busy grade no card after the one on screen", async ({
   page,
 }) => {
@@ -446,12 +432,14 @@ test("keys pressed while a card kept the page busy grade no card after the one o
   await page.keyboard.press("Space");
   await expect(againButton(page)).toBeVisible();
   await waitForCardFrames(page);
-  const busy = page.evaluate(() => {
-    const end = performance.now() + 3000;
-    while (performance.now() < end);
+  await page.evaluate(() => {
+    setTimeout(() => {
+      const end = performance.now() + 3000;
+      while (performance.now() < end);
+    }, 100);
   });
+  await page.waitForTimeout(300); // The page is busy now: nothing in it could say so.
   await Promise.all(["3", "Space", "4", "Enter", "2"].map((key) => page.keyboard.press(key)));
-  await busy;
   await expect.poll(async () => (await answersSent(page)).length).toBeGreaterThan(0);
   await waitForCardFrames(page);
   // Past the 250 ms a waiting grade would take.

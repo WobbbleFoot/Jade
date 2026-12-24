@@ -1323,15 +1323,17 @@ describe("frame runtime", () => {
     setTrusted(true);
     render({ html: '<p id="p">x</p>' });
     const e = new KeyboardEvent("keydown", { key: "3", bubbles: true });
+    const stamp = e.timeStamp;
     Object.defineProperty(e, "timeStamp", { value: performance.now() + 9e9 });
-    const before = Date.now();
+    // jsdom counts `timeStamp` from 1970, a browser from the page's start.
+    const pressed = Date.now() - (performance.now() - stamp);
     const clocks = [vi.spyOn(Date, "now"), vi.spyOn(performance, "now")];
     for (const clock of clocks) clock.mockReturnValue(9e15);
     document.getElementById("p")?.dispatchEvent(e);
     for (const clock of clocks) clock.mockRestore();
     const [sent] = keys;
     const at = sent?.type === "key" ? (sent.at ?? 0) : 0;
-    expect(Math.abs(at - before)).toBeLessThan(500);
+    expect(Math.abs(at - pressed)).toBeLessThan(500);
   });
 
   it("sends the physical key along (KEYS-GUARD)", () => {
