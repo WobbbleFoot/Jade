@@ -124,4 +124,36 @@ describe("late keys", () => {
     vi.advanceTimersByTime(500);
     expect(done).toEqual(["  on 2", "3 on 2", "Enter on 3", "2 on 3"]);
   });
+
+  // The app may get a key before one that was pressed earlier in the card that has just left.
+  it("just after a card with the keyboard has left, keys count in the order they were pressed", () => {
+    const { late, done } = setup();
+    late.shown(true);
+    const at = Date.now();
+    vi.advanceTimersByTime(40);
+    expect(late.follow(key("Enter", at + 30))).toBe(true);
+    late.add(key(" ", at + 10));
+    late.add(key("4", at + 20));
+    expect(late.follow(key("2", at + 40))).toBe(true);
+    expect(done).toEqual([]);
+    vi.advanceTimersByTime(800);
+    expect(done).toEqual(["  on 2", "4 on 2", "Enter on 3", "2 on 3"]);
+    // Otherwise the app acts on its own keys at once.
+    late.shown(false);
+    expect(late.follow(key(" "))).toBe(false);
+  });
+
+  it("the app's own key does nothing when it is old and was pressed before this card came", () => {
+    const { late, done } = setup();
+    const at = Date.now();
+    vi.advanceTimersByTime(3000);
+    late.shown(false);
+    expect(late.follow(key("Enter", at))).toBe(true);
+    vi.advanceTimersByTime(5000);
+    expect(done).toEqual([]);
+    // Old, but meant for the card on screen: the page was busy.
+    const later = Date.now();
+    vi.advanceTimersByTime(3000);
+    expect(late.follow(key("Enter", later))).toBe(false);
+  });
 });
