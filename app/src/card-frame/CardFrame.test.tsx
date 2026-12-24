@@ -766,6 +766,19 @@ describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () =
     expect(stop).toHaveBeenCalled();
   });
 
+  it("a card that leaves (autoplay turned off) keeps no audio, nor any that is still to come", () => {
+    const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark" });
+    fromFrame({ v: 1, type: "ready" });
+    const base = { side: "question", platform: "mac", theme: "dark", cardId: 1 } as const;
+    rerender(<CardFrame card={card} {...base} autoplay={false} />);
+    expect(renders(sent)).toHaveLength(2);
+    expect(renders(sent).at(-1)?.payload).toMatchObject({ autoplay: false });
+    expect(renders(sent).at(-1)?.payload).not.toHaveProperty("keepAudio");
+    // Off and still off: what the user replays by hand goes on.
+    rerender(<CardFrame card={card} {...base} autoplay={false} fontScale={1.5} />);
+    expect(renders(sent).at(-1)?.payload).toMatchObject({ keepAudio: true });
+  });
+
   it("a card loaded silently ahead plays when it comes up", () => {
     const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark", autoplay: false });
     fromFrame({ v: 1, type: "ready" });

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import process from "node:process";
 import { startTransition, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import type { RenderPayload } from "../../card-frame/protocol";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { changes } from "../../ipc/mock/base";
@@ -530,6 +531,45 @@ describe("Reviewer", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("a card graded before it was drawn is silenced, and its page can't speak any more", async () => {
+      const speak = vi.fn();
+      vi.stubGlobal("SpeechSynthesisUtterance", class {});
+      vi.stubGlobal("speechSynthesis", {
+        cancel: vi.fn(),
+        speak,
+        getVoices: () => [],
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      });
+      await mount(4);
+      const leaving = frameIn("active");
+      const win = leaving.contentWindow;
+      if (!win) throw new Error("no window");
+      draw(leaving);
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      // The answer has not drawn yet (a slow picture).
+      const sent = vi.spyOn(win, "postMessage");
+      sent.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+      const got = sent.mock.calls.map((c) => c[0] as { type: string; payload?: RenderPayload });
+      expect(got.map((m) => m.type)).toEqual(["audio:stop", "render"]);
+      expect(got[1]?.payload).toMatchObject({ autoplay: false });
+      expect(got[1]?.payload).not.toHaveProperty("keepAudio");
+      act(() => {
+        const data = {
+          v: 1,
+          type: "audio:tts",
+          index: 0,
+          text: "old",
+          lang: "en",
+          voices: [],
+          speed: null,
+        };
+        window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+      });
+      expect(speak).not.toHaveBeenCalled();
     });
 
     it("answers faster than that still give each card a page of its own", async () => {

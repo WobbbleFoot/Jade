@@ -357,6 +357,14 @@ describe("frame runtime", () => {
       },
     );
 
+    it("a card told to be silent before it was drawn never plays", () => {
+      const { render, rt, audio } = setup();
+      render({ html: '<img src="slow.png">', autoplay: true, avTags });
+      rt.receive({ v: 1, type: "audio:stop" });
+      render({ seq: 2, html: "drawn at once", keepAudio: true, avTags });
+      expect(audio.played).toEqual([]);
+    });
+
     it("a normal render still stops the queue", () => {
       const { render, audio, posted } = setup();
       render({ autoplay: true, avTags });
