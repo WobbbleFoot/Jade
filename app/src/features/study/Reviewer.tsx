@@ -1281,6 +1281,7 @@ export function Reviewer({
         }
         // The grade that waited moves the focus on: then this key is not for the button it was on.
         graded = flushLate();
+        if (isStudyKey(e)) lateKeys.current?.early(e);
       }
       // Space/↩ on a button the keyboard focused press it (Tab to "Undo Good", ↩ undoes). After a
       // click, or a mouse pick in the ••• menu that hands focus back to its trigger, they still

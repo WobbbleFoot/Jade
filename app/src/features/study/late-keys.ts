@@ -29,6 +29,8 @@ interface Session {
 /** `press`: `waited` is a grade that has had its wait, or that the user has gone on from. */
 export function createLateKeys(session: Session, press: (key: FrameKey, waited: boolean) => void) {
   let waiting: { key: FrameKey; card: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** A grade the app got on the question; it does nothing there. */
+  let tooEarly: { key: FrameKey; card: number } | null = null;
   let shownAt = 0;
   let droppedAt = 0;
   const drop = () => {
@@ -61,11 +63,21 @@ export function createLateKeys(session: Session, press: (key: FrameKey, waited: 
       flush();
       const { phase, shownSeq: card } = session.getSnapshot();
       const wait = studyKeyAction(key, phase)?.type === "answer" ? session.frameGradeWait() : 0;
-      if (wait === 0) press(key, false);
-      else waiting = { key, card, timer: setTimeout(flush, Math.ceil(wait)) };
+      if (wait === 0) {
+        press(key, false);
+        // The app was quicker: the Space pressed before that grade was still on its way from the card.
+        const grade = tooEarly?.card === card ? tooEarly.key : null;
+        tooEarly = null;
+        if (grade && session.getSnapshot().phase === "answer") press(grade, true);
+      } else waiting = { key, card, timer: setTimeout(flush, Math.ceil(wait)) };
     },
     /** The app got a study key itself: whether it is too old, pressed before this card came. */
     isOld: (age: number) => tooOld(age, shownAt),
+    /** The app got a study key while the question is on screen. */
+    early(key: FrameKey): void {
+      const { phase, shownSeq: card } = session.getSnapshot();
+      if (phase === "question" && !studyKeyAction(key, phase)) tooEarly = { key, card };
+    },
     flush,
     /** Another card has come on screen. */
     shown(): void {
