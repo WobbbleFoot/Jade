@@ -424,6 +424,17 @@ test("after a click in a card, the keys go on working on the cards after it", as
   await expect.poll(async () => (await answersSent(page)).length).toBe(2);
 });
 
+test("after a click in a card, keys pressed all at once count too", async ({ page }) => {
+  await openStudy(page, KINDS.typical);
+  await activeCard(page).getByText("Front").click();
+  await page.keyboard.press("Space");
+  await expect(againButton(page)).toBeVisible();
+  await waitForCardFrames(page);
+  // None waits for the app to take the one before: more of them still come from the first card.
+  await Promise.all(["3", "Space", "3", "Space", "3"].map((key) => page.keyboard.press(key)));
+  await expect.poll(async () => (await answersSent(page)).length).toBe(3);
+});
+
 for (const [kind, cards] of Object.entries(KINDS)) {
   test(`fast answers on ${kind} cards: every key counts and no frame shows a blank card`, async ({
     page,

@@ -500,10 +500,16 @@ export class StudySession {
    * the grade passed that gate; `answer` may still take no grade (an Undo in flight).
    */
   answerFromFrame(rating: Rating): boolean {
+    if (this.frameGradeWait() > 0) return false;
     if (this.snapshot.phase !== "answer" || this.revealedAt === null) return false;
-    if (this.now() - this.revealedAt < FRAME_GRADE_DELAY_MS) return false;
     this.answer(rating);
     return true;
+  }
+
+  /** How long (ms) a grade from the card's frame has to wait still; 0 when nothing holds it back. */
+  frameGradeWait(): number {
+    if (this.revealedAt === null) return 0;
+    return Math.max(0, FRAME_GRADE_DELAY_MS - (this.now() - this.revealedAt));
   }
 
   /** Grades the card shown. No grade is taken with no answer shown or while an Undo is in flight. */

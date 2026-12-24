@@ -51,6 +51,7 @@ import type {
   RenderedCard,
 } from "../../ipc/bindings";
 import { ipcReviewerActions, type ReviewerActionsApi } from "./actions";
+import { createLateKeys } from "./late-keys";
 import { CardTimer, ReviewerMenu, useReviewerActions, useReviewerTts } from "./ReviewerActions";
 import { type AutoAdvanceConfig, TWO_BUTTON_RATINGS, twoButtonRating } from "./modes";
 import {
@@ -1201,6 +1202,25 @@ export function Reviewer({
     answerGood: grade("good"),
     answerEasy: grade("easy"),
   });
+  const frameKey = (k: FrameKey) => {
+    if (limit.open || sheetOpen || modalOpen()) return;
+    if (!handleStudyKey(session, k, twoButton, true)) runActionKey(k, platform, false, true);
+  };
+  const pressFrameKey = useRef(frameKey);
+  useEffect(() => {
+    pressFrameKey.current = frameKey;
+  });
+  const lateKeys = useRef<ReturnType<typeof createLateKeys>>(null);
+  useEffect(() => {
+    const keys = createLateKeys(session, (k) => {
+      // What is typed on a card with a box is meant for the box: never a shortcut or a grade here.
+      if (!typeCardShown(session.getSnapshot())) pressFrameKey.current(k);
+    });
+    lateKeys.current = keys;
+    return () => {
+      keys.dispose();
+    };
+  }, [session]);
   const runKey = useRef(runActionKey);
   useEffect(() => {
     runKey.current = runActionKey;
@@ -1530,11 +1550,8 @@ export function Reviewer({
                 hostRef={hostRef}
                 tts={tts}
                 onKey={(k, left) => {
-                  if (limit.open || sheetOpen || modalOpen()) return;
-                  // It counts for the card that is up now, unless that one has a box to type in.
-                  if (left && typeCardShown(session.getSnapshot())) return;
-                  if (!handleStudyKey(session, k, twoButton, true))
-                    runActionKey(k, platform, false, true);
+                  if (left) lateKeys.current?.add(k);
+                  else frameKey(k);
                 }}
               />
               {/* The one polite region (§7): each message is a new node, so the same words said
