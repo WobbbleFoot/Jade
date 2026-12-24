@@ -22,7 +22,8 @@ use serde_json::json;
 use tauri::{AppHandle, Builder, WebviewUrl, WebviewWindowBuilder, Wry};
 
 use super::webrtc_harness::{
-    CARD_LINKS, CHANNELS, DOCS, MEDIA, Observed, Outcome, judge_proxy, media_bytes, run,
+    CARD_LINKS, CHANNELS, DOCS, Extras, MEDIA, Observed, Outcome, judge_proxy, judge_script,
+    media_bytes, run,
 };
 use crate::commands::windows::WindowKind;
 use crate::profile::store::tests::TempDir;
@@ -34,7 +35,7 @@ fn observe(
     open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
 ) -> Observed {
     let dir = TempDir::new("webrtc-proof");
-    let seen = run(builder.any_thread(), dir.path(), None, open).unwrap();
+    let seen = run(builder.any_thread(), dir.path(), Extras::default(), open).unwrap();
     println!("{}", seen.table(scenario));
     seen
 }
@@ -216,6 +217,55 @@ fn the_proxy_check_needs_a_control_that_connects() {
     assert_eq!(all(nothing(), nothing()), (NotMeasured, NotMeasured));
     assert_eq!(all(nothing(), good()), (Failed, Ok));
     assert_eq!(all(json!(null), json!(null)), (NotMeasured, NotMeasured));
+}
+
+/// The same for `--no-constructors`: a zero, a refusal or a silence counts only next to a control
+/// that shows the way in works.
+#[test]
+fn the_constructor_check_needs_a_control_that_sends() {
+    let facts = |ctors: serde_json::Value, sent: usize| {
+        let sent: BTreeMap<_, _> = CHANNELS.map(|c| (format!("{c}-late"), sent)).into();
+        json!({"ctors": ctors, "sent": sent})
+    };
+    let judge = |doc, control: &serde_json::Value, script| {
+        let checks = judge_script(&[doc], control, &script);
+        checks.into_iter().map(|c| c.1).collect::<Vec<_>>()
+    };
+    use Outcome::{Failed, NotMeasured, Ok};
+    let late = |ctor: &str, sent| facts(json!({"late": ctor}), sent);
+    let control = late("function", 100);
+    assert_eq!(judge("late", &control, late("undefined", 0)), [Ok, Ok]);
+    assert_eq!(judge("late", &control, late("function", 0)), [Failed, Ok]);
+    assert_eq!(judge("late", &control, late("undefined", 1)), [Ok, Failed]);
+    assert_eq!(judge("late", &control, json!(null)), [NotMeasured; 2]);
+    assert_eq!(
+        judge("late", &json!(null), late("undefined", 0)),
+        [NotMeasured; 2]
+    );
+    // One silent channel in the control is enough: its zero proves nothing.
+    let mut quiet = control.clone();
+    quiet["sent"]["stun-late"] = json!(0);
+    assert_eq!(
+        judge("late", &quiet, late("undefined", 0)),
+        [Ok, NotMeasured]
+    );
+
+    let ctors = |map| facts(map, 0);
+    let open = ctors(json!({"blank-top": "function", "js-top": "function"}));
+    let nothing = json!(null);
+    let blank = |ctor: &str| ctors(json!({"blank": ctor}));
+    assert_eq!(judge("blank", &open, blank("refused")), [Ok]);
+    assert_eq!(judge("blank", &nothing, blank("refused")), [NotMeasured]);
+    assert_eq!(judge("blank", &open, blank("function")), [Failed]);
+    // Open to the card, even if there is no constructor in it now.
+    assert_eq!(judge("blank", &open, blank("undefined")), [Failed]);
+    assert_eq!(judge("blank", &open, nothing.clone()), [NotMeasured]);
+    let ran = || ctors(json!({"js-top": "undefined"}));
+    assert_eq!(judge("js-markup", &open, ran()), [Ok]);
+    assert_eq!(judge("js-markup", &nothing, ran()), [NotMeasured]);
+    assert_eq!(judge("js-markup", &open, nothing.clone()), [NotMeasured]);
+    let leaked = ctors(json!({"js-top": "undefined", "js-markup": "undefined"}));
+    assert_eq!(judge("js-markup", &open, leaked), [Failed]);
 }
 
 /// The channels the control must send on in every document: all of them in WebView2. WebKitGTK is

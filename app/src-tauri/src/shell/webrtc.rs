@@ -25,8 +25,8 @@
 //! - WKWebView (macOS): [`dead_proxy`] on every window, through Tauri's `proxy_url` and its Cargo
 //!   feature `macos-proxy` (without the feature the URL is ignored in silence). Not in dev builds,
 //!   whose page comes from the Vite server over http. It needs macOS 14
-//!   (`bundle.macOS.minimumSystemVersion`). The WebRTC constructor stays; what its traffic does
-//!   with the proxy on is recorded, not promised (`examples/webrtc_probe.rs --dead-proxy`).
+//!   (`bundle.macOS.minimumSystemVersion`). WebRTC doesn't use the proxy, so [`NO_CONSTRUCTORS`]
+//!   takes its constructors out of every frame. `examples/webrtc_probe.rs` measures both.
 
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::utils::config::Config;
@@ -84,13 +84,34 @@ pub fn proxy_config_windows(config: &mut Config, proxy: Option<&Url>) {
     }
 }
 
+/// Run before any script of a page, in every frame: takes the WebRTC interfaces away for good, so
+/// `typeof RTCPeerConnection` is `undefined`, as in WebKitGTK with WebRTC off. macOS only: there a
+/// user script runs in a srcdoc child too, while Chromium gives such a child fresh constructors.
+/// It relies on the card frame's sandbox having no `allow-same-origin` (pinned by
+/// `CardFrame.test.tsx` and `csp.rs`). `examples/webrtc_probe.rs --no-constructors` checks both.
+pub const NO_CONSTRUCTORS: &str = r#"(() => {
+  const found = Object.getOwnPropertyNames(window).filter((name) => /^(webkit)?RTC/.test(name));
+  for (const name of new Set([...found, "RTCPeerConnection", "webkitRTCPeerConnection"])) {
+    Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false });
+  }
+})();"#;
+
 const PLUGIN_NAME: &str = "jade-webrtc-off";
 
 /// Turns WebRTC off in every webview as it is created (registered by `shell_builder`).
 pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
-    Builder::new(PLUGIN_NAME)
-        .on_webview_ready(|webview| disable(&webview))
-        .build()
+    plugin_for(cfg!(target_os = "macos"))
+}
+
+fn plugin_for<R: Runtime>(macos: bool) -> TauriPlugin<R> {
+    let builder = Builder::new(PLUGIN_NAME).on_webview_ready(|webview| disable(&webview));
+    if macos {
+        builder
+            .js_init_script_on_all_frames(NO_CONSTRUCTORS)
+            .build()
+    } else {
+        builder.build()
+    }
 }
 
 /// WebKitGTK: `enable-webrtc` off. The setting is read when a document's globals are created, so
@@ -178,6 +199,17 @@ mod tests {
         assert_eq!(proxy_for(true, true), None);
         assert_eq!(proxy_for(false, false), None);
         assert_eq!(dead_proxy(), None, "tests are dev builds");
+    }
+
+    #[test]
+    fn macos_takes_the_constructors_out_of_every_frame() {
+        use tauri::plugin::Plugin;
+        let script =
+            |macos| plugin_for::<tauri::test::MockRuntime>(macos).initialization_script_2();
+        let on = script(true).unwrap();
+        assert_eq!(on.script, NO_CONSTRUCTORS);
+        assert!(!on.for_main_frame_only);
+        assert!(script(false).is_none());
     }
 
     #[test]
