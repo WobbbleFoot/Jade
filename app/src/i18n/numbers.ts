@@ -79,6 +79,9 @@ export function wordLocale(): string {
   return formatTag(app, app);
 }
 
+/** `westernDigits`, with the Arabic decimal sign as the decimal point: for "1.5"-style numbers. */
+export const westernNumber = (text: string): string => westernDigits(text).replaceAll("٫", ".");
+
 /** Arabic-Indic, Persian (also Urdu) and Bengali digits as 0-9; everything else is unchanged. */
 export function westernDigits(text: string): string {
   return text.replace(/[٠-٩۰-۹০-৯]/g, (digit) => {

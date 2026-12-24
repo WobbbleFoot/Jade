@@ -12,7 +12,7 @@
  */
 import { NumberField } from "@base-ui/react/number-field";
 import { Minus, Plus } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { cx } from "./cx";
 import {
   INPUT_ADORNMENT,
@@ -84,8 +84,8 @@ const hasLocalDigit = (text: string) => westernDigits(text) !== text;
 
 /**
  * Digits typed in another script become 0-9 before the field reads its text (A-I18N-DIGITS).
- * Base UI refuses Bengali ones at the key press and on paste, so those two handlers are skipped
- * for local digits: the browser inserts the text itself and the change arrives here.
+ * Base UI refuses Bengali ones at the key press, so its handler is skipped for them: the browser
+ * inserts the digit itself and the change arrives here.
  */
 function toWesternDigits(input: HTMLInputElement): void {
   if (!hasLocalDigit(input.value)) return;
@@ -117,6 +117,11 @@ export function Stepper({
   className,
   ...aria
 }: StepperProps) {
+  /**
+   * The text while an input method composes local digits, shown untouched: rewriting it then makes
+   * the input method insert the digit twice. It is converted once, when the composition ends.
+   */
+  const [composing, setComposing] = useState<string | null>(null);
   const width = `${String(fieldChars(min, max, format, locale))}ch`;
   return (
     <NumberField.Root
@@ -156,14 +161,36 @@ export function Stepper({
       >
         <NumberField.Input
           {...aria}
+          {...(composing !== null && { value: composing })}
           onKeyDown={(e) => {
             if (hasLocalDigit(e.key)) e.preventBaseUIHandler();
           }}
           onPaste={(e) => {
-            if (hasLocalDigit(e.clipboardData.getData("text/plain"))) e.preventBaseUIHandler();
+            const text = e.clipboardData.getData("text/plain");
+            if (!hasLocalDigit(text)) return;
+            // Base UI's own handler reads the number out of the pasted text ("25 days") next.
+            const western: Pick<DataTransfer, "getData"> = { getData: () => westernDigits(text) };
+            e.clipboardData = western as DataTransfer;
           }}
           onChange={(e) => {
+            const { value: text } = e.currentTarget;
+            if ((e.nativeEvent as InputEvent).isComposing && hasLocalDigit(text)) {
+              setComposing(text);
+              e.preventBaseUIHandler();
+              return;
+            }
+            setComposing(null);
             toWesternDigits(e.currentTarget);
+          }}
+          onCompositionEnd={(e) => {
+            const input = e.currentTarget;
+            if (!hasLocalDigit(input.value)) {
+              setComposing(null);
+              return;
+            }
+            // `setRangeText` keeps the caret and, unlike `value`, lets React see the change.
+            input.setRangeText(westernDigits(input.value), 0, input.value.length, "preserve");
+            input.dispatchEvent(new Event("input", { bubbles: true }));
           }}
           className={cx(INPUT_CONTROL, "text-end tabular-nums")}
           style={{ width, minWidth: width }}

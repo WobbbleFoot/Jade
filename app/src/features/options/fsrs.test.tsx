@@ -40,7 +40,7 @@ describe("fsrs logic", () => {
 
   // A-I18N-DIGITS
   it("reads parameters typed in Arabic-Indic, Persian and Bengali digits", () => {
-    for (const one of ["٠.٢٥", "۰.۲۵", "০.২৫"])
+    for (const one of ["٠.٢٥", "۰.۲۵", "০.২৫", "٠٫٢٥", "۰٫۲۵"])
       expect(parseParams(Array.from({ length: 17 }, () => one).join(", "))).toEqual({
         ok: true,
         params: Array.from({ length: 17 }, () => 0.25),

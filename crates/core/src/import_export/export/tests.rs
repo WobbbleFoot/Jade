@@ -356,6 +356,71 @@ fn preset_blob_decodes_to_the_same_options() {
     assert_eq!(back, preset.inner);
 }
 
+/// A search typed with local digits stays stored as typed, but Anki reads ASCII digits only, so
+/// it leaves in Anki's form (A-I18N-DIGITS). Anything else leaves byte for byte.
+#[test]
+fn searches_with_local_digits_are_exported_in_western_digits() {
+    use super::super::foreign::proto::{DeckConfigProto, DeckKindContainerProto, DeckKindProto};
+    use crate::decks::{DeckKind, FilteredSearchOrder, FilteredSearchTerm};
+    let dir = TestDir::new();
+    let mut col = new_col(&dir, "digits");
+    add_basic(&mut col, "a", DeckId(1), &[]);
+    let mut update = col.get_or_create_filtered_deck(DeckId(0)).unwrap();
+    update.config.search_terms = vec![FilteredSearchTerm {
+        search: "prop:reps>=٠".into(),
+        limit: 10,
+        order: FilteredSearchOrder::Due,
+    }];
+    let id = col.add_or_update_filtered_deck(update).unwrap().output;
+    let mut deck = col.get_deck(id).unwrap().unwrap();
+    for (typed, exported) in [
+        ("prop:reps>=٠", "prop:reps>=0"),
+        ("rated:٧", "rated:7"),
+        ("prop:ivl>=১০ rated:۳:۲", "prop:ivl>=10 rated:3:2"),
+        ("prop:ease>2٫5", "prop:ease>2.5"),
+        // No local digit: not even the spacing and the quotes change.
+        (
+            "  rated:7   \"deck:Default\" ",
+            "  rated:7   \"deck:Default\" ",
+        ),
+        ("deck:Ünï  or is:new", "deck:Ünï  or is:new"),
+    ] {
+        let DeckKind::Filtered(config) = &mut deck.kind else {
+            panic!("filtered")
+        };
+        if typed == "prop:reps>=٠" {
+            assert_eq!(config.search_terms[0].search, typed, "stored as typed");
+        }
+        config.search_terms[0].search = typed.into();
+        let blob = DeckKindContainerProto::decode(encode::deck_kind(&deck).as_slice()).unwrap();
+        let Some(DeckKindProto::Filtered(f)) = blob.kind else {
+            panic!("filtered")
+        };
+        assert_eq!(f.search_terms[0].search, exported);
+        assert_eq!(encode::deck_json(&deck, None)["terms"][0][0], exported);
+    }
+
+    let mut preset = DeckConfig {
+        id: DeckConfigId(5),
+        name: "P".into(),
+        mtime: crate::time::TimestampSecs(1),
+        usn: crate::ids::Usn(0),
+        inner: Default::default(),
+    };
+    for (typed, exported) in [
+        ("added:٣٠", "added:30"),
+        ("added:30  is:new", "added:30  is:new"),
+        // Never checked when it is saved, so it may not parse: it leaves as it is.
+        ("rated:٧ (", "rated:٧ ("),
+    ] {
+        preset.inner.param_search = typed.into();
+        let blob = encode::preset_config(&preset, None);
+        let config = DeckConfigProto::decode(blob.as_slice()).unwrap();
+        assert_eq!(config.param_search, exported);
+        assert_eq!(encode::preset_json(&preset, None)["weightSearch"], exported);
+    }
+}
+
 /// Writes both formats; with `JADE_EXPORT_DIR` set they are kept there for
 /// `tools/parity/check_export.py` (real Anki must import them).
 #[test]

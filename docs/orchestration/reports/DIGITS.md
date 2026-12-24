@@ -37,3 +37,12 @@ Skills loaded: tdd, vitest-v4.
 - Red before the fix: core `numeric_values_accept_local_digits` (`card:٢` read as a template name); app 26 tests, with the guard naming 32 bare calls or controls in 14 files.
 - Green after: core `search` 169/169 and clippy; app 86 touched-area files, 1606 tests (one new assertion was too literal about invisible marks around "%" in Arabic; fixed and its file run again). tsc, eslint, prettier, fmt pass.
 - Not run: Playwright, full suites, `tools/gates/run.sh`, the bundle budget (G7), a real webview on an Arabic, Persian or Bengali system. No screenshots: nothing changes on an English system.
+
+## Revision 1 (branch agent/design-system/DIGITS-r1, base master/BATCH-342)
+1. **Export for Anki.** `search_for_anki` (`search/mod.rs`) in the four places of `export/encode.rs`: a term with local digits leaves normalised, anything else, or one that doesn't parse, byte for byte. Stored text is unchanged. Test: `searches_with_local_digits_are_exported_in_western_digits` (both formats, deck terms and preset search). A term whose local digits are only in text (`deck:২৫`) is also written normalised: same meaning, Anki's own spelling.
+2. **Paste.** Base UI's handler now reads the converted text, so "٢٥ يوم" is 25. Tested with a trailing space and word for the three digit sets.
+3. **Input methods.** Composing text with local digits is shown untouched and converted once at `compositionend`. Tested with composition events in jsdom; not tried in a real browser or with a real input method.
+4. **StudyEnd** uses Western digits and is off the ALLOWED list.
+5. **`٫`** is the decimal point in steps, FSRS parameters and search numbers. This replaces decision 4 above.
+6. **Found on the base:** the guard was already red on BATCH-342 for a new call in `features/editor/strings.ts`; fixed with the same one-line option.
+7. Both differences from Anki are in ANKI_ANALYSIS.md §16.

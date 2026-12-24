@@ -247,6 +247,78 @@ describe("Stepper", () => {
     expect(input).toHaveValue("25");
   });
 
+  it.each(["25 ", "25 days", "٢٥ ", "٢٥ يوم", "۲۵ ", "۲۵ روز", "২৫ ", "২৫ দিন"])(
+    "takes the number of a pasted %j",
+    async (text) => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      renderThemed(
+        <Stepper
+          aria-label="Limit"
+          defaultValue={1}
+          onValueChange={onChange}
+          decrementLabel="-"
+          incrementLabel="+"
+        />,
+      );
+      const input = screen.getByRole("textbox", { name: "Limit" });
+      await user.clear(input);
+      await user.paste(text);
+      expect(onChange).toHaveBeenLastCalledWith(25, "input-paste");
+      await user.tab();
+      expect(input).toHaveValue("25");
+    },
+  );
+
+  // Rewriting the text while an input method composes makes it insert the digit twice (Chromium).
+  it.each([
+    ["Arabic-Indic", "٢", "٢٥"],
+    ["Persian", "۲", "۲۵"],
+    ["Bengali", "২", "২৫"],
+    ["Western", "2", "25"],
+  ])("leaves %s digits alone while an input method composes them", async (_name, one, two) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <Stepper
+        aria-label="Limit"
+        defaultValue={1}
+        onValueChange={onChange}
+        decrementLabel="-"
+        incrementLabel="+"
+      />,
+    );
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Limit" });
+    await user.click(input);
+    fireEvent.compositionStart(input);
+    for (const text of [one, two]) {
+      fireEvent.input(input, { target: { value: `1${text}` }, isComposing: true });
+      expect(input).toHaveValue(`1${text}`);
+    }
+    fireEvent.compositionEnd(input, { data: two });
+    expect(input).toHaveValue("125");
+    expect(onChange).toHaveBeenLastCalledWith(125, "input-change");
+    await user.tab();
+    expect(input).toHaveValue("125");
+    expect(onChange).toHaveBeenLastCalledWith(125, "input-change");
+  });
+
+  it("a cancelled composition leaves the number as it was", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <Stepper aria-label="Limit" defaultValue={1} decrementLabel="-" incrementLabel="+" />,
+    );
+    const input = screen.getByRole("textbox", { name: "Limit" });
+    await user.click(input);
+    fireEvent.compositionStart(input);
+    fireEvent.input(input, { target: { value: "1২" }, isComposing: true });
+    fireEvent.input(input, { target: { value: "1" }, isComposing: true });
+    fireEvent.compositionEnd(input, { data: "" });
+    expect(input).toHaveValue("1");
+    await user.type(input, "২");
+    expect(input).toHaveValue("12");
+  });
+
   it("keeps the caret when a local digit is typed in the middle", async () => {
     const user = userEvent.setup();
     renderThemed(

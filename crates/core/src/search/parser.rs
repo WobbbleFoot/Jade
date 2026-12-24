@@ -922,9 +922,10 @@ fn parse_prop(clause: &str) -> ParseResult<'_, SearchNode> {
 // ---------------------------------------------------------------------------------------------
 // Numbers
 
-/// A number as typed, with Arabic-Indic, Persian and Bengali digits as `0`-`9`. For numeric
-/// values only, never for text (A-I18N-DIGITS, an owner rule: Anki reads ASCII digits only).
-fn western_digits(num: &str) -> Cow<'_, str> {
+/// A number as typed, with Arabic-Indic, Persian and Bengali digits as `0`-`9` and the Arabic
+/// decimal sign as `.`. For numeric values only, never for text (A-I18N-DIGITS, an owner rule:
+/// Anki reads ASCII digits only, see `search_for_anki`).
+pub(super) fn western_digits(num: &str) -> Cow<'_, str> {
     if num.is_ascii() {
         return Cow::Borrowed(num);
     }
@@ -933,6 +934,7 @@ fn western_digits(num: &str) -> Cow<'_, str> {
             '٠'..='٩' => '٠',
             '۰'..='۹' => '۰',
             '০'..='৯' => '০',
+            '٫' => return '.',
             _ => return c,
         };
         char::from_digit(u32::from(c) - u32::from(zero), 10).unwrap_or(c)
