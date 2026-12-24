@@ -493,7 +493,7 @@ describe("Import", () => {
     await userEvent.click(await replaceButton());
     expect(
       await screen.findByText(
-        "Another program changed “User 1” meanwhile, so its collection was not replaced. Some pictures and sounds may already have been replaced.",
+        "Another program changed “User 1” in the meantime, so its collection wasn’t replaced. Some pictures and sounds may already have been replaced.",
       ),
     ).toBeInTheDocument();
   });

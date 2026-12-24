@@ -31,6 +31,7 @@ export const SECTION_IDS = [
   "info-hover-open",
   "menu-open",
   "toast",
+  "toast-action",
   "tabs",
   "disclosure",
   "toolbar",

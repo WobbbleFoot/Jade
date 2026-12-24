@@ -272,7 +272,10 @@ describe("Backups", () => {
 
   it.each([
     ["inUse", /another program is using “User 1”/],
-    ["changedMeanwhile", "Another program changed “User 1” meanwhile, so nothing was replaced."],
+    [
+      "changedMeanwhile",
+      "Another program changed “User 1” in the meantime, so nothing was replaced.",
+    ],
   ])("blames the other program, not the backup: %s", async (reason, text) => {
     const error: AppError = { kind: "Db", message: "busy", details: { reason } };
     const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
