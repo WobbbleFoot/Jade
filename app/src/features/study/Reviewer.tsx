@@ -72,6 +72,7 @@ import {
   focusIsLost,
   isButtonTarget,
   isEditableTarget,
+  isStudyKey,
   type StudyKey,
   studyKeyAction,
   trackKeyboardFocus,
@@ -702,7 +703,6 @@ function CardStage({
   frameRef,
   hostRef,
   tts,
-  onCardShown,
 }: {
   frameRef: RefObject<CardFrameHandle | null>;
   /** The card host, the parent's: the reveal scroll measures from it. */
@@ -714,8 +714,6 @@ function CardStage({
   fontScale: number;
   /** `left`: pressed in a card that has gone since, before the app had taken its grade. */
   onKey: (key: FrameKey, left: boolean) => void;
-  /** Another card is on stage; `keyboard`: the one that left had the keyboard. */
-  onCardShown: (keyboard: boolean) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
   /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
@@ -780,13 +778,11 @@ function CardStage({
   // keys pressed there would go nowhere (FRAME-PER-CARD). `blur` alone leaves them there in WebKit.
   useLayoutEffect(() => {
     const at = document.activeElement;
-    const keyboard = at instanceof HTMLIFrameElement && hostRef.current?.contains(at) === true;
-    onCardShown(keyboard);
-    if (!keyboard) return;
+    if (!(at instanceof HTMLIFrameElement) || !hostRef.current?.contains(at)) return;
     // Never from the background: it could raise the window.
     if (document.hasFocus()) window.focus();
     at.blur();
-  }, [snap.active, hostRef, onCardShown]);
+  }, [snap.active, hostRef]);
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
   // card, unless the user is on another control. Once a card replaces another, only a control the
   // user reached with Tab, or a text field, counts as that: the ••• menu, for one, hands the focus
@@ -949,16 +945,6 @@ function dropHandOffTabIndex(this: HTMLElement): void {
 /** The card on screen has a type-in box (STUDY-WIRE). */
 const typeCardShown = (snap: StudySnapshot): boolean =>
   snap.current !== null && hasTypeBox(snap.current.rendered);
-
-const pressedKey = (e: KeyboardEvent): FrameKey => ({
-  key: e.key,
-  ctrlKey: e.ctrlKey,
-  metaKey: e.metaKey,
-  altKey: e.altKey,
-  shiftKey: e.shiftKey,
-  repeat: e.repeat,
-  at: Date.now() - (performance.now() - e.timeStamp),
-});
 
 /** Applies a key to the session; true when it was a reviewer key. */
 function handleStudyKey(
@@ -1166,11 +1152,16 @@ export function Reviewer({
   const root = useRef<HTMLElement>(null);
   const bus = useCommandBus();
   useLeechNotice(session);
+  const lateKeys = useRef<ReturnType<typeof createLateKeys>>(null);
+  /** Before anything else the user does: gives the grade that still waits (`late-keys.ts`). */
+  const flushLate = () => lateKeys.current?.flush() === true;
   useAutoAdvance(session, snap, autoAdvance, true, {
     answer: (r) => {
+      if (flushLate()) return;
       session.answer(twoButton ? twoButtonRating(r) : r);
     },
     bury: () => {
+      if (flushLate()) return;
       bus.dispatch("buryCard", "program");
     },
   });
@@ -1183,6 +1174,7 @@ export function Reviewer({
     undoAnswer,
   } = useReviewerActions({
     session,
+    beforeAction: flushLate,
     api: actionsApi,
     frame: frameRef,
     onEditNote,
@@ -1208,6 +1200,7 @@ export function Reviewer({
     ({ source }) => {
       if (source !== "menu" && source !== "palette") return DECLINED;
       if (limit.open || sheetOpen || modalOpen()) return;
+      flushLate();
       act();
     };
   const grade = (rating: Rating) =>
@@ -1223,26 +1216,27 @@ export function Reviewer({
     answerGood: grade("good"),
     answerEasy: grade("easy"),
   });
-  const frameKey = (k: FrameKey) => {
+  const frameKey = (k: FrameKey, waited = false) => {
     if (limit.open || sheetOpen || modalOpen()) return;
-    if (!handleStudyKey(session, k, twoButton, true)) runActionKey(k, platform, false, true);
+    if (!handleStudyKey(session, k, twoButton, !waited)) runActionKey(k, platform, false, true);
   };
   const pressFrameKey = useRef(frameKey);
   useEffect(() => {
     pressFrameKey.current = frameKey;
   });
-  const lateKeys = useRef<ReturnType<typeof createLateKeys>>(null);
   useEffect(() => {
-    const keys = createLateKeys(session, (k) => {
+    const keys = createLateKeys(session, (k, waited) => {
       // What is typed on a card with a box is meant for the box: never a shortcut or a grade here.
-      if (!typeCardShown(session.getSnapshot())) pressFrameKey.current(k);
+      if (!typeCardShown(session.getSnapshot())) pressFrameKey.current(k, waited);
     });
     lateKeys.current = keys;
     return () => {
       keys.dispose();
     };
   }, [session]);
-  const onCardShown = useCallback((keyboard: boolean) => lateKeys.current?.shown(keyboard), []);
+  useLayoutEffect(() => {
+    lateKeys.current?.shown();
+  }, [snap.shownSeq]);
   const runKey = useRef(runActionKey);
   useEffect(() => {
     runKey.current = runActionKey;
@@ -1277,23 +1271,23 @@ export function Reviewer({
         e.preventDefault();
         return;
       }
-      // It may have to wait for keys from a card that has left, or be too old (`late-keys.ts`).
       const inBar = e.target instanceof Element && e.target.closest("[data-answer-bar]") !== null;
-      if (
-        !limit.open &&
-        !sheetOpen &&
-        !modalOpen() &&
-        (inBar ? !focusModality.current?.reachedWithTab(e.target) : !isButtonTarget(e.target)) &&
-        lateKeys.current?.follow(pressedKey(e))
-      ) {
-        e.preventDefault();
-        return;
+      let graded = false;
+      if (!limit.open && !sheetOpen && !modalOpen()) {
+        const age = performance.now() - e.timeStamp;
+        if (isStudyKey(e) && (inBar || !isButtonTarget(e.target)) && lateKeys.current?.isOld(age)) {
+          e.preventDefault();
+          return;
+        }
+        // The grade that waited moves the focus on: then this key is not for the button it was on.
+        graded = flushLate();
       }
       // Space/↩ on a button the keyboard focused press it (Tab to "Undo Good", ↩ undoes). After a
       // click, or a mouse pick in the ••• menu that hands focus back to its trigger, they still
       // reveal and grade. 1–4 grade from anywhere.
       if (
         (e.key === " " || e.key === "Enter") &&
+        !(graded && inBar) &&
         isButtonTarget(e.target) &&
         focusModality.current?.hasKeyboardFocus(e.target)
       ) {
@@ -1475,6 +1469,7 @@ export function Reviewer({
             live={undoLive}
             last={snap.lastRating}
             onUndo={() => {
+              flushLate();
               void undoAnswer();
             }}
             focusAway={focusAway}
@@ -1583,10 +1578,13 @@ export function Reviewer({
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}
-                onCardShown={onCardShown}
                 onKey={(k, left) => {
-                  if (left) lateKeys.current?.add(k);
-                  else frameKey(k);
+                  if (left) {
+                    lateKeys.current?.add(k);
+                    return;
+                  }
+                  flushLate();
+                  frameKey(k);
                 }}
               />
               {/* The one polite region (§7): each message is a new node, so the same words said
@@ -1612,7 +1610,7 @@ export function Reviewer({
                   session.reveal();
                 }}
                 onAnswer={(rating) => {
-                  session.answer(rating);
+                  if (!flushLate()) session.answer(rating);
                 }}
                 twoButton={twoButton}
                 showIntervals={showIntervals}

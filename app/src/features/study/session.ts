@@ -234,6 +234,8 @@ export class StudySession {
   private readonly listeners = new Set<() => void>();
   private readonly timer = new AnswerTimer();
   private readonly now: () => number;
+  /** For waits: the system clock can be set back. */
+  private readonly sinceStart: () => number;
   private readonly fetchLimit: number;
   private readonly onAnswer: StudySessionOptions["onAnswer"];
   private onLeech: StudySessionOptions["onLeech"];
@@ -293,6 +295,7 @@ export class StudySession {
     options: StudySessionOptions = {},
   ) {
     this.now = options.now ?? (() => Date.now());
+    this.sinceStart = options.now ?? (() => performance.now());
     this.fetchLimit = options.fetchLimit ?? 3;
     this.onAnswer = options.onAnswer ?? markAnswer;
     this.onLeech = options.onLeech;
@@ -511,7 +514,7 @@ export class StudySession {
   /** How long (ms) a grade from the card's frame has to wait still; 0 when nothing holds it back. */
   frameGradeWait(): number {
     if (this.revealedAt === null) return 0;
-    return Math.max(0, FRAME_GRADE_DELAY_MS - (this.now() - this.revealedAt));
+    return Math.max(0, FRAME_GRADE_DELAY_MS - Math.max(0, this.sinceStart() - this.revealedAt));
   }
 
   /** Grades the card shown. No grade is taken with no answer shown or while an Undo is in flight. */
@@ -719,7 +722,7 @@ export class StudySession {
   // ───────────────────────────── internals ─────────────────────────────
 
   private showAnswer(typedAnswer: StudySnapshot["typedAnswer"]): void {
-    this.revealedAt = this.now();
+    this.revealedAt = this.sinceStart();
     this.set({ phase: "answer", typedAnswer });
   }
 

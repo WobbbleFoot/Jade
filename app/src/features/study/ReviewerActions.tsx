@@ -35,6 +35,8 @@ import { STUDY_STRINGS } from "./strings";
 
 export interface ReviewerActionOptions {
   session: StudySession;
+  /** Called before any of them runs. */
+  beforeAction?: () => void;
   api: ReviewerActionsApi;
   frame: RefObject<CardFrameHandle | null>;
   onEditNote?: ((noteId: NoteId) => void) | undefined;
@@ -193,7 +195,17 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     },
   };
   for (const action of CARD_ACTIONS) handlers[action] = () => void cardAction(action);
-  useActionHandlers(handlers);
+  useActionHandlers(
+    Object.fromEntries(
+      Object.entries(handlers).map(([action, act]) => [
+        action,
+        () => {
+          o.beforeAction?.();
+          act();
+        },
+      ]),
+    ),
+  );
 
   /** Keys from the card frame (or window aliases): true when one ran an action. */
   const run = (

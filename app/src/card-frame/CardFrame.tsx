@@ -28,7 +28,7 @@ import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 import { createHostSound } from "./host-sound";
 import { createWebSpeechTts, type TtsEngine } from "./tts";
-import { inUserGesture } from "./user-gesture";
+import { inUserGesture, onceBack } from "./user-gesture";
 
 let sharedTts: TtsEngine | null = null;
 /** The app-wide Web Speech engine (one voice at a time across frames). */
@@ -384,6 +384,33 @@ export function CardFrame({
       if (iframe.current) iframe.current.style.height = `${String(next)}px`;
       setHeight(next);
     };
+    let away: { stop: () => void } | null = null;
+    // TYPE-FOCUS: a card's script can say `focusRefused` too. So it counts only after the app asked for
+    // the box, once per card, for a card that has one, and while the user is here.
+    const askAgain = (win: Window) => {
+      const id = cardIdRef.current ?? cardRef.current;
+      const { askUserGesture: ask } = handlers.current;
+      const here = () =>
+        document.hasFocus() &&
+        document.activeElement === iframe.current &&
+        iframe.current?.contentWindow === win;
+      if (!mayAskAgain.current || !ask || gestureFor.current === id) return;
+      if (!hasTypeBox(cardRef.current)) return;
+      if (!document.hasFocus()) {
+        // Once the user is back, if this question is still on stage then.
+        away?.stop();
+        away = onceBack(() => {
+          if ((cardIdRef.current ?? cardRef.current) === id) askAgain(win);
+        });
+        return;
+      }
+      if (!here()) return;
+      mayAskAgain.current = false;
+      gestureFor.current = id;
+      inUserGesture(ask, () => {
+        if (here()) win.postMessage({ v: 1, type: "focus" } satisfies HostToFrame, "*");
+      });
+    };
     const onMessage = (event: MessageEvent) => {
       const win = iframe.current?.contentWindow;
       if (!win || event.source !== win || taintedRef.current) return;
@@ -438,23 +465,9 @@ export function CardFrame({
           // T1: `submit` here is forgeable by card JS, like `key`: only the text is taken.
           h.onTypeAnswer?.(msg.value, false);
           break;
-        case "focusRefused": {
-          // TYPE-FOCUS: a card's script can send this too. So it counts only after the app asked for
-          // the box, once per card, for a card that has one, and while the user is here.
-          const id = cardIdRef.current ?? cardRef.current;
-          const here = () =>
-            document.hasFocus() &&
-            document.activeElement === iframe.current &&
-            iframe.current?.contentWindow === win;
-          if (!mayAskAgain.current || !h.askUserGesture || gestureFor.current === id) break;
-          if (!hasTypeBox(cardRef.current) || !here()) break;
-          mayAskAgain.current = false;
-          gestureFor.current = id;
-          inUserGesture(h.askUserGesture, () => {
-            if (here()) win.postMessage({ v: 1, type: "focus" } satisfies HostToFrame, "*");
-          });
+        case "focusRefused":
+          askAgain(win);
           break;
-        }
         case "link:open":
         case "key":
           // F4: posted on the window, these are forgeable by card JS: never acted on.
@@ -501,6 +514,7 @@ export function CardFrame({
     window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("message", onMessage);
+      away?.stop();
       keyPort.current?.close();
       handlers.current.engine?.stop();
       hostSound.stop();
