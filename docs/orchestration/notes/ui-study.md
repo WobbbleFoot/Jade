@@ -249,3 +249,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `trackKeyboardFocus().reachedWithTab(el)`: only Tab counts, not a menu handing the focus back.
 - Real-webview proofs run locally with a display: `vite build`, then `nextest -p jade-app --lib --run-ignored only -E 'test(/card_media_proof/)'`. The built frame's CSS is reordered: match rules, not text.
 - Gallery pictures are `@visual`: `PW_VISUAL=1 … --update-snapshots -g <section>`.
+
+## FRAME-FIX
+
+- One frame page per card everywhere: Study (`useSlotPages`), Browse, Card Detail; Add and Note Types per note type. Tests that hold a frame across cards must look it up again.
+- Measuring the built mock app: `VITE_IPC=mock vite build`, `vite preview`, drop `globalSetup`, and make `cardFrameUrl` use the dev address (the mock looks like Tauri, so production wants `jade-card:`). `page.clock.setFixedTime` (in `openApp`) also freezes `performance.now()`.
