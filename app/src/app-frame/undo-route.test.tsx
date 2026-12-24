@@ -217,6 +217,66 @@ describe("the mask editor", () => {
     expect(undid()).toEqual([]);
   });
 
+  /** A press on something that takes no focus: what had it loses it. */
+  const pressBlank = (at: HTMLElement) => {
+    fireEvent.pointerDown(at);
+    act(() => {
+      (document.activeElement as HTMLElement).blur();
+    });
+  };
+
+  it("keeps undo after a press on the blank space beside it", async () => {
+    inAdd(
+      <>
+        <div data-testid="margin">Tags</div>
+        {editor}
+      </>,
+    );
+    add();
+    add();
+    pressBlank(screen.getByTestId("margin"));
+    dispatch("undo");
+    expect(masks()).toBe(3);
+    await settle();
+    expect(undid()).toEqual([]);
+  });
+
+  it("keeps undo after a press on the blank space of the Edit Masks sheet, which takes the focus", () => {
+    renderThemed(
+      <CommandBusContext value={bus}>
+        <div role="dialog" aria-label="Edit Masks" tabIndex={-1}>
+          <div role="region" aria-label="Scrolls" tabIndex={0}>
+            {editor}
+          </div>
+        </div>
+      </CommandBusContext>,
+    );
+    add();
+    add();
+    const sheet = screen.getByRole("dialog");
+    pressBlank(sheet);
+    focus(sheet);
+    expect(dispatch("undo")).toBe(true);
+    expect(masks()).toBe(3);
+    const scroller = screen.getByRole("region");
+    pressBlank(scroller);
+    focus(scroller);
+    expect(dispatch("undo")).toBe(true);
+    expect(masks()).toBe(2);
+  });
+
+  it("gives undo up to a question in front that takes the focus itself", () => {
+    inAdd(editor);
+    add();
+    const question = document.createElement("div");
+    question.setAttribute("role", "alertdialog");
+    question.tabIndex = -1;
+    document.body.append(question);
+    focus(question);
+    expect(dispatch("undo")).toBe(false);
+    expect(masks()).toBe(3);
+  });
+
   it("a page key undoes one step (Windows)", async () => {
     inAdd(editor);
     keys("win");

@@ -38,3 +38,13 @@ The new walk is `tools/smoke/undo.test.mjs` (scenario 14), listed in `walk.sh` a
 - Limit of the walk: under the driver the page's file input opens no dialog, so the picture is given to the input directly.
 
 Skills loaded: none new.
+
+# Revision 1 (UNDO-ROUTE-r1, on BATCH-322)
+1. **A press on blank space ended the mask editor's undo: fixed.** It now gives undo up only when the press or focus lands on another control (button, link, text field, anything in the Tab order, a row or menu item) or in another dialog or menu. The sheet and the scroll area *around* the editor don't count, even when they take the focus.
+   - Red first: the press beside it in Add (4 masks instead of 3) and the press in the Edit Masks sheet (undo not taken). Green now. A third test guards the other side: a question in front that takes the focus itself still gets undo away from the masks; it was green before too.
+2. **`undo-global.test.tsx` "(a) on Today…" without `collection_undo`: timing, not a fault, as far as I can show.**
+   - The undo's code loads on the first Undo (`import("./collection-undo")`), and this is the first test that needs it. `waitFor` gives up after 1 s.
+   - With that load slowed to 1.5 s, the test failed with the same message, and the call came right after. The load took 41 ms in a quiet run, so it takes a very busy machine. I did not see it fail by itself.
+   - The app only waits a little longer for its first Undo; nothing is lost. The test now loads that code before it starts; nothing in it is weaker.
+
+Tests: `undo-route`, `undo-global` and the occlusion folder 91 of 91; eslint and tsc clean. Not run: the walk (scenario 14 has no blank press), the whole suite.
