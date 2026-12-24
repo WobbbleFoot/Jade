@@ -1,6 +1,6 @@
 /** A-MAILTO-ASK: a card's mailto: link asks first, with the address, as the reference app does. */
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import HeadlessMounts from "../app-frame/HeadlessMounts";
 import { toast } from "../design/primitives/toast-store";
@@ -42,6 +42,17 @@ describe("a mailto: link on a card", { timeout: 20_000 }, () => {
     });
     expect(opened).toEqual([]);
     expect(mailLinksAllowed()).toBe(false);
+  });
+
+  it("Always Allow stands apart and Allow Once is the one primary button, last", async () => {
+    renderThemed(<MailLinkDialog />);
+    await click("mailto:ana@example.org");
+    const buttons = within(await dialog()).getAllByRole("button");
+    expect(buttons.map((b) => [b.textContent, b.dataset["variant"]])).toEqual([
+      ["Always Allow", "plain"],
+      ["Cancel", "secondary"],
+      ["Allow Once", "primary"],
+    ]);
   });
 
   it("Allow Once opens exactly what was shown, and the next link asks again", async () => {

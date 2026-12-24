@@ -122,7 +122,8 @@ export function BackupsPanel({
     }
     const { opened, rawCopyPath: copy } = r.data;
     const when = formatDate(backup.created);
-    const repairs = s.repairs(r.data);
+    // Of a profile that doesn't open, only what happened and where the copy is.
+    const repairs = opened ? s.repairs(r.data) : [];
     toast.show({
       title: opened ? s.restored : s.notOpened(profile),
       description: [

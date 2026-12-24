@@ -439,7 +439,7 @@ describe("Backups", () => {
     const error: AppError = {
       kind: "Io",
       message: "x",
-      details: { reason: "replacedNotOpened", rawCopyPath },
+      details: { reason: "replacedNotOpened", rawCopyPath, fixedValues: 3, droppedOther: 1 },
     };
     const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
     renderThemed(
@@ -452,7 +452,10 @@ describe("Backups", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     const toasts = screen.getByRole("region", { name: "Notifications" });
     expect(await within(toasts).findByText("“User 1” couldn’t be opened.")).toBeInTheDocument();
-    expect(within(toasts).getByText(/^The backup from .* was restored\. /)).toBeInTheDocument();
+    // Not what was corrected in its data: the user can't see those cards.
+    expect(
+      within(toasts).getByText(/^The backup from [^.]* was restored\. A normal backup [^.]*\.$/),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/left as they were/)).toBeNull();
     expect(onRestored).toHaveBeenCalled();
     await userEvent.click(within(toasts).getByRole("button", { name: "Show in Folder" }));

@@ -100,11 +100,9 @@ export function RestoreSheet({
       const kept = reason === "damaged" ? s.copyKept : STRINGS.backups.rawCopyKept;
       toast.show({
         title: STRINGS.backups.notOpened(profile),
-        description: [
-          STRINGS.backups.restoredAnyway(when),
-          ...STRINGS.backups.repairs(r.data),
-          ...(copy === null ? [] : [kept]),
-        ].join(" "),
+        description: [STRINGS.backups.restoredAnyway(when), ...(copy === null ? [] : [kept])].join(
+          " ",
+        ),
         kind: "error",
         duration: Infinity,
         action: show(copy),
