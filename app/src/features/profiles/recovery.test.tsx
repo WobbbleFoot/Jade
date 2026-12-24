@@ -391,6 +391,28 @@ describe("Restore Backup…", () => {
     expect(done?.action).toBeDefined();
   });
 
+  it("says only what happened and where the copy is when the profile doesn't open", async () => {
+    const details = {
+      reason: "replacedNotOpened",
+      rawCopyPath: COPY,
+      fixedValues: 3,
+      droppedOther: 1,
+    };
+    show(problem("damaged"), {
+      importColpkg: () =>
+        Promise.resolve({ status: "error", error: { kind: "Io", message: "x", details } }),
+    });
+    await restore();
+    await waitFor(() => {
+      expect(toast.getVisible()).toHaveLength(1);
+    });
+    const [failed] = toast.getVisible();
+    expect(failed?.title).toBe("“Bio” couldn’t be opened.");
+    expect(failed?.description).toMatch(
+      /^The backup from [^.]* was restored\. A copy of the damaged file is in the backups folder\.$/,
+    );
+  });
+
   it("says that another program changed the file meanwhile", async () => {
     show(problem("missing"), { importColpkg: failing("changedMeanwhile") });
     await restore();
