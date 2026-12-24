@@ -13,7 +13,7 @@ use super::{DECK_ASSET_PREFIX, MediaCheckOutput};
 use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{NoteId, NotetypeId, Usn};
-use crate::latex::extract_latex_expanding_clozes;
+use crate::latex::latex_of_field;
 use crate::notes::{FIELD_SEPARATOR, Note};
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
@@ -155,6 +155,8 @@ impl Collection {
         };
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
         let mut referenced: BTreeSet<String> = BTreeSet::new();
+        // Whether every LaTeX picture the notes use is known.
+        let mut latex_complete = true;
         let mut missing: BTreeSet<String> = BTreeSet::new();
         let mut missing_notes: Vec<NoteId> = Vec::new();
         let mut rewrites: Vec<(NoteId, Vec<String>)> = Vec::new();
@@ -191,23 +193,25 @@ impl Collection {
             }
             let mut note_missing = false;
             let svg = notetypes.get(ntid).is_some_and(|nt| nt.config.latex_svg);
-            for field in &fields {
-                let media = extract_media_refs(field).into_iter().map(|m| m.fname);
-                // LaTeX pictures too, as Anki (`rslib/src/media/check.rs:450-451`).
-                let latex = extract_latex_expanding_clozes(field, svg);
-                for fname in media.chain(latex.into_iter().map(|l| l.fname)) {
-                    if resolvable.contains(&fname) {
-                        referenced.insert(fname);
-                    } else if let Some(entries) = by_folded_name.get(&folded(&fname))
-                        && folder.join(&fname).is_file()
-                    {
-                        // The folder opens `Cat.JPG` as its `cat.jpg`: that file is used.
-                        referenced.extend(entries.iter().map(|e| (*e).clone()));
-                    } else {
-                        note_missing = true;
-                        missing.insert(fname);
-                    }
+            let mut refer = |fname: String| {
+                if resolvable.contains(&fname) {
+                    referenced.insert(fname);
+                } else if let Some(entries) = by_folded_name.get(&folded(&fname))
+                    && folder.join(&fname).is_file()
+                {
+                    // The folder opens `Cat.JPG` as its `cat.jpg`: that file is used.
+                    referenced.extend(entries.iter().map(|e| (*e).clone()));
+                } else {
+                    note_missing = true;
+                    missing.insert(fname);
                 }
+            };
+            for field in &fields {
+                for media in extract_media_refs(field) {
+                    refer(media.fname);
+                }
+                // LaTeX pictures too, as Anki (`rslib/src/media/check.rs:450-451`).
+                latex_complete &= latex_of_field(field, svg, &mut |latex| refer(latex.fname));
             }
             if note_missing {
                 missing_notes.push(NoteId(*id));
@@ -326,6 +330,8 @@ impl Collection {
         let unused: Vec<String> = on_disk
             .iter()
             .filter(|name| !name.starts_with(DECK_ASSET_PREFIX) && !referenced.contains(*name))
+            // Any of these may be one that wasn't found.
+            .filter(|name| latex_complete || !name.starts_with("latex-"))
             .cloned()
             .collect();
         let mut renamed: Vec<(String, String)> = renamed

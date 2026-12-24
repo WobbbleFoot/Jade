@@ -274,3 +274,128 @@ fn an_expression_repeated_by_its_clozes_is_listed_once() {
     let latex: Vec<_> = ex.iter().map(|e| e.latex.as_str()).collect();
     assert_eq!(latex, ["$x$", "$a$"]);
 }
+
+/// The expressions of both sides of every cloze number, read one after another; of the text
+/// itself if it has none.
+fn side_by_side(text: &str) -> Vec<String> {
+    if !contains_latex(text) {
+        return Vec::new();
+    }
+    let mut sides: Vec<String> = crate::cloze::cloze_ordinals(text)
+        .into_iter()
+        .flat_map(|ord| [true, false].map(|q| crate::cloze::reveal_cloze_text(text, ord, q)))
+        .collect();
+    if sides.is_empty() {
+        sides.push(text.to_owned());
+    }
+    let mut found: Vec<String> = Vec::new();
+    for side in &sides {
+        for (_, (kind, inside)) in latex_spans(side) {
+            let latex = latex_source(kind, inside);
+            if !found.contains(&latex) {
+                found.push(latex);
+            }
+        }
+    }
+    found
+}
+
+/// Random texts of `pieces`, always the same ones.
+fn random_texts(pieces: &[&str], count: usize, longest: usize) -> Vec<String> {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    let mut next = |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        usize::try_from(state >> 33).unwrap() % n
+    };
+    (0..count)
+        .map(|_| {
+            (0..next(longest))
+                .map(|_| pieces[next(pieces.len())])
+                .collect()
+        })
+        .collect()
+}
+
+fn expanded(text: &str) -> Vec<String> {
+    let found = extract_latex_expanding_clozes(text, false);
+    found.into_iter().map(|e| e.latex).collect()
+}
+
+/// Only the numbers that can change an expression are looked at: with any text, that finds
+/// what looking at all of them finds.
+#[test]
+fn cloze_fields_give_the_expressions_of_every_side() {
+    let pieces = [
+        "[$]",
+        "[/$]",
+        "[$]x[/$]",
+        "[latex]",
+        "[/latex]",
+        "{{c1::",
+        "{{c2::",
+        "{{c3::",
+        "{{c1,3::",
+        "{{c0::",
+        "}}",
+        "}}",
+        "}}",
+        "}}",
+        "::",
+        "$",
+        "/$",
+        "[",
+        "]",
+        "a",
+        "é",
+        " ",
+        "<b>",
+        "</b>",
+        "<",
+        ">",
+        "<!--",
+        "-->",
+        "<br>",
+        "<style",
+        "\"",
+        "{{c2::image-occlusion:rect:left=",
+        "{{c4::image-occlusion:text:text=b:fill=",
+    ];
+    let mut with_latex = 0;
+    for text in random_texts(&pieces, 60_000, 24) {
+        let wanted = side_by_side(&text);
+        with_latex += usize::from(!wanted.is_empty());
+        assert_eq!(expanded(&text), wanted, "{text}");
+    }
+    assert!(with_latex > 5_000, "{with_latex}");
+}
+
+/// Anki reads all sides joined into one text. With closed tags that is the same.
+#[test]
+fn cloze_fields_give_the_expressions_of_the_joined_sides() {
+    let pieces = [
+        "[$]a{{c1::b}}c[/$]",
+        "{{c2::[$]d[/$]::h}}",
+        "{{c3::e::[latex]f[/latex]}}",
+        "[$$]{{c1::g{{c2::h::i}}}}[/$$]",
+        "{{c4::j}}",
+        "{{c2,4::k}}",
+        "[latex]l {{c5::m}} {{c3::n::o}}[/latex]",
+        "{{c5::p [$]q {{c1::r}}[/$]}}",
+        "[$]s[/$]",
+        "<b>t</b><br>",
+    ];
+    for text in random_texts(&pieces, 5_000, 10) {
+        let joined = crate::cloze::expand_clozes_to_reveal_latex(&text);
+        let mut wanted: Vec<String> = Vec::new();
+        for item in extract_latex(&joined, false).1 {
+            if !wanted.contains(&item.latex) {
+                wanted.push(item.latex);
+            }
+        }
+        if text.contains("{{c") {
+            assert_eq!(expanded(&text), wanted, "{text}");
+        }
+    }
+}
