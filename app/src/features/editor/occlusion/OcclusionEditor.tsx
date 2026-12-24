@@ -53,6 +53,16 @@ const STEP = 0.01;
 const BIG_STEP = 0.05;
 const ZOOMS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4];
 
+/** What takes Undo and Redo away from the masks when it is pressed or gets the focus. */
+const ELSEWHERE = [
+  "button, a, input, textarea, select, label, summary, iframe, [contenteditable]",
+  "[tabindex]:not([tabindex='-1'])",
+  ...["button", "option", "menuitem", "tab", "treeitem", "row", "gridcell"].map(
+    (role) => `[role=${role}]`,
+  ),
+  "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]",
+].join(", ");
+
 export interface OcclusionEditorProps {
   /** Image URL; `null` shows the empty state. */
   imageSrc: string | null;
@@ -228,8 +238,9 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   };
 
   // Undo and Redo from the menu, which on Linux and macOS takes the key before this page does
-  // (UNDO-ROUTE). They are this editor's from a press or focus in it until one elsewhere: a clicked
-  // button or a removed mask can leave the focus nowhere, and the collection must not be undone then.
+  // (UNDO-ROUTE). They are this editor's from a press or focus in it until one on another control: a
+  // clicked button, a removed mask or a press on blank space can leave the focus nowhere, and the
+  // collection must not be undone then.
   const bus = useCommandBus();
   const [active, setActive] = useState(false);
   const step = useRef<(which: "undo" | "redo") => void>(() => undefined);
@@ -242,8 +253,12 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     };
   });
   useEffect(() => {
-    const at = (e: Event) => {
-      setActive(rootRef.current?.contains(e.target as Node) === true);
+    const at = ({ target }: Event) => {
+      const root = rootRef.current;
+      if (!root || !(target instanceof Element)) return;
+      if (root.contains(target)) setActive(true);
+      // Blank space, or the sheet or scroller around the editor, is no other place to undo in.
+      else if (target.closest(ELSEWHERE)?.contains(root) === false) setActive(false);
     };
     const events = ["focusin", "pointerdown"] as const;
     for (const type of events) document.addEventListener(type, at, true);

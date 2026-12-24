@@ -34,6 +34,9 @@ function backend(status: unknown = { undo: "bury", redo: "bury" }) {
   });
 }
 
+// The undo's code loads on first use. On a busy machine that alone can take longer than `waitFor` waits.
+beforeAll(() => import("./collection-undo"));
+
 beforeEach(() => {
   calls = [];
   // jsdom has no execCommand: a field's own undo "does nothing", the worst case for (b).
