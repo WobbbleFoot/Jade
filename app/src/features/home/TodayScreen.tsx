@@ -321,29 +321,32 @@ export function TodayScreen({
     const decks = todayTiles(load.tree);
     const partial = load.partial === true;
     const longView = partial || load.streak > 0 || load.graphs !== null;
+    const sentence =
+      "cards" in lead ? (
+        <>
+          {/* One message, the count set in bold where the language puts it; one bidi island, so
+              right-to-left keeps number and words together. */}
+          <LeadSentence parts={STRINGS.lead.sentence(lead.cards, lead.kind)} />
+          {about !== null && <> {about}</>}
+        </>
+      ) : (
+        STRINGS.lead[lead.kind]
+      );
     body = (
       <>
         {hero({
           ring: partial
             ? ringPlace
             : known && <TodayRing done={progress.done} max={progress.max} />,
+          // Until the stats are in, the sentence may have the wrong words for today, but it has the
+          // right length: unseen, it holds as many lines as it will take, so Study All stays put.
           lead: partial ? (
-            <p aria-hidden="true" className="text-lead">
-              {leadPlace}
+            <p aria-hidden="true" className="relative text-lead">
+              <span className="invisible">{sentence}</span>
+              <span className="absolute inset-x-0 top-0">{leadPlace}</span>
             </p>
           ) : (
-            <p className="text-lead text-label-2">
-              {"cards" in lead ? (
-                <>
-                  {/* One message, the count set in bold where the language puts it; one bidi
-                      island, so right-to-left keeps number and words together. */}
-                  <LeadSentence parts={STRINGS.lead.sentence(lead.cards, lead.kind)} />
-                  {about !== null && <> {about}</>}
-                </>
-              ) : (
-                STRINGS.lead[lead.kind]
-              )}
-            </p>
+            <p className="text-lead text-label-2">{sentence}</p>
           ),
           action: !("cards" in lead) ? null : (
             <Button
