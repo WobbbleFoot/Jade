@@ -5,7 +5,7 @@
   "profiles.backupNotice.title": "Automatic backups aren’t working",
   "profiles.backups.backedUp": "Backup created.",
   "profiles.backups.backupNow": "Back Up Now",
-  "profiles.backups.changed": "Another program changed “{profile}” meanwhile, so nothing was replaced.",
+  "profiles.backups.changed": "Another program changed “{profile}” in the meantime, so nothing was replaced.",
   "profiles.backups.empty": "No backups yet",
   "profiles.backups.emptyBody": "Choose Back Up Now to make the first one.",
   "profiles.backups.failed": "The backup couldn’t be created.",

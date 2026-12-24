@@ -383,7 +383,7 @@ describe("Restore Backup…", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(toast.getVisible().map((t) => t.title)).toEqual([
-      "Another program changed “Bio” meanwhile, so nothing was replaced.",
+      "Another program changed “Bio” in the meantime, so nothing was replaced.",
     ]);
   });
 
