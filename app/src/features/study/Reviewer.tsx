@@ -874,6 +874,7 @@ function CardStage({
                 title={STUDY_STRINGS.card}
                 // One voice for the three frames: only the card on stage may use or stop it.
                 tts={role === "active" ? tts : null}
+                onStage={role === "active"}
                 {...(role === "active" && { ref: frameRef, answerHtml: snap.typedAnswer?.html })}
                 {...(role === "active" && !showAnswer && { askUserGesture })}
                 {...(role !== "next" && {

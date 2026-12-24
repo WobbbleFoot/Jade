@@ -217,6 +217,8 @@ export interface CardFrameProps {
    * engine. `null` = the caller speaks (via `onAudio`) and calls `ttsDone()` itself.
    */
   tts?: TtsEngine | null;
+  /** Off for a card the user can't see: the app then reads and plays no sound for it (`audio:host`). */
+  onStage?: boolean;
   /**
    * Has the native side fire `USER_GESTURE_EVENT` (TYPE-FOCUS). Only the question on stage has it;
    * without it a refused focus stays so.
@@ -246,6 +248,7 @@ export function CardFrame({
   onAudio,
   onKey,
   tts,
+  onStage = true,
   askUserGesture,
   ref,
 }: CardFrameProps) {
@@ -321,6 +324,7 @@ export function CardFrame({
     onAudio,
     onKey,
     engine,
+    onStage,
     askUserGesture,
   });
   useEffect(() => {
@@ -332,6 +336,7 @@ export function CardFrame({
       onAudio,
       onKey,
       engine,
+      onStage,
       askUserGesture,
     };
   });
@@ -468,6 +473,7 @@ export function CardFrame({
           break;
         }
         case "audio:host": {
+          if (!h.onStage) break;
           // Any script of the card can send this. Where the engine needs no help it does nothing:
           // on Windows and macOS here, on a newer WebKitGTK in `render_card_sound`.
           if (!hostPlays) break;
