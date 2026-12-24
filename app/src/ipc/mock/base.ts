@@ -975,6 +975,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       const note = findNote(card.noteId) ?? fail("NotFound", "note not found");
       return renderNote(store, note, card.templateIdx);
     },
+    renderCardSound: () => fail("NotFound", "there is no such sound"),
     renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
     // CCR-20: live preview with a (possibly unsaved) note type; the mock renders like a note preview.
     notetypesRenderPreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
