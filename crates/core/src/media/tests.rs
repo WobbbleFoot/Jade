@@ -315,3 +315,75 @@ fn a_file_the_user_adds_gets_a_name_its_sound_tag_can_carry() {
     let kept = col.add_media_file("song[1].mp3", b"package").unwrap();
     assert_eq!(kept, "song[1].mp3");
 }
+
+/// Every file's content in `folder`.
+fn contents(folder: &std::path::Path) -> Vec<Vec<u8>> {
+    let files = std::fs::read_dir(folder).unwrap();
+    let mut all: Vec<_> = files
+        .map(|f| std::fs::read(f.unwrap().path()).unwrap())
+        .collect();
+    all.sort();
+    all
+}
+
+/// MEDIA-HASH-CHECK: a file that was edited after it was stored keeps its `x-<sha1>.png` name, so
+/// that name says nothing about what is in it.
+#[test]
+fn a_name_with_a_hash_is_not_trusted_without_reading_the_file() {
+    let dir = TempDir::new("hash-name");
+    let mut col = open(&dir);
+    let folder = col.paths().media_folder.clone();
+    let hashed = format!("x-{}.png", sha1_hex(b"good"));
+    col.add_media_file("x.png", b"first").unwrap();
+    std::fs::write(folder.join(&hashed), b"edited").unwrap();
+
+    let name = col.add_media_file("x.png", b"good").unwrap();
+    assert_eq!(std::fs::read(folder.join(&name)).unwrap(), b"good");
+    assert!(super::validate_filename(&name).is_ok(), "{name}");
+    assert_eq!(col.add_media_file("x.png", b"good").unwrap(), name);
+    assert_eq!(
+        contents(&folder),
+        [b"edited".to_vec(), b"first".to_vec(), b"good".to_vec()]
+    );
+    // A long name still fits, also with the next free name taken.
+    let long = format!("{}.png", "n".repeat(200));
+    let mut names = std::collections::BTreeSet::new();
+    names.insert(col.add_media_file(&long, b"0").unwrap());
+    for _ in 0..3 {
+        let name = col.add_media_file(&long, b"long").unwrap();
+        assert!(name.len() <= MAX_FILENAME_LENGTH);
+        assert!(super::validate_filename(&name).is_ok(), "{name}");
+        assert_eq!(std::fs::read(folder.join(&name)).unwrap(), b"long");
+        std::fs::write(folder.join(&name), b"edited").unwrap();
+        assert!(names.insert(name));
+    }
+}
+
+#[test]
+fn trashing_and_restoring_never_lose_a_file_to_a_hash_name() {
+    let dir = TempDir::new("hash-trash");
+    let mut col = open(&dir);
+    let folder = col.paths().media_folder.clone();
+    let trash = trash_folder(&folder);
+    let hashed = format!("x-{}.png", sha1_hex(b"good"));
+    let all = [b"edited".to_vec(), b"first".to_vec(), b"good".to_vec()];
+
+    // Into the trash, where both names are taken by other files.
+    std::fs::create_dir_all(&trash).unwrap();
+    std::fs::write(trash.join("x.png"), b"first").unwrap();
+    std::fs::write(trash.join(&hashed), b"edited").unwrap();
+    col.add_media_file("x.png", b"good").unwrap();
+    col.trash_media_files(&["x.png".into()]).unwrap();
+    assert!(!folder.join("x.png").exists());
+    assert_eq!(contents(&trash), all);
+
+    // And back, where both are taken in the media folder.
+    std::fs::remove_dir_all(&trash).unwrap();
+    std::fs::create_dir_all(&trash).unwrap();
+    std::fs::write(trash.join("x.png"), b"good").unwrap();
+    std::fs::write(folder.join("x.png"), b"first").unwrap();
+    std::fs::write(folder.join(&hashed), b"edited").unwrap();
+    assert_eq!(col.restore_media_trash().unwrap(), 1);
+    assert_eq!(contents(&folder), all);
+    assert!(contents(&trash).is_empty());
+}
