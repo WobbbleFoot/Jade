@@ -28,7 +28,10 @@ export function RestoreSheet({
   reveal: (path: string) => void;
   onClose: () => void;
   onOpened: () => void;
-  /** The backup is in place (or was not needed), but the profile still doesn't open. */
+  /**
+   * The profile didn't open with the backup. It may be open all the same, with a file that another
+   * program put there meanwhile: the health knows.
+   */
   onStillClosed: () => void;
 }) {
   const { profile, reason } = problem;
@@ -57,6 +60,15 @@ export function RestoreSheet({
         ? restoreOutcome(await api.importColpkg(backup.path, profile, id.data))
         : id;
     stop();
+    const show = (copy: string | null) =>
+      copy === null
+        ? undefined
+        : {
+            label: STRINGS.backups.show,
+            onAction: () => {
+              reveal(copy);
+            },
+          };
     if (r.status === "ok" && r.data.opened) {
       const copy = r.data.rawCopyPath;
       // The question promised a copy of a damaged file, and none of a missing one.
@@ -67,15 +79,7 @@ export function RestoreSheet({
         ...(!asPromised && {
           description: copy === null ? s.noFileToCopy : STRINGS.backups.rawCopyKept,
           duration: Infinity,
-          action:
-            copy === null
-              ? undefined
-              : {
-                  label: STRINGS.backups.show,
-                  onAction: () => {
-                    reveal(copy);
-                  },
-                },
+          action: show(copy),
         }),
       });
       onOpened();
@@ -88,9 +92,22 @@ export function RestoreSheet({
     }
     setWorking(null);
     const changed = r.status === "error" && changedMeanwhile(r.error);
-    // If the profile is open with that file, the health has said so and this screen is gone.
     if (changed)
       toast.show({ title: STRINGS.backups.changed(profile), kind: "info", duration: Infinity });
+    // The file was replaced all the same, and what it was before is only in the copy.
+    if (r.status === "ok") {
+      const copy = r.data.rawCopyPath;
+      const kept = reason === "damaged" ? s.copyKept : STRINGS.backups.rawCopyKept;
+      toast.show({
+        title: STRINGS.backups.notOpened(profile),
+        description: [STRINGS.backups.restoredAnyway(when), ...(copy === null ? [] : [kept])].join(
+          " ",
+        ),
+        kind: "error",
+        duration: Infinity,
+        action: show(copy),
+      });
+    }
     if (r.status === "ok" || changed || isOpenFailure(r.error)) {
       onStillClosed();
       return;

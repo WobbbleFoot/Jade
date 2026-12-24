@@ -17,6 +17,7 @@ import {
   type OpOutput,
   type Value,
 } from "../../ipc/bindings";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { toast } from "../../design/primitives/toast-store";
 import { onWindowTarget } from "../../platform/windows";
 import { withTypedTags } from "../editor/tags";
@@ -740,7 +741,10 @@ export function useAddNote(api: AddApi) {
       const r = await api.notesAdd({ ...draft.note, tags }, draft.deckId, names).catch(thrown);
       if (r.status === "error") {
         sending.current = false;
-        const moved = r.error.kind === "Conflict" && (await reloadLayout(draft.notetype.id));
+        const moved =
+          r.error.kind === "Conflict" &&
+          !isForAnotherCollection(r.error) &&
+          (await reloadLayout(draft.notetype.id));
         return moved ? "layoutChanged" : r;
       }
       const id = r.data.output;

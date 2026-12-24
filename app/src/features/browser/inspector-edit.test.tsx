@@ -25,7 +25,12 @@ import {
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { putEditsOnStored } from "../../ipc/mock/note-base";
-import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
+import {
+  applyChanges,
+  applyProfileSwitch,
+  createQueryClient,
+  IpcQueryProvider,
+} from "../../ipc/queries";
 import { connectKeyPort } from "../../card-frame/test-key-port";
 import { commandBus } from "../../platform";
 import { fakeRendered } from "../study/test-fixtures";
@@ -304,6 +309,43 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
     });
     await tick(2000);
     expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  // The shell refuses a save that waited while another collection opened.
+  it("keeps the text of a save refused for another collection, and says that it is gone with it", async () => {
+    const w = world();
+    const { client } = await mount(w, { client: true });
+    const error = { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } };
+    w.notesUpdate.mockResolvedValueOnce({ status: "error", error } as never);
+    typeInto(front(), "typed");
+    await tick(600);
+    await settle();
+    expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+    expect(field(front()).box).toHaveTextContent("typed");
+    expect(screen.getByText(SAVE_FAILED)).toBeInTheDocument();
+    expect(w.order.filter((o) => o.startsWith("get"))).toEqual([]);
+    expect(lostToasts()).toBe(0);
+    act(() => {
+      applyProfileSwitch(client);
+    });
+    expect(toast.getVisible().map((t) => t.title)).toEqual([
+      "Your last changes in this window weren’t saved.",
+    ]);
+  });
+
+  it("says so for text that was not sent yet", async () => {
+    const w = world();
+    const { client } = await mount(w, { client: true });
+    typeInto(front(), "typed");
+    await settle();
+    act(() => {
+      applyProfileSwitch(client);
+    });
+    expect(toast.getVisible().map((t) => t.title)).toEqual([
+      "Your last changes in this window weren’t saved.",
+    ]);
+    await tick(2000);
+    expect(w.notesUpdate).not.toHaveBeenCalled();
   });
 
   it("blur saves at once", async () => {

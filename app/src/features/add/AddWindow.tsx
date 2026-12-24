@@ -18,6 +18,7 @@ import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
+import { isForAnotherCollection, showNotSaved } from "../../app-frame/lost-edits";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { currentWindowKind, openBrowseOn } from "../../platform";
@@ -272,7 +273,8 @@ export function AddWindow({
       return;
     }
     if (r.status === "error") {
-      toast.show({ title: STRINGS.addFailed, kind: "error" });
+      if (isForAnotherCollection(r.error)) showNotSaved();
+      else toast.show({ title: STRINGS.addFailed, kind: "error" });
       return;
     }
     // It is one of the next note's tags now, unless the user typed on.

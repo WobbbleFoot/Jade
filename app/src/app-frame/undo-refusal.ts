@@ -15,7 +15,11 @@ export function refuseOpFor(secondary: boolean): "answerCard" | null {
   return secondary ? "answerCard" : null;
 }
 
-function refusedFor(error: unknown, reason: "refusedOp" | "notLatest"): boolean {
+/** Whether `error` is a `Conflict` with `details.reason = reason`. */
+export function refusedFor(
+  error: unknown,
+  reason: "refusedOp" | "notLatest" | "anotherCollection",
+): boolean {
   if (typeof error !== "object" || error === null) return false;
   const { kind, details } = error as Partial<AppError>;
   return (

@@ -4,17 +4,21 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, mpsc};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use jade_core::backup::list_backups;
 use jade_core::notetype::StockNotetypeKind;
+use jade_core::progress::JobContext;
 use jade_core::time::{FixedClock, TimestampMillis};
-use jade_core::{AppError, AppErrorKind};
+use jade_core::{AppError, AppErrorKind, Collection};
 
+use super::jobs::run_job;
 use super::lock::CollectionLock;
 use super::periodic::Periodic;
 use super::store::{BACKUP_DIR, INDEX_FILE, tests::TempDir};
-use super::{AppState, DEFAULT_PROFILE, ProfileStore};
+use super::{AppState, DEFAULT_PROFILE, JobRegistry, ProfileStore, with_col};
 use crate::commands::profiles::{BackupCause, OpenFailure};
 
 /// Starts the app over `dir` (nothing opened yet).
@@ -607,9 +611,6 @@ fn a_delete_that_was_cut_off_is_finished_at_the_next_start() {
 
 #[test]
 fn a_quit_a_switch_and_another_process_wait_for_a_restore() {
-    use std::sync::mpsc;
-    use std::time::Duration;
-
     let dir = used_profile("replace-waits");
     let st = launch(&dir);
     st.open_on_launch().unwrap();
@@ -955,4 +956,249 @@ fn only_the_profile_the_user_was_asked_about_is_replaced() {
     st.open("Third").unwrap();
     assert_eq!(reason(&swap(&st, "Second").unwrap_err()), "otherProfile");
     swap(&st, "Third").unwrap();
+}
+
+fn typed(col: &mut Collection) -> Result<(), AppError> {
+    col.add_deck("Typed").map(|_| ())
+}
+
+fn has_typed(st: &AppState) -> bool {
+    st.with_col_blocking(|col| Ok(col.get_deck_by_name("Typed")?.is_some()))
+        .unwrap()
+}
+
+type Way = fn(&AppState) -> Result<(), AppError>;
+
+/// Every way in which what a window sends reaches the open profile.
+const WAYS: [(&str, Way); 5] = [
+    ("with_col", |st| {
+        tauri::async_runtime::block_on(with_col(st, typed))
+    }),
+    ("run_job", |st| {
+        let jobs = JobRegistry::new();
+        tauri::async_runtime::block_on(run_job(st, &jobs, 7, |_| {}, |col, _| typed(col)))
+    }),
+    ("with_col_blocking", |st| st.with_col_blocking(typed)),
+    ("with_profile_blocking", |st| {
+        st.with_profile_blocking(|_, _, col| typed(col))
+    }),
+    ("current_dir", |st| st.current_dir().map(|_| ())),
+];
+
+/// Sends an edit in each way while something holds the collection; `let_go` once they all wait.
+fn edits_that_wait(
+    st: &AppState,
+    let_go: impl FnOnce(),
+) -> Vec<(&'static str, Result<(), AppError>)> {
+    let (sending, sent) = mpsc::channel();
+    let edits = WAYS.map(|(name, way)| {
+        let (st, sending) = (st.clone(), sending.clone());
+        std::thread::spawn(move || {
+            sending.send(()).unwrap();
+            (name, way(&st))
+        })
+    });
+    for _ in &edits {
+        sent.recv().unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(edits.iter().all(|edit| !edit.is_finished()), "nothing held");
+    let_go();
+    edits.map(|edit| edit.join().unwrap()).into()
+}
+
+/// None of `edits` ran, and none is in the collection that is open now. The next ones go there.
+fn refused(st: &AppState, edits: Vec<(&'static str, Result<(), AppError>)>) {
+    for (way, edit) in edits {
+        let err = edit.expect_err(way);
+        assert_eq!(err.kind, AppErrorKind::Conflict, "{way}");
+        assert_eq!(reason(&err), "anotherCollection", "{way}");
+    }
+    assert!(!has_typed(st), "written into the other collection");
+    for (name, way) in WAYS {
+        way(st).expect(name);
+    }
+    assert!(has_typed(st));
+}
+
+fn done(st: &AppState, edits: Vec<(&'static str, Result<(), AppError>)>) {
+    for (way, edit) in edits {
+        edit.expect(way);
+    }
+    assert!(has_typed(st));
+}
+
+/// A restore of `profile` that stops in its swap until the sender is used; `swap` then ends it.
+fn held_restore(
+    st: &AppState,
+    profile: &'static str,
+    swap: impl FnOnce(&Path) -> Result<(), AppError> + Send + 'static,
+) -> (JoinHandle<Result<(), AppError>>, mpsc::Sender<()>) {
+    let (started_tx, started) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let st = st.clone();
+    let restore = std::thread::spawn(move || {
+        let replaced = st.replace_collection(profile, |file, _| {
+            started_tx.send(()).unwrap();
+            released.recv().unwrap();
+            swap(file)
+        });
+        replaced.map(|_| ())
+    });
+    started.recv().unwrap();
+    (restore, release)
+}
+
+// Preset 1 is in every collection, and two profiles can have the same shared deck: what was typed
+// in one of them would be saved in the other.
+#[test]
+fn an_edit_that_waited_for_a_restore_is_not_saved_in_the_restored_profile() {
+    let dir = used_profile("waited-restore");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    std::fs::write(&db, "Not a database.").unwrap();
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    st.open(DEFAULT_PROFILE).unwrap_err();
+
+    let (restore, release) = held_restore(&st, DEFAULT_PROFILE, move |file| {
+        std::fs::write(file, &good).unwrap();
+        Ok(())
+    });
+    let edits = edits_that_wait(&st, || release.send(()).unwrap());
+    restore.join().unwrap().unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+    assert!(has_deck(&st));
+    refused(&st, edits);
+}
+
+/// A backup that isn't finished: whoever closes the profile waits for it, holding the collection.
+fn unfinished_backup(st: &AppState) -> jade_core::backup::BackupJob {
+    st.with_profile_blocking(|_, folder, col| col.start_backup(folder, true))
+        .unwrap()
+        .unwrap()
+}
+
+// The other one is open before this one is closed, and closing takes a backup.
+#[test]
+fn an_edit_that_waited_for_a_switch_is_not_saved_in_the_other_profile() {
+    let dir = used_profile("waited-switch");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let backup = unfinished_backup(&st);
+    let switch = {
+        let st = st.clone();
+        std::thread::spawn(move || st.open("Second"))
+    };
+    let opened = folder(&dir, "Second").join("collection.db");
+    while !opened.exists() {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Until it is in the place of the first one, which is only being closed.
+    std::thread::sleep(Duration::from_millis(500));
+    let edits = edits_that_wait(&st, || {
+        backup.run(&JobContext::none()).unwrap();
+    });
+    switch.join().unwrap().unwrap();
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    refused(&st, edits);
+}
+
+// Also under the same name: the backup, or the file that another program put there meanwhile, is
+// not what was on screen. After a restore that changed nothing it is.
+#[test]
+fn an_edit_that_waited_for_a_restore_of_its_own_profile() {
+    let changed = || {
+        let details = serde_json::json!({ "reason": "changedMeanwhile" });
+        Err(AppError::conflict("another program").with_details(details))
+    };
+    type Swap = fn() -> Result<(), AppError>;
+    let cases: [(Swap, bool); 3] = [
+        (|| Err(AppError::interrupted()), true),
+        (|| Ok(()), false),
+        (changed, false),
+    ];
+    for (swap, same) in cases {
+        let dir = used_profile("waited-same");
+        let st = launch(&dir);
+        st.open_on_launch().unwrap();
+        let (restore, release) = held_restore(&st, DEFAULT_PROFILE, move |_| swap());
+        let edits = edits_that_wait(&st, || release.send(()).unwrap());
+        assert_eq!(restore.join().unwrap().is_ok(), swap().is_ok());
+        if same {
+            done(&st, edits);
+        } else {
+            refused(&st, edits);
+        }
+    }
+}
+
+// It is closed and opened again, and stays what the windows show.
+#[test]
+fn an_edit_that_waited_for_a_rename_is_saved() {
+    let dir = used_profile("waited-rename");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    let backup = unfinished_backup(&st);
+    let rename = {
+        let st = st.clone();
+        std::thread::spawn(move || st.rename(DEFAULT_PROFILE, "Main"))
+    };
+    std::thread::sleep(Duration::from_millis(300));
+    let edits = edits_that_wait(&st, || {
+        backup.run(&JobContext::none()).unwrap();
+    });
+    rename.join().unwrap().unwrap();
+    done(&st, edits);
+    assert_eq!(st.current().unwrap().as_deref(), Some("Main"));
+}
+
+// The automatic backup of the renamed profile still fails: nothing says otherwise.
+#[test]
+fn a_rename_keeps_what_is_known_about_the_backups() {
+    let dir = used_profile("rename-trouble");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    let opening = |st: &AppState| st.with_opening_blocking(|opening, _, _, _| Ok(opening));
+    let first = opening(&st).unwrap();
+    st.note_backup(first, Some(BackupCause::Disk)).unwrap();
+    st.rename(DEFAULT_PROFILE, "Main").unwrap();
+    let trouble = st.health().unwrap().backup_trouble.expect("forgotten");
+    assert_eq!(
+        (trouble.profile.as_str(), trouble.cause),
+        ("Main", BackupCause::Disk)
+    );
+}
+
+// While nothing was open yet, no window showed anything another collection could be mistaken for.
+#[test]
+fn a_command_that_waited_for_the_first_profile_runs() {
+    let (_dir, st, _, good) = failed_to_open("waited-first", None);
+    let (restore, release) = held_restore(&st, DEFAULT_PROFILE, move |file| {
+        std::fs::write(file, &good).unwrap();
+        Ok(())
+    });
+    let edits = edits_that_wait(&st, || release.send(()).unwrap());
+    restore.join().unwrap().unwrap();
+    done(&st, edits);
+}
+
+// Generating LaTeX images lets go of the collection while TeX runs.
+#[test]
+fn a_command_that_comes_back_to_the_collection_finds_its_own() {
+    let dir = used_profile("comes-back");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let user = st.clone();
+    let command = st.run_blocking(move |st| {
+        st.with_col_blocking(|_| Ok(()))?;
+        user.open("Second")?;
+        st.with_col_blocking(typed)
+    });
+    let err = tauri::async_runtime::block_on(command).unwrap_err();
+    assert_eq!(reason(&err), "anotherCollection");
+    assert!(!has_typed(&st));
 }
