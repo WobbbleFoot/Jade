@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { onlineManager, useQuery } from "@tanstack/react-query";
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
@@ -143,6 +143,41 @@ describe("useMutationOp", () => {
     expect(result.current.error).toBeInstanceOf(CommandError);
     expect(result.current.error?.appError.kind).toBe("InvalidInput");
     expect(toast.getVisible()).toHaveLength(0);
+  });
+});
+
+describe("without a network (GAP-SCREENS G20)", () => {
+  afterEach(() => {
+    window.dispatchEvent(new Event("online"));
+  });
+
+  it("reads and changes still run: they never leave this computer", async () => {
+    const { client, wrapper } = setup();
+    // Someone listens, as any mounted query does; then the machine says the network is gone.
+    const stop = onlineManager.subscribe(() => undefined);
+    window.dispatchEvent(new Event("offline"));
+    expect(onlineManager.isOnline()).toBe(false);
+    const read = renderHook(() => useStudyDeckTree(), { wrapper });
+    await waitFor(() => {
+      expect(read.result.current.isSuccess).toBe(true);
+    });
+    // A refresh of what is on show runs too.
+    const readAt = () => client.getQueryState(queryKey("studyDeckTree", []))?.dataUpdatedAt ?? 0;
+    const before = readAt();
+    expect(before).toBeGreaterThan(0);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await act(() => client.invalidateQueries());
+    expect(readAt()).toBeGreaterThan(before);
+    const change = renderHook(() => useMutationOp((name: string) => commands.decksAdd(name)), {
+      wrapper,
+    });
+    act(() => {
+      change.result.current.mutate("Offline");
+    });
+    await waitFor(() => {
+      expect(change.result.current.isSuccess).toBe(true);
+    });
+    stop();
   });
 });
 

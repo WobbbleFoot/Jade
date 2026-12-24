@@ -13,7 +13,6 @@ import { type AppOptions, type ScreenKey, SCREEN_TITLES, goTo, openApp } from ".
  * 200 %. Empty since the sidebar folds away below 700 px (A11Y-FOLLOWUPS); it was Settings and
  * Note Types, squeezed to ~420 px beside the 220 px sidebar.
  * Each entry must still reproduce: when a fix lands the test fails and the entry is deleted.
- * See docs/orchestration/reports/P15.04a.md finding F1.
  */
 const SIDEWAYS_AT_200: readonly ScreenKey[] = [];
 

@@ -34,6 +34,7 @@ import { DEFAULT_CARD_STAT_ROWS, type CardStatRow } from "./card-stat-rows";
 import { LoadError } from "./LoadError";
 import { STRINGS } from "./strings";
 import { toLoad } from "./useInsightsTree";
+import { formatLocale, wordLocale } from "../../i18n/numbers";
 
 export interface CardDetailProps {
   cardId: CardId;
@@ -68,7 +69,7 @@ const ROW = "py-3";
 /** "3 days ago", "last month": the nearest whole unit, in the user's language. */
 function relative(ms: number, nowMs: number): string {
   const days = Math.floor((nowMs - ms) / (DAY * 1000));
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat(wordLocale(), { numeric: "auto" });
   if (days < 30) return rtf.format(-Math.max(days, 0), "day");
   if (days < 365) return rtf.format(-Math.floor(days / 30), "month");
   return rtf.format(-Math.floor(days / 365), "year");
@@ -202,7 +203,7 @@ export function CardDetail({
     );
   } else if (insights.load.state === "ok" && rendered.load.state === "ok") {
     const c = insights.load.data;
-    const count = new Intl.NumberFormat();
+    const count = new Intl.NumberFormat(formatLocale());
     const stats = memory.data;
     const shown = cardStatRows.filter((r) => r.visible);
     const rows = shown.map((row) => {
@@ -254,6 +255,8 @@ export function CardDetail({
       <>
         <Tile padding="none" className={`overflow-hidden ${QUESTION_INSET}`}>
           <CardFrame
+            // A frame page serves one card (FRAME-PER-CARD), also when both cards are loaded already.
+            key={cardId}
             card={rendered.load.data}
             side={answer ? "answer" : "question"}
             theme={resolved.scheme}

@@ -1,6 +1,8 @@
-import { act, render } from "@testing-library/react";
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, render, waitFor } from "@testing-library/react";
 import { createRef } from "react";
-import type { RenderedCard } from "../ipc/bindings";
+import { mockCommands, type MockCommandHandlers, type RenderedCard } from "../ipc/bindings";
+import { buildMockHandlers } from "../ipc/mock/install";
 import {
   CARD_SANDBOX,
   CardFrame,
@@ -12,6 +14,7 @@ import {
 import type { RenderPayload } from "./protocol";
 import { connectKeyPort } from "./test-key-port";
 import type { TtsEngine } from "./tts";
+import { USER_GESTURE_EVENT } from "./user-gesture";
 import {
   createMemoryAppearanceStorage,
   DEFAULT_APPEARANCE,
@@ -308,6 +311,8 @@ describe("CardFrame", () => {
     });
 
     it("sends an ordinary card exactly what it always did", () => {
+      // Linux adds `hostPlays` (SOUND-UBUNTU).
+      const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows NT 10.0");
       const { sent, fromFrame, rerender } = mount({ autoplay: false });
       fromFrame({ v: 1, type: "ready" });
       rerender(
@@ -325,6 +330,7 @@ describe("CardFrame", () => {
             .sort(),
         ).toEqual(known.split(" ").sort());
       expect(renders(sent).at(-1)?.html).toBe(card.answerHtml);
+      agent.mockRestore();
     });
 
     it("focusTypeBox moves focus to the frame, then asks it to focus the box", () => {
@@ -334,6 +340,136 @@ describe("CardFrame", () => {
       act(() => handle.current?.focusTypeBox());
       expect(document.activeElement).toBe(iframe);
       expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "focus" }, "*");
+    });
+
+    describe("a refused focus (TYPE-FOCUS)", () => {
+      const refused = { v: 1, type: "focusRefused" };
+      const typed = { ...card, questionHtml: '<div>Q</div><input id="typeans">' };
+      const start = (shown = typed) => {
+        const handle = createRef<CardFrameHandle>();
+        const askUserGesture = vi.fn(() => Promise.resolve());
+        const t = mount({ ref: handle, askUserGesture, card: shown, cardId: 1 });
+        t.fromFrame({ v: 1, type: "ready" });
+        const asks = () =>
+          t.sent.mock.calls.filter(([m]) => (m as { type: string }).type === "focus").length;
+        return {
+          ...t,
+          askUserGesture,
+          asks,
+          focusBox: () => {
+            act(() => handle.current?.focusTypeBox());
+          },
+        };
+      };
+      const gesture = () => window.dispatchEvent(new Event(USER_GESTURE_EVENT));
+
+      it("is asked for once more, inside the user gesture", () => {
+        const t = start();
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+        expect(t.asks()).toBe(1);
+        gesture();
+        expect(t.asks()).toBe(2);
+        expect(t.askUserGesture).toHaveBeenCalledWith();
+      });
+
+      it("at most once per card, however often the app or the card asks", () => {
+        const t = start();
+        for (let i = 0; i < 3; i++) {
+          t.focusBox();
+          t.fromFrame(refused);
+          t.fromFrame(refused);
+          gesture();
+        }
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+      });
+
+      it("never for a card without a type-in box", () => {
+        const t = start(card);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+      });
+
+      it("not while the window has no focus, neither to ask nor when the answer comes", () => {
+        const t = start();
+        const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+        hasFocus.mockReturnValue(true);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+        const asks = t.asks();
+        hasFocus.mockReturnValue(false);
+        gesture();
+        expect(t.asks()).toBe(asks);
+        hasFocus.mockRestore();
+      });
+
+      it.each(["a focus event", "none, as when it lands in the frame"])(
+        "refused while the window had no focus, it is asked for once the user is back (%s)",
+        (how) => {
+          vi.useFakeTimers();
+          const t = start();
+          const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+          t.focusBox();
+          t.fromFrame(refused);
+          t.fromFrame(refused);
+          vi.advanceTimersByTime(5000);
+          expect(t.askUserGesture).not.toHaveBeenCalled();
+          hasFocus.mockReturnValue(true);
+          const back = () => {
+            if (how === "a focus event") window.dispatchEvent(new Event("focus"));
+            else vi.advanceTimersByTime(300);
+          };
+          back();
+          expect(t.askUserGesture).toHaveBeenCalledOnce();
+          gesture();
+          expect(t.asks()).toBe(2);
+          back();
+          expect(t.askUserGesture).toHaveBeenCalledOnce();
+          hasFocus.mockRestore();
+          vi.useRealTimers();
+        },
+      );
+
+      it.each(["shows its answer", "has left"])("but not if the card %s by then", (how) => {
+        const t = start();
+        const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        t.focusBox();
+        t.fromFrame(refused);
+        if (how === "has left") t.unmount();
+        else
+          t.rerender(
+            <CardFrame card={typed} cardId={1} side="answer" theme="light" platform="mac" />,
+          );
+        hasFocus.mockReturnValue(true);
+        window.dispatchEvent(new Event("focus"));
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+        hasFocus.mockRestore();
+      });
+
+      it("a card's script can't ask for it by itself", () => {
+        const t = start();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+      });
+
+      it("the focus stays where the user has gone meanwhile", () => {
+        const t = start();
+        const field = document.createElement("input");
+        document.body.append(field);
+        t.focusBox();
+        t.fromFrame(refused);
+        field.focus();
+        gesture();
+        expect(t.asks()).toBe(1);
+        expect(document.activeElement).toBe(field);
+        field.remove();
+      });
     });
   });
 
@@ -368,6 +504,190 @@ describe("CardFrame", () => {
     expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "audio:ttsDone" }, "*");
     unmount();
     expect(stop).toHaveBeenCalled();
+  });
+
+  describe("sounds the frame hands over (SOUND-UBUNTU)", () => {
+    const players: { url: string; onended?: () => void; pause: () => void }[] = [];
+    const read = vi.fn<MockCommandHandlers["renderCardSound"]>();
+    const made = vi.fn<(sound: Blob) => string>(() => "blob:sound");
+    const system = (name: string) =>
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(`Mozilla/5.0 (${name})`);
+    beforeEach(() => {
+      players.length = 0;
+      read.mockReset();
+      read.mockReturnValue(new Uint8Array([1, 2, 3]).buffer);
+      system("X11; Linux x86_64");
+      mockCommands({ ...buildMockHandlers("typical").handlers, renderCardSound: read });
+      vi.stubGlobal(
+        "Audio",
+        class {
+          pause = vi.fn();
+          constructor(readonly url: string) {
+            players.push(this);
+          }
+          play = () => Promise.resolve();
+        },
+      );
+      made.mockClear();
+      URL.createObjectURL = made;
+      URL.revokeObjectURL = vi.fn();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      clearMocks();
+    });
+    const ask = (id: number, filename: string) => ({ v: 1, type: "audio:host", id, filename });
+    const playing = (n: number) =>
+      waitFor(() => {
+        expect(players).toHaveLength(n);
+      });
+
+    it("plays the file in the page and answers only whether it played", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(4, "a.mp3"));
+      // At once, so the frame doesn't give up on a long sound.
+      expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "audio:hostHeard", id: 4 }, "*");
+      await playing(1);
+      expect(read).toHaveBeenCalledWith({ filename: "a.mp3" });
+      expect(players[0]?.url).toBe("blob:sound");
+      expect(made.mock.calls[0]?.[0].size).toBe(3);
+      players[0]?.onended?.();
+      expect(sent).toHaveBeenLastCalledWith(
+        { v: 1, type: "audio:hostDone", id: 4, played: true },
+        "*",
+      );
+    });
+
+    it("reads and plays nothing for a card that is not on stage", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux", onStage: false });
+      fromFrame({ v: 1, type: "ready" });
+      const before = sent.mock.calls.length;
+      fromFrame(ask(1, "a.mp3"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(read).not.toHaveBeenCalled();
+      expect(sent.mock.calls).toHaveLength(before);
+    });
+
+    it("says so when there is no such sound", async () => {
+      read.mockImplementation(() => {
+        throw new Error("gone");
+      });
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(1, "gone.mp3"));
+      await waitFor(() => {
+        expect(sent).toHaveBeenLastCalledWith(
+          { v: 1, type: "audio:hostDone", id: 1, played: false },
+          "*",
+        );
+      });
+    });
+
+    it("stops with the frame's word, a new card and the end of the page", async () => {
+      const { fromFrame, rerender, unmount } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      const next = async (n: number) => {
+        fromFrame(ask(n, "a.mp3"));
+        await playing(n);
+        expect(players[n - 1]?.pause).not.toHaveBeenCalled();
+      };
+      await next(1);
+      fromFrame({ v: 1, type: "audio:hostStop" });
+      expect(players[0]?.pause).toHaveBeenCalled();
+      await next(2);
+      rerender(<CardFrame card={card} side="answer" theme="light" platform="linux" />);
+      expect(players[1]?.pause).toHaveBeenCalled();
+      await next(3);
+      unmount();
+      expect(players[2]?.pause).toHaveBeenCalled();
+    });
+
+    it("a card that asks a hundred times makes the page read two files at most", async () => {
+      const { fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      for (let id = 1; id <= 100; id += 1) fromFrame(ask(id, `${String(id)}.mp3`));
+      await playing(1);
+      expect(read.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(read).toHaveBeenLastCalledWith({ filename: "100.mp3" });
+    });
+
+    it("a card that never stops asking gets one file at a time, with a pause between two", async () => {
+      vi.useFakeTimers();
+      let now = 0;
+      let most = 0;
+      read.mockImplementation(async () => {
+        most = Math.max(most, (now += 1));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        now -= 1;
+        return new ArrayBuffer(8);
+      });
+      const { fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      for (let id = 1; id <= 350; id += 1) {
+        fromFrame(ask(id, "big.wav"));
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      // 3.5 s of asking, each read taking 50 ms and then 300 ms of rest.
+      expect(read.mock.calls.length).toBeGreaterThan(5);
+      expect(read.mock.calls.length).toBeLessThanOrEqual(11);
+      expect(most).toBe(1);
+    });
+
+    it.each(["Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7"])(
+      "is never obeyed on %s, whatever the platform the card is drawn for",
+      async (name) => {
+        system(name);
+        const { sent, fromFrame } = mount({ platform: "linux" });
+        fromFrame({ v: 1, type: "ready" });
+        expect((sent.mock.calls.at(-1)?.[0] as { payload: object }).payload).not.toHaveProperty(
+          "hostPlays",
+        );
+        fromFrame(ask(1, "a.mp3"));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(read).not.toHaveBeenCalled();
+      },
+    );
+
+    it("on Linux the frame is told that it may ask, whatever the platform the card is drawn for", () => {
+      const { sent, fromFrame } = mount({ platform: "mac" });
+      fromFrame({ v: 1, type: "ready" });
+      expect(sent.mock.calls.at(-1)?.[0]).toMatchObject({ payload: { hostPlays: true } });
+    });
+
+    it("answers for a name as long as the frame takes, so the next sound gets its turn", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      read.mockImplementation(() => {
+        throw new Error("gone");
+      });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(1, "x".repeat(4096)));
+      await waitFor(() => {
+        expect(sent).toHaveBeenLastCalledWith(
+          { v: 1, type: "audio:hostDone", id: 1, played: false },
+          "*",
+        );
+      });
+    });
+
+    it("the same card with other text and the same audio leaves the sound playing", async () => {
+      const { fromFrame, rerender } = mount({ platform: "linux", cardId: 7 });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(1, "q.mp3"));
+      await playing(1);
+      const show = (c: RenderedCard, cardId: number) => {
+        rerender(
+          <CardFrame card={c} cardId={cardId} side="question" theme="light" platform="linux" />,
+        );
+      };
+      const edited = { ...card, questionHtml: "<div>edited</div>" };
+      show(edited, 7);
+      expect(players[0]?.pause).not.toHaveBeenCalled();
+      show({ ...card, questionHtml: "<div>another card</div>" }, 8);
+      expect(players[0]?.pause).toHaveBeenCalled();
+    });
   });
 
   it("leaves speech to the caller with tts={null}", () => {
@@ -504,11 +824,9 @@ describe("CardFrame", () => {
   });
 });
 
-// CARD-BASE-CSS: the reference centres the box and gives it the field's font and size
-// (qt/aqt/reviewer.py:742-751). The core writes them on the answer's placeholder (template/card.rs type_field).
-describe("buildRenderPayload: the type-in box's look", () => {
-  const box =
-    '<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">';
+// The core writes the type-in box centred, in its field's font and size (TYPED-PARITY; its
+// typed_answer_tests.rs). The payload adds nothing, and reads no deck's HTML with a pattern (G1).
+describe("buildRenderPayload: a card's own HTML", () => {
   const opts = {
     theme: "light",
     platform: "mac",
@@ -517,32 +835,24 @@ describe("buildRenderPayload: the type-in box's look", () => {
     mediaBase: "/media/",
     seq: 1,
   } as const;
-  const question = (font: string, size: string) =>
-    buildRenderPayload(
-      {
-        ...card,
-        questionHtml: `Dog?${box}`,
-        answerHtml: `<code id="typeans" data-expected="perro" data-nc data-font="${font}" data-size="${size}"></code>`,
-      },
-      "question",
-      opts,
-    ).html;
-  const styled = (html: string) => {
-    document.body.innerHTML = html;
-    return document.querySelector<HTMLInputElement>("center > input#typeans");
-  };
 
-  it("is centred, in the field's font and size", () => {
-    const input = styled(question("Noto &#91;Serif&quot;", "28"));
-    expect(input?.style.fontFamily).toContain("Noto [Serif");
-    expect(input?.style.fontSize).toBe("28px");
-    expect(input?.getAttribute("spellcheck")).toBe("false");
+  it("goes out as the core wrote it", () => {
+    const questionHtml =
+      'Dog?<center><input type="text" id="typeans" style="font-size: 20px;"></center>';
+    const answerHtml =
+      '<code id="typeans" data-expected="x" data-font="Arial" data-size="28"></code>';
+    const typed = { ...card, questionHtml, answerHtml };
+    expect(buildRenderPayload(typed, "question", opts).html).toBe(questionHtml);
+    expect(buildRenderPayload(typed, "answer", opts).html).toBe(answerHtml);
   });
 
-  it("falls back to the comparison's 20 px for a field with no font", () => {
-    const input = styled(question("", "0"));
-    expect(input?.style.fontFamily).toBe("");
-    expect(input?.style.fontSize).toBe("20px");
+  it("a hostile 1 MB answer costs next to nothing, on either side", () => {
+    const part = '<code id="typeans" data-font="';
+    const hostile = { ...card, answerHtml: part.repeat(Math.ceil(1_000_000 / part.length)) };
+    const from = performance.now();
+    buildRenderPayload(hostile, "question", opts);
+    buildRenderPayload(hostile, "answer", opts);
+    expect(performance.now() - from).toBeLessThan(250);
   });
 });
 
@@ -774,6 +1084,19 @@ describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () =
     expect(last()).toMatchObject({ autoplay: true });
     expect(last()).not.toHaveProperty("keepAudio");
     expect(stop).toHaveBeenCalled();
+  });
+
+  it("a card that leaves (autoplay turned off) keeps no audio, nor any that is still to come", () => {
+    const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark" });
+    fromFrame({ v: 1, type: "ready" });
+    const base = { side: "question", platform: "mac", theme: "dark", cardId: 1 } as const;
+    rerender(<CardFrame card={card} {...base} autoplay={false} />);
+    expect(renders(sent)).toHaveLength(2);
+    expect(renders(sent).at(-1)?.payload).toMatchObject({ autoplay: false });
+    expect(renders(sent).at(-1)?.payload).not.toHaveProperty("keepAudio");
+    // Off and still off: what the user replays by hand goes on.
+    rerender(<CardFrame card={card} {...base} autoplay={false} fontScale={1.5} />);
+    expect(renders(sent).at(-1)?.payload).toMatchObject({ keepAudio: true });
   });
 
   it("a card loaded silently ahead plays when it comes up", () => {

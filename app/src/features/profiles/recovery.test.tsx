@@ -17,6 +17,7 @@ const failing = (reason?: string) => {
   return () => Promise.resolve({ status: "error" as const, error });
 };
 
+const RESTORED = { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
 const NEWEST = 1_795_000_000;
 const problem = (reason: OpenProblem["reason"], backups: number | null = 3): OpenProblem => ({
   profile: "Bio",
@@ -108,19 +109,21 @@ describe("why, and the ways on", () => {
     ["inUse", 3, /“Bio” is already open/, /Close it, then try again/, [AGAIN, OTHER, FOLDER]],
     ["newer", 3, new RegExp(`“Bio” needs a newer ${APP_NAME}`), /Update/, [OTHER, FOLDER]],
     ["unreadable", 3, /“Bio” can’t be opened/, /couldn’t read its folder/, [AGAIN, OTHER, FOLDER]],
-    // Backups that can't be read may be there all the same.
+    // Backups that can't be read may be there all the same: Try Again looks for them again.
     [
       "damaged",
       null,
       /“Bio” can’t be opened/,
-      /^“Bio” can’t be openedIts collection file is damaged. The backups folder couldn’t be read. /,
-      [OTHER, AGAIN, FOLDER],
+      new RegExp(
+        `damaged, and the backups folder couldn’t be read. Check that folder, then try again. ${APP_NAME} hasn’t`,
+      ),
+      [AGAIN, OTHER, FOLDER],
     ],
     [
       "missing",
       null,
       /“Bio” can’t be opened/,
-      /empty. The backups folder couldn’t be read. If you have a copy/,
+      /empty, and the backups folder couldn’t be read. Check that folder, then try again./,
       [AGAIN, OTHER, FOLDER],
     ],
     ["inUse", null, /“Bio” is already open/, /Close it, then try again/, [AGAIN, OTHER, FOLDER]],
@@ -159,6 +162,15 @@ describe("Try Again, another profile, the folder", () => {
     change(problem("inUse"));
     expect(message()).toHaveTextContent(/already open/);
     expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
+  });
+
+  it("offers the backups once their folder can be read", async () => {
+    const { change } = show(problem("damaged", null), { profilesOpen: failing("damaged") });
+    await press("Try Again");
+    change(problem("damaged", 2));
+    await press("Restore Backup…");
+    const sheet = await screen.findByRole("dialog", { name: "Restore a backup" });
+    expect(within(sheet).getAllByRole("radio")).toHaveLength(2);
   });
 
   it("says so when it still fails, with focus where it was", async () => {
@@ -234,7 +246,7 @@ async function restore(): Promise<HTMLElement> {
 
 describe("Restore Backup…", () => {
   it("replaces nothing before the list and the question are answered", async () => {
-    const importColpkg = vi.fn(() => ok({ mediaFiles: 0, rawCopyPath: null }));
+    const importColpkg = vi.fn(() => ok(RESTORED));
     const { onOpened } = show(problem("damaged"), { importColpkg, jobsNewId: () => ok(77) });
     // Return on the focused primary button only opens the list.
     await userEvent.keyboard("{Enter}");
@@ -264,9 +276,9 @@ describe("Restore Backup…", () => {
   it("says what it is doing, and stays until it is done", async () => {
     let done: (() => void) | undefined;
     const importColpkg = () =>
-      new Promise<{ status: "ok"; data: { mediaFiles: number; rawCopyPath: null } }>((resolve) => {
+      new Promise<{ status: "ok"; data: typeof RESTORED }>((resolve) => {
         done = () => {
-          resolve({ status: "ok", data: { mediaFiles: 0, rawCopyPath: null } });
+          resolve({ status: "ok", data: RESTORED });
         };
       });
     const { onOpened } = show(problem("damaged"), { importColpkg, jobsNewId: () => ok(77) });
@@ -338,14 +350,20 @@ describe("Restore Backup…", () => {
     },
   );
 
-  // The file may have come back after all: the question said nothing of a copy.
+  // The message corrects the question where the file came back, or went away, after all.
+  const COPY = "/p/Bio/backups/unrepaired-2026-11-18.db";
   it.each([
-    ["missing", true],
-    ["damaged", false],
-  ] as const)("%s: whether the message names the copy", async (reason, names) => {
-    const rawCopyPath = "/p/Bio/backups/unrepaired-2026-11-18.db";
+    ["damaged", COPY, undefined],
+    ["damaged", null, "There was no damaged file left to copy."],
+    ["missing", null, undefined],
+    [
+      "missing",
+      COPY,
+      "A normal backup couldn’t be made first, so a copy of the old collection file was kept.",
+    ],
+  ] as const)("%s, copy %s: the message", async (reason, rawCopyPath, description) => {
     const { reveal } = show(problem(reason), {
-      importColpkg: () => ok({ mediaFiles: 0, rawCopyPath }),
+      importColpkg: () => ok({ ...RESTORED, rawCopyPath }),
     });
     await restore();
     await waitFor(() => {
@@ -353,12 +371,57 @@ describe("Restore Backup…", () => {
     });
     const [done] = toast.getVisible();
     expect(done?.title).toBe("Backup restored.");
-    expect(done?.description?.includes("a copy of the old collection file was kept") ?? false).toBe(
-      names,
-    );
-    if (!names) return;
+    expect(done?.description).toBe(description);
+    if (reason === "damaged" || rawCopyPath === null) return;
     done?.action?.onAction();
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("says what was corrected and dropped in the backup, before the rest", async () => {
+    show(problem("missing"), {
+      importColpkg: () => ok({ ...RESTORED, rawCopyPath: COPY, fixedValues: 3, droppedOther: 1 }),
+    });
+    await restore();
+    await waitFor(() => {
+      expect(toast.getVisible()).toHaveLength(1);
+    });
+    const [done] = toast.getVisible();
+    expect(done?.description).toMatch(/^3 invalid values were .* on 1 item .* file was kept\.$/);
+    expect(done?.duration).toBe(Infinity);
+    expect(done?.action).toBeDefined();
+  });
+
+  it("says only what happened and where the copy is when the profile doesn't open", async () => {
+    const details = {
+      reason: "replacedNotOpened",
+      rawCopyPath: COPY,
+      fixedValues: 3,
+      droppedOther: 1,
+    };
+    show(problem("damaged"), {
+      importColpkg: () =>
+        Promise.resolve({ status: "error", error: { kind: "Io", message: "x", details } }),
+    });
+    await restore();
+    await waitFor(() => {
+      expect(toast.getVisible()).toHaveLength(1);
+    });
+    const [failed] = toast.getVisible();
+    expect(failed?.title).toBe("“Bio” couldn’t be opened.");
+    expect(failed?.description).toMatch(
+      /^The backup from [^.]* was restored\. A copy of the damaged file is in the backups folder\.$/,
+    );
+  });
+
+  it("says that another program changed the file meanwhile", async () => {
+    show(problem("missing"), { importColpkg: failing("changedMeanwhile") });
+    await restore();
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(toast.getVisible().map((t) => t.title)).toEqual([
+      "Another program changed “Bio” in the meantime, so nothing was replaced.",
+    ]);
   });
 
   it("goes to the app when the profile opened after all, and says that nothing was replaced", async () => {

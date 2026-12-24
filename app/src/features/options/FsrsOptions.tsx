@@ -4,9 +4,9 @@
  * All maths (training, loss, simulation) runs in the core; this file only shows results.
  */
 import { useEffect, useId, useState } from "react";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { Button } from "../../design/primitives/Button";
 import { FormRow, FormSection } from "../../design/primitives/Field";
-import { ProgressBar } from "../../design/primitives/Progress";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Slider } from "../../design/primitives/Slider";
 import { TextArea, TextField } from "../../design/primitives/TextField";
@@ -30,8 +30,11 @@ import {
   parseParams,
   SIM_RETENTIONS,
 } from "./fsrsLogic";
+import { JobBar } from "./JobBar";
 import { NumberOption, OptionRow, ToggleOption, useTypedText } from "./rows";
+
 import { normalOf } from "./logic";
+import { westernDigits } from "../../i18n/numbers";
 
 const DEFAULT_RETENTION = 0.9;
 
@@ -45,55 +48,6 @@ const RUNNING = {
   progress: null,
   cancelling: false,
 } as const satisfies JobState<unknown>;
-
-function JobBar({
-  job,
-  onCancel,
-  labelKey,
-}: {
-  job: JobState<unknown>;
-  onCancel?: (() => void) | undefined;
-  /** The core's progress label to show until (or unless) the first progress event names one. */
-  labelKey?: string | undefined;
-}) {
-  if (job.state === "running") {
-    const p = job.progress;
-    const label = S.progress(p?.label ?? labelKey ?? null, p?.current ?? 0, p?.total ?? null);
-    return (
-      <div className="flex items-center gap-3 px-3 py-2" role="status">
-        <div className="min-w-0 flex-1">
-          <ProgressBar
-            label={label}
-            value={p?.total ? p.current : null}
-            max={p?.total ?? 100}
-            valueText={() => label}
-          />
-          <p className="mt-1 text-fine text-label-2 tabular-nums">{label}</p>
-        </div>
-        {onCancel && (
-          <Button size="sm" variant="secondary" onClick={onCancel} disabled={job.cancelling}>
-            {job.cancelling ? S.cancelling : S.cancel}
-          </Button>
-        )}
-      </div>
-    );
-  }
-  if (job.state === "cancelled") {
-    return (
-      <p role="status" className="px-3 py-2 text-ui text-label-2">
-        {S.cancelled}
-      </p>
-    );
-  }
-  if (job.state === "error") {
-    return (
-      <p role="alert" className="px-3 py-2 text-ui text-danger-text">
-        {S.failed}
-      </p>
-    );
-  }
-  return null;
-}
 
 function WorkloadChart({
   api,
@@ -323,7 +277,10 @@ export function FsrsOptions({
   edit: (patch: Partial<DeckConfigInner>) => void;
 }) {
   const enabled = c.loaded?.fsrs ?? null;
-  const recompute = useJob(api);
+  /** What the switch is being set to, while its command runs. */
+  const [turning, setTurning] = useState<boolean | null>(null);
+  const { recompute } = c;
+  const [updateFailed, setUpdateFailed] = useState(false);
   const optimise = useJob(api);
   const [optimised, setOptimised] = useState<Optimised | null>(null);
   const [evaluation, setEvaluation] = useState<FsrsEvaluation | null>(null);
@@ -347,13 +304,22 @@ export function FsrsOptions({
 
   const toggle = async (on: boolean) => {
     setToggleError(false);
-    const r = await api.configSetBool("fsrs", on).catch(() => null);
-    if (r?.status !== "ok") {
-      setToggleError(true);
-      return;
+    setUpdateFailed(false);
+    setTurning(on);
+    // The command also updates every card before it answers: `recompute` shows how far it is.
+    const r = await recompute.during(() => api.configSetBool("fsrs", on)).catch(() => null);
+    let written = r?.status === "ok";
+    if (!written) {
+      // The switch is written before the cards are updated, so an error can come after it.
+      // Not asked when it was refused for another collection, whose own value may be the wanted one.
+      const other = r?.status === "error" && isForAnotherCollection(r.error);
+      const now = other ? null : await api.configGetBool("fsrs").catch(() => null);
+      written = now?.status === "ok" && now.data === on;
+      if (written) setUpdateFailed(true);
+      else setToggleError(true);
     }
-    c.setFsrs(on);
-    if (on) await recompute.run((id) => api.schedulerFsrsRecompute({ preset: presetId }, id));
+    if (written) c.setFsrs(on);
+    setTurning(null);
   };
 
   const optimize = async () => {
@@ -394,20 +360,32 @@ export function FsrsOptions({
   const header = (
     <ToggleOption
       text={S.enable}
-      checked={enabled ?? true}
-      disabled={enabled === null || recompute.running}
+      checked={turning ?? enabled ?? true}
+      disabled={enabled === null || turning !== null || recompute.job.state === "running"}
       onChange={(v) => {
         void toggle(v);
       }}
     />
   );
 
+  const toggleAlert = toggleError && (
+    <p role="alert" className="px-3 py-2 text-ui text-danger-text">
+      {S.toggleFailed}
+    </p>
+  );
+
+  const cancelUpdate = () => void recompute.cancel();
+
   if (enabled === false) {
     return (
       <FormSection header={S.section}>
         {header}
-        <p className="px-3 py-2 text-ui text-label-2">{S.offNote}</p>
-        <JobBar job={recompute.job} />
+        {toggleAlert}
+        {turning !== true && <p className="px-3 py-2 text-ui text-label-2">{S.offNote}</p>}
+        {/* How the update ended isn't said here: that says that smart scheduling is on. */}
+        {recompute.job.state === "running" && (
+          <JobBar job={recompute.job} onCancel={cancelUpdate} />
+        )}
       </FormSection>
     );
   }
@@ -415,12 +393,13 @@ export function FsrsOptions({
   return (
     <FormSection header={S.section}>
       {header}
-      {toggleError && (
+      {toggleAlert}
+      <JobBar job={recompute.job} onCancel={cancelUpdate} cancelled={S.recomputeCancelled} />
+      {updateFailed && (
         <p role="alert" className="px-3 py-2 text-ui text-danger-text">
-          {S.toggleFailed}
+          {S.recomputeFailed}
         </p>
       )}
-      <JobBar job={recompute.job} onCancel={() => void recompute.cancel()} />
 
       <FormRow label={S.retention.label} description={S.retention.note}>
         <Slider
@@ -479,7 +458,7 @@ export function FsrsOptions({
           inputMode="numeric"
           className="w-36"
           onValueChange={(v) => {
-            edit({ ignoreRevlogsBeforeDate: v.trim() });
+            edit({ ignoreRevlogsBeforeDate: westernDigits(v.trim()) });
           }}
         />
       </OptionRow>

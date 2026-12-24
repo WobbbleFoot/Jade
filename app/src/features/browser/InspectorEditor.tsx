@@ -17,20 +17,20 @@ import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
-import type { BrowserMode, Note, NoteId, Notetype } from "../../ipc/bindings";
+import type { AppError, BrowserMode, Note, NoteId, Notetype } from "../../ipc/bindings";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { CommandError, queryKey } from "../../ipc/queries";
 import { EDIT_STRINGS } from "../editor/edit-strings";
 import type { Editor } from "@tiptap/core";
 import { getFieldHtml, parseFieldHtml } from "../editor/engine";
 import { NoteEditor } from "../editor/NoteEditor";
 import { isOcclusionNotetype } from "../editor/occlusion/host";
-import { withTypedTags } from "../editor/tags";
+import { hasLongTag, withTypedTags } from "../editor/tags";
 import { type Autosave, type SaveNowResult, useAutosave } from "../editor/useAutosave";
 import { type Result, useAsync } from "../maintenance/api";
 import { useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
 import type { BrowserApi } from "./api";
-import { MasksSheet } from "./MasksSheet";
 import { selectionIds } from "./bulk";
 import { STRINGS } from "./strings";
 
@@ -68,6 +68,31 @@ type Reload = (forced: boolean) => Promise<boolean>;
 
 /** What a save compares: the fields and tags (nothing else is edited here). */
 const signature = (c: Content) => JSON.stringify([c.fields, c.tags]);
+
+/** Whether core refused a name in what was sent, which here is a tag: too long, or shortened. */
+function refusedName(error: AppError): boolean {
+  const { details } = error;
+  if (typeof details !== "object" || details === null || Array.isArray(details)) return false;
+  return details["reason"] === "nameTooLong" || details["reason"] === "nameShortened";
+}
+
+/** A tag as core compares it (`normalize_tag_name`, without case). */
+const tagKey = (tag: string): string =>
+  tag
+    .normalize("NFC")
+    .split("::")
+    .map((level) => level.replace(/^:|:$/g, "") || "blank")
+    .join("::")
+    .toLowerCase();
+/**
+ * What says whether two texts are the same note to core, which stores what is sent in its own form:
+ * composed letters, and the tags sorted, once each, in the spelling it knows them by.
+ */
+const stored = (c: Content): string =>
+  JSON.stringify([
+    c.fields.map((f) => f.normalize("NFC")),
+    [...new Set(c.tags.flatMap((t) => t.split(/\s+/).filter(Boolean)).map(tagKey))].sort(),
+  ]);
 
 async function load(api: BrowserApi, id: NoteId, tries = 3): Promise<Result<Loaded>> {
   const note = await api.notesGet(id);
@@ -171,6 +196,8 @@ interface InspectorEditorProps extends EditorProps {
   /** Whether the editor has edits core does not have yet (waiting, saving or failed). */
   onDirty: (dirty: boolean) => void;
   controlRef: EditorControl;
+  /** Opens the mask editor; the Browser has it, as it outlives the row shown here. */
+  onEditMasks?: ((noteId: NoteId) => void) | undefined;
 }
 
 export function InspectorEditor({
@@ -217,6 +244,7 @@ function NoteLoader({
   noteId,
   onDirty,
   controlRef,
+  onEditMasks,
   ...props
 }: InspectorEditorProps & { noteId: NoteId }) {
   const [loaded, run, setLoaded] = useAsync(() => load(props.api, noteId), true);
@@ -224,8 +252,6 @@ function NoteLoader({
   const [version, setVersion] = useState(0);
   /** The latest reload (an older one that lands later is ignored), and whether one was forced. */
   const reloads = useRef({ at: 0, forced: false });
-  /** The mask editor is open over the note. */
-  const [masks, setMasks] = useState(false);
   const [status, setStatus] = useState<Status>("idle");
   const [writing, setWriting] = useState(false);
   const [tagText, setTagText] = useState("");
@@ -243,7 +269,9 @@ function NoteLoader({
     try {
       // During a reload nothing can be saved: what is typed (a tag) goes to the form it ends with.
       while (form.current?.reloading()) await form.current.reloading();
-      return (await form.current?.saveAll()) ?? "none";
+      const r = (await form.current?.saveAll()) ?? "none";
+      // A tag that is too long stays in its field: whoever wants to leave is told so.
+      return hasLongTag(latestTagText.current) ? "failed" : r;
     } finally {
       setLeavers((n) => n - 1);
     }
@@ -253,9 +281,10 @@ function NoteLoader({
   const tagDraft = editable && tagText.trim() !== "";
   const pending = editable && (status === "pending" || status === "saving");
   const failed = editable && status === "failed";
+  const dirty = pending || failed || tagDraft;
   // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
   // only one that failed asks, or that takes too long. A half-typed tag is saved with the rest.
-  const leave = useLeaveGuard(failed || tagDraft, {
+  const leave = useLeaveGuard(dirty, {
     busy: pending || writing || leavers > 0,
     saveNow: () => {
       void saveAll();
@@ -266,7 +295,6 @@ function NoteLoader({
     },
   });
 
-  const dirty = pending || failed || tagDraft;
   const host = useRef(onDirty);
   useEffect(() => {
     host.current = onDirty;
@@ -337,15 +365,27 @@ function NoteLoader({
     });
     return stays;
   };
+  /** The mask editor reads and writes the whole note: what is typed here goes to core first. */
+  const editMasks = () => {
+    void saveAll().then((r) => {
+      // No form: the user has left the note meanwhile.
+      if (r !== "failed" && form.current) onEditMasks?.(noteId);
+    });
+  };
   return (
     <>
+      {/* Outside the form, which starts again after a mask save: focus comes back to this button. */}
+      {isOcclusionNotetype(loaded.data.notetype) && (
+        <div className="px-3 pt-3">
+          <Button size="sm" onClick={editMasks}>
+            {STRINGS.inspector.editMasks}
+          </Button>
+        </div>
+      )}
       <Form
         key={version}
         initial={loaded.data}
         onReload={reload}
-        onEditMasks={() => {
-          setMasks(true);
-        }}
         controlRef={form}
         editing={{
           status,
@@ -371,21 +411,6 @@ function NoteLoader({
         cancelLabel={EDIT_STRINGS.keepEditing}
         onConfirm={leave.discard}
       />
-      {/* Beside the form, which a change elsewhere can start again: drawn masks outlive that. */}
-      {masks && (
-        <MasksSheet
-          api={props.api}
-          noteId={noteId}
-          onClose={() => {
-            setMasks(false);
-          }}
-          onSaved={() => {
-            // The rows on screen; cards a new mask made come with the save's own event.
-            props.onSaved();
-            form.current?.reload();
-          }}
-        />
-      )}
     </>
   );
 }
@@ -395,8 +420,6 @@ interface FormControl {
   saveAll: () => Promise<SaveNowResult>;
   /** Resolves when the reload under way has ended; null when there is none. */
   reloading: () => Promise<void> | null;
-  /** Saves what is waiting, then reads the note again. */
-  reload: () => void;
   /** Drops the edit and reads the note again. */
   discard: () => void;
   /** Forgets what waits to be saved. */
@@ -412,13 +435,11 @@ function Form({
   controlRef,
   editing,
   onReload,
-  onEditMasks,
 }: EditorProps & {
   initial: Loaded;
   controlRef: { current: FormControl | null };
   editing: Editing;
   onReload: Reload;
-  onEditMasks: () => void;
 }) {
   const { status, setStatus, setWriting, tagText, latestTagText } = editing;
   const [fields, setFields] = useState(initial.note.fields);
@@ -428,7 +449,7 @@ function Form({
   /** The note as last read or saved here: core saves what was edited since (NOTE-BASE). */
   const saved = useRef<Content>({ fields: initial.note.fields, tags: initial.note.tags });
   /** Every text of the note that core had from here: a read can be from before the last save. */
-  const own = useRef(new Set([signature(initial.note)]));
+  const own = useRef(new Set([stored(initial.note)]));
   /** The last reload could not read the note: the form still shows the text from before it. */
   const behind = useRef(false);
   /** What a save on its way is writing: core may have it before its answer is here. */
@@ -501,7 +522,7 @@ function Form({
     }
     setStatus((s) => (s === "failed" ? s : "saving"));
     setWriting(true);
-    sending.current = sig;
+    sending.current = stored(value);
     const r = await api
       .notesUpdate(
         { ...initial.note, fields: value.fields, tags: value.tags },
@@ -511,8 +532,15 @@ function Form({
       .catch(() => null);
     setWriting(false);
     sending.current = null;
-    const kind = r?.status === "error" ? r.error.kind : null;
-    if (kind === "NotFound" || kind === "InvalidInput" || kind === "Conflict") {
+    // For another collection: the text stays until the form goes (`tellOfLostEdits`).
+    const error = r?.status === "error" && !isForAnotherCollection(r.error) ? r.error : null;
+    const kind = error?.kind;
+    if (
+      kind === "NotFound" ||
+      kind === "Conflict" ||
+      // A refused tag can be taken off again: that edit stays.
+      (kind === "InvalidInput" && error && !refusedName(error))
+    ) {
       // It can never land (the note is gone, or its note type or field layout changed
       // elsewhere): the edit is given up and the form shows the note as core has it, so
       // nothing stays locked.
@@ -524,7 +552,7 @@ function Form({
       return "failed";
     }
     saved.current = value;
-    own.current.add(sig);
+    own.current.add(stored(value));
     setStatus(signature(latest.current) === sig ? "saved" : "pending");
     host.current.onSaved();
     // Not in the middle of typing, which the reload would lock.
@@ -556,9 +584,6 @@ function Form({
     const control: FormControl = {
       saveAll: autosave.saveAll,
       reloading: () => reloading.current,
-      reload: () => {
-        reloadRef.current();
-      },
       discard: () => {
         giveUpRef.current();
       },
@@ -595,7 +620,7 @@ function Form({
   /** The tag still being typed becomes one of the note's (reference: saveNow, `$commitTagEdits`). */
   const finishTag = () => {
     const text = latestTagText.current;
-    if (text === "" || lockedRef.current) return;
+    if (text === "" || lockedRef.current || hasLongTag(text)) return;
     typeTag("");
     const next = withTypedTags(latest.current.tags, text);
     if (next.length !== latest.current.tags.length) edit({ tags: next });
@@ -631,9 +656,9 @@ function Form({
    * watch has just read.
    */
   const changedElsewhere = async (read?: Note | null): Promise<boolean> => {
-    const text = read ? signature(read) : null;
+    const text = read ? stored(read) : null;
     // Ours from before the last save: that read was too early.
-    const early = text !== null && text !== signature(saved.current) && own.current.has(text);
+    const early = text !== null && text !== stored(saved.current) && own.current.has(text);
     let note = early ? undefined : read;
     for (;;) {
       const before = saved.current;
@@ -643,8 +668,8 @@ function Form({
         note = r.data;
       }
       if (note === null) return true;
-      const has = signature(note);
-      if (has === signature(saved.current) || has === sending.current) {
+      const has = stored(note);
+      if (has === stored(saved.current) || has === sending.current) {
         if (note.notetypeId !== initial.notetype.id) return true;
         const nt = await api.notetypesGet(initial.notetype.id).catch(() => null);
         return nt?.status !== "ok" || JSON.stringify(nt.data) !== JSON.stringify(initial.notetype);
@@ -659,12 +684,6 @@ function Form({
     if (gaveUp.current) return;
     void changedElsewhere(read).then((changed) => {
       if (changed && mounted.current) reloadRef.current();
-    });
-  };
-  /** The mask editor reads and writes the whole note: what is typed here goes to core first. */
-  const editMasks = () => {
-    void autosave.saveAll().then((r) => {
-      if (r !== "failed" && !gaveUp.current && mounted.current) onEditMasks();
     });
   };
   useNoteWatch(api, initial.note, reloadIfChanged);
@@ -695,11 +714,6 @@ function Form({
           if (!editing.asking && !lockedRef.current) void autosave.saveNow();
         }}
       >
-        {isOcclusionNotetype(initial.notetype) && (
-          <Button size="sm" className="self-start" onClick={editMasks}>
-            {STRINGS.inspector.editMasks}
-          </Button>
-        )}
         <NoteEditor
           fields={initial.notetype.fields.map((f) => ({
             name: f.name,

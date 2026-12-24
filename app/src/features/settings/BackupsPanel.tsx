@@ -14,7 +14,7 @@ import { formatBytes, formatDate, STRINGS } from "./strings";
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
 
-export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: SettingsApi }) {
+export function BackupsPanel({ data, setPrefs, updating, api }: PanelProps & { api: SettingsApi }) {
   const s = STRINGS.backups;
   const b = data.prefs.backups;
   const restoreNoteId = useId();
@@ -43,6 +43,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
           value={b.minimumIntervalMins}
           {...LIMITS.minimumIntervalMins}
           unit={STRINGS.common.minutes}
+          disabled={updating}
           onChange={(minimumIntervalMins) => {
             setPrefs({ backups: { minimumIntervalMins } });
           }}
@@ -59,6 +60,7 @@ export function BackupsPanel({ data, setPrefs, api }: PanelProps & { api: Settin
             label={s[k]}
             value={b[k]}
             {...LIMITS.backupCount}
+            disabled={updating}
             onChange={(n) => {
               setPrefs({ backups: { [k]: n } });
             }}

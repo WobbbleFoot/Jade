@@ -31,6 +31,7 @@ use crate::progress::JobContext;
 use parse::{Header, MatchScope};
 
 use super::foreign::validate::in_range;
+use super::package::tempfile::TempFile;
 
 /// Rows shown in the import preview.
 const PREVIEW_ROWS: usize = 5;
@@ -417,7 +418,16 @@ impl Collection {
             }
             parse::write_record(&mut out, &row, CsvDelimiter::Tab);
         }
-        std::fs::write(out_path, out)?;
+        // Written beside the target, then renamed over it, as a package: a full disk leaves an
+        // older export as it was.
+        let dir = out_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let (temp, mut file) = TempFile::create_in(dir, ".export-text")?;
+        std::io::Write::write_all(&mut file, out.as_bytes())?;
+        drop(file);
+        temp.persist(out_path, true)?;
         Ok(u32::try_from(notes.len()).unwrap_or(u32::MAX))
     }
 

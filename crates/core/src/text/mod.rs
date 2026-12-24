@@ -8,6 +8,7 @@
 //! verbatim from there; the `regex` crate is the same engine Anki uses.
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
@@ -63,51 +64,6 @@ static BLOCK_TAGS: LazyLock<Regex> = LazyLock::new(|| {
         )
         \b[^>]*>
         ",
-    )
-});
-
-/// Media tags with their `src`/`data` filename in group 1, 2 or 3 (Anki `HTML_MEDIA_TAGS`).
-static HTML_MEDIA_TAGS: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        r#"(?xsi)
-            # the start of the image, audio, object, or source tag
-            <\b(?:img|audio|video|object|source)\b
-
-            # any non-`>`, except inside `"` or `'`
-            (?:
-                [^>]
-            |
-                "[^"]+?"
-            |
-                '[^']+?'
-            )+?
-
-            # capture `src` or `data` attribute
-            \b(?:src|data)\b=
-            (?:
-                    # 1: double-quoted filename
-                    "
-                    ([^"]+?)
-                    "
-                    [^>]*>
-                |
-                    # 2: single-quoted filename
-                    '
-                    ([^']+?)
-                    '
-                    [^>]*>
-                |
-                    # 3: unquoted filename
-                    ([^ >]+?)
-                    (?:
-                        # then either a space and the rest
-                        \x20[^>]*>
-                        |
-                        # or the tag immediately ends
-                        >
-                    )
-            )
-            "#,
     )
 });
 
@@ -280,7 +236,9 @@ pub(crate) fn encode_attribute(text: &str) -> String {
 /// `[sound:…]` tags are plain text so they stay as they are.
 pub fn strip_html_preserving_media_filenames(html: &str) -> Cow<'_, str> {
     map_cow(
-        HTML_MEDIA_TAGS.replace_all(html, r" ${1}${2}${3} "),
+        spans::replace_spans(html, spans::media_tag_spans(html), |name, out| {
+            out.extend([" ", &html[name], " "]);
+        }),
         strip_html_exact,
     )
 }
@@ -424,12 +382,18 @@ enum RefPattern {
 impl RefPattern {
     const ALL: [Self; 3] = [Self::Tag, Self::CssUrl, Self::Sound];
 
-    fn regex(self) -> &'static Regex {
-        match self {
-            Self::Tag => &HTML_MEDIA_TAGS,
+    /// The matches of this pattern in `html`, in order: the whole match and the name in it.
+    fn matches(self, html: &str) -> Box<dyn Iterator<Item = (Range<usize>, Range<usize>)> + '_> {
+        let regex: &'static Regex = match self {
+            Self::Tag => return Box::new(spans::media_tag_spans(html)),
             Self::CssUrl => &CSS_URL,
             Self::Sound => &AV_TAGS,
-        }
+        };
+        Box::new(
+            regex
+                .captures_iter(html)
+                .filter_map(|caps| Some((caps.get(0)?.range(), first_group(&caps)?.range()))),
+        )
     }
 
     fn kind(self) -> MediaRefKind {
@@ -444,8 +408,8 @@ impl RefPattern {
 /// holding the name.
 #[derive(Debug)]
 struct LocatedRef {
-    whole: std::ops::Range<usize>,
-    name: std::ops::Range<usize>,
+    whole: Range<usize>,
+    name: Range<usize>,
     pattern: RefPattern,
     media: MediaRef,
 }
@@ -456,13 +420,11 @@ fn locate_media_refs(html: &str) -> Vec<LocatedRef> {
     scan_budget::spend(html.len());
     let mut found = Vec::new();
     for pattern in RefPattern::ALL {
-        for caps in pattern.regex().captures_iter(html) {
-            if let (Some(whole), Some(name)) = (caps.get(0), first_group(&caps))
-                && let Some(fname) = media_filename(name.as_str())
-            {
+        for (whole, name) in pattern.matches(html) {
+            if let Some(fname) = media_filename(&html[name.clone()]) {
                 found.push(LocatedRef {
-                    whole: whole.range(),
-                    name: name.range(),
+                    whole,
+                    name,
                     pattern,
                     media: MediaRef {
                         fname,

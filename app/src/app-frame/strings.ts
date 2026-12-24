@@ -50,6 +50,11 @@ export const STRINGS = {
     /** A toast's Undo after a newer change (UNDO-STEP). */
     notLatest: t("frame.undo.notLatest"),
   },
+  /** What was typed here went with the collection that was closed. */
+  notSaved: {
+    title: t("frame.notSaved.title"),
+    body: t("frame.notSaved.body"),
+  },
   /** A screen that failed to open: its code didn't load, or it threw (SCREEN-ERROR-BOUNDARY). */
   screenError: {
     title: t("frame.screenError.title"),

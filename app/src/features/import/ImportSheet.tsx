@@ -22,6 +22,7 @@ import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch"
 import { interrupted } from "../maintenance/api";
 import { useJob } from "../maintenance/useJob";
 import {
+  changedMeanwhile,
   isInUse,
   isOtherProfile,
   opensAgain,
@@ -41,6 +42,7 @@ import {
   DEFAULT_APKG_OPTIONS,
   detectKind,
   type ImportKind,
+  textLog,
 } from "./logic";
 import { ImportResults } from "./ImportResults";
 import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
@@ -271,7 +273,10 @@ export function ImportFlow({
           start(async (jobId, into) => {
             const r = await api.importCsv(path, meta, jobId);
             return r.status === "ok"
-              ? { status: "ok", data: { kind: "log", log: r.data.output, into } }
+              ? {
+                  status: "ok",
+                  data: { kind: "log", log: textLog(r.data.output, meta.dupeResolution), into },
+                }
               : r;
           });
         }}
@@ -301,6 +306,7 @@ function errorBody(error: AppError, restoring: string | null): string {
   if (isOtherProfile(error)) return S.otherProfile;
   if (restoring !== null && isInUse(error)) return S.inUse(restoring);
   if (restoring !== null && opensAgain(error)) return S.opensAgain(restoring);
+  if (restoring !== null && changedMeanwhile(error)) return S.changed(restoring);
   if (isNotUtf8(error)) return S.notUtf8;
   if (isTooLarge(error)) return S.tooLarge;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;

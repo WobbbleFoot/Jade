@@ -52,7 +52,7 @@ These are in Anki but not in Jade v1. The owner chose to ship v1 without them (A
 
 **State at v1.** English only. The language picker, plural rules and right-to-left layout are built, and every string goes through i18n.
 
-**Plan.** The owner chose 15 interface languages (A-I18N-LANGS, 2026-11-30), then chose to ship v1 in English and translate once the strings settle (A-V1-GAPS, 2026-12-18). Step I18N-LANGS-b translates the 14 other languages from the list in `docs/orchestration/notes/i18n-language-research.md`. Each translation needs a check by someone who reads that language.
+**Plan.** The owner chose 15 interface languages (A-I18N-LANGS, 2026-11-30), then chose to ship v1 in English and translate once the strings settle (A-V1-GAPS, 2026-12-18). Step I18N-LANGS-b translates the 14 other languages. Each translation needs a check by someone who reads that language.
 
 ## Security hardening after v1
 

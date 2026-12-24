@@ -1,5 +1,5 @@
 //! `JADE_HEAVY_CASES`: how many cases a heavy loop runs. Copy of the canonical
-//! `crates/core/tests/it/heavy.rs` (docs/orchestration/plans/HEAVY-CASES.md); keep the
+//! `crates/core/tests/it/heavy.rs`; keep the
 //! semantics identical. Seeds are `0..count`, so a reduced run is a prefix of the full run.
 
 /// Cases to run: unset gives `max(full / 10, floor)`, `full` gives `full`, a positive integer

@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use jade_core::import_export::{CsvMetadata, ImportAnkiPackageOptions, ImportLog};
+use jade_core::import_export::{CsvMetadata, ImportAnkiPackageOptions, ImportLog, RestoredPackage};
 use jade_core::progress::{JobContext, Progress};
 use jade_core::{AppError, AppErrorKind, Collection, OpOutput};
 use tauri::{Manager, State};
@@ -15,7 +15,7 @@ use tauri_specta::Event;
 use crate::events::ProgressEvent;
 use crate::profile::jobs::{emit_progress, job_context};
 use crate::profile::ops::op_changes_event;
-use crate::profile::state::REPLACED_NOT_OPENED;
+use crate::profile::state::{REPLACED_NOT_OPENED, is_another_file};
 use crate::profile::store::{PINNED_PREFIX, PINNING_PREFIX, unpin};
 use crate::profile::{AppState, JobRegistry, with_col};
 
@@ -74,7 +74,8 @@ pub(super) async fn after_backup<T: Send + 'static>(
 
 /// Runs `attempt` as job `job_id` in one hold of the open profile's collection, with its backup
 /// folder. `attempt` returns `None` when another backup into the folder is running, before it has
-/// changed anything: the collection is let go for a moment and `attempt` is called again.
+/// changed anything: the collection is let go for a moment and `attempt` is called again. If another
+/// one is open by then, the job is refused.
 pub(super) async fn in_one_hold<T: Send + 'static>(
     state: &AppState,
     jobs: &JobRegistry,
@@ -90,19 +91,9 @@ pub(super) async fn in_one_hold<T: Send + 'static>(
     state
         .run_blocking(move |s| {
             let _guard = guard; // unregisters when the job ends, even on error
-            let profile = s
-                .current()?
-                .ok_or_else(|| AppError::not_found("no profile is open"))?;
             check()?;
             loop {
-                let done = s.with_profile_blocking(|open, folder, col| {
-                    if open != profile {
-                        return Err(AppError::conflict(
-                            "another profile was opened before the job started",
-                        ));
-                    }
-                    attempt(col, folder, &job)
-                })?;
+                let done = s.with_profile_blocking(|_, folder, col| attempt(col, folder, &job))?;
                 if let Some(done) = done {
                     return Ok(done);
                 }
@@ -251,6 +242,10 @@ pub struct RestoreResult {
     pub media_files: u32,
     /// The copy kept of the old collection file when no normal backup of it could be made.
     pub raw_copy_path: Option<String>,
+    /// Values corrected while reading the package, as in `ImportLog`.
+    pub fixed_values: u32,
+    /// Add-on data dropped for its size, as in `ImportLog`.
+    pub dropped_other: u32,
 }
 
 /// Replaces the collection of `profile`: the open one, or the one that could not be opened when
@@ -286,40 +281,24 @@ pub async fn import_colpkg(
             restore_and_tell(s, &name, std::path::Path::new(&path), &job)
         })
         .await?;
-    super::profiles::announce_health(&app, &state).await;
-    // Every window drops its cached queries (CCR-15).
-    if stale {
-        super::profiles::announce_switched(&app, profile);
-        // The one that is open now may carry a pending FSRS recompute (FSRS-RESUME-ON-OPEN).
-        super::config::resume_pending_fsrs_on_open(&app);
-    }
+    super::profiles::announce(&app, &state, stale.then_some(profile)).await;
     restored
 }
 
-/// [`restore_colpkg`], and whether the windows show a collection that is gone: another one is in its
-/// place, also when that doesn't open, or it is closed and doesn't open again. Also when one is open
-/// that wasn't before.
+/// [`restore_colpkg`], and whether the windows show a collection that is gone: another profile is
+/// open now, or none, or another collection is in the place of the one that was open, from the
+/// backup or from another program.
 fn restore_and_tell(
     state: &AppState,
     profile: &str,
     colpkg: &Path,
     job: &JobContext,
 ) -> Result<(Result<RestoreResult, AppError>, bool), AppError> {
-    let is_open = || Ok::<_, AppError>(state.current()?.as_deref() == Some(profile));
-    let was_open = is_open()?;
+    let shown = state.current()?;
     let restored = restore_colpkg(state, profile, colpkg, job);
-    let stale = was_replaced(&restored) || was_open != is_open()?;
+    let another = shown.as_deref() == Some(profile) && is_another_file(&restored);
+    let stale = another || state.current()? != shown;
     Ok((restored, stale))
-}
-
-fn was_replaced<T>(restored: &Result<T, AppError>) -> bool {
-    match restored {
-        Ok(_) => true,
-        Err(err) => err
-            .details
-            .as_ref()
-            .is_some_and(|details| details["reason"] == REPLACED_NOT_OPENED),
-    }
 }
 
 fn restore_colpkg(
@@ -338,20 +317,37 @@ fn restore_colpkg(
         use jade_core::time::Clock;
         jade_core::time::SystemClock.now_secs()
     };
-    let (media_files, raw_copy) = state.replace_collection(profile, |file, safety| {
-        jade_core::import_export::import_colpkg(
+    let mut done = RestoredPackage::default();
+    let replaced = state.replace_collection(profile, |file, safety| {
+        done = jade_core::import_export::import_colpkg(
             source.path(),
             file,
             &file.with_file_name(MEDIA_FOLDER),
             safety,
             not_before,
             job,
-        )
-    })?;
+        )?;
+        Ok(())
+    });
+    let ((), raw_copy) = replaced.map_err(|err| tell_repairs(err, done))?;
     Ok(RestoreResult {
-        media_files,
+        media_files: done.media_files,
         raw_copy_path: raw_copy.map(|path| path.to_string_lossy().into_owned()),
+        fixed_values: done.fixed_values,
+        dropped_other: done.dropped_other,
     })
+}
+
+/// When the new collection is in place but doesn't open, the answer is an error. Its details then
+/// have the counts of [`RestoreResult`].
+fn tell_repairs(mut err: AppError, done: RestoredPackage) -> AppError {
+    if let Some(details) = err.details.as_mut()
+        && details["reason"] == REPLACED_NOT_OPENED
+    {
+        details["fixedValues"] = done.fixed_values.into();
+        details["droppedOther"] = done.dropped_other.into();
+    }
+    err
 }
 
 /// The file the user picked, safe from thinning while a restore needs it: a backup gets a second,
@@ -1067,15 +1063,26 @@ mod tests {
                 Ok(())
             })
             .unwrap_err();
-        let details = err.details.unwrap();
+        let done = RestoredPackage {
+            media_files: 0,
+            fixed_values: 3,
+            dropped_other: 1,
+        };
+        let details = tell_repairs(err, done).details.unwrap();
         assert_eq!(details["reason"], "replacedNotOpened");
+        assert_eq!(details["fixedValues"], 3);
+        assert_eq!(details["droppedOther"], 1);
+        // Nothing was replaced: nothing was corrected either.
+        let refused = AppError::io("x").with_details(serde_json::json!({ "reason": "noCopy" }));
+        let refused = tell_repairs(refused, done).details.unwrap();
+        assert_eq!(refused, serde_json::json!({ "reason": "noCopy" }));
         let copy = PathBuf::from(details["rawCopyPath"].as_str().unwrap());
         assert_eq!(std::fs::read(copy).unwrap(), b"Not a database.");
         assert_eq!(st.current().unwrap(), None);
-        assert!(was_replaced(&Err::<(), _>(
+        assert!(is_another_file(&Err::<(), _>(
             AppError::internal("").with_details(details)
         )));
-        assert!(!was_replaced(&Err::<(), _>(AppError::interrupted())));
+        assert!(!is_another_file(&Err::<(), _>(AppError::interrupted())));
     }
 
     // An open collection goes on working from memory for a while after its file was damaged. A
@@ -1115,6 +1122,47 @@ mod tests {
         let (_, stale) =
             restore_and_tell(&st, profile, &backup, &JobContext::new(token, |_| ())).unwrap();
         assert!(!stale && st.current().unwrap().is_some());
+    }
+
+    // A sync tool delivers the real file while "Restoring…" is on the screen.
+    #[test]
+    fn a_file_that_arrives_during_the_restore_is_opened_and_kept() {
+        let (dir, backup) = used_profile("restore-arrives");
+        let db = collection_file(&dir);
+        let good = std::fs::read(&db).unwrap();
+        std::fs::remove_file(&db).unwrap();
+        let st = launch(&dir);
+        st.open_on_launch().unwrap_err();
+        let arrives = move |_: &jade_core::progress::Progress| {
+            std::fs::write(&db, &good).unwrap();
+        };
+        let job = JobContext::new(jade_core::progress::CancellationToken::new(), arrives);
+        let profile = crate::profile::DEFAULT_PROFILE;
+        let (restored, stale) = restore_and_tell(&st, profile, &backup, &job).unwrap();
+        assert_eq!(notes(&st), 3, "the file that arrived was replaced");
+        let err = restored.unwrap_err();
+        assert_eq!(err.details.unwrap()["reason"], "changedMeanwhile");
+        assert!(stale);
+    }
+
+    // The same while the profile is open: the name stays, the collection is another one.
+    #[test]
+    fn a_file_that_arrives_over_an_open_collection_is_told() {
+        let (dir, backup) = used_profile("restore-arrives-open");
+        let db = collection_file(&dir);
+        let other = std::fs::read(&db).unwrap();
+        let st = open_state(&dir);
+        seed(&st, &csv(&dir, "c.txt", "four\t4\n"));
+        let arrives = move |_: &jade_core::progress::Progress| {
+            std::fs::write(&db, &other).unwrap();
+        };
+        let job = JobContext::new(jade_core::progress::CancellationToken::new(), arrives);
+        let profile = crate::profile::DEFAULT_PROFILE;
+        let (restored, stale) = restore_and_tell(&st, profile, &backup, &job).unwrap();
+        let err = restored.unwrap_err();
+        assert_eq!(err.details.unwrap()["reason"], "changedMeanwhile");
+        assert_eq!(notes(&st), 3);
+        assert!(stale, "the windows go on showing the old collection");
     }
 
     // Core could not put the old `-wal` back: opened now, the collection would lack its rows.
@@ -1209,6 +1257,7 @@ mod tests {
         let st = open_state(&dir);
         let out = restore(&st, &backup).unwrap();
         assert_eq!(out.raw_copy_path, None);
+        assert_eq!((out.fixed_values, out.dropped_other), (0, 0));
         let newest = backups(&st).remove(0);
         assert_eq!(notes_in(&dir, &newest), 3);
         assert_eq!(notes(&st), 2);

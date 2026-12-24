@@ -105,6 +105,16 @@ pub fn normalize_search(text: &str) -> Result<String> {
     Ok(writer::write_nodes(&nodes))
 }
 
+/// A stored search as it leaves for Anki, which reads ASCII digits only: one with local digits
+/// (or the Arabic decimal sign) is normalised, so its numbers are Western. One without any, or
+/// one that doesn't parse, leaves as it is stored.
+pub(crate) fn search_for_anki(text: &str) -> String {
+    if parser::western_digits(text) == text {
+        return text.to_string();
+    }
+    normalize_search(text).unwrap_or_else(|_| text.to_string())
+}
+
 /// Builds normalised search text from structured terms (correct quoting/escaping).
 ///
 /// Deck, tag and note type names are matched literally (`*`, `_` and `\\` are escaped); an

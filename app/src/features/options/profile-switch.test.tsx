@@ -8,7 +8,13 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SecondaryWindow } from "../../app-frame/SecondaryWindow";
 import { renderThemed } from "../../design/testing";
-import { type DeckConfig, type MockCommandHandlers, mockCommands } from "../../ipc/bindings";
+import { toast } from "../../design/primitives/toast-store";
+import {
+  commands,
+  type DeckConfig,
+  type MockCommandHandlers,
+  mockCommands,
+} from "../../ipc/bindings";
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { applyProfileSwitch, createQueryClient } from "../../ipc/queries";
 import { DeckOptionsWindow } from "./DeckOptionsWindow";
@@ -78,7 +84,14 @@ async function typeSteps(text: string) {
   await userEvent.type(field, `${text}{Enter}`);
 }
 
+const told = () => toast.getVisible().map((t) => t.title);
+const NOT_SAVED = "Your last changes in this window weren’t saved";
+
 afterEach(() => {
+  act(() => {
+    toast.dismiss();
+  });
+  vi.restoreAllMocks();
   clearMocks();
 });
 
@@ -95,6 +108,7 @@ describe("Deck Options across a profile switch", { timeout: 30_000 }, () => {
       expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent("Preset Japanese");
     });
     // The unsaved edit belonged to the closed collection.
+    expect(told()).toEqual([NOT_SAVED]);
     expect(screen.getByRole("textbox", { name: STEPS })).toHaveValue("1m 10m");
     await typeSteps("3m 2h");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -102,6 +116,43 @@ describe("Deck Options across a profile switch", { timeout: 30_000 }, () => {
       expect(b.written).toContain("new preset 202");
     });
     expect(b.written.filter((w) => w !== "new preset 202")).toEqual([]);
+  });
+
+  it("says so too when the shell refused the Save, or a field was still being typed in", async () => {
+    const b = backend();
+    vi.spyOn(commands, "decksConfigUpdate").mockResolvedValue({
+      status: "error",
+      error: { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } },
+    });
+    show();
+    await typeSteps("2m 1h");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/couldn’t be saved|weren’t saved/)).toBeInTheDocument();
+    // Still there until the window starts again.
+    expect(screen.getByRole("textbox", { name: STEPS })).toHaveValue("2m 1h");
+    expect(told()).toEqual([]);
+    b.switchProfile();
+    expect(told()).toEqual([NOT_SAVED]);
+
+    act(() => {
+      toast.dismiss();
+    });
+    await waitFor(() => {
+      expect(screen.getByRole("textbox", { name: STEPS })).toHaveValue("1m 10m");
+    });
+    const field = screen.getByRole("textbox", { name: STEPS });
+    await userEvent.clear(field);
+    await userEvent.type(field, "3m");
+    b.switchProfile();
+    expect(told()).toEqual([NOT_SAVED]);
+  });
+
+  it("says nothing when nothing was changed", async () => {
+    const b = backend();
+    show();
+    await screen.findByRole("textbox", { name: STEPS }, { timeout: 10_000 });
+    b.switchProfile();
+    expect(told()).toEqual([]);
   });
 
   it("a Save under way when the switch lands writes nothing into the new profile", async () => {

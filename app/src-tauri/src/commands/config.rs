@@ -27,7 +27,7 @@ pub(crate) async fn run_pending_fsrs_job<R: tauri::Runtime>(
 
 /// Collection open (launch or profile switch): finishes a recompute left pending by a crash,
 /// a quit or a cancel. Runs in the background so the open itself never waits for it.
-pub(crate) fn resume_pending_fsrs_on_open(app: &tauri::AppHandle) {
+pub(crate) fn resume_pending_fsrs_on_open<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use tauri::Manager;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -45,6 +45,7 @@ pub(crate) async fn run_pending_fsrs(
     jobs: &JobRegistry,
     send: impl Fn(&Progress) + Send + Sync + 'static,
 ) -> Result<(), AppError> {
+    let state = &state.pinned();
     if !with_col(state, |col| col.has_pending_fsrs_recompute()).await? {
         return Ok(());
     }
@@ -96,6 +97,7 @@ pub(super) async fn save_preferences<R: tauri::Runtime>(
     prefs: jade_core::config::Preferences,
     base: jade_core::config::Preferences,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
+    let state = &state.pinned();
     let out = mutate(window, state, move |col| {
         col.save_preferences_edits(prefs, &base)
     })
@@ -124,6 +126,7 @@ pub async fn config_set_bool(
     key: jade_core::config::BoolKey,
     value: bool,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
+    let state = state.pinned();
     let out = mutate(&window, &state, move |col| col.set_bool(key, value)).await?;
     run_pending_fsrs_job(&window, &state, &jobs).await?;
     Ok(out)

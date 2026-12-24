@@ -34,6 +34,10 @@ export function studyKeyAction(e: StudyKey, phase: StudyKeyPhase): StudyKeyActio
   return rating ? { type: "answer", rating } : null;
 }
 
+/** A key that shows the answer or grades, on one side of the card or the other. */
+export const isStudyKey = (e: StudyKey): boolean =>
+  studyKeyAction(e, "question") !== null || studyKeyAction(e, "answer") !== null;
+
 /**
  * Whether a key event comes from a button, a link or a `[role=button]` (or something inside one):
  * there Space and ↩ press that control (the undo chip, End Session, the ••• trigger), so the

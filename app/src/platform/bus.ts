@@ -6,7 +6,7 @@
  * Handlers stack: the most recently registered one for an action wins, so a focused screen (the
  * reviewer, the browser) overrides the app-wide default and restores it when it unmounts.
  */
-import type { Platform } from "../design/theme";
+import { detectPlatform, type Platform } from "../design/theme";
 import type { MenuAction } from "../ipc/bindings";
 import { MENU_ACTIONS, actionShortcut, isPageKey } from "./catalogue";
 import { actionShipped } from "./features";
@@ -86,9 +86,12 @@ const MODAL =
 /** A dialog, alert or sheet is open in this window (`MODAL`). */
 export const modalOpen = (): boolean => document.querySelector(MODAL) !== null;
 
+/** The dialog, alert or sheet in front (`MODAL`). */
+export const frontModal = (): Element | undefined => [...document.querySelectorAll(MODAL)].at(-1);
+
 /** The title of the dialog in front ("" for none). */
 export function dialogName(): string {
-  const dialog = [...document.querySelectorAll(MODAL)].at(-1);
+  const dialog = frontModal();
   const title = document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "");
   return title?.textContent ?? dialog?.getAttribute("aria-label") ?? "";
 }
@@ -124,9 +127,13 @@ const CARD_CHORDS: ReadonlySet<MenuAction> = new Set<MenuAction>([
 export interface CommandBusOptions {
   /**
    * Text undo/redo for a focused field. Native menus own ⌘Z, so without this a menu Undo inside a
-   * text field would undo the collection instead of the typing. Defaults to `execCommand`.
+   * text field would undo the collection instead of the typing. Defaults to `execCommand`. An editor
+   * with a history of its own is asked first (`offerKey`): the webview's list doesn't have what such
+   * an editor wrote itself, and it is shared by all fields.
    */
   editUndo?: (action: "undo" | "redo") => boolean;
+  /** Whose Undo key an editor is offered (default: detected). */
+  platform?: Platform;
   /** The focused element (injectable for tests). */
   activeElement?: () => Element | null;
   /** Reports handler failures (defaults to `console.error`). */
@@ -142,6 +149,12 @@ function nativeEditUndo(action: "undo" | "redo"): boolean {
   return typeof document.execCommand === "function" && document.execCommand(action);
 }
 
+/** Undo and Redo as keys: every field editor binds both, on every platform. */
+const UNDO_KEYS = {
+  undo: { key: "z", code: "KeyZ" },
+  redo: { key: "y", code: "KeyY" },
+} satisfies Record<string, KeyboardEventInit>;
+
 export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   const handlers = new Map<MenuAction, ActionHandler[]>();
   const sheetSafe = new WeakSet<ActionHandler>();
@@ -149,6 +162,7 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
   const watchers = new Set<() => void>();
   const editUndo = options.editUndo ?? nativeEditUndo;
   const activeElement = options.activeElement ?? (() => document.activeElement);
+  const platform = options.platform ?? detectPlatform();
   const onError =
     options.onError ??
     ((action: MenuAction, error: unknown) => {
@@ -195,7 +209,10 @@ export function createCommandBus(options: CommandBusOptions = {}): CommandBus {
         modalOpen();
       if (!covered) for (const listener of listeners) listener(context);
       // A field's own undo works in a sheet too.
-      if ((action === "undo" || action === "redo") && isEditableTarget(activeElement())) {
+      const focused = activeElement();
+      if ((action === "undo" || action === "redo") && focused && isEditableTarget(focused)) {
+        // The page's own key has been to the editor already (UNDO-ROUTE).
+        if (source !== "keyboard" && offerKey(focused, UNDO_KEYS[action], platform)) return true;
         if (editUndo(action)) return true;
       }
       if (covered) return false;
@@ -239,9 +256,18 @@ export interface KeyboardOptions {
 
 const forwardedKeys = new WeakSet<Event>();
 
-/** Marks a keydown the page made up to hand a menu action to an editor (`zoom.ts`). */
-export function markForwardedKey(event: Event): void {
+/**
+ * Offers a menu action to `element` as the key it is pressed as (Cmd on a Mac, else Ctrl): the native
+ * menu takes that key before the page sees it, so an editor that binds it would never hear of it.
+ * Returns true when the editor took it (it called `preventDefault`).
+ */
+export function offerKey(element: Element, key: KeyboardEventInit, platform: Platform): boolean {
+  const mac = platform === "mac";
+  const init = { ...key, metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true };
+  const event = new KeyboardEvent("keydown", init);
+  // Marked, so the key bindings below (which see it bubble) don't act on it a second time.
   forwardedKeys.add(event);
+  return !element.dispatchEvent(event);
 }
 
 /** Whether `event` is such a keydown: the keyboard layer must not act on it a second time. */

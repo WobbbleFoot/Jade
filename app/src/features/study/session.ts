@@ -16,6 +16,8 @@
  * The scheduler stays in the core: the session only sends back the state the core precomputed
  * for the chosen button (`SchedulingStates`), never computes one.
  */
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import type {
   AppError,
   CardAnswer,
@@ -232,6 +234,8 @@ export class StudySession {
   private readonly listeners = new Set<() => void>();
   private readonly timer = new AnswerTimer();
   private readonly now: () => number;
+  /** For waits: the system clock can be set back. */
+  private readonly sinceStart: () => number;
   private readonly fetchLimit: number;
   private readonly onAnswer: StudySessionOptions["onAnswer"];
   private onLeech: StudySessionOptions["onLeech"];
@@ -291,6 +295,7 @@ export class StudySession {
     options: StudySessionOptions = {},
   ) {
     this.now = options.now ?? (() => Date.now());
+    this.sinceStart = options.now ?? (() => performance.now());
     this.fetchLimit = options.fetchLimit ?? 3;
     this.onAnswer = options.onAnswer ?? markAnswer;
     this.onLeech = options.onLeech;
@@ -500,10 +505,16 @@ export class StudySession {
    * the grade passed that gate; `answer` may still take no grade (an Undo in flight).
    */
   answerFromFrame(rating: Rating): boolean {
+    if (this.frameGradeWait() > 0) return false;
     if (this.snapshot.phase !== "answer" || this.revealedAt === null) return false;
-    if (this.now() - this.revealedAt < FRAME_GRADE_DELAY_MS) return false;
     this.answer(rating);
     return true;
+  }
+
+  /** How long (ms) a grade from the card's frame has to wait still; 0 when nothing holds it back. */
+  frameGradeWait(): number {
+    if (this.revealedAt === null) return 0;
+    return Math.max(0, FRAME_GRADE_DELAY_MS - Math.max(0, this.sinceStart() - this.revealedAt));
   }
 
   /** Grades the card shown. No grade is taken with no answer shown or while an Undo is in flight. */
@@ -542,16 +553,18 @@ export class StudySession {
     }
 
     const gen = this.generation;
+    const collection = collectionEpoch();
     this.pendingAnswers += 1;
     this.chain = this.chain.then(async () => {
-      if (gen !== this.generation) return;
+      // The grade is for the collection it was given in: another one may have the same card.
+      if (gen !== this.generation || collectionEpoch() !== collection) return;
       let saved = false;
       try {
         let result: AnswerResult | undefined;
         try {
           result = await this.api.answer(answer);
         } catch (error) {
-          result = await this.resend(error, answer, queued);
+          result = await this.resend(error, answer, queued, collection);
         }
         saved = true;
         this.answerStep = result?.undoStep ?? null;
@@ -600,7 +613,8 @@ export class StudySession {
             lastRating: saved ? rating : null,
           });
         }
-        if (notAtTop(error) || appErrorOf(error)?.kind === "Conflict") {
+        const app = appErrorOf(error);
+        if (notAtTop(error) || (app?.kind === "Conflict" && !isForAnotherCollection(app))) {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale), or the card
           // changed and `resend` could not grade it as it is now: nothing was written, so re-read
@@ -620,17 +634,21 @@ export class StudySession {
    * The core refused `answer`. Options saved after the card was read change its states, and it then
    * refuses the old ones (`Conflict`) with nothing written: the same grade goes out once more with
    * the states the card has now. Not when the card was answered elsewhere (its reps differ), which
-   * would grade it twice, or can't be answered now: the caller restarts from the head.
+   * would grade it twice, or can't be answered now: the caller restarts from the head. Nor when
+   * another collection than `collection` is open by now.
    */
   private async resend(
     error: unknown,
     answer: CardAnswer,
     queued: QueuedCard,
+    collection: number,
   ): Promise<AnswerResult | undefined> {
-    if (appErrorOf(error)?.kind !== "Conflict") throw error;
+    const app = appErrorOf(error);
+    if (app?.kind !== "Conflict" || isForAnotherCollection(app)) throw error;
     const { cards } = await this.api.queuedCards(this.fetchLimit);
     const fresh = cards.find((c) => c.card.id === answer.cardId);
     if (!fresh?.answerable || fresh.card.reps !== queued.card.reps) throw error;
+    if (collectionEpoch() !== collection) throw error;
     return this.api.answer({
       ...answer,
       currentState: fresh.states.current,
@@ -704,7 +722,7 @@ export class StudySession {
   // ───────────────────────────── internals ─────────────────────────────
 
   private showAnswer(typedAnswer: StudySnapshot["typedAnswer"]): void {
-    this.revealedAt = this.now();
+    this.revealedAt = this.sinceStart();
     this.set({ phase: "answer", typedAnswer });
   }
 

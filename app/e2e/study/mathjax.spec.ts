@@ -257,8 +257,8 @@ test.describe("in the app", () => {
     await page.getByRole("combobox", { name: "Search actions and screens" }).fill("study now");
     await page.keyboard.press("Enter");
     const reveal = page.getByRole("button", { name: "Show Answer" });
-    await expect(reveal).toBeEnabled();
-    await expect(active(page).getByText("Area of a circle")).toBeVisible();
+    await expect(reveal).toBeEnabled(shown);
+    await expect(active(page).getByText("Area of a circle")).toBeVisible(shown);
     await reveal.click();
     await expect(active(page).locator(".back mjx-container > svg")).toBeVisible();
     await page.getByRole("button", { name: /^Good\b/ }).click();
@@ -306,11 +306,27 @@ test.describe("in the app", () => {
     await expect(preview.locator(".back")).toContainText("so");
     await expect(preview.locator(".back mjx-container > svg")).toBeVisible(shown);
     expect(loads()).toEqual({ frames: 1, mathjax: 1 });
+    // Another note type's templates never run beside this one's script (G2).
+    await inCard(page, leave);
+    await page.getByRole("combobox", { name: "Note type" }).click();
+    await page.getByRole("option", { name: "Basic (and reversed card)" }).click();
+    await expect.poll(() => loads().frames, shown).toBe(2);
+    await expect(preview.locator("mjx-container > svg").first()).toBeVisible(shown);
+    expect(await inCard(page, left)).toBe(false);
   });
 
-  test("Browse: moving between formula cards keeps one frame and loads MathJax once", async ({
-    page,
-  }) => {
+  /** Runs in the preview's card, as a deck's script would. */
+  const inCard = async <T>(page: Page, script: () => T): Promise<T> => {
+    const card = await (await page.locator("iframe").elementHandle()).contentFrame();
+    if (!card) throw new Error("no card frame");
+    return card.evaluate(script);
+  };
+  const leave = () => {
+    (window as { deckWasHere?: boolean }).deckWasHere = true;
+  };
+  const left = () => (window as { deckWasHere?: boolean }).deckWasHere === true;
+
+  test("Browse: a card's script is gone on the next row (G2) @security", async ({ page }) => {
     await openApp(page, { query: "math=1" });
     await goTo(page, "browse");
     await page.getByRole("combobox", { name: "Search cards" }).fill("deck:Maths");
@@ -322,9 +338,13 @@ test.describe("in the app", () => {
     const preview = page.frameLocator("iframe");
     await expect(preview.getByText("Area of a circle")).toBeVisible(shown);
     await expect(preview.locator("mjx-container > svg")).toHaveCount(1, shown);
+    await inCard(page, leave);
+    expect(await inCard(page, left)).toBe(true);
     await grid.getByText(/ax\^2/).first().click();
     await expect(preview.locator("mjx-container > svg")).toHaveCount(2, shown);
-    expect(loads()).toEqual({ frames: 1, mathjax: 1 });
+    expect(await inCard(page, left)).toBe(false);
+    // One new frame per card, with its own MathJax.
+    expect(loads()).toEqual({ frames: 2, mathjax: 2 });
   });
 
   test("Browse: the card preview", async ({ page }) => {

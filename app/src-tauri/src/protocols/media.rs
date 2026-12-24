@@ -6,11 +6,13 @@ use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use jade_core::{AppError, AppErrorKind};
 use tauri::async_runtime::{Sender, channel};
 use tauri::http::{HeaderValue, Method, Request, Response, StatusCode, header};
+use tauri::ipc::{InvokeResponseBody, IpcResponse};
 
 use super::csp::{MEDIA_RESPONSE_CSP, UrlForm};
 use super::http_util::{
@@ -260,8 +262,13 @@ pub fn filename_from_path(url_path: &str) -> Option<String> {
     let raw = url_path.strip_prefix('/').unwrap_or(url_path);
     // A query string or fragment never reaches here (the URI parser splits them off), but a
     // literal '?'/'#' can't be part of a stored name anyway.
-    let decoded = percent_decode(raw)?;
-    let name = jade_core::text::normalize_to_nfc(&decoded).into_owned();
+    valid_filename(&percent_decode(raw)?)
+}
+
+/// `name` as the media folder stores it, or `None` if it could address anything other than one
+/// file directly inside that folder.
+fn valid_filename(name: &str) -> Option<String> {
+    let name = jade_core::text::normalize_to_nfc(name).into_owned();
     let bad_char = |c: char| matches!(c, '/' | '\\' | ':' | '\0') || c.is_control();
     if name.is_empty() || name.starts_with('.') || name.chars().any(bad_char) {
         return None;
@@ -281,6 +288,61 @@ pub fn contained_file(path: &Path) -> Option<PathBuf> {
     let real = path.canonicalize().ok()?;
     (real.starts_with(&folder) && real.parent() == Some(folder.as_path()) && real.is_file())
         .then_some(real)
+}
+
+/// The largest sound handed to the app page: about 17 minutes of an ordinary mp3.
+const MAX_SOUND: u64 = 16 * 1024 * 1024;
+
+/// The bytes of a sound, for the app page to play (`render_card_sound`). They go out as they are and
+/// arrive as an `ArrayBuffer`: as JSON numbers, a sound of 5 MB would hold up the page.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SoundBytes(pub Vec<u8>);
+
+impl IpcResponse for SoundBytes {
+    fn body(self) -> tauri::Result<InvokeResponseBody> {
+        Ok(InvokeResponseBody::Raw(self.0))
+    }
+}
+
+impl specta::Type for SoundBytes {
+    fn definition(_: &mut specta::Types) -> specta::datatype::DataType {
+        specta_typescript::define("ArrayBuffer").into()
+    }
+}
+
+/// Whether the app page has to play a card's sounds, because this engine gives its media player
+/// nothing from an app's own protocol: WebKitGTK before 2.54.5 (SOUND-UBUNTU). Never elsewhere.
+pub fn page_plays_sounds() -> bool {
+    static PLAYS: LazyLock<bool> = LazyLock::new(|| {
+        cfg!(target_os = "linux")
+            && tauri::webview_version().is_ok_and(|version| refuses_app_media(&version))
+    });
+    *PLAYS
+}
+
+fn refuses_app_media(webkitgtk: &str) -> bool {
+    let numbers = webkitgtk.split('.').map_while(|n| n.parse().ok());
+    numbers.collect::<Vec<u32>>() < vec![2, 54, 5]
+}
+
+/// Reads the sound `name`, which a card chose. `locate` as for [`serve`], and as there an error
+/// doesn't say what exists elsewhere.
+pub fn read_sound(
+    name: &str,
+    locate: impl FnOnce(&str) -> Option<PathBuf>,
+) -> Result<SoundBytes, AppError> {
+    let missing = || AppError::new(AppErrorKind::NotFound, "there is no such sound");
+    let name = valid_filename(name).ok_or_else(missing)?;
+    let path = locate(&name).as_deref().and_then(contained_file);
+    let file = File::open(path.ok_or_else(missing)?).map_err(|_| missing())?;
+    let mut data = Vec::new();
+    file.take(MAX_SOUND + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| missing())?;
+    if data.len() as u64 > MAX_SOUND {
+        return Err(AppError::invalid_input("the sound is too large"));
+    }
+    Ok(SoundBytes(data))
 }
 
 /// Serves `req`. `locate` maps a validated filename to its path in the open profile's media
@@ -476,6 +538,63 @@ mod tests {
             .unwrap();
         let media = f.media.clone();
         serve_on(form, &req, move |name| Some(media.join(name)))
+    }
+
+    /// What the app page gets of a sound a card names: that file whole, and nothing from outside
+    /// the media folder or over the limit.
+    #[test]
+    fn a_sound_is_read_only_from_the_media_folder() {
+        let f = fixture("media-sound");
+        let read = |name: &str| read_sound(name, |n| Some(f.media.join(n)));
+        let sound = read("a b.mp3").unwrap();
+        assert_eq!(sound.0, (0u8..100).collect::<Vec<_>>());
+        // Raw, not a JSON list of numbers.
+        let InvokeResponseBody::Raw(sent) = sound.body().unwrap() else {
+            panic!("the bytes went out as JSON")
+        };
+        assert_eq!(sent.len(), 100);
+        let outside = f.outside.to_str().unwrap();
+        for name in [
+            "../secret.txt",
+            "sub/x.jpg",
+            "sub",
+            "",
+            ".",
+            "..",
+            "gone.mp3",
+            outside,
+        ] {
+            let err = read(name).unwrap_err();
+            assert_eq!(err.kind, AppErrorKind::NotFound, "{name}");
+        }
+        let big = File::create(f.media.join("big.wav")).unwrap();
+        big.set_len(MAX_SOUND).unwrap(); // sparse
+        assert_eq!(read("big.wav").unwrap().0.len() as u64, MAX_SOUND);
+        big.set_len(MAX_SOUND + 1).unwrap();
+        let err = read("big.wav").unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::InvalidInput);
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&f.outside, f.media.join("link.mp3")).unwrap();
+            assert!(read("link.mp3").is_err(), "a link out of the folder");
+        }
+    }
+
+    #[test]
+    fn only_webkitgtk_before_2_54_5_leaves_sounds_to_the_page() {
+        for (version, refuses) in [
+            ("2.50.4", true),
+            ("2.52.6", true),
+            ("2.54.4", true),
+            ("2.54.5", false),
+            ("2.54.10", false),
+            ("2.56.0", false),
+            ("3.0.0", false),
+        ] {
+            assert_eq!(refuses_app_media(version), refuses, "{version}");
+        }
+        #[cfg(not(target_os = "linux"))]
+        assert!(!page_plays_sounds());
     }
 
     /// SEC-CARD-NET r2 (owner, 2026-12-22): images are readable cross-origin on Windows and Linux,

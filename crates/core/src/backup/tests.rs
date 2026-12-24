@@ -434,7 +434,12 @@ fn restore_round_trip() {
         &JobContext::none(),
     )
     .unwrap();
-    assert_eq!(restored, 1);
+    // An intact backup: nothing to repair.
+    let intact = crate::import_export::RestoredPackage {
+        media_files: 1,
+        ..Default::default()
+    };
+    assert_eq!(restored, intact);
     assert!(media.join("fixture.png").exists());
     let back = CollectionBuilder::new(&target).build().unwrap();
     let after: Vec<i64> = [
@@ -494,7 +499,7 @@ fn a_backup_that_cannot_be_read_does_not_hide_the_others() {
     let readable = || Ok((name(1), std::fs::metadata(name(1))));
     let failed = |kind: ErrorKind| Ok((name(2), Err(Error::from(kind))));
     let count = |entries: Vec<std::io::Result<_>>| {
-        super::collect_backups(entries.into_iter()).map(|backups| backups.len())
+        super::readable(super::collect_backups(entries.into_iter())).map(|backups| backups.len())
     };
     let denied = ErrorKind::PermissionDenied;
     assert_eq!(count(vec![failed(denied), readable()]).unwrap(), 1);

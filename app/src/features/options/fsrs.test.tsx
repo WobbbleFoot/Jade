@@ -15,6 +15,7 @@ import {
   SIM_RETENTIONS,
 } from "./fsrsLogic";
 import { normalOf } from "./logic";
+import { FSRS_RECOMPUTE_JOB_ID } from "./useFsrsRecompute";
 import { MOCK_OPTIMISED_PARAMS } from "../../ipc/mock/scenarios/options";
 
 const withApi = (over: Partial<OptionsApi>): OptionsApi => ({ ...commands, ...over });
@@ -35,6 +36,15 @@ describe("fsrs logic", () => {
     expect(parseParams(seventeen).ok).toBe(true);
     expect(parseParams("1, 2, 3")).toEqual({ ok: false, reason: "count" });
     expect(parseParams("1, x")).toEqual({ ok: false, reason: "number" });
+  });
+
+  // A-I18N-DIGITS
+  it("reads parameters typed in Arabic-Indic, Persian and Bengali digits", () => {
+    for (const one of ["٠.٢٥", "۰.۲۵", "০.২৫", "٠٫٢٥", "۰٫۲۵"])
+      expect(parseParams(Array.from({ length: 17 }, () => one).join(", "))).toEqual({
+        ok: true,
+        params: Array.from({ length: 17 }, () => 0.25),
+      });
   });
 
   it("formats parameters", () => {
@@ -96,10 +106,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
       Promise.resolve({ status: "ok" as const, data: { output: 0, changes: {} as never } }),
     );
     const set = vi.fn(() => Promise.resolve({ status: "ok" as const, data: {} as never }));
-    const api = withApi({
-      schedulerFsrsRecompute: recompute as never,
-      configSetBool: set,
-    });
+    const api = { ...withApi({ configSetBool: set }), schedulerFsrsRecompute: recompute as never };
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
     const sw = await screen.findByRole("switch", { name: "Use smart scheduling" });
     await user.click(sw);
@@ -110,8 +117,214 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("slider", { name: "How much you want to remember" })).toBeNull();
     await user.click(screen.getByRole("switch", { name: "Use smart scheduling" }));
     await waitFor(() => {
-      expect(recompute).toHaveBeenCalledTimes(1);
+      expect(set).toHaveBeenLastCalledWith("fsrs", true);
     });
+    expect(
+      await screen.findByRole("slider", { name: "How much you want to remember" }),
+    ).toBeVisible();
+    // The command itself updates every card (A-HOOK-FSRS): no second pass over this preset's.
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
+  /** FSRS off in the mock collection, with the switch on screen. */
+  const openWithFsrsOff = async (over: Partial<OptionsApi>) => {
+    await commands.configSetBool("fsrs", false);
+    renderThemed(<DeckOptions deckId={1} api={withApi(over)} today={TODAY} />);
+    const sw = await screen.findByRole("switch", { name: "Use smart scheduling" });
+    await waitFor(() => {
+      expect(sw).toBeEnabled();
+    });
+    expect(sw).not.toBeChecked();
+    return userEvent.setup();
+  };
+  const smartSwitch = () => screen.getByRole("switch", { name: "Use smart scheduling" });
+
+  /** `configSetBool` as core runs it: the switch is written, then the cards are updated as a job. */
+  const slowUpdate = (failing = false) => {
+    let end: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    const configSetBool: OptionsApi["configSetBool"] = async (key, value) => {
+      const r = await commands.configSetBool(key, value);
+      if (!value) return r;
+      await ended;
+      // A cancelled update is no error to core: the switch was saved.
+      return failing ? { status: "error", error: ERR } : r;
+    };
+    return { configSetBool, end };
+  };
+  const report = (current: number, jobId = FSRS_RECOMPUTE_JOB_ID) =>
+    act(() =>
+      events.progress.emit({
+        jobId,
+        progress: { label: "progress.fsrsRecomputing", current, total: 900 },
+      }),
+    );
+
+  it("turning it on shows how far the update is, and Cancel stops that job (A-HOOK-FSRS)", async () => {
+    const { configSetBool, end } = slowUpdate();
+    const cancel = vi.fn(() => Promise.resolve({ status: "ok" as const, data: null }));
+    const user = await openWithFsrsOff({ configSetBool, jobsCancel: cancel });
+    await user.click(smartSwitch());
+    await report(5, 7); // another job
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    await report(300);
+    const bar = await screen.findByRole("progressbar", { name: /300 of 900/ });
+    expect(bar).toHaveAttribute("aria-valuenow", "300");
+    // On from the press, and not to be pressed again meanwhile.
+    expect(smartSwitch()).toBeChecked();
+    expect(smartSwitch()).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(cancel.mock.calls).toEqual([[FSRS_RECOMPUTE_JOB_ID]]);
+    expect(await screen.findByRole("button", { name: "Cancelling…" })).toBeDisabled();
+    end();
+    expect(await screen.findByText(/^Cancelled\. Smart scheduling is on/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Cancel/ })).toBeNull();
+    expect(smartSwitch()).toBeEnabled();
+  });
+
+  it("an update that a Save runs shows its bar and Cancel too (ANSWERS-UI-r1)", async () => {
+    let end: () => void = () => undefined;
+    const cancel = vi.fn(() => Promise.resolve({ status: "ok" as const, data: null }));
+    const decksConfigUpdate: OptionsApi["decksConfigUpdate"] = async (...args) => {
+      const r = await commands.decksConfigUpdate(...args);
+      await new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      return r;
+    };
+    const user = userEvent.setup();
+    renderThemed(
+      <DeckOptions
+        deckId={1}
+        api={withApi({ decksConfigUpdate, jobsCancel: cancel })}
+        today={TODAY}
+      />,
+    );
+    (await screen.findByRole("slider", { name: "How much you want to remember" })).focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await report(300);
+    expect(await screen.findByRole("progressbar", { name: /300 of 900/ })).toBeVisible();
+    expect(smartSwitch()).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(cancel.mock.calls).toEqual([[FSRS_RECOMPUTE_JOB_ID]]);
+    end();
+    expect(await screen.findByText(/^Cancelled\. Smart scheduling is on/)).toBeVisible();
+  });
+
+  it("an update that ends by itself leaves nothing behind (A-HOOK-FSRS)", async () => {
+    const { configSetBool, end } = slowUpdate();
+    const user = await openWithFsrsOff({ configSetBool });
+    await user.click(smartSwitch());
+    await report(900);
+    expect(await screen.findByRole("progressbar", { name: /900 of 900/ })).toBeVisible();
+    end();
+    await waitFor(() => {
+      expect(screen.queryByRole("progressbar", { name: /900 of 900/ })).toBeNull();
+    });
+    expect(screen.queryByText(/^Cancelled/)).toBeNull();
+    // The same job run by another window's save is not this switch's.
+    await report(100);
+    expect(screen.queryByRole("progressbar", { name: /100 of 900/ })).toBeNull();
+  });
+
+  it.each([
+    ["cancelled", false, /^Cancelled\. Smart scheduling is on/, "status"],
+    ["failed", true, /^Card memory couldn’t be updated\. Smart scheduling is on/, "alert"],
+  ] as const)(
+    "a %s memory update says that smart scheduling is on (G26)",
+    async (_, failing, text, role) => {
+      const { configSetBool, end } = slowUpdate(failing);
+      const user = await openWithFsrsOff({ configSetBool });
+      await user.click(smartSwitch());
+      await report(1);
+      if (!failing) await user.click(await screen.findByRole("button", { name: "Cancel" }));
+      end();
+      const said = await screen.findByText(text);
+      expect(said).toHaveAttribute("role", role);
+      expect(smartSwitch()).toBeChecked();
+      expect(screen.queryByText(/Nothing was changed|options are unchanged/)).toBeNull();
+      // Turned off again, the sentence would no longer be true.
+      await user.click(smartSwitch());
+      expect(await screen.findByText(/Smart scheduling is off/)).toBeVisible();
+      expect(screen.queryByText(text)).toBeNull();
+    },
+  );
+
+  it("says so when smart scheduling can't be turned on (G26)", async () => {
+    const user = await openWithFsrsOff({
+      configSetBool: () => Promise.resolve({ status: "error", error: ERR }),
+    });
+    await user.click(smartSwitch());
+    expect(await screen.findByRole("alert")).toHaveTextContent("That setting couldn’t be changed.");
+    expect(smartSwitch()).not.toBeChecked();
+  });
+
+  it("an error after the switch was written doesn't say it couldn't be changed (G26)", async () => {
+    // The command writes the switch, then updates the cards; only the second part failed.
+    const user = await openWithFsrsOff({
+      configSetBool: async (key, value) => {
+        await commands.configSetBool(key, value);
+        return { status: "error", error: ERR };
+      },
+    });
+    await user.click(smartSwitch());
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Card memory couldn’t be updated/);
+    expect(smartSwitch()).toBeChecked();
+    expect(screen.queryByText("That setting couldn’t be changed.")).toBeNull();
+  });
+
+  it("a switch refused for another collection stays off, whatever is stored there", async () => {
+    let refused = false;
+    const error: AppError = {
+      kind: "Conflict",
+      message: "x",
+      details: { reason: "anotherCollection" },
+    };
+    const user = await openWithFsrsOff({
+      configSetBool: () => {
+        refused = true;
+        return Promise.resolve({ status: "error", error });
+      },
+      // It is on in the other one.
+      configGetBool: (key) =>
+        refused ? Promise.resolve({ status: "ok", data: true }) : commands.configGetBool(key),
+    });
+    await user.click(smartSwitch());
+    expect(await screen.findByRole("alert")).toHaveTextContent("That setting couldn’t be changed.");
+    expect(smartSwitch()).not.toBeChecked();
+  });
+
+  it("shows and checks parameters from an older Anki, which core puts in the preset (G7)", async () => {
+    const user = userEvent.setup();
+    const older = Array.from({ length: 19 }, () => 0.5);
+    const presets = await commands.decksConfigAll();
+    if (presets.status !== "ok") throw new Error("mock");
+    const evaluate = vi.fn<OptionsApi["schedulerFsrsEvaluate"]>(commands.schedulerFsrsEvaluate);
+    const api = withApi({
+      schedulerFsrsEvaluate: evaluate,
+      decksConfigAll: () =>
+        Promise.resolve({
+          status: "ok",
+          data: presets.data.map((p) => ({
+            ...p,
+            config: {
+              ...p.config,
+              inner: { ...p.config.inner, fsrsParams5: older, fsrsParams6: older },
+            },
+          })),
+        }),
+    });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    expect(
+      await screen.findByRole("textbox", { name: "Memory settings (FSRS parameters)" }),
+    ).toHaveValue(formatParams(older));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Check How Well It Fits" }));
+    expect(await screen.findByText("Evaluation")).toBeVisible();
+    expect(evaluate).toHaveBeenCalledWith(expect.anything(), older, expect.any(Number));
   });
 
   it("optimises, shows old vs new fit, and applies the parameters to the draft", async () => {
@@ -194,6 +407,30 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(await screen.findByText("Enter a date as YYYY-MM-DD.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Tune to My Reviews" })).toBeDisabled();
   });
+
+  // A-I18N-DIGITS: core reads the date as text, so it must get (and store) Western digits.
+  it.each(["٢٠٢٣-٠٢-٢٠", "۲۰۲۳-۰۲-۲۰", "২০২৩-০২-২০"])(
+    "an ignore-before date typed as %s is the same date, kept in Western digits",
+    async (typed) => {
+      const user = userEvent.setup();
+      const compute = vi.fn<OptionsApi["schedulerFsrsComputeParams"]>(
+        commands.schedulerFsrsComputeParams,
+      );
+      const api = withApi({ schedulerFsrsComputeParams: compute });
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      const box = await screen.findByRole("textbox", { name: "Ignore reviews before" });
+      await user.type(box, typed);
+      expect(box).toHaveValue("2023-02-20");
+      expect(screen.queryByText("Enter a date as YYYY-MM-DD.")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Tune to My Reviews" }));
+      await waitFor(() => {
+        expect(compute).toHaveBeenCalledWith(
+          expect.objectContaining({ ignoreBefore: "2023-02-20" }),
+          expect.any(Number),
+        );
+      });
+    },
+  );
 
   it("trains on the search when one is set", async () => {
     const user = userEvent.setup();

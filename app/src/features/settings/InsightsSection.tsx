@@ -31,6 +31,7 @@ import {
   normaliseMapTheme,
   normaliseShowDeckStreak,
 } from "./insightsModel";
+import { useFollowStored } from "./api";
 import { GroupRow, about } from "./panels";
 import { InfoBeside } from "../../design/primitives/InfoHover";
 import { STRINGS } from "./strings";
@@ -62,6 +63,12 @@ export function useInsightsControls(api: InsightsApi) {
   const [failed, setFailed] = useState(false);
   // Readers (`useInsightsSettings`) see a saved change at once. No client: a test or the gallery.
   const client = useContext(QueryClientContext);
+  const follow = useFollowStored(
+    () => load(api),
+    (stored) => {
+      setState({ state: "ok", data: stored });
+    },
+  );
   const seq = useRef<Partial<Record<keyof InsightsSettings, number>>>({});
 
   const save = <K extends keyof InsightsSettings>(
@@ -74,6 +81,7 @@ export function useInsightsControls(api: InsightsApi) {
     const id = (seq.current[field] ?? 0) + 1;
     seq.current[field] = id;
     setFailed(false);
+    follow.saving();
     setState((s) => (s.state === "ok" ? { state: "ok", data: { ...s.data, [field]: value } } : s));
     const restore = () => {
       if (seq.current[field] !== id) return;
@@ -82,13 +90,16 @@ export function useInsightsControls(api: InsightsApi) {
         s.state === "ok" ? { state: "ok", data: { ...s.data, [field]: previous } } : s,
       );
     };
-    api.configSetJson(INSIGHTS_KEYS[field], stored, true).then((r) => {
-      if (r.status === "ok") {
-        client?.setQueryData(queryKey("configGetJson", [INSIGHTS_KEYS[field]]), stored);
-      } else {
-        restore();
-      }
-    }, restore);
+    void api
+      .configSetJson(INSIGHTS_KEYS[field], stored, true)
+      .then((r) => {
+        if (r.status === "ok") {
+          client?.setQueryData(queryKey("configGetJson", [INSIGHTS_KEYS[field]]), stored);
+        } else {
+          restore();
+        }
+      }, restore)
+      .finally(follow.saved);
   };
 
   return {

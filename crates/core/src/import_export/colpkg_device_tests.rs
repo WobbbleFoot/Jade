@@ -271,6 +271,31 @@ fn a_name_that_is_still_a_device_after_the_fallback_refuses_the_restore_and_writ
     }
 }
 
+/// The notes that use `con .png` keep the file that has that name, not the one whose name was
+/// cleaned up to it.
+#[test]
+fn a_cleaned_up_name_does_not_take_the_references_of_the_device_name() {
+    for format in [Fixture::Latest, Fixture::Legacy] {
+        for clean_first in [true, false] {
+            let root = TestDir::new();
+            let mut media: Vec<(&str, &[u8])> =
+                vec![("con .png", b"console"), ("con ?.png", b"other")];
+            if !clean_first {
+                media.reverse();
+            }
+            let package = package_with_notes(root.path(), format, &media);
+            let profile = profile(root.path());
+            let started = now_secs();
+            let _probe = fake_device_probe::install(win10_probe);
+            assert_eq!(restore(&package, &profile).unwrap(), 2);
+            let files = media_files(&profile);
+            assert_eq!(files["con_.png"], b"console");
+            assert_eq!(files[&hashed(b"other")], b"other");
+            assert_references_rewritten_to(&restored_notes(&profile), "con_.png", started);
+        }
+    }
+}
+
 /// Round 1, finding 2: a Legacy entry listed in the media map but missing from the zip is not
 /// restored, so it claims no fallback name and the notes keep their reference. An unrelated
 /// `con_.png` already on disk is left alone, and no note is pointed at it.

@@ -6,7 +6,7 @@ import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import type { RenderPayload } from "../../card-frame/protocol";
 import { connectKeyPort } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
-import type { TypedAnswer } from "../../ipc/bindings";
+import { commands, type TypedAnswer } from "../../ipc/bindings";
 import { createCommandBus } from "../../platform";
 import { ipcReviewerActions, type ReviewerActionsApi } from "./actions";
 import { Reviewer } from "./Reviewer";
@@ -92,10 +92,14 @@ async function mount({
     if (!el.contentWindow) throw new Error("no window");
     return { win: el.contentWindow, ...wire(el.contentWindow) };
   });
+  // Each card gets a frame page of its own (FRAME-PER-CARD): a new one is wired when it is asked for.
   const wired = (win: Window) => {
-    const found = frames.find((x) => x.win === win);
-    if (!found) throw new Error("frame not wired");
-    return found;
+    const known = frames.find((x) => x.win === win);
+    if (known) return known;
+    const added = { win, ...wire(win) };
+    frames.push(added);
+    post(win, { v: 1, type: "ready" });
+    return added;
   };
   await act(() => session.start());
   await flush();
@@ -376,6 +380,39 @@ describe("type in the answer (STUDY-WIRE)", () => {
     });
 
     // The app puts focus on a new screen's hidden heading (seen in the e2e run): nobody is using it.
+    // CCR-USER-GESTURE: WebKit refuses the focus; only the question on stage may ask the native side.
+    it("a refused focus asks for a user gesture only from the question on stage", async () => {
+      const ask = vi
+        .spyOn(commands, "windowsUserGesture")
+        .mockResolvedValue({ status: "ok", data: null });
+      await mount();
+      const refuse = (win: Window) => {
+        post(win, { v: 1, type: "focusRefused" });
+      };
+      refuse(frameOf("next").win);
+      expect(ask).not.toHaveBeenCalled();
+      const { win } = frameOf("active");
+      refuse(win);
+      refuse(win);
+      expect(ask.mock.calls).toEqual([[]]);
+      typeIn(win, "x", true);
+      await flush();
+      refuse(win);
+      fireEvent.click(good());
+      await flush();
+      refuse(win); // it has left
+      expect(ask).toHaveBeenCalledOnce();
+      refuse(frameOf("active").win);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it("a card without a box never asks for one, whatever its script sends", async () => {
+      const ask = vi.spyOn(commands, "windowsUserGesture");
+      await mount({ typeCards: [] });
+      post(frameOf("active").win, { v: 1, type: "focusRefused" });
+      expect(ask).not.toHaveBeenCalled();
+    });
+
     it("from the screen's heading, where opening Study left it", async () => {
       const heading = document.createElement("h1");
       heading.tabIndex = -1;

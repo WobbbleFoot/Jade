@@ -6,6 +6,7 @@
 import { currentLocale } from "../../i18n";
 import { t } from "../../i18n/ns/editor";
 import { MAX_MEDIA_FILE_BYTES } from "../../ipc/bindings";
+import { MAX_TAG_CHARS } from "./tags";
 
 const LIMIT_MB = MAX_MEDIA_FILE_BYTES / 1024 ** 2;
 
@@ -89,5 +90,8 @@ export const STRINGS = {
     remove: (tag: string) => t("editor.tags.remove", { tag }),
     clear: t("editor.tags.clear"),
     suggestions: t("editor.tags.suggestions"),
+    tooLong: t("editor.tags.tooLong", {
+      limit: MAX_TAG_CHARS.toLocaleString(currentLocale(), { numberingSystem: "latn" }),
+    }),
   },
 } as const;

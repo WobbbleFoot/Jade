@@ -137,6 +137,18 @@ describe("the action table", () => {
     }
   });
 
+  it("never uses a key the system takes first (GAP-SCREENS G14)", () => {
+    // macOS: the Dock, Hide Others, Hide, Minimise, Log Out, Lock Screen, screenshots.
+    const mac = ["⌥⌘D", "⌥⌘H", "⌘H", "⌘M", "⇧⌘Q", "⌃⌘Q", "⇧⌘3", "⇧⌘4", "⇧⌘5"];
+    // GNOME on Ubuntu: show the desktop, a terminal, lock, log out; IBus: Unicode, emoji.
+    const linux = ["D", "T", "L", "Delete"].map((k) => `Ctrl+Alt+${k}`);
+    linux.push("Ctrl+Shift+U", "Ctrl+Shift+E");
+    for (const action of MENU_ACTIONS) {
+      expect(mac, action).not.toContain(actionShortcutLabel(action, "mac"));
+      expect(linux, action).not.toContain(actionShortcutLabel(action, "linux"));
+    }
+  });
+
   it("titles expand the app name", () => {
     expect(actionTitle("about")).toBe(`About ${APP_NAME}`);
     expect(windowTitle("main")).toBe(APP_NAME);

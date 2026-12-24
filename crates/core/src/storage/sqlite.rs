@@ -508,7 +508,8 @@ fn copy_failed(err: rusqlite::Error) -> AppError {
 
 impl From<rusqlite::Error> for AppError {
     /// Constraint violations (e.g. a unicase name clash) are `Conflict`, a missing row is
-    /// `NotFound`, everything else is `Db`. Messages carry SQLite's text, never bound values.
+    /// `NotFound`, everything else is `Db`; a full disk is named in `details.cause` (`diskFull`).
+    /// Messages carry SQLite's text, never bound values.
     fn from(err: rusqlite::Error) -> Self {
         match &err {
             rusqlite::Error::SqliteFailure(failure, _)
@@ -517,6 +518,10 @@ impl From<rusqlite::Error> for AppError {
                 AppError::conflict(err.to_string())
             }
             rusqlite::Error::QueryReturnedNoRows => AppError::not_found(err.to_string()),
+            _ if err.sqlite_error_code() == Some(ErrorCode::DiskFull) => {
+                AppError::db(err.to_string())
+                    .with_details(serde_json::json!({ "cause": "diskFull" }))
+            }
             _ => AppError::db(err.to_string()),
         }
     }
@@ -660,6 +665,9 @@ mod tests {
     #[test]
     fn a_busy_file_or_a_full_disk_is_not_called_damage() {
         use rusqlite::ffi;
+        let full = rusqlite::Error::SqliteFailure(ffi::Error::new(ffi::SQLITE_FULL), None);
+        let details = AppError::from(full).details;
+        assert_eq!(details, Some(serde_json::json!({ "cause": "diskFull" })));
         for (code, expected) in [
             (ffi::SQLITE_LOCKED, "inUse"),
             (ffi::SQLITE_FULL, "unreadable"),

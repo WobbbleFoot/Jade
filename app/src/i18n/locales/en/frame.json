@@ -16,6 +16,8 @@
   "frame.menu.undoAction": "Undo {action}",
   "frame.undo.answerFromMain": "Answers are undone from the main window.",
   "frame.undo.notLatest": "Something newer was done since. To undo, use Edit > Undo.",
+  "frame.notSaved.title": "Your last changes in this window weren’t saved",
+  "frame.notSaved.body": "Another profile or a backup was opened in the meantime.",
   "frame.palette.empty": "No matches",
   "frame.palette.emptyHint": "Try a different word.",
   "frame.palette.groups.actions": "Actions",
