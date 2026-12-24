@@ -515,7 +515,7 @@ describe("Import", () => {
     const error: AppError = {
       kind: "Io",
       message: "x",
-      details: { reason: "replacedNotOpened", rawCopyPath },
+      details: { reason: "replacedNotOpened", rawCopyPath, fixedValues: 1, droppedOther: 0 },
     };
     const importColpkg = () => Promise.resolve({ status: "error" as const, error });
     const files = fakeFiles();
@@ -526,6 +526,7 @@ describe("Import", () => {
     expect(
       await screen.findByText("“User 1” now uses this file, but it couldn’t be opened."),
     ).toBeInTheDocument();
+    expect(screen.getByText(/^1 invalid value was corrected/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
     expect(files.reveal).toHaveBeenCalledWith(rawCopyPath);
   });
@@ -544,11 +545,34 @@ describe("Import", () => {
     expect(await screen.findByText(/^Another profile is open now/)).toBeInTheDocument();
   });
 
+  it("says what was corrected and dropped in a collection package, as for a deck package", async () => {
+    const data = { mediaFiles: 0, rawCopyPath: null, fixedValues: 3, droppedOther: 1 };
+    const importColpkg = () => Promise.resolve({ status: "ok" as const, data });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
+    expect(
+      screen.getByText("3 invalid values were corrected while reading the file."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Extra settings on 1 item were larger than 64 KB/),
+    ).toBeInTheDocument();
+  });
+
   // DAMAGED-WAY-OUT: the newest backup is then not of the collection that was replaced.
   it("shows the copy kept of a collection that could not be backed up, not a backup", async () => {
     const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
     const importColpkg = () =>
-      Promise.resolve({ status: "ok" as const, data: { mediaFiles: 0, rawCopyPath } });
+      Promise.resolve({
+        status: "ok" as const,
+        data: { mediaFiles: 0, rawCopyPath, fixedValues: 0, droppedOther: 0 },
+      });
     const files = fakeFiles();
     renderThemed(
       <ImportFlow initialPath="/x/all.colpkg" api={withApi({ importColpkg })} files={files} />,

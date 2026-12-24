@@ -415,8 +415,19 @@ pub fn undo_interrupted_restore(col_path: &Path) -> Result<()> {
     colpkg::undo_interrupted_restore(col_path)
 }
 
+/// What [`import_colpkg`] did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RestoredPackage {
+    /// Media files restored.
+    pub media_files: u32,
+    /// As [`ImportLog::fixed_values`] (A-P08.02).
+    pub fixed_values: u32,
+    /// As [`ImportLog::dropped_other`] (A-P08.04).
+    pub dropped_other: u32,
+}
+
 /// Replaces the collection at `col_path` with the `.colpkg` at `colpkg` (the caller closes the
-/// collection first). Returns the media files restored.
+/// collection first).
 ///
 /// A-FIX-IMPORT-1: refuses (`AppErrorKind::Conflict`, details `{reason: "noVerifiedBackup"}`)
 /// unless `backup` is the file the caller just wrote: its forced backup, or the raw copy
@@ -435,7 +446,7 @@ pub fn import_colpkg(
     backup: &Path,
     not_before: crate::time::TimestampSecs,
     job: &JobContext,
-) -> Result<u32> {
+) -> Result<RestoredPackage> {
     let before = colpkg::verify_fresh_backup(col_path, backup, not_before)?;
     colpkg::restore_colpkg(colpkg, col_path, &before, media_folder, job)
 }

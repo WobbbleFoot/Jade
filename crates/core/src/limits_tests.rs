@@ -576,7 +576,7 @@ fn a_restored_collection_is_within_the_limit() {
         .unwrap();
     });
     let path = dir.file("restored.anki2");
-    import_colpkg(
+    let restored = import_colpkg(
         &package,
         &path,
         &dir.file("media"),
@@ -588,6 +588,10 @@ fn a_restored_collection_is_within_the_limit() {
 
     let mut col = file_col(&path);
     let deck = |level: usize| col.get_deck(DeckId(id(level))).unwrap().unwrap();
+    // RESTORE-TELLS: every changed deck name is reported.
+    let changed = (1..=CHAIN).filter(|&level| deck(level).name != deep_name(level));
+    assert_eq!(restored.fixed_values as usize, changed.count());
+    assert!(restored.fixed_values > 0);
     // Within the limit: as stored. Past it: flattened, a local change, still the cards' deck.
     assert_eq!(deck(MAX_NESTING).name, deep_name(MAX_NESTING));
     assert_eq!(deck(MAX_NESTING).usn, Usn(5));

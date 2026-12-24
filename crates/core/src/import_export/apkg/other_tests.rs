@@ -3,7 +3,7 @@
 
 use prost::Message;
 
-use super::answers_tests::{patched_with, try_import};
+use super::answers_tests::{patched_with, restore, try_import};
 use super::tests::{col_in, col_without_stock};
 use super::*;
 use crate::import_export::foreign::proto::{DeckCommonProto, DeckConfigProto, NotetypeConfigProto};
@@ -171,6 +171,9 @@ fn other_blobs_over_64_kib_are_dropped_and_reported() {
     let mut col = col_without_stock(&dir, 0);
     let log = try_import(&mut col, &pkg).unwrap();
     assert_eq!(log.dropped_other, 1);
+    // A restore reads the same data and says the same (RESTORE-TELLS).
+    let restored = restore(&dir, &pkg);
+    assert_eq!((restored.fixed_values, restored.dropped_other), (0, 1));
     let set = read(&export(&mut col, &dir, false));
     assert_eq!(other_of(&set, OtherKind::Preset, "Fixture Preset"), None);
     // The others under the cap are kept.

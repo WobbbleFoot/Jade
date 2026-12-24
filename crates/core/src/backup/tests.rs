@@ -434,7 +434,12 @@ fn restore_round_trip() {
         &JobContext::none(),
     )
     .unwrap();
-    assert_eq!(restored, 1);
+    // An intact backup: nothing to repair.
+    let intact = crate::import_export::RestoredPackage {
+        media_files: 1,
+        ..Default::default()
+    };
+    assert_eq!(restored, intact);
     assert!(media.join("fixture.png").exists());
     let back = CollectionBuilder::new(&target).build().unwrap();
     let after: Vec<i64> = [

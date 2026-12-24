@@ -82,7 +82,7 @@ export const profilesScenario: Scenario = () => {
       if (outcome === "fail") fail("ImportFailed", "damaged package");
       if (profile === problem?.profile) problem = null;
       current = profile;
-      return { mediaFiles: 0, rawCopyPath: null };
+      return { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
     },
   };
 };

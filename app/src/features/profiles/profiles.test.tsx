@@ -14,7 +14,7 @@ const ERR: AppError = { kind: "Db", message: "boom" };
 const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const withApi = (over: Partial<ProfilesApi>): ProfilesApi => ({ ...commands, ...over });
-const RESTORED = { mediaFiles: 0, rawCopyPath: null };
+const RESTORED = { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
 const profiles = [
   { name: "User 1", lastOpened: 1_790_000_000 },
   { name: "Work", lastOpened: null },
@@ -307,7 +307,7 @@ describe("Backups", () => {
   it("says where the copy of a collection is that could not be backed up", async () => {
     const reveal = vi.fn(() => Promise.resolve());
     const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
-    const api = withApi({ importColpkg: () => ok({ mediaFiles: 0, rawCopyPath }) });
+    const api = withApi({ importColpkg: () => ok({ ...RESTORED, rawCopyPath }) });
     renderThemed(
       <>
         <ProfilesWindow api={api} reveal={reveal} initialTab="backups" />
@@ -325,6 +325,26 @@ describe("Backups", () => {
     ).toBeInTheDocument();
     await userEvent.click(within(toasts).getByRole("button", { name: "Show in Folder" }));
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("says what was corrected and dropped in the backup, and keeps saying it", async () => {
+    const restored = { ...RESTORED, fixedValues: 3, droppedOther: 1 };
+    const api = withApi({ importColpkg: () => ok(restored) });
+    renderThemed(
+      <>
+        <ProfilesWindow api={api} initialTab="backups" />
+        <ToastViewport label="Notifications" closeLabel="Dismiss" />
+      </>,
+    );
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    const toasts = screen.getByRole("region", { name: "Notifications" });
+    expect(
+      await within(toasts).findByText(
+        /^“User 1” is now as it was on .* 3 invalid values were corrected .* on 1 item/,
+      ),
+    ).toBeInTheDocument();
+    expect(toast.getVisible()[0]?.duration).toBe(Infinity);
   });
 
   // The old cards are gone from the profile then: "left as they were" would be false.

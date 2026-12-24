@@ -7,6 +7,7 @@ import { TILE_ON_SHEET } from "../../design/primitives/Tile";
 import { cx } from "../../design/primitives/cx";
 import type { BackupInfo, ImportLog, LogNote } from "../../ipc/bindings";
 import type { FileBridge, TransferApi } from "./api";
+import type { Repairs as RepairCounts } from "../profiles/restore";
 import type { ImportOutcome } from "./ImportSheet";
 import { importedSearch, logExtras, type ImportSummary, summarize } from "./logic";
 import { Footer, useLoad } from "./shared";
@@ -64,9 +65,14 @@ export function ImportResults({
       {outcome.kind === "log" ? (
         <LogView log={outcome.log} />
       ) : (
-        <p className="text-reading text-label-2">
-          {outcome.opened ? S.replacedBody(outcome.profile) : S.replacedNotOpened(outcome.profile)}
-        </p>
+        <>
+          <p className="text-reading text-label-2">
+            {outcome.opened
+              ? S.replacedBody(outcome.profile)
+              : S.replacedNotOpened(outcome.profile)}
+          </p>
+          <Repairs {...outcome} />
+        </>
       )}
       {outcome.kind === "replaced" && outcome.rawCopyPath !== null ? (
         <KeptFile text={S.rawCopyKept} path={outcome.rawCopyPath} files={files} />
@@ -97,22 +103,28 @@ export function ImportResults({
   );
 }
 
+/** What was changed in the file's data, so that nothing changes silently (A-P08.02, A-P08.04). */
+function Repairs({ fixedValues, droppedOther }: RepairCounts) {
+  return (
+    <>
+      {fixedValues > 0 && <p className="text-fine text-label-2">{S.fixedValues(fixedValues)}</p>}
+      {droppedOther > 0 && (
+        <p role="alert" className="flex items-start gap-2 text-ui text-warning-text">
+          <TriangleAlert aria-hidden="true" className="mt-px size-4 shrink-0" />
+          {S.droppedExtra(droppedOther)}
+        </p>
+      )}
+    </>
+  );
+}
+
 function LogView({ log }: { log: ImportLog }) {
   const summary = summarize(log);
-  const extras = logExtras(log);
   const shown = GROUPS.filter((g) => summary[g] > 0);
   return (
     <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
       <p className="text-reading text-label-2">{S.resultFound(log.foundNotes)}</p>
-      {extras.fixedValues > 0 && (
-        <p className="text-fine text-label-2">{S.fixedValues(extras.fixedValues)}</p>
-      )}
-      {extras.droppedOther > 0 && (
-        <p role="alert" className="flex items-start gap-2 text-ui text-warning-text">
-          <TriangleAlert aria-hidden="true" className="mt-px size-4 shrink-0" />
-          {S.droppedExtra(extras.droppedOther)}
-        </p>
-      )}
+      <Repairs {...logExtras(log)} />
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {GROUPS.map((g) => (
           <div key={g} data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col px-4 py-3")}>

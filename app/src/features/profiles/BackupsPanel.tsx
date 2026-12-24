@@ -122,15 +122,17 @@ export function BackupsPanel({
     }
     const { opened, rawCopyPath: copy } = r.data;
     const when = formatDate(backup.created);
+    const repairs = s.repairs(r.data);
     toast.show({
       title: opened ? s.restored : s.notOpened(profile),
       description: [
         opened ? s.restoredInto(profile, when) : s.restoredAnyway(when),
+        ...repairs,
         ...(copy === null ? [] : [s.rawCopyKept]),
       ].join(" "),
       kind: opened ? "success" : "error",
       // What it says is nowhere else.
-      duration: opened && copy === null ? undefined : Infinity,
+      duration: opened && copy === null && repairs.length === 0 ? undefined : Infinity,
       action: copy === null ? undefined : { label: s.show, onAction: () => void showFolder(copy) },
     });
     onRestored?.();

@@ -210,15 +210,27 @@ export function logExtras(log: ImportLog): Required<ImportLogExtras> {
   return { fixedValues: log.fixedValues, droppedOther: log.droppedOther };
 }
 
+/** How core's `details.object` starts for each kind. "note type" comes before "note". */
+const ID_OBJECTS = [
+  ["note type ", "notetype"],
+  ["note ", "note"],
+  ["review log entry ", "revlog"],
+  ["preset ", "deckConfig"],
+  ["card ", "card"],
+  ["deck ", "deck"],
+] as const;
+
 /**
  * A-Q6: core rejects ids outside ±(2^53−1) and names the object in `details.object`
- * (`details.reason === "idOutOfRange"`). Returns the object kind, or `null` for other errors.
+ * (`details.reason === "idOutOfRange"`), such as `note 123` or `note type "123" in the CSV`.
+ * Returns its kind, `""` for one without a name of its own, or `null` for other errors.
  */
 export function idOutOfRange(error: AppError): string | null {
   const d = error.details;
   if (d === null || d === undefined || typeof d !== "object" || Array.isArray(d)) return null;
   if (d["reason"] !== "idOutOfRange") return null;
-  return typeof d["object"] === "string" ? d["object"] : "";
+  const object = typeof d["object"] === "string" ? d["object"] : "";
+  return ID_OBJECTS.find(([start]) => object.startsWith(start))?.[1] ?? "";
 }
 
 /**

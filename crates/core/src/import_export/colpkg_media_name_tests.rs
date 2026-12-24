@@ -152,6 +152,7 @@ pub(super) fn restore(package: &Path, profile: &Profile) -> crate::error::Result
         TimestampSecs(0),
         &JobContext::none(),
     )
+    .map(|done| done.media_files)
 }
 
 /// Every file under `dir` (recursive, relative path → bytes).
