@@ -50,10 +50,11 @@ a constant script, nothing from the caller in it. In: command, registry, permiss
 - A box refused while the window had no focus is asked for once the user is back, if its question is still on stage. Focus that lands in the frame
   sends the page no event, so it looks every 250 ms while it waits.
 
+- r1b, one commit on top: `card-frames.spec.ts:413` lost its last key again without the hold (28 of 30 green in Chromium, 74 of 80 in a logged
+  copy). Space was still on its way from the card when the app got the 3, which finds a question and does nothing. Such a grade is now remembered,
+  for that card only, and counts right after the Space. No key waits for it. With it 60 of 60 are green.
+
 Known gaps, left as they are:
-- **`card-frames.spec.ts:413` can lose its last key again:** 28 of 30 green in Chromium, and 74 of 80 in a logged copy. Each logged loss is the same:
-  Space was pressed in the card that left and is still on its way when the app gets the 3. The 3 finds a question, does nothing, and then the
-  Space shows the answer. The hold that is out covered this.
 - A key pressed in a card while the next one is still being read is lost, and so is an app key then.
 - Old keys for the card on stage still count: after a freeze, Space and 3 in the app can show and grade it together.
 - Letters typed in a card that is leaving do not go into the next card's box.
