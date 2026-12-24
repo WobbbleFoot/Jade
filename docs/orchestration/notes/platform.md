@@ -172,3 +172,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - WebKitGTK sends the first media request without a Range and takes that answer's length for the whole file, so a short 206 cuts a sound or video there.
 - Run a hostile-memory proof with a watchdog on MemAvailable: `systemd-run --user --scope` failed in one of the lane runs.
 - Don't run `pnpm exec` inside `slot.sh rust`: the lane mount makes pnpm reinstall `node_modules` from the network.
+## SOUND-UBUNTU (card sounds on older WebKitGTK)
+- WebKitGTK before 2.54.5 plays no `<audio>`/`<video>` from a custom scheme (GStreamer gets http, https and blob only). Every current Ubuntu is older. `[sound:]` files then play in the app page (`card-frame/host-sound.ts`, `render_card_sound`); the frame learns only whether they played.
+- Quick check of another distribution: podman with its WebKitGTK, xvfb and the app's test binary (`--exact --ignored shell::card_media_proof::…`), `app/dist` mounted at the path the binary was built with. `GST_DEBUG='webkit*:5'` names the refusal.

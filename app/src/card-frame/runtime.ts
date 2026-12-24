@@ -801,6 +801,7 @@ export function createFrameRuntime({
       if (!msg) return;
       switch (msg.type) {
         case "render":
+          queue.hostPlays = msg.payload.platform === "linux";
           render(msg.payload);
           break;
         case "audio:replay":
@@ -811,6 +812,9 @@ export function createFrameRuntime({
           break;
         case "audio:ttsDone":
           queue.ttsDone();
+          break;
+        case "audio:hostDone":
+          queue.hostDone(msg.id, msg.played);
           break;
         case "focus": {
           const box = typeBox();

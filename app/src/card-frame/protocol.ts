@@ -86,6 +86,8 @@ export type HostToFrame =
   | { v: 1; type: "audio:stop" }
   /** The host finished a TTS utterance the frame asked for (P12.05); the queue advances. */
   | { v: 1; type: "audio:ttsDone" }
+  /** How a sound the frame gave to the host ended (`audio:host`). Never its bytes. */
+  | { v: 1; type: "audio:hostDone"; id: number; played: boolean }
   /** Put the keyboard in the question's type-in box, if it has one (STUDY-WIRE). */
   | { v: 1; type: "focus" };
 
@@ -116,6 +118,10 @@ export type FrameToHost =
       voices: string[];
       speed: number | null;
     }
+  /** A `[sound:]` file this engine can't play in the frame: the host plays it (Linux only). */
+  | { v: 1; type: "audio:host"; id: number; filename: string }
+  /** Stop that sound; no answer is awaited. */
+  | { v: 1; type: "audio:hostStop" }
   /** The user opened a link. Sent and accepted only on the private port, like `key` (STUDY-WIRE B). */
   | { v: 1; type: "link:open"; url: string }
   /**
@@ -173,7 +179,9 @@ type Obj = Partial<
     | "metaKey"
     | "altKey"
     | "shiftKey"
-    | "repeat",
+    | "repeat"
+    | "id"
+    | "played",
     unknown
   >
 >;
@@ -291,6 +299,10 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
       return Array.isArray(data.avTags) && data.avTags.every(isAvTag)
         ? { v: 1, type: "audio:replay", avTags: data.avTags }
         : null;
+    case "audio:hostDone":
+      return isIndex(data.id) && typeof data.played === "boolean"
+        ? { v: 1, type: "audio:hostDone", id: data.id, played: data.played }
+        : null;
     case "audio:stop":
     case "audio:ttsDone":
     case "focus":
@@ -309,6 +321,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
   switch (data.type) {
     case "ready":
     case "audio:end":
+    case "audio:hostStop":
       return { v: 1, type: data.type };
     case "resize":
       return isNum(data.height) &&
@@ -341,6 +354,10 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
     case "audio:start":
     case "audio:error":
       return isIndex(data.index) ? { v: 1, type: data.type, index: data.index } : null;
+    case "audio:host":
+      return isIndex(data.id) && isStr(data.filename, 1024)
+        ? { v: 1, type: "audio:host", id: data.id, filename: data.filename }
+        : null;
     case "audio:tts":
       return isIndex(data.index) && isTts(data)
         ? {

@@ -1,6 +1,8 @@
-import { act, render } from "@testing-library/react";
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, render, waitFor } from "@testing-library/react";
 import { createRef } from "react";
-import type { RenderedCard } from "../ipc/bindings";
+import { mockCommands, type MockCommandHandlers, type RenderedCard } from "../ipc/bindings";
+import { buildMockHandlers } from "../ipc/mock/install";
 import {
   CARD_SANDBOX,
   CardFrame,
@@ -356,6 +358,95 @@ describe("CardFrame", () => {
     expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "audio:ttsDone" }, "*");
     unmount();
     expect(stop).toHaveBeenCalled();
+  });
+
+  describe("sounds the frame hands over (SOUND-UBUNTU)", () => {
+    const players: { url: string; onended?: () => void; pause: () => void }[] = [];
+    const read = vi.fn<MockCommandHandlers["renderCardSound"]>();
+    beforeEach(() => {
+      players.length = 0;
+      read.mockReset();
+      read.mockReturnValue({ mime: "audio/mpeg", data: [1, 2, 3] });
+      mockCommands({ ...buildMockHandlers("typical").handlers, renderCardSound: read });
+      vi.stubGlobal(
+        "Audio",
+        class {
+          pause = vi.fn();
+          constructor(readonly url: string) {
+            players.push(this);
+          }
+          play = () => Promise.resolve();
+        },
+      );
+      URL.createObjectURL = vi.fn(() => "blob:sound");
+      URL.revokeObjectURL = vi.fn();
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      clearMocks();
+    });
+    const ask = (id: number, filename: string) => ({ v: 1, type: "audio:host", id, filename });
+    const playing = (n: number) =>
+      waitFor(() => {
+        expect(players).toHaveLength(n);
+      });
+
+    it("plays the file in the page and answers only whether it played", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(4, "a.mp3"));
+      await playing(1);
+      expect(read).toHaveBeenCalledWith({ filename: "a.mp3" });
+      expect(players[0]?.url).toBe("blob:sound");
+      players[0]?.onended?.();
+      expect(sent).toHaveBeenLastCalledWith(
+        { v: 1, type: "audio:hostDone", id: 4, played: true },
+        "*",
+      );
+    });
+
+    it("says so when there is no such sound", async () => {
+      read.mockImplementation(() => {
+        throw new Error("gone");
+      });
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(1, "gone.mp3"));
+      await waitFor(() => {
+        expect(sent).toHaveBeenLastCalledWith(
+          { v: 1, type: "audio:hostDone", id: 1, played: false },
+          "*",
+        );
+      });
+    });
+
+    it("stops with the frame's word, a new card and the end of the page", async () => {
+      const { fromFrame, rerender, unmount } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      const next = async (n: number) => {
+        fromFrame(ask(n, "a.mp3"));
+        await playing(n);
+        expect(players[n - 1]?.pause).not.toHaveBeenCalled();
+      };
+      await next(1);
+      fromFrame({ v: 1, type: "audio:hostStop" });
+      expect(players[0]?.pause).toHaveBeenCalled();
+      await next(2);
+      rerender(<CardFrame card={card} side="answer" theme="light" platform="linux" />);
+      expect(players[1]?.pause).toHaveBeenCalled();
+      await next(3);
+      unmount();
+      expect(players[2]?.pause).toHaveBeenCalled();
+    });
+
+    it("a card that asks a hundred times makes the page read two files at most", async () => {
+      const { fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      for (let id = 1; id <= 100; id += 1) fromFrame(ask(id, `${String(id)}.mp3`));
+      await playing(1);
+      expect(read.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(read).toHaveBeenLastCalledWith({ filename: "100.mp3" });
+    });
   });
 
   it("leaves speech to the caller with tts={null}", () => {

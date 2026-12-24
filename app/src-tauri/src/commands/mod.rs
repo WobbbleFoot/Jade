@@ -114,6 +114,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         notetypes::notetypes_change_defaults,
         notetypes::notetypes_check_draft,
         render::render_card,
+        render::render_card_sound,
         render::render_note_preview,
         render::notetypes_render_preview,
         render::render_typed_answer,

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-render-card-sound"
+description = "Enables the render_card_sound command without any pre-configured scope."
+commands.allow = ["render_card_sound"]
+
+[[permission]]
+identifier = "deny-render-card-sound"
+description = "Denies the render_card_sound command without any pre-configured scope."
+commands.deny = ["render_card_sound"]

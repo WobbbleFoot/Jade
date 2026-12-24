@@ -25,6 +25,7 @@ import {
 } from "./protocol";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
+import { createHostSound } from "./host-sound";
 import { createWebSpeechTts, type TtsEngine } from "./tts";
 
 let sharedTts: TtsEngine | null = null;
@@ -250,6 +251,7 @@ export function CardFrame({
   // Computed once per frame: the URL must not change under a mounted iframe.
   const [frameUrl] = useState(() => cardFrameUrl());
   const engine = tts === undefined ? defaultTts() : tts;
+  const [hostSound] = useState(() => createHostSound());
   const iframe = useRef<HTMLIFrameElement>(null);
   // `booted`: the frame document is loaded and can take a `render`. Not the same as drawn.
   const [booted, setBooted] = useState(false);
@@ -314,6 +316,7 @@ export function CardFrame({
   useImperativeHandle(ref, () => ({
     replayAudio: () => {
       engine?.stop();
+      hostSound.stop();
       send(
         replayQuestion && side === "answer"
           ? {
@@ -326,6 +329,7 @@ export function CardFrame({
     },
     stopAudio: () => {
       engine?.stop();
+      hostSound.stop();
       send({ v: 1, type: "audio:stop" });
     },
     ttsDone: () => {
@@ -363,6 +367,7 @@ export function CardFrame({
               keyPort.current.close();
             }
             keyPort.current = null;
+            hostSound.stop();
             setBooted(false);
             setDrawn(null);
             setTaint((t) => ({ card: cardRef.current, n: (t?.n ?? 0) + 1 }));
@@ -416,6 +421,20 @@ export function CardFrame({
           );
           break;
         }
+        case "audio:host": {
+          const target = win;
+          hostSound.play(msg.filename, (played) => {
+            if (iframe.current?.contentWindow === target)
+              target.postMessage(
+                { v: 1, type: "audio:hostDone", id: msg.id, played } satisfies HostToFrame,
+                "*",
+              );
+          });
+          break;
+        }
+        case "audio:hostStop":
+          hostSound.stop();
+          break;
         default:
           h.onAudio?.(msg);
       }
@@ -425,8 +444,9 @@ export function CardFrame({
       window.removeEventListener("message", onMessage);
       keyPort.current?.close();
       handlers.current.engine?.stop();
+      hostSound.stop();
     };
-  }, []);
+  }, [hostSound]);
 
   useEffect(() => {
     if (!booted) {
@@ -443,7 +463,10 @@ export function CardFrame({
     const sameSide = prev !== null && prev[1] === s && sameRenderedCard(prev[0], c);
     lastSent.current = content;
     // A new card or side silences the previous one's speech.
-    if (!lookOnly) handlers.current.engine?.stop();
+    if (!lookOnly) {
+      handlers.current.engine?.stop();
+      hostSound.stop();
+    }
     const payload = buildRenderPayload(
       c,
       s,
@@ -464,7 +487,7 @@ export function CardFrame({
     // Only a question with a box has something to keep (STUDY-WIRE).
     if (sameSide && s === "question" && hasTypeBox(c)) payload.keepTyped = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
-  }, [booted, rendering]);
+  }, [booted, rendering, hostSound]);
 
   // The one "this card is drawn" signal (`data-ready`): the frame acknowledged the render for
   // exactly what is being asked of it now. While it is false the previous side stays on screen
