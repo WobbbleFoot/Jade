@@ -38,7 +38,8 @@ export interface ToastViewportProps {
 
 /**
  * At the bottom of the window, or above a bar that reports its height in `--toast-room` on <html>
- * (Study's answer bar: a message there would cover the button to press next). It moves at once.
+ * (./toast-room.ts: Study's answer bar, the Add window's; a message there would cover the button to
+ * press next). It moves at once.
  */
 export const TOAST_VIEWPORT =
   "pointer-events-none fixed inset-x-0 bottom-(--toast-room,0) z-50 flex justify-center p-4";
