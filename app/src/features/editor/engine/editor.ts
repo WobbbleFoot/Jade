@@ -84,6 +84,8 @@ export function createFieldEditor(options: FieldEditorOptions = {}): Editor {
     element: options.element ?? null,
     editable: options.editable ?? true,
     content: parseFieldHtml(options.html ?? ""),
+    // It would drop line breaks, formulas and sounds: `CarrierCheck` writes the text of a copy.
+    enableCoreExtensions: { clipboardTextSerializer: false },
     extensions: [
       ...fieldSchemaExtensions.map((ext) =>
         ext === FieldImage && options.mediaUrl

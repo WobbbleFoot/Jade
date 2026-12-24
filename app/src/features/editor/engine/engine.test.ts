@@ -348,12 +348,75 @@ describe("long imported fields (DESC-CAP)", () => {
     for (const html of fields) expect(reopensTooMuch(html), html.slice(0, 80)).toBe(false);
   });
 
+  /** 100 times `<b>` with its own id around `inner`, then many lines: is it refused? */
+  const around = (inner: string, close = "") =>
+    Array.from({ length: 100 }, (_, i) => `<div><b k=${String(i)}>${inner}</b>${close}</div>`).join(
+      "",
+    ) + "<div>a</div>".repeat(1_000);
+
+  it.each([
+    [
+      "a tag with a colon closed late",
+      `${"<x:y>".repeat(10_000)}${numbered((i) => `<b k=${i}>`)(1_600)}${"</x:y>a".repeat(10_000)}`,
+    ],
+    [
+      "a tag with a colon in a tag",
+      `<p>${numbered((i) => `<b k=${i}></<x:y>b>`)(2_400)}${"<p>a".repeat(10_000)}`,
+    ],
+    [
+      "a closing tag with a letter that only looks like its own",
+      `<p>${numbered((i) => `<strike k=${i}></stri\u212Ae>`)(3_000)}${"<p>a".repeat(10_000)}`,
+    ],
+    ["eight blocks", around("<div>".repeat(8), "</div>".repeat(8))],
+    ["a table", around("<table>", "</table>")],
+    ["an object", around("<object>", "</object>")],
+    ["a template", around("<template>", "</template>")],
+    ["a page in an icon", around("<svg><foreignObject>", "</foreignObject></svg>")],
+    ["an icon's name", around("<svg><desc>", "</desc></svg>")],
+    ["an odd element in an icon's name", around("<svg><title><x></title></svg>")],
+    ["a text box", around("<textarea>", "</textarea>")],
+    ["a comment", around("<!--", "-->")],
+  ])("refuses formatting the browser keeps open past its closing tag: %s", (_, html) => {
+    expect(reopensTooMuch(html)).toBe(true);
+  });
+
+  it.each([
+    ["blocks", around("<div><p>x</p></div>".repeat(8))],
+    ["Word's own tags", around('x<o:p></o:p><st1:place w:st="on">y</st1:place>')],
+    ["Word's conditions", around("<![if !supportLists]><span>1.</span><![endif]>x")],
+    ["a reading, its closing tag left out", around("<ruby>漢<rt>かん</ruby>")],
+    ["an icon", around('<svg><title>t</title><g><path d="M0"/></g></svg>')],
+    ["an open element of no meaning", around("<my-icon><kbd>")],
+  ])("accepts closed formatting around %s", (_, html) => {
+    expect(reopensTooMuch(html)).toBe(false);
+    expect(elementsOf(html)).toBeLessThan(5_000);
+  });
+
   it("counts at least what the browser makes of odd formatting", () => {
     const pieces = ["<p>", "</p>", "<div>", "</div>", "<li>", "</li>", "<h1>", "</h1>", "</b>"];
     pieces.push("<b>", "<i>", "</i>", "</a>", "<table>", "<td>", "</td>", "</table>", "x", "<br>");
     pieces.push("<!--", "-->", '"', "'", ">", "<b x", '<p t="', "<svg>", "</svg>", "<b/>");
     pieces.push("<textarea>", "</textarea>", "<object>", "</object>", "<!-- </b> -->", "<span>");
     pieces.push("<a href=1>", "<b id=1>", "<b id=2>", "<b id='3'>", '<b id="4>">', "<i id=5 >");
+    pieces.push(
+      "<svg><title>",
+      "</title>",
+      "<foreignObject>",
+      "</foreignObject>",
+      "<x:y>",
+      "</x:y>",
+    );
+    pieces.push(
+      "<ruby>",
+      "</ruby>",
+      "<rt>",
+      "<button>",
+      "</button>",
+      "<form>",
+      "</form>",
+      "<!--a-->",
+    );
+    pieces.push("<![if x]>", "<title>", "<x>", "</<x:y>b>", "<select>", "</select>", "<path/>");
     let highest = 0;
     for (const start of samples(pieces, 3_000, 20)) {
       // The same start with many paragraphs after it shows how much of it is opened each time.
@@ -362,6 +425,7 @@ describe("long imported fields (DESC-CAP)", () => {
       const elements = elementsOf(html);
       highest = Math.max(highest, elements);
       expect(elements, html).toBeLessThanOrEqual(tags * (open + 2));
+      expect(elementsOf(`${html}<p>x`) - elements, html).toBeLessThanOrEqual(open + 1);
     }
     expect(highest).toBeGreaterThan(150);
   });

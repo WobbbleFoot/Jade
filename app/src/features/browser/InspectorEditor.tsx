@@ -116,9 +116,9 @@ function useNoteOf(api: BrowserApi, mode: BrowserMode, id: number) {
 /**
  * Calls `onChange` when this window's `["notes", "get", id]` query is fetched again after an
  * invalidation: `op_changes` from another window, or a menu Undo here (`applyChanges`). No query
- * client (tests, the gallery): nothing.
+ * client (tests, the gallery): nothing. A read that fails calls it with nothing.
  */
-function useNoteWatch(api: BrowserApi, loaded: Note, onChange: (now: Note | null) => void) {
+function useNoteWatch(api: BrowserApi, loaded: Note, onChange: (now?: Note | null) => void) {
   const id = loaded.id;
   const [seed] = useState(loaded);
   const client = useContext(QueryClientContext);
@@ -144,7 +144,13 @@ function useNoteWatch(api: BrowserApi, loaded: Note, onChange: (now: Note | null
     });
     const updates = () => observer.getCurrentQuery().state.dataUpdateCount;
     let seen = updates();
+    const failures = () => observer.getCurrentQuery().state.errorUpdateCount;
+    let failed = failures();
     return observer.subscribe((result) => {
+      if (result.status === "error" && failures() !== failed) {
+        failed = failures();
+        callback.current();
+      }
       if (result.status !== "success" || result.isFetching || updates() === seen) return;
       seen = updates();
       callback.current(result.data);
@@ -423,6 +429,8 @@ function Form({
   const saved = useRef<Content>({ fields: initial.note.fields, tags: initial.note.tags });
   /** Every text of the note that core had from here: a read can be from before the last save. */
   const own = useRef(new Set([signature(initial.note)]));
+  /** The last reload could not read the note: the form still shows the text from before it. */
+  const behind = useRef(false);
   /** What a save on its way is writing: core may have it before its answer is here. */
   const sending = useRef<string | null>(null);
   /** The edit was given up: a reload that starts the form again is on its way. */
@@ -477,6 +485,8 @@ function Form({
   }, []);
   /** `giveUp` below (a save that can never land calls it). */
   const giveUpRef = useRef<() => void>(() => undefined);
+  /** `saveThenReload` below. */
+  const reloadRef = useRef<() => void>(() => undefined);
   const host = useRef({ onSaved, onReload });
   useEffect(() => {
     host.current = { onSaved, onReload };
@@ -517,6 +527,8 @@ function Form({
     own.current.add(sig);
     setStatus(signature(latest.current) === sig ? "saved" : "pending");
     host.current.onSaved();
+    // Not in the middle of typing, which the reload would lock.
+    if (behind.current && signature(latest.current) === sig) reloadRef.current();
     return "saved";
   };
   /** `finishTag` below. */
@@ -599,17 +611,18 @@ function Form({
    */
   const saveThenReload = () => {
     if (gaveUp.current) return;
+    behind.current = false;
     lock(true);
     reloadIs(
       autosave.saveNow().then(async (r) => {
         if (gaveUp.current) return;
         // Failed: the alert keeps the edit, and the form stays as it is.
         const stays = r === "failed" || (await host.current.onReload(false));
+        behind.current = stays;
         if (stays && mounted.current) lock(false);
       }),
     );
   };
-  const reloadRef = useRef(saveThenReload);
   useEffect(() => {
     reloadRef.current = saveThenReload;
   });

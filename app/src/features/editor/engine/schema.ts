@@ -358,6 +358,8 @@ export const FieldRawBlock = Node.create({
 // attributes (`<span style=a><span style=b>`) survive; commands remove duplicates themselves.
 // Declaration order = nesting order when two marks cover exactly the same text.
 
+/** Marks of elements a paste keeps that mean something else when two of them become one. */
+const PASTED_APART: ReadonlySet<string> = new Set(["code", "link", "htmlInline"]);
 const pastedRuns = new WeakMap<Element, number>();
 
 /** The `run` of a pasted element: how many identical ones stand right before it. */
@@ -388,8 +390,7 @@ function elementMark(name: string, tags: readonly string[], fallbackTag: string)
         default: 0,
         rendered: false,
         parseHTML: (el: HTMLElement): number =>
-          carried(el, name, "run", isCount) ??
-          (name === "code" || name === "link" ? pastedRun(el) : 0),
+          carried(el, name, "run", isCount) ?? (PASTED_APART.has(name) ? pastedRun(el) : 0),
       },
     }),
     // A link is only a link with a target; the carrier rule covers the editor's own links.
