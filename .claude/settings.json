@@ -1,7 +1,6 @@
 {
   "permissions": {
     "allow": [
-      "Bash",
       "Bash(cargo:*)",
       "Bash(rustup show:*)",
       "Bash(pnpm:*)",
