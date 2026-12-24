@@ -23,7 +23,7 @@ const opts = <V extends string>(labels: Readonly<Record<V, string>>) =>
 
 type Scope = "preset" | "deck" | "today";
 
-const LIMIT_MAX = 99_999;
+const LIMIT_MAX = 9_999;
 
 function LimitSteppers({
   newValue,
