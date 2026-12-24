@@ -165,17 +165,22 @@ pub(crate) fn file_sha1(path: &Path) -> Result<Option<String>> {
 /// may have been edited since. (Anki writes over the hashed name.)
 fn name_for_content(folder: &Path, name: &str, hash: &str) -> Result<(String, bool)> {
     let mut candidate = name.to_owned();
-    let mut taken = 0u32;
+    let mut taken = 0;
     loop {
         match file_sha1(&folder.join(&candidate))? {
             None => return Ok((candidate, false)),
             Some(existing) if existing == hash => return Ok((candidate, true)),
             Some(_) => taken += 1,
         }
-        candidate = match taken {
-            1 => add_hash_suffix_to_file_stem(name, hash),
-            n => add_hash_suffix_to_file_stem(&format!("{n}-{name}"), hash),
-        };
+        candidate = nth_hashed_name(name, hash, taken);
+    }
+}
+
+/// The names to try, from 1, for a file with SHA-1 `hash` whose own `name` is taken.
+pub(crate) fn nth_hashed_name(name: &str, hash: &str, nth: u32) -> String {
+    match nth {
+        0 | 1 => add_hash_suffix_to_file_stem(name, hash),
+        n => add_hash_suffix_to_file_stem(&format!("{n}-{name}"), hash),
     }
 }
 

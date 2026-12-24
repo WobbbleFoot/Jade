@@ -9,8 +9,8 @@ pub(crate) use files::fake_device_probe;
 #[cfg(all(test, windows))]
 pub(crate) use files::names_a_device;
 pub(crate) use files::{
-    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, sha1_digest_hex, sha1_hex,
-    validate_filename, windows_device_safe_name,
+    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, nth_hashed_name, sha1_digest_hex,
+    sha1_hex, validate_filename, windows_device_safe_name,
 };
 
 use std::path::{Path, PathBuf};
