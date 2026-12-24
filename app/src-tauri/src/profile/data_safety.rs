@@ -455,8 +455,153 @@ fn a_delete_that_was_cut_off_is_finished_at_the_next_start() {
     store.create("Third").unwrap();
     assert_ne!(store.remove("Third").unwrap(), hidden);
 
-    store.delete_removed();
+    store.clean_up();
     assert!(!hidden.exists());
     let left = std::fs::read_dir(dir.path().join("profiles")).unwrap();
     assert_eq!(left.count(), 1);
+}
+
+#[test]
+fn a_quit_a_switch_and_another_process_wait_for_a_restore() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let dir = used_profile("replace-waits");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let restore = {
+        let st = st.clone();
+        std::thread::spawn(move || {
+            st.replace_collection(DEFAULT_PROFILE, |file, safety| {
+                started_tx.send((file.exists(), safety.exists())).unwrap();
+                release_rx.recv().unwrap();
+                Ok(())
+            })
+        })
+    };
+    assert_eq!(started_rx.recv().unwrap(), (true, true));
+
+    let err = launch(&dir).open(DEFAULT_PROFILE).unwrap_err();
+    assert_eq!(
+        reason(&err),
+        "inUse",
+        "the lock is held while nothing is open"
+    );
+    let switch = {
+        let st = st.clone();
+        std::thread::spawn(move || st.open("Second").and_then(|()| st.current()))
+    };
+    let quit = {
+        let st = st.clone();
+        std::thread::spawn(move || st.close())
+    };
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!switch.is_finished() && !quit.is_finished());
+    release_tx.send(()).unwrap();
+    assert_eq!(restore.join().unwrap().unwrap().1, None, "a normal backup");
+    switch.join().unwrap().unwrap();
+    quit.join().unwrap().unwrap();
+    // Closed properly, whichever came first.
+    launch(&dir).open(DEFAULT_PROFILE).unwrap();
+}
+
+// Under the profile's lock, when it is opened: nobody is restoring one of its backups then.
+#[test]
+fn a_restore_that_was_cut_off_leaves_no_second_name() {
+    let dir = used_profile("pinned");
+    let backups = folder(&dir, DEFAULT_PROFILE).join(BACKUP_DIR);
+    let own = std::path::PathBuf::from(&list_backups(&backups).unwrap()[0].path);
+    let name = own.file_name().unwrap().to_string_lossy().into_owned();
+    let second = backups.join(format!(".restoring-{name}"));
+    let half = backups.join(format!(".pinning-{name}"));
+
+    std::fs::copy(&own, &second).unwrap();
+    std::fs::write(&half, "half a copy").unwrap();
+    // The background job at a start doesn't touch them: a restore may be running.
+    ProfileStore::new(dir.path()).unwrap().clean_up();
+    assert!(second.exists());
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    assert!(own.exists() && !second.exists() && !half.exists());
+    st.close().unwrap();
+    // Its own name was thinned away meanwhile.
+    std::fs::rename(&own, &second).unwrap();
+    launch(&dir).open_on_launch().unwrap();
+    assert!(own.exists() && !second.exists());
+}
+
+// With nothing open, only a collection that is gone or damaged may be replaced: any other may be
+// fine, and another program may be writing to it.
+#[test]
+fn a_collection_that_may_be_fine_is_not_replaced() {
+    let dir = used_profile("may-be-fine");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    let mut newer = good.clone();
+    let version = b"schemaVersion2";
+    let at = newer
+        .windows(version.len())
+        .position(|w| w == version)
+        .unwrap();
+    newer[at + version.len() - 1] = b'9';
+    std::fs::write(&db, &newer).unwrap();
+    let st = launch(&dir);
+    assert_eq!(reason(&st.open_on_launch().unwrap_err()), "newer");
+    let mut called = false;
+    let err = st
+        .replace_collection(DEFAULT_PROFILE, |_, _| {
+            called = true;
+            Ok(())
+        })
+        .unwrap_err();
+    assert_eq!(reason(&err), "newer");
+    assert!(!called);
+    assert!(std::fs::read(&db).unwrap() == newer);
+
+    // Open elsewhere.
+    std::fs::write(&db, &good).unwrap();
+    let first = launch(&dir);
+    first.open_on_launch().unwrap();
+    let st = launch(&dir);
+    st.open_on_launch().unwrap_err();
+    assert_eq!(
+        reason(
+            &st.replace_collection(DEFAULT_PROFILE, |_, _| Ok(()))
+                .unwrap_err()
+        ),
+        "inUse"
+    );
+}
+
+// The user agreed to replace one profile: whichever is current by now must not be hit instead.
+#[test]
+fn only_the_profile_the_user_was_asked_about_is_replaced() {
+    let dir = used_profile("which-profile");
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    let swap = |st: &AppState, profile: &str| st.replace_collection(profile, |_, _| Ok(()));
+    let second = folder(&dir, "Second").join("collection.db");
+    for db in [
+        &folder(&dir, DEFAULT_PROFILE).join("collection.db"),
+        &second,
+    ] {
+        std::fs::write(db, "Not a database.").unwrap();
+    }
+    // Both fail to open, the second one last.
+    st.open_on_launch().unwrap_err();
+    st.open("Second").unwrap_err();
+    let err = swap(&st, DEFAULT_PROFILE).unwrap_err();
+    assert_eq!(reason(&err), "otherProfile");
+    assert!(!folder(&dir, "Second").join(BACKUP_DIR).exists());
+    // The right one is copied, then found still damaged.
+    let err = swap(&st, "Second").unwrap_err();
+    assert_eq!(reason(&err), "replacedNotOpened");
+
+    st.create("Third").unwrap();
+    st.open("Third").unwrap();
+    assert_eq!(reason(&swap(&st, "Second").unwrap_err()), "otherProfile");
+    swap(&st, "Third").unwrap();
 }

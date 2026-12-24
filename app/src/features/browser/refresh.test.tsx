@@ -330,7 +330,7 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
     },
   );
 
-  it("a half-typed tag survives them too, and joins the note when it did change", async () => {
+  it("a half-typed tag survives them too, and the text typed goes on top when it did change", async () => {
     const w = await world([1, 2, 3]);
     await mount(w, 2);
     const save = vi.fn<BrowserApi["notesUpdate"]>(() =>
@@ -344,17 +344,36 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
     expect(tags).toBeInTheDocument();
     expect(tags).toHaveValue("verb");
     expect(save).not.toHaveBeenCalled();
-    // Now this very note is edited elsewhere: what is typed is saved, then the form reads it anew.
+    // Now this very note is edited elsewhere: the form shows it, the tag is still being typed.
     w.text = (id) => `front ${String(id)}${id === 2 ? " theirs" : ""}`;
     await heard(real("editNote"), "add");
     await waitFor(() => {
-      expect(save).toHaveBeenCalledOnce();
-    });
-    expect(save.mock.calls[0]?.[0].tags).toEqual(["verb"]);
-    await waitFor(() => {
       expect(within(inspector).getAllByRole("textbox")[0]).toHaveTextContent("front 2 theirs");
     });
+    expect(within(inspector).getByRole("combobox", { name: "Tags" })).toHaveValue("verb");
+    expect(save).not.toHaveBeenCalled();
   });
+
+  it.each(["add", "main"])(
+    "text waiting here and another window's edit of the note are both kept (from %s)",
+    async (origin) => {
+      const w = await world([1, 2, 3]);
+      await mount(w, 2);
+      const save = vi.fn(w.api.notesUpdate);
+      w.api.notesUpdate = save;
+      const inspector = screen.getByRole("complementary", { name: "Inspector" });
+      const back = within(inspector).getAllByRole("textbox")[1] as HTMLElement & { editor?: Editor };
+      act(() => {
+        back.editor?.commands.insertContent("mine");
+      });
+      w.text = (id) => `front ${String(id)}${id === 2 ? " theirs" : ""}`;
+      await heard(real("editNote"), origin);
+      await waitFor(() => {
+        expect(save).toHaveBeenCalled();
+      });
+      expect(save.mock.calls[0]?.[0].fields.slice(0, 2)).toEqual(["front 2 theirs", "mine"]);
+    },
+  );
 
   it("the Browser's own bulk action searches once, its event included", async () => {
     const w = await world([1, 2, 3]);
@@ -602,17 +621,17 @@ describe("the scroll position", { timeout: 30_000 }, () => {
   });
 
   it("everything selected, the cursor far above: the selection goes, the view stays", async () => {
-    const all = range(1, 500);
+    const all = range(1, 900);
     const w = await world(all);
     await mount(w, 5);
     grid().focus();
     await userEvent.keyboard("{Control>}a{/Control}");
-    expect(screen.getAllByText("500 selected")).not.toEqual([]);
+    expect(screen.getAllByText("900 selected")).not.toEqual([]);
     await scrollTo(300);
     w.ids = [999, ...all];
     await heard(real("addNote"), "add");
     await waitFor(() => {
-      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 501));
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 901));
     });
     expect(grid().scrollTop).toBe(301 * ROW);
     expect(screen.queryAllByText(/ selected$/)).toEqual([]);

@@ -6,6 +6,7 @@ use crate::cards::{CardQueue, CardType, FsrsMemoryState};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::CardId;
+use crate::limits::shown_name;
 use crate::revlog::RevlogReviewKind;
 use crate::time::TimestampSecs;
 
@@ -119,9 +120,9 @@ impl Collection {
         Ok(CardStats {
             card_id,
             note_id: card.note_id,
-            deck,
-            notetype: notetype_name,
-            template,
+            deck: shown_name(&deck).into_owned(),
+            notetype: shown_name(&notetype_name).into_owned(),
+            template: shown_name(&template).into_owned(),
             added: TimestampSecs(card_id.0 / 1000),
             first_review,
             latest_review,

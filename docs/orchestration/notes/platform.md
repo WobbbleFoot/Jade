@@ -141,7 +141,14 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Test pattern: `World::run_roots` snapshots the temp tree before/after (bytes + unix mode) and asserts nothing deleted and old roots unchanged, so every new case gets the data-safety check for free. Mutation proof script lived in the scratchpad (sed a line, run, restore).
 - macOS/Windows are covered by root derivation tests only; first real runs are the CI fork-builds and b2.
 - Plain-command rule: a python heredoc and a `git status; just ...` compound were both refused by the worktree guard; use Edit/Write and one command per call.
-
+## Real-app walk (REAL-APP-WALK a)
+- `tools/smoke/walk.sh`; `WALK_BIN=<jade-app>` skips the build. Everything that starts the real app on Linux goes through `session.mjs` (private bus, mutter, bubblewrap, `/proc` check). A fixed bug turns its check red until its `knownBug` mark is removed.
+- Traps: a window misses the first key ever pressed on the display (`launch` presses Shift); the driver's window and the one with the real keyboard can differ (check `document.hasFocus()`); type a file dialog's path again until it closes; gvfs in the session starts a network scanner (`GIO_USE_VFS=local`); presets are stored as JSON, not protobuf; close a window with Alt+F4, not the driver (which leaves its shell).
+- muda (GTK) knows windows by address and never forgets one, so `windows::attach_menu` sets the menu again on every new window. Never detach it on CloseRequested: a close can be refused.
+- On Linux tao's `inner_size()` includes shadow and title bar but `set_size()` does not: use `gtk_window().size()` (`shell/window_size.rs`), never save `inner_size()`.
+- The window manager can maximize or full-screen a window without tao knowing: read `gtk_window().window().state()`. The first `Resized` of a new window is its default size, even when another was asked for at once.
+- The first sound of a user with an empty `~/.cache/gstreamer-1.0` freezes the page while WebKit scans the plugins (2 s and more).
+- Real-window Rust tests off the owner's screen: build the test binary, then run it with `sandboxArgs` and a `Session` from `tools/smoke/session.mjs`. Test helpers with `unwrap` need a bare `#[cfg(test)] mod x;` (clippy).
 ## DEEPLINK-RUST
 - `shell/open.rs::on_window_event` is the one hook for drops and for main going away (`PendingLinks` waits again on main's `Destroyed`). `IMPORT_EXTENSIONS` mirrors the picker's list in `features/import/logic.ts` (tested); the OS associations stay `.apkg`/`.colpkg`.
 - `opens_import` splits a drop: those files become import links, every other path goes to the page (`files_dropped`). The page says a file can't be imported when no field took it (`useUntakenDrop`). Import's hook runs first (DEEPLINK-JOIN).
@@ -154,6 +161,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Opening goes through core `SqliteStorage::open_collection`: size check without SQLite, then reads only (`open_checked`), then pragmas and migrations, then `start` (checkpoint-on-close and the checkpointer). Anything new that writes on open belongs after `open_checked`.
 - `details.reason` on open errors: `missing | damaged | inUse | newer | unreadable`. Map a new SQLite call in the open path with `open_error`, or a busy file or full disk is reported as damage.
 - `CollectionBuilder::create(false)` = "there was a collection here". The shell passes `ProfileStore::is_new` (not in `profiles.json`, no `backups/` content). `create`/`rename` in the store drop a stale `lastOpened` stamp, or a re-created profile would be refused.
+- Everything that replaces a collection file goes through `AppState::replace_collection` (it makes the safety copy). `lock_profile` + `open_locked` + `take_over` are `open_into` in three steps, for callers that keep the lock. `.restoring-<backup>` is the second name of a backup being restored; `ProfileStore::clean_up` puts it right at a start.
 - `AppState` guards a `Slot { open, failed }`. `failed` is only set while nothing is open; commits 4 and 5 can keep the error beside the name there.
 - `open_into` opens the target before it closes the current profile. Backup and close failures are logged (`log_failed`), never returned from a switch or rename. `close` holds the slot until the lock is free.
 - SQLite traps: an empty main file makes SQLite delete the `-wal`; the first read plays back and deletes a `-journal`; dropping the last connection checkpoints the `-wal`; with a `-wal`, SQLite doesn't notice a main file cut short (`check_size` does).

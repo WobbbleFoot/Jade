@@ -14,9 +14,20 @@ vi.mock("../ipc/bindings", async (importOriginal) => {
   return { ...real, commands: { ...real.commands, windowsCancelQuit: cancelQuit } };
 });
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => win.api }));
+/** Whether this build ships sync: main's close sync then listens for the close itself. */
+const build = vi.hoisted(() => ({ sync: false }));
+vi.mock("./features", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./features")>();
+  return {
+    ...real,
+    featureEnabled: (f: Parameters<typeof real.featureEnabled>[0]) =>
+      f === "sync" ? build.sync : real.featureEnabled(f),
+  };
+});
 
 beforeEach(() => {
   cancelQuit.mockClear();
+  build.sync = false;
   win = fakeWindow();
 });
 
@@ -63,8 +74,50 @@ const press = async (name: string) => {
 const question = () => screen.queryAllByRole("alertdialog");
 
 describe("closing the window", () => {
-  it("a page with nothing to lose doesn't hold it", async () => {
+  it("a page with nothing to lose holds it from the start, and lets it through at once", async () => {
     render(<Page unsaved={false} />);
+    await listening();
+    await close();
+    expect(win.closed).toBe(true);
+    expect(question()).toHaveLength(0);
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+
+  // The walk in the real app: one letter in Add, Ctrl+W within 0.1 s, and the text was gone.
+  it("reveals bug: a close right after the first change asks", async () => {
+    const { rerender } = render(<Page unsaved={false} />);
+    await settle();
+    rerender(<Page unsaved />);
+    act(() => {
+      win.requestClose();
+    });
+    await settle();
+    expect(win.closed).toBe(false);
+    expect(question()).toHaveLength(1);
+  });
+
+  it("a page built anew keeps the one listener, and a page that goes takes it along", async () => {
+    const { rerender, unmount } = render(<Page key="a" unsaved={false} />);
+    await listening();
+    rerender(<Page key="b" unsaved />);
+    await settle();
+    expect(win.registered).toBe(1);
+    expect(win.listeners).toBe(1);
+    await close();
+    expect(question()).toHaveLength(1);
+    unmount();
+    await settle();
+    expect(win.listeners).toBe(0);
+  });
+
+  it("in a build with sync, main listens only while something is unsaved", async () => {
+    build.sync = true;
+    const { rerender } = render(<Page unsaved={false} />);
+    await settle();
+    expect(win.registered).toBe(0);
+    rerender(<Page unsaved />);
+    await listening();
+    rerender(<Page unsaved={false} />);
     await settle();
     expect(win.listeners).toBe(0);
     await close();
@@ -104,9 +157,9 @@ describe("closing the window", () => {
     await listening();
     rerender(<Page unsaved={false} />);
     await settle();
-    expect(win.listeners).toBe(0);
     await close();
     expect(win.closed).toBe(true);
+    expect(question()).toHaveLength(0);
   });
 
   it("a close during a save waits: it closes if the save worked, asks if it didn't", async () => {
@@ -387,9 +440,8 @@ describe("two guarded pages at once", () => {
     const { rerender } = render(pages(false, under));
     await listening();
     rerender(pages(true, under));
-    await waitFor(() => {
-      expect(win.listeners).toBe(2);
-    });
+    await settle();
+    expect(win.listeners, "one for the window, whatever is open").toBe(1);
     const go = vi.fn();
     act(() => {
       leaving(go);
@@ -416,9 +468,8 @@ describe("two guarded pages at once", () => {
     const { rerender } = render(pages(false, under));
     await listening();
     rerender(pages(true, under));
-    await waitFor(() => {
-      expect(win.listeners).toBe(2);
-    });
+    await settle();
+    expect(win.listeners, "one for the window, whatever is open").toBe(1);
     await close();
     await press("Discard");
     expect(under).not.toHaveBeenCalled();

@@ -63,7 +63,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `decks_get` | id: DeckId | `Option<Deck>` | P01.04 | A deck. |
-| `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks. |
+| `decks_get_all` | — | `Vec<Deck>` | P01.04 | All decks, as `Deck::listed()`: a filtered deck's searches are empty here. |
 | `decks_tree` | — | `DeckTreeNode` | P01.04 | Hierarchy without counts (pickers). Joining `name` along the tree with `::` gives the full name, also for a deck past the nesting limit, whose `name` has several levels (IMPORT-LIMITS). |
 | `decks_add` | name: String | `OpOutput<DeckId>` | P01.04 | Adds a deck (parents created). |
 | `decks_update` | deck: Deck, base: Deck | `OpOutput<()>` | P01.04 | Saves the deck settings that differ from `base` (the deck as the screen read it), then runs a pending FSRS recompute. |
@@ -94,7 +94,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `tags_all` | — | `Vec<Tag>` | P01.08 | All tags. |
-| `tags_tree` | — | `Vec<TagTreeNode>` | P01.08 | Tag hierarchy for the sidebar. |
+| `tags_tree` | — | `Vec<TagTreeNode>` | P01.08 | Tag hierarchy for the sidebar. Names past 1,000 characters are shortened; all names together stay within 64 MiB. |
 | `tags_rename` | old_name: String, new_name: String | `OpOutput<u32>` | P01.08 | Renames a tag and its children. |
 | `tags_reparent` | tags: Vec<String>, new_parent: Option<String> | `OpOutput<u32>` | P01.08 | Moves tags under a parent. |
 | `tags_remove` | tags: Vec<String> | `OpOutput<u32>` | P01.08 | Removes tags everywhere. |
@@ -254,7 +254,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | `import_apkg` | path: String, options: ImportAnkiPackageOptions, job_id: u32 | `OpOutput<ImportLog>` | P08.03 | Imports an .apkg. |
 | `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns> | `CsvMetadata` | P08.06; IMPORT-SAFETY (CCR-CSV-COLUMNS) | CSV header, preview and proposed mapping. `columns` (tags, deck, note type, ID; from 1) replace the header's special columns, and the fields are mapped around them. |
 | `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06; IMPORT-SAFETY | Imports a CSV, after a backup made under the same hold of the collection; a failed backup stops the import. |
-| `import_colpkg` | path: String, job_id: u32 | `u32` | P08.05 | Replaces the collection (platform closes/reopens it). |
+| `import_colpkg` | path: String, profile: String, job_id: u32 | `RestoreResult { mediaFiles, rawCopyPath }` | P08.05; DAMAGED-WAY-OUT 4 | Replaces the collection of `profile`: the open one, or with none open the one whose collection is damaged or missing. A safety copy comes first: a normal backup, else the file copied as it is (`rawCopyPath`). Nothing is replaced when neither works (`details.reason` `noCopy`), when another profile is open (`otherProfile`), or when the collection failed to open for another reason (`inUse`, `newer`, `unreadable`). `replacedNotOpened` is the one error after the replacement: the new collection is in place but doesn't open (`details.rawCopyPath` as above). |
 
 ### `export_*` — `commands/export.rs` — owner: interop-parity
 

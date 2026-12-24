@@ -21,6 +21,11 @@ pub const BACKUP_DIR: &str = "backups";
 pub const INDEX_FILE: &str = "profiles.json";
 /// Start of the hidden folder name a removed profile gets until it is deleted.
 const REMOVED_PREFIX: &str = ".removed-";
+/// Start of the second name a backup has while it is being restored (not the backup job's own prefix: the next
+/// backup deletes such files by their age).
+pub(crate) const PINNED_PREFIX: &str = ".restoring-";
+/// Start of the name of a copy that is to become one. Never complete, so never put back.
+pub(crate) const PINNING_PREFIX: &str = ".pinning-";
 /// Longest accepted profile name, in characters.
 const MAX_NAME_CHARS: usize = 64;
 
@@ -277,8 +282,8 @@ impl ProfileStore {
     }
 
     /// Removes a profile: from here on it is gone from the list and the index. Returns its folder,
-    /// under a hidden name, for the caller to delete ([`ProfileStore::delete_removed`] finishes a
-    /// delete that was cut off). The caller ensures it is not open.
+    /// under a hidden name, for the caller to delete ([`ProfileStore::clean_up`] finishes a delete
+    /// that was cut off). The caller ensures it is not open.
     pub fn remove(&self, name: &str) -> Result<PathBuf, AppError> {
         self.require(name)?;
         let dir = self.profiles_dir().join(name);
@@ -300,16 +305,29 @@ impl ProfileStore {
         Ok(hidden)
     }
 
-    /// Deletes what an earlier run left of removed profiles.
-    pub fn delete_removed(&self) {
+    /// Deletes what an earlier run left of removed profiles. Can take long, and needs no lock:
+    /// nothing uses a hidden folder.
+    pub fn clean_up(&self) {
         delete_folders(&self.profiles_dir(), REMOVED_PREFIX);
     }
 
-    /// Deletes the copies core makes to try a file with a `-journal` on
-    /// (`storage/sqlite.rs`, `try_on_a_copy`), left by a start that was killed. Only under the
-    /// profile's lock: nobody else is using one then.
-    pub fn delete_trial_copies(&self, name: &str) -> Result<(), AppError> {
+    /// Clears what a killed run left in a profile. Only under the profile's lock: nobody else is
+    /// using any of it then.
+    ///
+    /// These are the copies core makes to try a file with a `-journal` on (`storage/sqlite.rs`,
+    /// `try_on_a_copy`), and the second names of backups that were being restored.
+    pub fn tidy(&self, name: &str) -> Result<(), AppError> {
         delete_folders(&self.dir(name)?, &format!("{COLLECTION_FILE}.check-"));
+        let backups = self.backup_dir(name)?;
+        for entry in fs::read_dir(&backups).into_iter().flatten().flatten() {
+            let file = entry.file_name();
+            let file = file.to_string_lossy();
+            if let Some(own) = file.strip_prefix(PINNED_PREFIX) {
+                unpin(&entry.path(), &backups.join(own));
+            } else if file.starts_with(PINNING_PREFIX) {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
         Ok(())
     }
 
@@ -321,6 +339,15 @@ impl ProfileStore {
         index.last_opened.insert(name.to_owned(), now_secs);
         self.write_index(&index)
     }
+}
+
+/// Takes the second name `pinned` from a backup, which keeps its `own` name or gets it back.
+pub(crate) fn unpin(pinned: &Path, own: &Path) {
+    let _ = if own.exists() {
+        fs::remove_file(pinned)
+    } else {
+        fs::rename(pinned, own)
+    };
 }
 
 /// Deletes the folders in `parent` whose names start with `prefix`. What can't be deleted now is

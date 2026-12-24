@@ -220,7 +220,7 @@ describe("a file opened from outside", () => {
     await running();
     await arrive(fileLink("/x/backup.colpkg"));
     const dialog = await sheet();
-    expect(within(dialog).getByRole("alert")).toBeInTheDocument();
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
     await settle();
     expect(importColpkg).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: /^Replace/ }));

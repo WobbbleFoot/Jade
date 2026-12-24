@@ -250,14 +250,14 @@ pub(crate) mod tests {
         assert_eq!(holders("stats_graphs"), ["main", "stats"]);
     }
 
-    /// SEC-CARD-NET (audit F5, least privilege): LaTeX generation runs external programs, so only
-    /// the windows that save notes may ask (generation follows an add or save, ANKI_ANALYSIS §14).
+    /// SEC-CARD-NET (audit F5, least privilege): LaTeX generation runs external programs, and no
+    /// screen asks for it yet. Main holds every command; Add and Browse get theirs back with the
+    /// screen that needs it (GRANTS-TRIM; generation follows an add or save, ANKI_ANALYSIS §14).
     #[test]
-    fn latex_generation_only_in_the_windows_that_save_notes() {
+    fn latex_generation_only_in_main() {
         for features in [crate::features::shipped(), Features::ALL_ON] {
             for (w, cmds) in per_window_with(features) {
-                let saves_notes = ["main", "add", "browse"].contains(&w.as_str());
-                assert_eq!(cmds.contains("notes_generate_latex"), saves_notes, "{w}");
+                assert_eq!(cmds.contains("notes_generate_latex"), w == "main", "{w}");
             }
         }
         assert!(groups()["cmds-latex"].contains("notes_generate_latex"));

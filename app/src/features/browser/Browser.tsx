@@ -46,6 +46,7 @@ import type { ResultPages, Stale } from "./pages";
 import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable } from "./api";
 import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
+import { useCloseHold } from "../../platform/leave";
 import { Inspector } from "./Inspector";
 import { ResultsTable, type TableView } from "./ResultsTable";
 import { claimOps, movesRows, OwnOps, touchesRows } from "./own-ops";
@@ -177,6 +178,8 @@ export function Browser({
   searches?: ((run: (search: string) => void) => () => void) | undefined;
 }) {
   const { resolved } = useAppearance();
+  // The inspector's editor comes and goes with the row.
+  useCloseHold();
   // The view as the user left it, on this device (view-prefs.ts).
   const [store] = useState(() => (storage === undefined ? defaultViewStorage() : storage));
   const [remembered] = useState(() => loadBrowserView(store));
@@ -622,13 +625,17 @@ export function Browser({
     [searches],
   );
 
+  /** The sidebar row searched for on its own and that search; the row is selected while that is the text. */
+  const [sidebarPick, setSidebarPick] = useState<{ id: string; text: string } | null>(null);
   const onSidebarSelect = async (id: string) => {
     const term = termOf(id);
     if (!term) return;
     const combine = combineFor(modifiers.current);
     const terms = combine === "replace" || text.trim() === "" ? [term] : [{ text }, term];
     const r = await buildSearch(api, terms, combine === "or" ? "or" : "and");
-    if (r.status === "ok") runText(r.data);
+    if (r.status !== "ok") return;
+    setSidebarPick(terms.length === 1 ? { id, text: r.data } : null);
+    runText(r.data);
   };
 
   const setMode = (mode: BrowserMode) => {
@@ -940,6 +947,7 @@ export function Browser({
         label={STRINGS.sidebar.label}
         nodes={sidebarData ? sidebarNodes(sidebarData) : []}
         selectionFollowsFocus={false}
+        selectedId={sidebarPick?.text === text ? sidebarPick.id : null}
         defaultExpanded={[
           "section:saved",
           "section:today",

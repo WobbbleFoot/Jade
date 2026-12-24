@@ -7,15 +7,18 @@
 //! `mtime = now`, `usn = -1`.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use unicase::UniCase;
 
 use super::{Tag, TagTreeNode};
 use crate::collection::Collection;
 use crate::error::Result;
-use crate::ids::Usn;
-use crate::limits::{MAX_NESTING, flatten_levels};
+use crate::ids::{NoteId, Usn};
+use crate::limits::{
+    MAX_NAME_CHARS, MAX_NESTING, check_name_length, cut_name, flatten_levels, is_long_name,
+    may_be_cut, shown_name,
+};
 use crate::text::normalize_to_nfc;
 
 /// Separator of hierarchy levels in a tag name.
@@ -125,6 +128,54 @@ impl PrefixRenames {
 }
 
 impl Collection {
+    /// The real name behind one the user sends back from a list or tree, where a tag that is too
+    /// long is shown shortened (NAME-CAP). Any other name is returned as it is.
+    pub(crate) fn stored_tag_name(&self, name: &str) -> Result<String> {
+        for end in level_ends(name) {
+            let (shown, below) = name.split_at(end);
+            if may_be_cut(shown)
+                && self.storage.preferred_tag_case(shown)?.is_none()
+                && let Some(real) = self.long_tag_shown_as(shown)?
+            {
+                return Ok(format!("{real}{below}"));
+            }
+        }
+        Ok(name.to_owned())
+    }
+
+    /// The registered tag, or parent of one, that `shown` is the shortened form of.
+    fn long_tag_shown_as(&self, shown: &str) -> Result<Option<String>> {
+        let start = shown.rsplit_once('…').map_or(shown, |(start, _)| start);
+        Ok(self.storage.all_tags()?.into_iter().find_map(|tag| {
+            if !is_long_name(&tag.name) || !tag.name.starts_with(start) {
+                return None;
+            }
+            let end = level_ends(&tag.name)
+                .find(|&end| cut_name(&tag.name[..end]).is_some_and(|cut| cut == shown))?;
+            Some(tag.name[..end].to_owned())
+        }))
+    }
+
+    /// The tags a user op puts on `note` (`None`: on others too): shortened names become the real
+    /// ones, and a new tag that is too long is refused. One that is stored already may stay.
+    pub(crate) fn typed_tags(&self, tags: &[String], note: Option<NoteId>) -> Result<Vec<String>> {
+        let mut out = Vec::with_capacity(tags.len());
+        for tag in tags.iter().flat_map(|tags| tags.split_whitespace()) {
+            let tag = self.stored_tag_name(tag)?;
+            let flat = flatten_levels(&tag, TAG_LEVEL_SEPARATOR);
+            if is_long_name(flat.as_deref().unwrap_or(&tag))
+                && self.storage.get_tag(&tag)?.is_none()
+            {
+                let stored = note.map(|id| self.storage.get_note(id)).transpose()?;
+                if !stored.flatten().is_some_and(|n| n.tags.contains(&tag)) {
+                    check_name_length(&tag, None)?;
+                }
+            }
+            out.push(tag);
+        }
+        Ok(out)
+    }
+
     /// Anki `prepare_tag_for_registering`: the canonical spelling of `name` and whether it is
     /// not registered yet. An existing tag's case wins; otherwise the case of the nearest
     /// existing ancestor (or any tag below it) is adopted. A new name with too many levels is
@@ -245,7 +296,8 @@ impl Collection {
         }
         let renames = PrefixRenames::new(rules);
         for (old_name, collapsed) in moved {
-            let new_name = renames.apply(&old_name).unwrap_or(old_name);
+            let new_name = renames.apply(&old_name).unwrap_or_else(|| old_name.clone());
+            check_tag_length(&new_name, &old_name)?;
             self.register_tag_inner(&new_name, collapsed)?;
         }
         // 3. Notes.
@@ -256,6 +308,7 @@ impl Collection {
                 for tag in tags {
                     match renames.apply(&tag) {
                         Some(new_name) => {
+                            check_tag_length(&new_name, &tag)?;
                             if let Some((canonical, is_new)) =
                                 col.register_tag_inner(&new_name, false)?
                             {
@@ -354,72 +407,131 @@ impl Collection {
     }
 }
 
+/// Most bytes of names (`name` and `full_name`) in the tag tree. Every node carries its full name,
+/// so 10,000 tags of 99 levels, 33 KB in a package, would be 210 MB each time Browse opens.
+pub(crate) const MAX_TREE_BYTES: usize = 64 * 1024 * 1024;
+
 /// Builds the sidebar tree, adding parents that are not registered themselves (expanded).
 /// Siblings are ordered by unicase name per level (Anki `tags_to_tree`).
 ///
 /// The tree is never deeper than [`MAX_NESTING`] (see `limits`): of a tag stored deeper, the last
-/// node holds all the levels that are left, and `full_name` is the real name.
+/// node holds all the levels that are left, and `full_name` is the real name. A name past
+/// [`MAX_NAME_CHARS`] is shortened; the tag commands take that form back
+/// ([`Collection::stored_tag_name`]).
 pub(crate) fn tags_to_tree(tags: Vec<Tag>) -> Vec<TagTreeNode> {
-    let mut entries: Vec<(Vec<&str>, bool)> = Vec::new();
-    let mut seen: HashSet<UniCase<&str>> = HashSet::new();
-    for tag in &tags {
-        let components: Vec<&str> = tag.name.splitn(MAX_NESTING, TAG_LEVEL_SEPARATOR).collect();
-        let mut end = 0;
-        for depth in 1..=components.len() {
-            end += components[depth - 1].len();
-            let full = &tag.name[..end];
-            end += TAG_LEVEL_SEPARATOR.len();
-            let is_tag = depth == components.len();
-            if seen.insert(UniCase::new(full)) {
-                entries.push((components[..depth].to_vec(), is_tag && tag.collapsed));
-            } else if is_tag && tag.collapsed {
-                // A parent that appeared before its own row (cannot happen with sorted input).
-                if let Some(entry) = entries.iter_mut().find(|(c, _)| {
-                    c.len() == depth && c.iter().zip(&components).all(|(a, b)| unicase_eq(a, b))
-                }) {
-                    entry.1 = true;
-                }
+    tags_to_tree_within(&tags, MAX_TREE_BYTES)
+}
+
+/// A node of the tag tree while it is built: a slice of a tag's name, because a list of the levels
+/// per node would take gigabytes for many deep tags.
+struct TreeEntry<'a> {
+    full: &'a str,
+    /// Where the node's own name starts in `full`.
+    own: usize,
+    parent: Option<usize>,
+    collapsed: bool,
+}
+
+/// [`tags_to_tree`] with at most `budget` bytes of names. Every tag has its node, whatever that
+/// takes; the rest of the budget goes to the levels above them, tag by tag. A tag whose levels
+/// don't fit any more hangs from the deepest one that is there, in one node named with all the
+/// levels below it, as for levels past [`MAX_NESTING`].
+pub(super) fn tags_to_tree_within(tags: &[Tag], budget: usize) -> Vec<TagTreeNode> {
+    // A shortened name is never longer than this.
+    let bytes = |name: &str| name.len().min(4 * MAX_NAME_CHARS);
+    // What the tags that are still to come need at least.
+    let mut reserved: usize = tags.iter().map(|tag| 2 * bytes(&tag.name)).sum();
+    let mut spent = 0;
+    let mut entries: Vec<TreeEntry<'_>> = Vec::new();
+    let mut seen: HashMap<UniCase<&str>, usize> = HashMap::new();
+    for tag in tags {
+        reserved -= 2 * bytes(&tag.name);
+        let mut parent = None;
+        let mut own = 0;
+        let mut ends = level_ends(&tag.name).peekable();
+        while let Some(&end) = ends.peek()
+            && let Some(&at) = seen.get(&UniCase::new(&tag.name[..end]))
+        {
+            parent = Some(at);
+            own = end + TAG_LEVEL_SEPARATOR.len();
+            ends.next();
+        }
+        let mut cost = 0;
+        let mut start = own;
+        for end in ends.clone() {
+            cost += bytes(&tag.name[start..end]) + bytes(&tag.name[..end]);
+            start = end + TAG_LEVEL_SEPARATOR.len();
+        }
+        let fits = spent + cost + reserved <= budget;
+        for end in ends {
+            if !fits && end != tag.name.len() {
+                continue;
             }
+            let full = &tag.name[..end];
+            let at = *seen.entry(UniCase::new(full)).or_insert_with(|| {
+                spent += bytes(&full[own..]) + bytes(full);
+                entries.push(TreeEntry {
+                    full,
+                    own,
+                    parent,
+                    collapsed: false,
+                });
+                entries.len() - 1
+            });
+            parent = Some(at);
+            own = end + TAG_LEVEL_SEPARATOR.len();
+        }
+        // The last node is the tag itself; a parent added for another tag is expanded.
+        if let Some(entry) = parent.and_then(|at| entries.get_mut(at)) {
+            entry.collapsed |= tag.collapsed;
         }
     }
-    entries.sort_by(|(a, _), (b, _)| {
-        a.iter()
-            .map(|c| UniCase::new(*c))
-            .cmp(b.iter().map(|c| UniCase::new(*c)))
-    });
-    let mut roots: Vec<TagTreeNode> = Vec::new();
-    for (components, collapsed) in entries {
-        insert_node(&mut roots, &components, 0, collapsed);
+    drop(seen);
+    assemble(&entries)
+}
+
+/// The nodes of `entries` in tree order, parents before children, siblings by unicase name.
+fn assemble(entries: &[TreeEntry<'_>]) -> Vec<TagTreeNode> {
+    let levels = |at: usize| {
+        entries[at]
+            .full
+            .splitn(MAX_NESTING, TAG_LEVEL_SEPARATOR)
+            .map(UniCase::new)
+    };
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by(|&a, &b| levels(a).cmp(levels(b)));
+    let mut children: Vec<Vec<TagTreeNode>> = entries.iter().map(|_| Vec::new()).collect();
+    let mut roots = Vec::new();
+    // Backwards, so every node has all its children when it moves into its parent.
+    for at in order.into_iter().rev() {
+        let entry = &entries[at];
+        let mut own_children = std::mem::take(&mut children[at]);
+        own_children.reverse();
+        let node = TagTreeNode {
+            name: shown_name(&entry.full[entry.own..]).into_owned(),
+            full_name: shown_name(entry.full).into_owned(),
+            collapsed: entry.collapsed,
+            children: own_children,
+        };
+        match entry.parent {
+            Some(parent) => children[parent].push(node),
+            None => roots.push(node),
+        }
     }
+    roots.reverse();
     roots
 }
 
-fn insert_node(level: &mut Vec<TagTreeNode>, components: &[&str], depth: usize, collapsed: bool) {
-    let Some(&name) = components.get(depth) else {
-        return;
-    };
-    if depth + 1 == components.len() {
-        level.push(TagTreeNode {
-            name: name.to_owned(),
-            full_name: components.join(TAG_LEVEL_SEPARATOR),
-            collapsed,
-            children: Vec::new(),
-        });
-        return;
-    }
-    // Sorted input: the parent is the most recently added sibling.
-    let needs_parent = !level
-        .last()
-        .is_some_and(|last| unicase_eq(&last.name, name));
-    if needs_parent {
-        level.push(TagTreeNode {
-            name: name.to_owned(),
-            full_name: components[..=depth].join(TAG_LEVEL_SEPARATOR),
-            collapsed: false,
-            children: Vec::new(),
-        });
-    }
-    if let Some(parent) = level.last_mut() {
-        insert_node(&mut parent.children, components, depth + 1, collapsed);
-    }
+/// Where each level of `name` ends, the last one taking what is past [`MAX_NESTING`] levels.
+fn level_ends(name: &str) -> impl Iterator<Item = usize> + Clone + '_ {
+    name.match_indices(TAG_LEVEL_SEPARATOR)
+        .take(MAX_NESTING - 1)
+        .map(|(at, _)| at)
+        .chain([name.len()])
+}
+
+/// Refuses a rename that makes a tag's name too long (NAME-CAP).
+fn check_tag_length(new: &str, old: &str) -> Result<()> {
+    let flat = flatten_levels(new, TAG_LEVEL_SEPARATOR);
+    check_name_length(flat.as_deref().unwrap_or(new), Some(old))
 }

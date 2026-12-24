@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use super::{MAX_NESTING, MAX_RENDERED_BYTES, flatten_levels};
+use super::{MAX_NESTING, MAX_RENDERED_BYTES, flatten_levels, shown_name};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::decks::{Deck, DeckTreeNode, NativeDeckName};
 use crate::error::AppErrorKind;
@@ -32,9 +32,11 @@ const DEEP: usize = 3_000;
 /// Where each level is stored one by one: past the limit, which the tests check. Without the limit
 /// `DEEP` of them overflow the stack too, but take half a minute to store.
 const STORED: usize = 1_500;
+/// Past [`MAX_NESTING`], in a name short enough for a command to accept (NAME-CAP).
+const TYPED: usize = 300;
 const NOW: i64 = 1_795_600_000;
 
-fn on_app_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
+pub(super) fn on_app_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(APP_STACK)
@@ -45,18 +47,18 @@ fn on_app_stack<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     })
 }
 
-fn col() -> Collection {
+pub(super) fn col() -> Collection {
     Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap()
 }
 
-fn file_col(path: &Path) -> Collection {
+pub(super) fn file_col(path: &Path) -> Collection {
     CollectionBuilder::new(path)
         .clock(Arc::new(FixedClock::at_secs(NOW)))
         .build()
         .unwrap()
 }
 
-fn deep_name(levels: usize) -> String {
+pub(super) fn deep_name(levels: usize) -> String {
     vec!["a"; levels].join("::")
 }
 
@@ -70,19 +72,19 @@ fn deepest(col: &Collection) -> usize {
     decks.iter().map(|d| levels(&d.name)).max().unwrap()
 }
 
-fn deck_count(col: &Collection) -> usize {
+pub(super) fn deck_count(col: &Collection) -> usize {
     col.get_all_decks().unwrap().len()
 }
 
-fn name_of(col: &Collection, id: DeckId) -> String {
+pub(super) fn name_of(col: &Collection, id: DeckId) -> String {
     col.get_deck(id).unwrap().unwrap().name
 }
 
-fn int(col: &Collection, sql: &str) -> i64 {
+pub(super) fn int(col: &Collection, sql: &str) -> i64 {
     col.storage.db().query_row(sql, [], |r| r.get(0)).unwrap()
 }
 
-fn add_note(col: &mut Collection, deck: DeckId, front: &str, tags: &[&str]) -> NoteId {
+pub(super) fn add_note(col: &mut Collection, deck: DeckId, front: &str, tags: &[&str]) -> NoteId {
     let basic = col.get_notetype_by_name("Basic").unwrap().unwrap().id;
     let mut note = col.new_note(basic).unwrap();
     note.fields[0] = front.to_owned();
@@ -91,7 +93,7 @@ fn add_note(col: &mut Collection, deck: DeckId, front: &str, tags: &[&str]) -> N
     note.id
 }
 
-fn tags_of(col: &Collection, note: NoteId) -> Vec<String> {
+pub(super) fn tags_of(col: &Collection, note: NoteId) -> Vec<String> {
     col.get_note(note).unwrap().unwrap().tags
 }
 
@@ -130,7 +132,11 @@ fn open_every_screen(col: &mut Collection) -> usize {
 }
 
 /// The parity package `name` (written by Anki 26.09.4) with its collection edited by `edit`.
-fn edited_package(dir: &TestDir, name: &str, edit: impl FnOnce(&rusqlite::Connection)) -> PathBuf {
+pub(super) fn edited_package(
+    dir: &TestDir,
+    name: &str,
+    edit: impl FnOnce(&rusqlite::Connection),
+) -> PathBuf {
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../testkit/fixtures/parity/packages")
         .join(name);
@@ -220,7 +226,9 @@ fn a_package_with_a_very_deep_deck_name_imports_and_the_app_still_starts() {
         .iter()
         .find(|d| levels(&d.name) == MAX_NESTING)
         .unwrap();
-    assert_eq!(leaf.name.replace('-', "::"), deep, "no part of it is lost");
+    // Shortened first (NAME-CAP), then the levels that are left are flattened.
+    let kept = shown_name(&deep).into_owned();
+    assert_eq!(leaf.name.replace('-', "::"), kept);
     let cards = format!("SELECT count() FROM cards WHERE did = {}", leaf.id.0);
     assert_eq!(int(&col, &cards), 2);
     assert_eq!(open_every_screen(&mut col), decks.len());
@@ -236,7 +244,7 @@ fn chain_id(level: usize) -> DeckId {
 }
 
 /// Stores a normal deck under exactly this name, as another program could have.
-fn store_deck(col: &mut Collection, id: DeckId, name: &str) {
+pub(super) fn store_deck(col: &mut Collection, id: DeckId, name: &str) {
     let base = col.get_deck(DeckId::DEFAULT).unwrap().unwrap();
     let name = NativeDeckName(name.replace("::", "\x1f"));
     col.transact_no_undo(|col| col.storage.put_deck(&name, &Deck { id, ..base }))
@@ -402,7 +410,7 @@ fn deep_names_that_arrive_by_sync_keep_their_name_and_open() {
     };
     col.sync_apply_small(&changes, &ctx).unwrap();
     assert_eq!(stored_names(&col), stored_names(&other));
-    assert_eq!(col.all_tags().unwrap()[0].name, deep);
+    assert_eq!(col.storage.all_tags().unwrap()[0].name, deep);
     let count = deck_count(&col);
     assert_eq!(open_every_screen(&mut col), count);
 }
@@ -436,7 +444,7 @@ fn check_database_flattens_decks_that_are_already_too_deep() {
 
 #[test]
 fn every_way_to_name_a_deck_keeps_it_within_the_limit() {
-    let deep = deep_name(DEEP);
+    let deep = deep_name(TYPED);
     let mut col = col();
     add_note(&mut col, DeckId::DEFAULT, "q", &[]);
     let added = col.add_deck(&deep).unwrap().output;
@@ -608,14 +616,22 @@ fn a_restored_collection_is_within_the_limit() {
 fn names_of_real_decks_and_tags_do_not_change() {
     let mut col = col();
     for depth in (1..=12).chain([30, MAX_NESTING]) {
+        // 99 levels fit within the length limit (NAME-CAP) only if they are short.
+        let short = depth > 30;
         let deck = (1..=depth)
-            .map(|i| format!("{i}. Anatomy - Unit_{i} (v{i}.0)"))
+            .map(|i| match short {
+                true => format!("{i}. A_{i}"),
+                false => format!("{i}. Anatomy - Unit_{i} (v{i}.0)"),
+            })
             .collect::<Vec<_>>()
             .join("::");
         let id = col.add_deck(&deck).unwrap().output;
         assert_eq!(name_of(&col, id), deck);
         let tag = (1..=depth)
-            .map(|i| format!("#AK_Step{i}_v12-{i}"))
+            .map(|i| match short {
+                true => format!("#A{i}-{i}"),
+                false => format!("#AK_Step{i}_v12-{i}"),
+            })
             .collect::<Vec<_>>()
             .join("::");
         let note = add_note(&mut col, id, &format!("q{depth}"), &[&tag]);
@@ -638,7 +654,7 @@ fn first_leaf(nodes: &[TagTreeNode]) -> &TagTreeNode {
 
 #[test]
 fn a_very_deep_tag_is_flattened_on_every_way_in() {
-    let deep = deep_name(DEEP);
+    let deep = deep_name(TYPED);
     let mut col = col();
     let note = add_note(&mut col, DeckId::DEFAULT, "q", &["kept", &deep]);
     let tags = tags_of(&col, note);
@@ -661,7 +677,7 @@ fn a_very_deep_tag_is_flattened_on_every_way_in() {
 }
 
 /// Stores `tag` on `note` and in the registry, as another program could have.
-fn store_tag(col: &Collection, note: NoteId, tag: &str) {
+pub(super) fn store_tag(col: &Collection, note: NoteId, tag: &str) {
     let db = col.storage.db();
     db.execute("INSERT INTO tags VALUES (?1, 0, 0, NULL)", [tag])
         .unwrap();
@@ -679,10 +695,11 @@ fn a_collection_that_already_holds_a_very_deep_tag_opens_browse() {
     let note = add_note(&mut col, DeckId::DEFAULT, "q", &[]);
     store_tag(&col, note, &deep);
     open_every_screen(&mut col);
-    // The tree shows it under its real name, so it can be searched for and removed.
+    // The tree shows it shortened (NAME-CAP), and removing what it shows removes the real tag.
     let tree = &mut col;
     let shown = on_app_stack(move || first_leaf(&tree.tag_tree().unwrap()).full_name.clone());
-    assert_eq!(shown, deep);
+    assert_eq!(shown, shown_name(&deep));
+    assert_ne!(shown, deep);
     assert_eq!(col.remove_tags(&[shown]).unwrap().output, 1);
     assert_eq!(tags_of(&col, note), Vec::<String>::new());
     assert!(col.all_tags().unwrap().is_empty());
@@ -697,7 +714,7 @@ fn check_database_flattens_tags_that_are_already_too_deep() {
     on_app_stack(|| col.check_database(&JobContext::none()).unwrap());
     let flat = flatten_levels(&deep, "::").unwrap();
     assert_eq!(tags_of(&col, note), std::slice::from_ref(&flat));
-    let registered: Vec<_> = col.all_tags().unwrap();
+    let registered: Vec<_> = col.storage.all_tags().unwrap();
     assert_eq!(registered.len(), 1);
     assert_eq!(registered[0].name, flat);
     let again = col.check_database(&JobContext::none()).unwrap().output;

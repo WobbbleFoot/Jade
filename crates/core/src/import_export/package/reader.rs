@@ -60,9 +60,14 @@ impl std::fmt::Debug for PackageReader {
 }
 
 impl PackageReader {
-    /// Opens `path` with the default [`ReadLimits`].
+    /// Opens an `.apkg` with the default [`ReadLimits`].
     pub(crate) fn open(path: &Path) -> Result<Self> {
         Self::open_with_limits(path, ReadLimits::default())
+    }
+
+    /// Opens a `.colpkg` with [`ReadLimits::colpkg`].
+    pub(crate) fn open_colpkg(path: &Path) -> Result<Self> {
+        Self::open_with_limits(path, ReadLimits::colpkg())
     }
 
     /// Opens and validates `path`: every entry name is checked for zip-slip, the entry count and

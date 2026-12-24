@@ -24,7 +24,7 @@ mod colpkg_guard_tests;
 #[cfg(test)]
 mod colpkg_media_name_tests;
 mod export;
-mod foreign;
+pub(crate) mod foreign;
 #[cfg(test)]
 mod media_name_parity_tests;
 #[cfg(test)]
@@ -144,6 +144,8 @@ pub(crate) enum ImportFixKind {
     PresetValueReset,
     /// A deck name with empty `::` parts or extra spaces cleaned up (A-Q20).
     DeckNameNormalized,
+    /// A name of more than 1,000 characters shortened (NAME-CAP).
+    NameShortened,
     /// A note's field count adjusted to its note type.
     NoteFieldCountFixed,
     /// Add-on data (`other`) over the 64 KiB cap dropped (A-P08.04).
@@ -285,7 +287,8 @@ impl Collection {
     /// `details.reason` (`notAPackage`, `unsafePath`, `tooManyEntries`, `tooLarge`, `tooNew`,
     /// `missingCollection`, `corrupt`).
     pub fn inspect_package(path: &Path) -> Result<PackageVersion> {
-        package::PackageReader::open(path).map(|reader| reader.version())
+        // Either kind of package: the import itself applies the `.apkg` limit.
+        package::PackageReader::open_colpkg(path).map(|reader| reader.version())
     }
 
     /// Imports an `.apkg` (progress + cancel). Makes no backup: the caller takes one first (see
@@ -394,6 +397,17 @@ impl Collection {
         }
         Ok(out)
     }
+}
+
+/// Undoes a restore that a crash or a power failure stopped just before the new collection got
+/// its name: the old file's `-wal` and `-journal`, moved aside by then, can hold rows the old
+/// file alone doesn't have. Does nothing after any other end of a restore.
+///
+/// Call it under the profile's lock, before anything opens or copies `col_path`; no connection
+/// may be open on it. On an error (`details.reason = "unreadable"`) don't open the collection: it
+/// would open without those rows.
+pub fn undo_interrupted_restore(col_path: &Path) -> Result<()> {
+    colpkg::undo_interrupted_restore(col_path)
 }
 
 /// Replaces the collection at `col_path` with the `.colpkg` at `colpkg` (the caller closes the

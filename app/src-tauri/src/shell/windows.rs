@@ -211,6 +211,8 @@ fn open_or_focus_here<R: Runtime>(
         .inner_size(geometry.width, geometry.height)
         .min_inner_size(geometry.min_width, geometry.min_height);
     let window = super::open::building(app, || chrome(builder).build())?;
+    #[cfg(target_os = "linux")]
+    attach_menu(app, &window)?;
     if kind == WindowKind::Main {
         // A new main: a background stay left by the one before it (a hide that lost the race
         // with its destroy) must not let its watchdog destroy this one (SYNC-CLOSE-BG-b-r1 D2).
@@ -218,6 +220,20 @@ fn open_or_focus_here<R: Runtime>(
     }
     window.set_focus()?;
     Ok(window)
+}
+
+/// Gives a new window the app's menu bar and shortcuts a second time (WINDOW-LINUX). The menu
+/// library (muda 0.20.0, gtk/mod.rs:125-139) knows windows by address and never forgets a closed one, so
+/// a new window at a closed one's address is taken for it and gets neither. `set_menu` first takes
+/// the menu off this address, which drops that entry. It is done here, and not when a window
+/// closes, because a close can be refused (unsaved work) and then the window must keep its menu.
+/// GTK then prints one "gtk_accel_group_detach" warning: the closed window's shortcuts went with it.
+#[cfg(target_os = "linux")]
+fn attach_menu<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow<R>) -> tauri::Result<()> {
+    if let Some(menu) = app.menu() {
+        window.set_menu(menu)?;
+    }
+    Ok(())
 }
 
 /// Platform chrome (DESIGN_SYSTEM §6). Mirrors `tauri.<platform>.conf.json` for the main window.
@@ -807,33 +823,34 @@ pub(crate) mod tests {
     }
 
     /// OPTIONS-WINDOW b: Quit asks Deck Options, Add, Note Types and Browse, one at a time, then
-    /// main. A mock window never goes away by itself, so each step starts with the windows still open.
+    /// main. A mock window never goes away by itself, so each step starts with the windows still
+    /// open.
     #[test]
     fn quit_asks_the_windows_with_unsaved_work_one_at_a_time_then_main() {
         use super::super::close::{self, Quit};
-        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes};
+        use WindowKind::{Add, Browse, DeckOptions, Main, NoteTypes, Settings};
         let steps: [(&[WindowKind], Option<WindowKind>, Quit); 5] = [
             (
-                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                &[Main, Settings, Browse, NoteTypes, Add, DeckOptions],
                 None,
                 Quit::Asks(DeckOptions),
             ),
             (
-                &[Main, Browse, NoteTypes, Add, DeckOptions],
+                &[Main, Settings, Browse, NoteTypes, Add, DeckOptions],
                 Some(DeckOptions),
                 Quit::Asks(Add),
             ),
             (
-                &[Main, Browse, NoteTypes, Add],
+                &[Main, Settings, Browse, NoteTypes, Add],
                 Some(Add),
                 Quit::Asks(NoteTypes),
             ),
             (
-                &[Main, Browse, NoteTypes],
+                &[Main, Settings, Browse, NoteTypes],
                 Some(NoteTypes),
                 Quit::Asks(Browse),
             ),
-            (&[Main, Browse], Some(Browse), Quit::ClosesMain),
+            (&[Main, Settings, Browse], Some(Browse), Quit::ClosesMain),
         ];
         for (open, gone, expected) in steps {
             let app = mock_app();

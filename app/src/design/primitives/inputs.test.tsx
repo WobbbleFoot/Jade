@@ -438,6 +438,28 @@ describe("Combobox", () => {
     expect(rendered[0]).toHaveAttribute("aria-setsize", "5000");
   });
 
+  it("a windowed list still scrolls after a search with no match (LIST-CLICKS, finding 63)", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 5000 }, (_, i) => ({
+      value: String(i),
+      label: `Deck ${String(i)}`,
+    }));
+    renderThemed(
+      <Combobox aria-label="Deck" options={many} emptyLabel="None" triggerLabel="Show decks" />,
+    );
+    const input = screen.getByRole("combobox", { name: "Deck" });
+    await user.type(input, "zz");
+    expect(await screen.findByText("None")).toBeInTheDocument();
+    await user.clear(input);
+    await user.type(input, "deck");
+    await screen.findByRole("option", { name: "Deck 0" });
+    const scroller = screen.getByRole("listbox").querySelector("[data-virtual]");
+    if (!scroller) throw new Error("no windowed list");
+    scroller.scrollTop = 32 * 1000;
+    fireEvent.scroll(scroller);
+    expect(await screen.findByRole("option", { name: "Deck 1000" })).toBeInTheDocument();
+  });
+
   it("pops in with scale only when motion is allowed", () => {
     expect(COMBOBOX_POPUP).toContain("motion-reduce:scale-100");
   });
@@ -480,6 +502,82 @@ describe("SearchField", () => {
     expect(onSearch).not.toHaveBeenCalled();
     await user.keyboard("{Enter}");
     expect(onSearch.mock.calls).toEqual([["is:due"]]);
+  });
+
+  function setupOwned(searchDelayMs: number) {
+    const onSearch = vi.fn();
+    function Harness() {
+      const [text, setText] = useState("");
+      return (
+        <>
+          <SearchField
+            aria-label="Search"
+            clearLabel="Clear"
+            value={text}
+            onValueChange={setText}
+            onSearch={onSearch}
+            searchDelayMs={searchDelayMs}
+          />
+          <button
+            onClick={() => {
+              setText("deck:Spanish");
+            }}
+          >
+            Spanish
+          </button>
+        </>
+      );
+    }
+    renderThemed(<Harness />);
+    const input = screen.getByRole("combobox", { name: "Search" });
+    return {
+      onSearch,
+      input,
+      // One change event with the whole text, as a paste sends it.
+      paste: (value: string) => fireEvent.change(input, { target: { value } }),
+      ownerSearches: () => {
+        fireEvent.click(screen.getByRole("button", { name: "Spanish" }));
+        expect(input).toHaveValue("deck:Spanish");
+      },
+    };
+  }
+
+  it("searches a repeated query once the owner has changed the text (LIST-CLICKS, finding 62)", () => {
+    const { onSearch, paste, ownerSearches } = setupOwned(0);
+    paste("dog");
+    expect(onSearch.mock.calls).toEqual([["dog"]]);
+    ownerSearches();
+    paste("dog");
+    expect(onSearch.mock.calls).toEqual([["dog"], ["dog"]]);
+  });
+
+  it("a search still waiting for its delay doesn't undo the owner's (LIST-CLICKS)", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSearch, paste, ownerSearches } = setupOwned(150);
+      paste("dog");
+      ownerSearches();
+      vi.advanceTimersByTime(1000);
+      expect(onSearch).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't repeat the search in force when typing returns to it", () => {
+    vi.useFakeTimers();
+    try {
+      const { onSearch, input } = setup({ searchDelayMs: 150 });
+      const type = (value: string) => fireEvent.change(input, { target: { value } });
+      type("dog");
+      vi.advanceTimersByTime(150);
+      type("dogs");
+      type("dog");
+      vi.advanceTimersByTime(1000);
+      expect(onSearch.mock.calls).toEqual([["dog"]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("Escape clears the text (after closing any list); the clear button searches ''", async () => {

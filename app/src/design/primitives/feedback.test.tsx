@@ -174,6 +174,14 @@ describe("ToastViewport", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn't sync");
   });
 
+  it("starts above the room a bottom bar reports, else at the bottom, and moves at once", () => {
+    setup();
+    const region = screen.getByRole("region", { name: "Notifications" });
+    expect(region).toHaveClass("fixed", "bottom-(--toast-room,0)", "p-4");
+    expect(region).not.toHaveClass("bottom-0");
+    expect(region.className).not.toMatch(/transition|spring|animate/);
+  });
+
   it("Undo runs the action and dismisses", async () => {
     const toaster = setup();
     const onUndo = vi.fn();

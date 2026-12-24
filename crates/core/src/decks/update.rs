@@ -11,6 +11,7 @@ use super::{
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
+use crate::limits::{MAX_NAME_MARKS, is_long_name, may_be_cut, shown_name};
 use crate::ops::OpChanges;
 use crate::storage::{CardDeckColumn, GraveKind};
 
@@ -94,16 +95,57 @@ impl Collection {
         self.storage.put_deck(name, &deck)
     }
 
+    /// The real name behind one the user sends back from a list or tree, where a level that is too
+    /// long is shown shortened (NAME-CAP): `<shortened>::new` is a deck below the stored one, never
+    /// below a new one with the shortened name. Any other name is returned as it is.
+    pub(crate) fn stored_deck_name(&self, name: NativeDeckName) -> Result<NativeDeckName> {
+        if !name.components().any(may_be_cut) || self.storage.get_deck_id(&name)?.is_some() {
+            return Ok(name);
+        }
+        let human = name.human_name();
+        let mut closest: Option<(usize, NativeDeckName)> = None;
+        for (stored, deck) in self.storage.get_all_decks()? {
+            if !is_long_name(&deck.name) {
+                continue;
+            }
+            // A list shortens the whole name, the tree each level.
+            if shown_name(&deck.name) == human {
+                return Ok(stored);
+            }
+            let depth = stored.component_count();
+            if closest.as_ref().is_none_or(|(best, _)| depth > *best)
+                && depth <= name.component_count()
+                && stored
+                    .components()
+                    .zip(name.components())
+                    .all(|(real, given)| shown_name(real) == given)
+            {
+                closest = Some((depth, stored));
+            }
+        }
+        Ok(match closest {
+            Some((depth, stored)) => name.rerooted(&stored, depth),
+            None => name,
+        })
+    }
+
     /// Anki's `ensure_deck_name_unique`: append `+` while another deck has the name (unicase).
+    /// After [`MAX_NAME_MARKS`] of them, the deck's id (or the time, for a new one) as well.
     pub(crate) fn unique_deck_name(
         &self,
         mut name: NativeDeckName,
         own: Option<DeckId>,
     ) -> Result<NativeDeckName> {
+        let mut marks = 0;
         loop {
             match self.storage.get_deck_id(&name)? {
                 Some(id) if Some(id) != own => name.0.push('+'),
                 _ => return Ok(name),
+            }
+            marks += 1;
+            if marks > MAX_NAME_MARKS {
+                let number = own.map_or_else(|| self.now_millis().0, |id| id.0);
+                name.0.push_str(&number.to_string());
             }
         }
     }
@@ -165,7 +207,9 @@ impl Collection {
         let name = if new_name.0 == original_name.0 {
             new_name
         } else {
-            let name = self.match_or_create_parents(new_name.limit_levels())?;
+            let new_name = new_name.limit_levels();
+            new_name.check_length(Some(original_name))?;
+            let name = self.match_or_create_parents(new_name)?;
             self.unique_deck_name(name, Some(deck.id))?
         };
         if name.0 == original_name.0 {
@@ -180,8 +224,9 @@ impl Collection {
         self.write_deck(&name, deck)?;
         let skip = original_name.component_count();
         let mut deep = Vec::new();
-        for (child_name, child) in children {
-            let child_name = child_name.rerooted(&name, skip);
+        for (old_name, child) in children {
+            let child_name = old_name.rerooted(&name, skip);
+            child_name.check_length(Some(&old_name))?;
             match child_name.flattened() {
                 Some(flat) => deep.push((flat, child)),
                 None => self.write_deck(&child_name, child)?,

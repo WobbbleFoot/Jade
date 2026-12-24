@@ -359,8 +359,11 @@ export const commands = {
 	importCsvMetadata: (path: string, delimiter: CsvDelimiter | null, notetypeId: NotetypeId | null, columns: CsvRoleColumns | null, options?: InvokeOptions) => typedError<CsvMetadata, AppError>(__TAURI_INVOKE("import_csv_metadata", { path, delimiter, notetypeId, columns }, options)),
 	/**  Imports a CSV. (core step P08.06) */
 	importCsv: (path: string, metadata: CsvMetadata, jobId: number, options?: InvokeOptions) => typedError<OpOutput<ImportLog>, AppError>(__TAURI_INVOKE("import_csv", { path, metadata, jobId }, options)),
-	/**  Replaces the collection (platform closes/reopens it). (core step P08.05) */
-	importColpkg: (path: string, jobId: number, options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("import_colpkg", { path, jobId }, options)),
+	/**
+	 *  Replaces the collection of `profile`: the open one, or the one that could not be opened when
+	 *  none is. It is the profile the user was asked about; any other is refused. (core step P08.05)
+	 */
+	importColpkg: (path: string, profile: string, jobId: number, options?: InvokeOptions) => typedError<RestoreResult, AppError>(__TAURI_INVOKE("import_colpkg", { path, profile, jobId }, options)),
 	/**  Exports an .apkg. (core step P08.04) */
 	exportApkg: (outPath: string, options: ExportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_apkg", { outPath, options, jobId }, _options)),
 	/**  Exports a .colpkg; returns the media files left out for their names. (core step P08.05) */
@@ -2118,6 +2121,14 @@ export type ReschedulingFilterState = {
 	originalState: NormalState,
 };
 
+/**  What a restore did (CCR-COLPKG-RESULT). */
+export type RestoreResult = {
+	/**  Media files restored. */
+	mediaFiles: number,
+	/**  The copy kept of the old collection file when no normal backup of it could be made. */
+	rawCopyPath: string | null,
+};
+
 export type RetentionCell = {
 	passed: number,
 	failed: number,
@@ -2680,7 +2691,7 @@ export type MockCommandHandlers = {
     importApkg: (args: { path: string; options: ImportAnkiPackageOptions; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importCsvMetadata: (args: { path: string; delimiter: CsvDelimiter | null; notetypeId: NotetypeId | null; columns: CsvRoleColumns | null }) => CsvMetadata | Promise<CsvMetadata>,
     importCsv: (args: { path: string; metadata: CsvMetadata; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
-    importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
+    importColpkg: (args: { path: string; profile: string; jobId: number }) => RestoreResult | Promise<RestoreResult>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,
     exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => string[] | Promise<string[]>,
     exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions; jobId: number | null }) => number | Promise<number>,

@@ -151,7 +151,9 @@ impl Collection {
         deck: FilteredDeckForUpdate,
     ) -> Result<OpOutput<DeckId>> {
         validate_config(&deck.config)?;
-        let name = NativeDeckName::from_human_name(&deck.name)?;
+        let name = self.stored_deck_name(NativeDeckName::from_human_name(&deck.name)?)?;
+        let current = self.storage.get_deck(deck.id)?.map(|(name, _)| name);
+        name.clone().limit_levels().check_length(current.as_ref())?;
         self.transact(Op::BuildFilteredDeck, |col| {
             col.save_and_build_filtered_deck(deck.id, name, deck.config)
         })

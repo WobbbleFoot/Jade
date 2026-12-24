@@ -76,10 +76,15 @@ describe("a long imported description (DESC-CAP)", () => {
     );
   });
 
-  it("reads formatting that is never closed in linear time", () => {
+  it.each([
+    ["on its own", (i: number) => `<b id=${String(i)}><p>`],
+    // The break and the closing tag become line ends, which leaves a real tag behind.
+    ["around a break", (i: number) => `<b<br>id=${String(i)}><p>`],
+    ["around a closing tag", (i: number) => `<b</p>id=${String(i)}><p>`],
+  ])("reads formatting that is never closed in linear time (%s)", (_, unit) => {
     const text = (n: number) => {
       let html = "";
-      for (let i = 0; html.length < n; i += 1) html += `<b id=${String(i)}><p>`;
+      for (let i = 0; html.length < n; i += 1) html += unit(i);
       return html;
     };
     expectLinear(text, (html) => descriptionBlocks(html, false), 1_000);
@@ -122,5 +127,25 @@ describe("a long imported description (DESC-CAP)", () => {
     const full = filled("word ", DESCRIPTION_LIMIT - 1) + ".";
     expect(shown(full)).toBe(full);
     expect(shown(`${full}more`)).toBe(`${full}…`);
+  });
+
+  it("cuts a long HTML description at a half tag, not at a plain less-than sign", () => {
+    const shown = (html: string) =>
+      descriptionBlocks(html, false)
+        .flatMap((b) => (b.kind === "ul" ? [] : b.inline.map((i) => i.text)))
+        .join("");
+    const plain = "If a < b then keep going. ";
+    const words = plain + filled("word ", DESCRIPTION_LIMIT - plain.length - 1) + ".";
+    expect(shown(`${words}more`)).toBe(`${words}…`);
+    const start = filled("word ", DESCRIPTION_LIMIT - 5) + ".";
+    expect(shown(`${start}<a href="x">more</a>`)).toBe(`${start}…`);
+    expect(shown(`${start}</strong>more`)).toBe(`${start}…`);
+  });
+
+  it("shows the text after a large picture inside the description", () => {
+    const picture = `<img src="data:image/png;base64,${"A".repeat(DESCRIPTION_LIMIT)}">`;
+    expect(descriptionBlocks(`Before ${picture}after`, false)).toEqual([
+      { kind: "p", inline: [{ kind: "text", text: "Before after" }] },
+    ]);
   });
 });

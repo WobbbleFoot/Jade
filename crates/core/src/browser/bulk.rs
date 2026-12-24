@@ -19,6 +19,7 @@ use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
 use crate::ids::{CardId, DeckId, NoteId};
+use crate::limits::check_name_length;
 use crate::notes::Note;
 use crate::scheduler::answering::remove_from_filtered_deck_restoring_queue;
 use crate::scheduler::fsrs::model::Fsrs;
@@ -167,7 +168,8 @@ impl Collection {
     }
 
     pub(crate) fn add_tags_inner(&mut self, note_ids: &[NoteId], tags: &str) -> Result<u32> {
-        let (to_add, _) = self.canonify_tags(&[tags.to_owned()])?;
+        let tags = self.typed_tags(&[tags.to_owned()], None)?;
+        let (to_add, _) = self.canonify_tags(&tags)?;
         if to_add.is_empty() {
             return Ok(0);
         }
@@ -222,6 +224,9 @@ impl Collection {
                 .collect();
             if replaced == existing {
                 return Ok(existing.to_vec());
+            }
+            for (new, old) in replaced.iter().zip(existing) {
+                check_name_length(new, Some(old))?;
             }
             // Re-canonify: a tag may have become empty, split or a duplicate.
             Ok(col.canonify_tags(&replaced)?.0)

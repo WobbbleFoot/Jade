@@ -84,6 +84,27 @@ pub(crate) fn shell_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> ta
     .invoke_system(shell::ipc_bootstrap::script())
 }
 
+/// Size and position per window label (P09.05). VISIBLE is not restored so a window can never come
+/// back hidden.
+#[cfg(desktop)]
+pub(crate) fn window_memory<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    use tauri_plugin_window_state::StateFlags;
+    let flags = StateFlags::all() - StateFlags::VISIBLE;
+    // On Linux the plugin saves one size and restores another, so windows grew each time they
+    // opened: `window_size` keeps sizes and positions there (WINDOW-LINUX). First, so that a
+    // maximized window is given its normal size before it is maximized.
+    #[cfg(target_os = "linux")]
+    let (builder, flags) = (
+        builder.plugin(shell::window_size::plugin()),
+        flags - StateFlags::SIZE - StateFlags::POSITION,
+    );
+    builder.plugin(
+        tauri_plugin_window_state::Builder::default()
+            .with_state_flags(flags)
+            .build(),
+    )
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = specta_builder();
@@ -112,17 +133,7 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
-        app = app
-            // Size/position per window label (P09.05). VISIBLE is not restored so a window can
-            // never come back hidden.
-            .plugin(
-                tauri_plugin_window_state::Builder::default()
-                    .with_state_flags(
-                        tauri_plugin_window_state::StateFlags::all()
-                            - tauri_plugin_window_state::StateFlags::VISIBLE,
-                    )
-                    .build(),
-            );
+        app = window_memory(app);
         if shell::menu::has_native_menu_bar() {
             app = app.menu(shell::menu::build).on_menu_event(|app, event| {
                 shell::menu::handle_menu_event(app, event.id().as_ref())
@@ -151,8 +162,8 @@ pub fn run() {
             }
             let root = app.path().app_data_dir()?;
             let store = profile::ProfileStore::new(root).map_err(|err| err.message)?;
-            let removed = store.clone();
-            tauri::async_runtime::spawn_blocking(move || removed.delete_removed());
+            let leftovers = store.clone();
+            tauri::async_runtime::spawn_blocking(move || leftovers.clean_up());
             let state = profile::AppState::new(store, Arc::new(jade_core::time::SystemClock));
             // A failed open (e.g. locked by another process) leaves no collection open; the
             // profile UI can still list, create and switch.

@@ -82,6 +82,11 @@ smoke-dist:
     cargo build -p jade-app --features tauri/custom-protocol --target-dir target/smoke-dist
     SMOKE_MODE=dist SMOKE_BIN=target/smoke-dist/debug/jade-app node --test --test-timeout=240000 tools/smoke/smoke.test.mjs
 
+# WALK_BIN=<jade-app> skips the build (tools/smoke/README.md).
+# Walk through the packaged app on a private desktop: real keys, files and collection.
+walk *args:
+    tools/smoke/walk.sh {{args}}
+
 # Speed budgets on the finished app (tools/perf/README.md): build once, then measure on a quiet machine.
 perf-build:
     tools/perf/pass.sh build
