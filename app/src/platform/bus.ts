@@ -86,9 +86,12 @@ const MODAL =
 /** A dialog, alert or sheet is open in this window (`MODAL`). */
 export const modalOpen = (): boolean => document.querySelector(MODAL) !== null;
 
+/** The dialog, alert or sheet in front (`MODAL`). */
+export const frontModal = (): Element | undefined => [...document.querySelectorAll(MODAL)].at(-1);
+
 /** The title of the dialog in front ("" for none). */
 export function dialogName(): string {
-  const dialog = [...document.querySelectorAll(MODAL)].at(-1);
+  const dialog = frontModal();
   const title = document.getElementById(dialog?.getAttribute("aria-labelledby") ?? "");
   return title?.textContent ?? dialog?.getAttribute("aria-label") ?? "";
 }

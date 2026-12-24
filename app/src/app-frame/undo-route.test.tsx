@@ -245,12 +245,14 @@ describe("the mask editor", () => {
     renderThemed(
       <CommandBusContext value={bus}>
         <div role="dialog" aria-label="Edit Masks" tabIndex={-1}>
-          <div role="region" aria-label="Scrolls" tabIndex={0}>
+          <div role="region" aria-label="Scrolls">
             {editor}
           </div>
         </div>
       </CommandBusContext>,
     );
+    const scroller = screen.getByRole("region");
+    scroller.tabIndex = 0;
     add();
     add();
     const sheet = screen.getByRole("dialog");
@@ -258,7 +260,6 @@ describe("the mask editor", () => {
     focus(sheet);
     expect(dispatch("undo")).toBe(true);
     expect(masks()).toBe(3);
-    const scroller = screen.getByRole("region");
     pressBlank(scroller);
     focus(scroller);
     expect(dispatch("undo")).toBe(true);
@@ -275,6 +276,28 @@ describe("the mask editor", () => {
     focus(question);
     expect(dispatch("undo")).toBe(false);
     expect(masks()).toBe(3);
+  });
+
+  it("has undo back after a question in front, also when the focus can't return to the mask", async () => {
+    inAdd(editor);
+    add();
+    focus(button(/, group 1,/));
+    const question = document.createElement("div");
+    question.setAttribute("role", "alertdialog");
+    const keep = question.appendChild(document.createElement("button"));
+    document.body.append(question);
+    fireEvent.pointerDown(keep);
+    focus(keep);
+    expect(dispatch("undo")).toBe(false);
+    expect(masks()).toBe(3);
+    act(() => {
+      question.remove();
+    });
+    expect(document.body).toHaveFocus();
+    expect(dispatch("undo")).toBe(true);
+    expect(masks()).toBe(2);
+    await settle();
+    expect(undid()).toEqual([]);
   });
 
   it("a page key undoes one step (Windows)", async () => {
