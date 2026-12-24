@@ -3,6 +3,7 @@
 use super::*;
 use crate::cards::CardQueue;
 use crate::collection::CollectionBuilder;
+use crate::decks::DeckKind;
 use crate::ids::{CardId, DeckId};
 use crate::notes::Note;
 use crate::notetype::{CardTemplate, NoteField, Notetype};

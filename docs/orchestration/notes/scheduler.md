@@ -143,6 +143,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## CORE-HARDEN-A
 - Presets are repaired when read (`DeckConfigInner::ensure_values_valid`, storage/deckconfig.rs). A test can't get an out-of-range value through a stored preset any more; test such values on the state functions.
+- A deck's own desired retention: always `Deck::own_desired_retention()`, never the field (it can be out of range).
 - The simulator takes parameters as given: pass `Fsrs::clipped_params()`. Its ranges are copied from the crate, so check them when `fsrs` is bumped.
 - The deck list uses the one collection-wide limit tree (`collection_limit_tree`), never a tree per top-level deck.
 - A restored collection takes over only that a recompute waits (`fsrs_pending::restored_marker`), as "every card".

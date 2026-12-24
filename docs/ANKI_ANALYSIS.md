@@ -240,7 +240,7 @@ From `proto/anki/deck_config.proto` and `DEFAULT_DECK_CONFIG_INNER` [deckconfig/
 | `easy_days_percentages` | `[1.0]×7` | Per-weekday review load (Easy Days). |
 | `new_per_day_minimum` | 0 | |
 
-**Range on read** [`deckconfig/mod.rs:227-327`, called from `storage/deckconfig/mod.rs:19-23`]: a number outside its range reads as its default; the stored row changes only when the preset is saved. Daily limits and the minimum 0-9999; initial ease 1.31-5; easy 1-5; hard 0.5-1.3; lapse 0-1; interval modifier 0.5-2; the four interval options 1-36,500; leech threshold and answer time cap 1-9999; desired retention 0.7-0.99; historical 0.7-0.97. Jade: `DeckConfigInner::ensure_values_valid`.
+**Range on read** [`deckconfig/mod.rs:227-327`, called from `storage/deckconfig/mod.rs:19-23`]: a number outside its range reads as its default; the stored row changes only when the preset is saved. Daily limits and the minimum 0-9999; initial ease 1.31-5; easy 1-5; hard 0.5-1.3; lapse 0-1; interval modifier 0.5-2; the four interval options 1-36,500; leech threshold and answer time cap 1-9999; desired retention 0.7-0.99; historical 0.7-0.97. Jade: `DeckConfigInner::ensure_values_valid`. **Deliberate differences:** (1) new cards or reviews per day above 9,999 read as 9,999, not as 20 or 200: Jade's screen once offered up to 99,999, Anki's never writes such a value. (2) A deck's own desired retention outside 0.7-0.99 counts as not set, so its preset's applies (`Deck::own_desired_retention`); Anki uses it unchecked, which gives intervals of 0 or past any limit.
 
 Removing a preset (never id 1) moves its decks to preset 1 and bumps `col.scm` (full sync), as Anki's `remove_deck_config_inner` does — the UI warns first.
 

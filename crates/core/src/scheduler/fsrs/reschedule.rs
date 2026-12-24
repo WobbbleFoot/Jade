@@ -13,7 +13,6 @@ use crate::cards::{Card, CardQueue, CardType};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::{DeckConfig, DeckConfigInner, LeechAction, ReviewCardOrder};
-use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::DeckConfigId;
 use crate::progress::JobContext;
@@ -82,10 +81,7 @@ impl Collection {
         } else {
             card.deck_id
         };
-        let deck_override = self.get_deck(home)?.and_then(|d| match d.kind {
-            DeckKind::Normal(n) => n.desired_retention,
-            DeckKind::Filtered(_) => None,
-        });
+        let deck_override = self.get_deck(home)?.and_then(|d| d.own_desired_retention());
         Ok(deck_override.unwrap_or(config.desired_retention))
     }
 
