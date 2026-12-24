@@ -59,6 +59,8 @@ function Preview({
       theme={resolved.scheme}
       platform={resolved.platform}
       autoplay={false}
+      // The frame is this card's: its old text stays until the new one is drawn.
+      keepPrevious
       title={STRINGS.inspector.previewTitle}
       className="min-h-64 w-full flex-1"
       onKey={onKey}
