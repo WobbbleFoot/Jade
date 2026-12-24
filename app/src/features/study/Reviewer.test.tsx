@@ -581,6 +581,14 @@ describe("Reviewer", () => {
       expect(t.state()).toEqual([3, "answer", "again"]);
     });
 
+    it("Space in the card and 3 in the app count both, whichever arrives first", async () => {
+      const t = await afterClickInCard();
+      inApp("1");
+      expect(t.state()).toEqual([2, "question", "good"]);
+      t.inCard(" ");
+      expect(t.state()).toEqual([3, "question", "again"]);
+    });
+
     it("an old key of the app does nothing on a card that came after it", async () => {
       const t = await afterClickInCard();
       vi.advanceTimersByTime(3000);

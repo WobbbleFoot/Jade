@@ -165,4 +165,20 @@ describe("late keys", () => {
     expect(late.isOld(2900)).toBe(false);
     expect(late.isOld(3100)).toBe(true);
   });
+
+  // Space in the card, 3 in the app: the 3 is there first and finds the question.
+  it("a grade the app got too early counts once the Space from the card has shown the answer", () => {
+    const { late, press, done, snap } = setup();
+    late.early(key("3"));
+    expect(done).toEqual([]);
+    press(" ");
+    expect(done).toEqual(["  on 2 question", "3 on 2 answer"]);
+    press(" ");
+    expect(done).toHaveLength(3); // once
+    late.early(key("3"));
+    snap.phase = "question";
+    snap.shownSeq += 1;
+    press(" ");
+    expect(done).toHaveLength(4); // and only for its card
+  });
 });
