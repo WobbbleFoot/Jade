@@ -156,6 +156,8 @@ export interface FrameKey {
   altKey: boolean;
   shiftKey: boolean;
   repeat: boolean;
+  /** When it was pressed (`Date.now()`); the frame always sends it, v1 does not require it. */
+  at?: number;
 }
 
 /** Untrusted message object: every field we read is optional and unknown. */
@@ -194,6 +196,7 @@ type Obj = Partial<
     | "altKey"
     | "shiftKey"
     | "repeat"
+    | "at"
     | "id"
     | "played",
     unknown
@@ -397,7 +400,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         ? { v: 1, type: "link:open", url: data.url }
         : null;
     case "key": {
-      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat } = data;
+      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat, at } = data;
       if (
         !isStr(key, 32) ||
         (code !== undefined && !isStr(code, 32)) ||
@@ -405,7 +408,8 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         typeof metaKey !== "boolean" ||
         typeof altKey !== "boolean" ||
         typeof shiftKey !== "boolean" ||
-        typeof repeat !== "boolean"
+        typeof repeat !== "boolean" ||
+        (at !== undefined && !(typeof at === "number" && Number.isFinite(at)))
       )
         return null;
       const msg: FrameToHost = {
@@ -419,6 +423,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         repeat,
       };
       if (code !== undefined) msg.code = code;
+      if (at !== undefined) msg.at = at;
       return msg;
     }
     default:

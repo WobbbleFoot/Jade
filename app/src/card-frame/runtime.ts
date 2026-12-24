@@ -682,6 +682,7 @@ export function createFrameRuntime({
         altKey: k.altKey,
         shiftKey: k.shiftKey,
         repeat: k.repeat,
+        at: native.happenedAt(event),
       });
       return;
     }
@@ -829,7 +830,7 @@ export function createFrameRuntime({
           if (!box) break;
           heldKey = true;
           boxOwnsKeys = true;
-          box.focus({ preventScroll: true });
+          native.focusElement(box, { preventScroll: true });
           // Without the focus the box has no input method, so no composed text and no dead keys.
           if (native.activeElement(doc) !== box) post({ v: 1, type: "focusRefused" });
           break;

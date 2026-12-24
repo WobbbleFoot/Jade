@@ -61,6 +61,14 @@ const altKey = getter(KeyboardEvent.prototype, "altKey");
 const shiftKey = getter(KeyboardEvent.prototype, "shiftKey");
 const modifierState = method(KeyboardEvent.prototype, "getModifierState");
 
+const timeStamp = getter(Event.prototype, "timeStamp");
+const sincePageStart = method(Performance.prototype, "now");
+const page = performance;
+const wallClock = Date.now;
+/** When the event happened, on the clock the app reads too (`Date.now()`). */
+export const happenedAt = (event: Event): number =>
+  wallClock() - ((sincePageStart(page) as number) - (timeStamp(event) as number));
+
 /** What the browser says about a key event, as plain values. */
 export function readKey(event: KeyboardEvent) {
   return {

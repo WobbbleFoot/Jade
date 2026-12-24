@@ -945,6 +945,16 @@ function dropHandOffTabIndex(this: HTMLElement): void {
 const typeCardShown = (snap: StudySnapshot): boolean =>
   snap.current !== null && hasTypeBox(snap.current.rendered);
 
+const pressedKey = (e: KeyboardEvent): FrameKey => ({
+  key: e.key,
+  ctrlKey: e.ctrlKey,
+  metaKey: e.metaKey,
+  altKey: e.altKey,
+  shiftKey: e.shiftKey,
+  repeat: e.repeat,
+  at: Date.now() - (performance.now() - e.timeStamp),
+});
+
 /** Applies a key to the session; true when it was a reviewer key. */
 function handleStudyKey(
   session: StudySession,
@@ -1257,6 +1267,18 @@ export function Reviewer({
         typeCardShown(session.getSnapshot()) &&
         e.target instanceof Element &&
         e.target.closest("[data-answer-bar]")
+      ) {
+        e.preventDefault();
+        return;
+      }
+      // Keys from a card that has left are still waiting: this one was pressed after them.
+      const inBar = e.target instanceof Element && e.target.closest("[data-answer-bar]") !== null;
+      if (
+        !limit.open &&
+        !sheetOpen &&
+        !modalOpen() &&
+        (inBar ? !focusModality.current?.reachedWithTab(e.target) : !isButtonTarget(e.target)) &&
+        lateKeys.current?.follow(pressedKey(e))
       ) {
         e.preventDefault();
         return;
