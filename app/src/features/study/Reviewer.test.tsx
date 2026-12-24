@@ -21,7 +21,7 @@ import {
 } from "./perf";
 import { Reviewer } from "./Reviewer";
 import { StudySession } from "./session";
-import { fakeApi } from "./test-fixtures";
+import { fakeApi, fakeRendered } from "./test-fixtures";
 
 async function flush() {
   await act(async () => {
@@ -354,6 +354,189 @@ describe("Reviewer", () => {
     fromFrame({ v: 1, type: "drawn", seq, height: 120, answerTop: null });
     expect(busy()).not.toBeInTheDocument();
     expect(frame.style.opacity).toBe("");
+  });
+
+  describe("one frame page per card (FRAME-PER-CARD)", () => {
+    const frameIn = (role: string) => {
+      const frame = document.querySelector<HTMLIFrameElement>(`[data-slot-role="${role}"] iframe`);
+      if (!frame?.contentWindow) throw new Error(`no ${role} frame`);
+      return frame;
+    };
+    let booted = new WeakSet<HTMLIFrameElement>();
+    /** Has `frame` draw what it was last sent (it boots first); returns the HTML it was sent since. */
+    const draw = (frame: HTMLIFrameElement) => {
+      const win = frame.contentWindow;
+      if (!win) throw new Error("the frame is gone");
+      const sent = vi.spyOn(win, "postMessage");
+      const post = (data: object) => {
+        act(() => {
+          window.dispatchEvent(new MessageEvent("message", { data, source: win }));
+        });
+      };
+      if (!booted.has(frame)) post({ v: 1, type: "ready" });
+      booted.add(frame);
+      const renders = sent.mock.calls
+        .map((c) => c[0] as { type: string; payload?: { seq: number; html: string } })
+        .flatMap((m) => (m.type === "render" && m.payload ? [m.payload] : []));
+      const seq = renders.at(-1)?.seq;
+      if (seq !== undefined) post({ v: 1, type: "drawn", seq, height: 89, answerTop: null });
+      return renders.map((r) => r.html);
+    };
+    const answerGood = () => {
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+    };
+    const busy = () => document.querySelector('[data-card-host] > [aria-busy="true"]');
+    /** The card that left has gone and its page with it (`LEAVE_MS`). */
+    const closed = (frame: HTMLIFrameElement) =>
+      waitFor(() => {
+        expect(frame.isConnected).toBe(false);
+      });
+    beforeEach(() => {
+      booted = new WeakSet();
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("no frame is ever given a second card, and a card's answer is on its question's page", async () => {
+      await mount(8);
+      const cards = new Map<HTMLIFrameElement, Set<string>>();
+      const look = () => {
+        for (const role of ["active", "next", "outgoing"]) {
+          const frame = frameIn(role);
+          const seen = cards.get(frame) ?? new Set<string>();
+          cards.set(frame, seen);
+          for (const html of draw(frame))
+            for (const [, id = ""] of html.matchAll(/Question (\d+)/g)) seen.add(id);
+        }
+      };
+      for (let i = 0; i < 6; i++) {
+        look();
+        const leaving = frameIn("active");
+        const next = frameIn("next");
+        fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+        expect(frameIn("active"), "the answer is on its question's page").toBe(leaving);
+        fireEvent.click(screen.getByRole("button", { name: /^Good\b/ }));
+        // Closing the old page is not part of the answer: it would hold up the next card.
+        expect(leaving.isConnected).toBe(true);
+        expect(frameIn("active"), "the prefetched page comes on stage as it is").toBe(next);
+        await closed(leaving);
+      }
+      for (const seen of cards.values()) expect(seen.size).toBeLessThanOrEqual(1);
+      const all = [...cards.values()].flatMap((seen) => [...seen]);
+      expect(new Set(all).size, "every card had one page").toBe(all.length);
+    });
+
+    it("a slot whose card left has a new, empty page before its next card comes", async () => {
+      await mount(6);
+      for (const role of ["active", "next", "outgoing"]) draw(frameIn(role));
+      const leaving = frameIn("active");
+      answerGood();
+      await closed(leaving);
+      const waiting = frameIn("outgoing");
+      expect(waiting).not.toBe(leaving);
+      expect(draw(waiting)).toEqual([""]);
+      draw(frameIn("next"));
+      answerGood();
+      await flush();
+      expect(frameIn("next"), "it takes the card after next").toBe(waiting);
+    });
+
+    it("a card that leaves gives the keyboard back to the page, the last one too", async () => {
+      await mount(2);
+      const leaving = frameIn("active");
+      leaving.focus();
+      vi.spyOn(window, "focus").mockImplementation(() => undefined); // not in jsdom
+      // jsdom's `blur()` leaves a frame focused; e2e/study/card-frames.spec.ts presses the keys.
+      const blur = vi.spyOn(leaving, "blur");
+      answerGood();
+      expect(blur).toHaveBeenCalledOnce();
+    });
+
+    it("the page of the card that left is closed after the next card's fade, not during it", async () => {
+      await mount(4);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const leaving = frameIn("active");
+        answerGood();
+        await flush();
+        act(() => {
+          vi.advanceTimersByTime(149);
+        });
+        expect(leaving.isConnected).toBe(true);
+        act(() => {
+          vi.advanceTimersByTime(1);
+        });
+        expect(leaving.isConnected).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("answers faster than that still give each card a page of its own", async () => {
+      await mount(6);
+      const pages = [frameIn("active")];
+      const all = () => [...document.querySelectorAll("iframe")];
+      for (let i = 0; i < 4; i++) {
+        const before = all();
+        answerGood();
+        expect(all(), "the answer itself changes no page: that would hold it up").toEqual(before);
+        await flush();
+        expect(pages, "a page that had a card").not.toContain(frameIn("active"));
+        pages.push(frameIn("active"));
+      }
+    });
+
+    it("after an Undo no page that had a card is used again", async () => {
+      const t = await mount(6);
+      const before = ["active", "next"].map(frameIn);
+      await act(() => t.session.start());
+      await flush();
+      expect(before).not.toContain(frameIn("active"));
+      for (const frame of before) await closed(frame);
+    });
+
+    it("the placeholder stays until the new page has drawn, also for a card that looks the same", async () => {
+      const f = fakeApi(6);
+      const same = fakeRendered(1);
+      f.api.render = () => Promise.resolve({ ...same });
+      const session = new StudySession(f.api);
+      renderThemed(<Reviewer session={session} deckName="Spanish::Verbs" />);
+      await act(() => session.start());
+      await flush();
+      for (let i = 0; i < 3; i++) {
+        draw(frameIn("active"));
+        expect(busy()).not.toBeInTheDocument();
+        answerGood();
+        await flush();
+        // The next card's page has not drawn it yet.
+        expect(busy()).toBeInTheDocument();
+      }
+    });
+
+    it("closing the page that left, and drawing the card after next, does not stop the new card's speech", async () => {
+      const cancel = vi.fn();
+      vi.stubGlobal("speechSynthesis", {
+        cancel,
+        speak: vi.fn(),
+        getVoices: () => [],
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      });
+      await mount(4);
+      const leaving = frameIn("active");
+      const next = frameIn("next");
+      answerGood();
+      // On stage in the answer's commit: from here on the next card may speak.
+      draw(next);
+      expect(leaving.isConnected).toBe(true);
+      cancel.mockClear();
+      await closed(leaving);
+      draw(frameIn("outgoing"));
+      draw(frameIn("next"));
+      expect(cancel).not.toHaveBeenCalled();
+    });
   });
 
   it("scrolls to #answer only after the stage has taken the answer's height (REVIEWER-SHOT-STABLE)", async () => {

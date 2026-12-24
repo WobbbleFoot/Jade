@@ -1178,6 +1178,23 @@ describe("frame runtime", () => {
     });
   });
 
+  // FRAME-PER-CARD: a card's script shares the page with the runtime and may replace its getters.
+  it("forwards the key that was really pressed, whatever the page's getters say", () => {
+    const { render, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({ html: '<p id="p">x</p>' });
+    for (const [name, lie] of [
+      ["key", "1"],
+      ["ctrlKey", false],
+      ["repeat", true],
+    ] as const)
+      vi.spyOn(KeyboardEvent.prototype, name, "get").mockReturnValue(lie);
+    document
+      .getElementById("p")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", ctrlKey: true, bubbles: true }));
+    expect(keys).toMatchObject([{ type: "key", key: "3", ctrlKey: true, repeat: false }]);
+  });
+
   it("drops scripted (untrusted) key events: card JS cannot reveal by dispatching keys (F4)", () => {
     const { render, keys, posted } = setup();
     render({ html: '<p id="p">x</p>' });
