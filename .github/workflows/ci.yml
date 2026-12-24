@@ -636,14 +636,13 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
-      - name: the web view's network settings in WKWebView, report-only (MAC-PROXY)
+      - name: the web view's network settings in WKWebView (MAC-PROXY)
         # The probe runs itself without a setting (the control), then with it, and judges. Three
-        # cases: the script that takes WebRTC out of every frame (no proxy, no macOS 14 needed), the
-        # dead proxy, and where a connection to an outside address goes. The resolver file sends
-        # one made-up zone to the probe's own DNS listener. 192.0.2.0/24 is for documentation and
-        # exists nowhere; the capture counts packets that try to go there directly.
+        # cases: the script that takes WebRTC out of every frame, the dead proxy, and where a
+        # connection to an outside address goes. A control that shows nothing fails the step too.
+        # The resolver file sends one made-up zone to the probe's own DNS listener. 192.0.2.0/24 is
+        # for documentation and exists nowhere; the capture has the packets that go there directly.
         if: ${{ runner.os == 'macOS' && !cancelled() }}
-        continue-on-error: true
         timeout-minutes: 12
         run: |
           code=0
@@ -655,17 +654,11 @@ jobs:
           sudo rm -f /etc/resolver/webview-probe.test
           iface=$(route -n get default | awk '/interface:/ {print $2}')
           sudo tcpdump -i "$iface" -n -l 'dst net 192.0.2.0/24' > packets.log 2> tcpdump.log &
-          sleep 3
-          probe --far 192.0.2.1
+          for _ in $(seq 20); do grep -q 'listening on' tcpdump.log && break; sleep 1; done
+          probe --far 192.0.2.1 --packets packets.log
           sudo pkill -INT tcpdump || true
           sleep 2
           cat packets.log tcpdump.log
-          for to in "192.0.2.2 control, no proxy" "192.0.2.1 with the logging proxy"; do
-            for port in 80 443; do
-              n=$(grep -cF "> ${to%% *}.$port: Flags [S" packets.log || true)
-              echo "RESULT: direct SYN packets to ${to%% *} port $port (${to#* }): $n" | tee -a webrtc.log
-            done
-          done
           grep -E '^(SUMMARY|RESULT)' webrtc.log >> "$GITHUB_STEP_SUMMARY" || true
           exit "$code"
       - name: webview motion probe, report-only (WEBVIEW-MOTION-PROBE)
