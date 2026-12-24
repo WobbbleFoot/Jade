@@ -267,3 +267,10 @@ fn expressions_are_found_as_ankis_pattern_does() {
         assert!(extracted.iter().map(|e| &e.latex).eq(&found), "{text}");
     }
 }
+
+#[test]
+fn an_expression_repeated_by_its_clozes_is_listed_once() {
+    let ex = extract_latex_expanding_clozes("[$]x[/$] {{c1::[$]a[/$]}} {{c2::[$]x[/$]}}", false);
+    let latex: Vec<_> = ex.iter().map(|e| e.latex.as_str()).collect();
+    assert_eq!(latex, ["$x$", "$a$"]);
+}

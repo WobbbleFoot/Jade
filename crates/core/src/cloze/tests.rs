@@ -496,3 +496,18 @@ fn latex_expansion_has_both_sides_of_every_cloze() {
     let text = r"[latex]\frac{{c}}{d}[/latex]";
     assert_eq!(expand_clozes_to_reveal_latex(text), text);
 }
+
+/// Both sides of every number grow with the square of the field. Past the output limit the field
+/// is read as it is, which still finds its pictures.
+#[test]
+fn latex_expansion_of_very_many_clozes_reads_the_field_itself() {
+    let mut text = String::from("[$]x[/$]");
+    for n in 1..=1_000 {
+        text.push_str(&format!("{{{{c{n}::a}}}}"));
+    }
+    let expanded = expand_clozes_to_reveal_latex(&text);
+    assert!(expanded == text, "{} bytes", expanded.len());
+    // An ordinary number of clozes is expanded.
+    let some = "[$]x[/$]{{c1::a}}".repeat(100);
+    assert!(expand_clozes_to_reveal_latex(&some).len() > 2 * some.len());
+}

@@ -452,7 +452,8 @@ pub(crate) fn contains_cloze(text: &str) -> bool {
 ///
 /// **Deviation:** Anki also returns an empty string for a text with `{{c` but no numbered cloze
 /// (`[latex]\frac{{c}}{d}[/latex]`), so its Check Media calls that picture unused. Jade returns
-/// the text itself.
+/// the text itself. So it does past [`MAX_RENDERED_BYTES`], which the two sides of thousands of
+/// numbers reach: the field as written has the same expressions, except those with a cloze inside.
 pub(crate) fn expand_clozes_to_reveal_latex(text: &str) -> String {
     if !contains_latex(text) {
         return String::new();
@@ -463,8 +464,12 @@ pub(crate) fn expand_clozes_to_reveal_latex(text: &str) -> String {
     }
     let mut buf = String::new();
     for ord in ordinals {
-        buf.push_str(&reveal_cloze_text(text, ord, true));
-        buf.push_str(&reveal_cloze_text(text, ord, false));
+        for question in [true, false] {
+            buf.push_str(&reveal_cloze_text(text, ord, question));
+            if buf.len() > MAX_RENDERED_BYTES {
+                return text.to_owned();
+            }
+        }
     }
     buf
 }

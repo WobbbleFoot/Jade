@@ -190,12 +190,7 @@ pub(crate) fn contains_latex(text: &str) -> bool {
 pub(crate) fn extract_latex(text: &str, svg: bool) -> (Cow<'_, str>, Vec<ExtractedLatex>) {
     let mut extracted = Vec::new();
     let new_text = replace_spans(text, latex_spans(text), |(kind, latex), out| {
-        let latex = match kind {
-            0 => Cow::Borrowed(latex),
-            1 => Cow::Owned(format!("${latex}$")),
-            _ => Cow::Owned(format!(r"\begin{{displaymath}}{latex}\end{{displaymath}}")),
-        };
-        let latex = strip_html_for_latex(&latex).into_owned();
+        let latex = latex_source(kind, latex);
         let fname = fname_for_latex(&latex, svg);
         out.push_str(&image_link(&latex, &fname));
         extracted.push(ExtractedLatex { fname, latex });
@@ -203,10 +198,29 @@ pub(crate) fn extract_latex(text: &str, svg: bool) -> (Cow<'_, str>, Vec<Extract
     (new_text, extracted)
 }
 
-/// [`extract_latex`] on both sides of every cloze, as Anki does for cloze fields.
+/// The LaTeX of a tag of `kind` (an index into [`LATEX_TAGS`]) with this text in it.
+fn latex_source(kind: usize, inside: &str) -> String {
+    let latex = match kind {
+        0 => Cow::Borrowed(inside),
+        1 => Cow::Owned(format!("${inside}$")),
+        _ => Cow::Owned(format!(r"\begin{{displaymath}}{inside}\end{{displaymath}}")),
+    };
+    strip_html_for_latex(&latex).into_owned()
+}
+
+/// The expressions of [`extract_latex`] on both sides of every cloze, as Anki does for cloze
+/// fields. Every side repeats most of the field, so each expression is listed once.
 pub(crate) fn extract_latex_expanding_clozes(text: &str, svg: bool) -> Vec<ExtractedLatex> {
     if text.contains("{{c") {
-        extract_latex(&expand_clozes_to_reveal_latex(text), svg).1
+        let mut seen = HashSet::new();
+        latex_spans(&expand_clozes_to_reveal_latex(text))
+            .map(|(_, (kind, inside))| latex_source(kind, inside))
+            .filter(|latex| seen.insert(latex.clone()))
+            .map(|latex| ExtractedLatex {
+                fname: fname_for_latex(&latex, svg),
+                latex,
+            })
+            .collect()
     } else {
         extract_latex(text, svg).1
     }
