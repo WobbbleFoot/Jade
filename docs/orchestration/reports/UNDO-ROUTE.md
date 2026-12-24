@@ -48,3 +48,9 @@ Skills loaded: none new.
    - The app only waits a little longer for its first Undo; nothing is lost. The test now loads that code before it starts; nothing in it is weaker.
 
 Tests: `undo-route`, `undo-global` and the occlusion folder 91 of 91; eslint and tsc clean. Not run: the walk (scenario 14 has no blank press), the whole suite.
+
+# Revision 2 (UNDO-ROUTE-r2, on BATCH-344)
+- **Keeping the editor open after "Discard your changes?" cost the masks their undo: fixed.** A press or focus in a dialog that doesn't hold the editor no longer takes undo away. While such a dialog is in front, the editor declines Undo and Redo instead (`frontModal` in `platform/bus.ts`, taken out of `dialogName`), so nothing is undone under a question.
+- Red first: a mask with the focus, a question opened and closed with the focus on the page, then the menu's undo: 3 masks instead of 2, and `collection_undo` ran. Green now; the tests with a question in front are unchanged.
+- Correction to revision 1: its "eslint clean" was wrong. One lint error (`tabIndex` on a region) was in the new test file. Fixed here.
+- Tests: `undo-route`, `bus` and the occlusion folder; tsc and eslint clean. Not run: the walk, the whole suite.

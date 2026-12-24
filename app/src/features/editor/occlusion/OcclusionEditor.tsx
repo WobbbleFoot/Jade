@@ -39,7 +39,7 @@ import {
   type Item,
   type ShapeKind,
 } from "./model";
-import { isEditableTarget } from "../../../platform/bus";
+import { DECLINED, frontModal, isEditableTarget } from "../../../platform/bus";
 import type { ImageProblem } from "./host";
 import { OCC_STRINGS as S } from "./strings";
 
@@ -60,7 +60,7 @@ const ELSEWHERE = [
   ...["button", "option", "menuitem", "tab", "treeitem", "row", "gridcell"].map(
     (role) => `[role=${role}]`,
   ),
-  "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]",
+  "[role=menu], [role=listbox]",
 ].join(", ");
 
 export interface OcclusionEditorProps {
@@ -257,6 +257,9 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
       const root = rootRef.current;
       if (!root || !(target instanceof Element)) return;
       if (root.contains(target)) setActive(true);
+      // A dialog in front only borrows the focus, and can't always give it back to a mask.
+      else if (target.closest("[role=dialog], [role=alertdialog]")?.contains(root) === false)
+        return;
       // Blank space, or the sheet or scroller around the editor, is no other place to undo in.
       else if (target.closest(ELSEWHERE)?.contains(root) === false) setActive(false);
     };
@@ -269,10 +272,11 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   useEffect(() => {
     if (!active) return;
     const offs = (["undo", "redo"] as const).map((which) =>
-      // In the Edit Masks sheet too. A dialog in front of that has the focus.
+      // In the Edit Masks sheet too, but not under a dialog in front of the editor.
       bus.register(
         which,
         () => {
+          if (frontModal()?.contains(rootRef.current) === false) return DECLINED;
           step.current(which);
         },
         { underSheet: true },
