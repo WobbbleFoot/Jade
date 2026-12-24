@@ -3,6 +3,7 @@
  * over Browse. Closing it, its window or the app with masks that aren't saved asks first.
  */
 import { useState } from "react";
+import { Button } from "../../design/primitives/Button";
 import { Alert, Sheet } from "../../design/primitives/Dialog";
 import type { NoteId } from "../../ipc/bindings";
 import { leaving, useLeaveGuard } from "../../platform/leave";
@@ -15,28 +16,39 @@ import { STRINGS } from "./strings";
 export function MasksSheet({
   api,
   noteId,
+  open,
   onClose,
   onSaved,
 }: {
   api: BrowserApi;
   noteId: NoteId;
+  open: boolean;
   onClose: () => void;
   /** The note was saved (the sheet closes too). */
   onSaved: () => void;
 }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const leave = useLeaveGuard(dirty, { busy: saving });
+  const leave = useLeaveGuard(open && dirty, { busy: open && saving });
   return (
     <>
       <Sheet
-        open
-        onOpenChange={(open) => {
-          if (!open) leaving(onClose);
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) leaving(onClose);
         }}
         title={STRINGS.inspector.masksTitle}
         size="lg"
         initialFocus="surface"
+        footer={
+          <Button
+            onClick={() => {
+              leaving(onClose);
+            }}
+          >
+            {EDIT_STRINGS.cancel}
+          </Button>
+        }
       >
         <OcclusionNoteEditorLazy
           target={{ kind: "edit", noteId }}
@@ -47,6 +59,8 @@ export function MasksSheet({
           onSaved={() => {
             onSaved();
             onClose();
+            // A search from another window, or a close, that waited for the save.
+            leave.saved();
           }}
         />
       </Sheet>

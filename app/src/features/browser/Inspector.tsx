@@ -12,7 +12,7 @@ import { useAppearance } from "../../design/theme";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
-import type { BrowserMode } from "../../ipc/bindings";
+import type { BrowserMode, NoteId } from "../../ipc/bindings";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import type { BrowserApi } from "./api";
@@ -84,6 +84,7 @@ export function Inspector({
   elsewhere,
   onSaved,
   onFind,
+  onEditMasks,
 }: {
   api: BrowserApi;
   mode: BrowserMode;
@@ -101,6 +102,8 @@ export function Inspector({
   onSaved: () => void;
   /** Mod+F with the card preview focused: to the search box. */
   onFind: () => void;
+  /** "Edit Masks…" on an Image Occlusion note, saved by now. */
+  onEditMasks: (noteId: NoteId) => void;
 }) {
   const s = STRINGS.inspector;
   const wanted: Target | null =
@@ -213,6 +216,7 @@ export function Inspector({
             onSaved={onSaved}
             onDirty={setDirty}
             controlRef={controlRef}
+            onEditMasks={onEditMasks}
           />
         </TabPanel>
         <TabPanel value="preview" className={PANEL}>

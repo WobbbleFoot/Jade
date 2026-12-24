@@ -77,7 +77,7 @@ export type SearchState =
   | { state: "error"; error: AppError; invalid: boolean };
 
 /** The search text is the problem, not the collection: clearing it helps, trying again doesn't. */
-const isInvalidSearch = (error: AppError) =>
+export const isInvalidSearch = (error: AppError) =>
   error.kind === "SearchError" || error.kind === "InvalidInput";
 
 /** Search (page 0 of the paged command) plus the column set for the table. */

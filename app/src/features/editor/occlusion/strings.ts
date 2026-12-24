@@ -1,5 +1,6 @@
 /** Every label of the image-occlusion editor (P12.03b). English only until i18n lands (P15.05). */
 import { t } from "../../../i18n/ns/occlusion";
+import { STRINGS } from "../strings";
 export const OCC_STRINGS = {
   title: t("occlusion.title"),
   canvas: t("occlusion.canvas"),
@@ -46,7 +47,12 @@ export const OCC_STRINGS = {
   emptyBody: t("occlusion.emptyBody"),
   chooseImage: t("occlusion.chooseImage"),
   replaceImage: t("occlusion.replaceImage"),
-  imageFailed: t("occlusion.imageFailed"),
+  /** Why a picture can't be used (`ImageProblem`). */
+  imageProblem: {
+    notImage: t("occlusion.imageFailed"),
+    tooLarge: STRINGS.field.mediaTooLarge,
+    failed: t("occlusion.imageNotAdded"),
+  },
   noMasks: t("occlusion.noMasks"),
   status: {
     added: (kind: string) => t("occlusion.status.added", { kind }),

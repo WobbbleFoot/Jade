@@ -384,6 +384,101 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     });
   });
 
+  /** The two selected cards are of one note, or of two notes, the second of another type. */
+  const noteApi = (ids: number[], mixed = false) => {
+    const { s, api } = spies();
+    const searchNotes = vi.fn<BrowserApi["searchNotes"]>((text) =>
+      Promise.resolve({
+        status: "ok",
+        data: text.startsWith("cid:") ? ids : mixed ? ids.slice(1) : [],
+      }),
+    );
+    const notesGet: BrowserApi["notesGet"] = (id) => {
+      const note = store.notes[0];
+      return Promise.resolve({ status: "ok", data: note ? { ...note, id } : null });
+    };
+    return { s, api: { ...api, searchNotes, notesGet } };
+  };
+
+  it("two cards of one note: the question and Find and Replace say one note (G27)", async () => {
+    const { s, api } = noteApi([77]);
+    const grid = await withSelection(api);
+    fireEvent.keyDown(grid, { key: "Backspace", ctrlKey: true });
+    const question = await screen.findByRole("alertdialog", { name: "Delete 1 note?" });
+    await userEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(question).not.toBeInTheDocument();
+    });
+    fireEvent.keyDown(grid, { key: "f", code: "KeyF", ctrlKey: true, altKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Find and Replace" });
+    expect(dialog).toHaveAccessibleDescription("In 1 note selected");
+    expect(s.notesRemove).not.toHaveBeenCalled();
+  });
+
+  /** Opens Change Note Type from the Actions menu. */
+  const changeType = async () => {
+    await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Change Note Type/ }));
+    return screen.findByRole("dialog", { name: "Change Note Type" });
+  };
+  const MIXED = "The selected notes use different note types. Select notes of one type.";
+
+  it("Change Note Type: notes of two types are told apart before any mapping (G28)", async () => {
+    await withSelection(noteApi([77, 78], true).api);
+    const dialog = await changeType();
+    await waitFor(() => {
+      expect(dialog).toHaveAccessibleDescription(MIXED);
+    });
+    expect(within(dialog).queryByRole("combobox")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Change Note Type" })).toBeDisabled();
+  });
+
+  it("Change Note Type: loading or a failed read isn't called two types; Try Again reads again (G28)", async () => {
+    const { api } = noteApi([77, 78]);
+    const real = api.notesGet;
+    let fail: () => void = () => undefined;
+    api.notesGet = () =>
+      new Promise((resolve) => {
+        fail = () => {
+          resolve({ status: "error", error: { kind: "Db", message: "x" } });
+        };
+      });
+    await withSelection(api);
+    const dialog = await changeType();
+    expect(dialog).not.toHaveAccessibleDescription(MIXED);
+    expect(await within(dialog).findByText("Loading note…")).toBeInTheDocument();
+    act(() => {
+      fail();
+    });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("couldn’t be loaded");
+    api.notesGet = real;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
+    await waitFor(() => {
+      expect(dialog).toHaveAccessibleDescription(/^From “/);
+    });
+  });
+
+  it("Find Duplicates: a search that can't be read says so, not that a change failed (G28)", async () => {
+    const { api } = spies();
+    api.notesFindDuplicates = () =>
+      Promise.resolve({ status: "error", error: { kind: "SearchError", message: "x" } });
+    await withSelection(api);
+    await userEvent.click(screen.getByRole("button", { name: "Actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Find Duplicates/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Find Duplicates" });
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Note type" }));
+    const [type] = await screen.findAllByRole("option");
+    if (!type) throw new Error("no note types");
+    await userEvent.click(type);
+    await waitFor(() => {
+      expect(within(dialog).getByRole("button", { name: "Search" })).toBeEnabled();
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Search" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This search couldn’t be understood.",
+    );
+  });
+
   it("delete asks first, then removes the notes", async () => {
     const { s, api } = spies();
     const grid = await withSelection(api);
