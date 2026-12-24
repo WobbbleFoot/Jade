@@ -215,6 +215,49 @@ describe("Stepper", () => {
     expect(onChange).toHaveBeenLastCalledWith(9, "decrement-press");
   });
 
+  // A-I18N-DIGITS: Base UI's own field refuses Bengali digits at the key press and on paste.
+  it.each([
+    ["Arabic-Indic", "٢٥"],
+    ["Persian", "۲۵"],
+    ["Bengali", "২৫"],
+  ])("takes %s digits, typed or pasted, as the same number", async (_name, digits) => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderThemed(
+      <Stepper
+        aria-label="Limit"
+        defaultValue={1}
+        onValueChange={onChange}
+        decrementLabel="-"
+        incrementLabel="+"
+      />,
+    );
+    const input = screen.getByRole("textbox", { name: "Limit" });
+    await user.clear(input);
+    await user.type(input, digits);
+    expect(onChange).toHaveBeenLastCalledWith(25, "input-change");
+    expect(input).toHaveValue("25");
+    await user.tab();
+    expect(input).toHaveValue("25");
+
+    await user.clear(input);
+    await user.paste(digits);
+    expect(onChange.mock.lastCall?.[0]).toBe(25);
+    await user.tab();
+    expect(input).toHaveValue("25");
+  });
+
+  it("keeps the caret when a local digit is typed in the middle", async () => {
+    const user = userEvent.setup();
+    renderThemed(
+      <Stepper aria-label="Limit" defaultValue={19} decrementLabel="-" incrementLabel="+" />,
+    );
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Limit" });
+    await user.type(input, "২৩", { initialSelectionStart: 1, initialSelectionEnd: 1 });
+    expect(input).toHaveValue("1239");
+    expect(input.selectionStart).toBe(3);
+  });
+
   it("does not look disabled at its min or max (only a disabled input greys the frame)", () => {
     renderThemed(
       <Stepper

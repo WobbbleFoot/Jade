@@ -51,6 +51,14 @@ describe("logic", () => {
     expect(formatSteps([1, null, 60])).toBe("1m 1h");
   });
 
+  // A-I18N-DIGITS
+  it("reads steps typed in Arabic-Indic, Persian and Bengali digits", () => {
+    for (const text of ["١m ١٠m ١h", "۱m ۱۰m ۱h", "১m ১০m ১h"])
+      expect(parseSteps(text)).toEqual({ ok: true, minutes: [1, 10, 60] });
+    expect(parseSteps("٢.٥m")).toEqual({ ok: true, minutes: [2.5] });
+    expect(parseSteps("١m ٠m").ok).toBe(false);
+  });
+
   it("warns when a step outlasts the graduating interval", () => {
     expect(stepExceedsGraduating([1, 10], 1)).toBe(false);
     expect(stepExceedsGraduating([1, 1440], 1)).toBe(true);

@@ -31,6 +31,7 @@ function languageNames(): Record<string, string> {
 /** One fixed decimal in the active locale ("4.5", "4,5"). */
 const oneDecimal = (n: number): string =>
   new Intl.NumberFormat(currentLocale(), {
+    numberingSystem: "latn",
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   }).format(n);
@@ -237,12 +238,17 @@ export function formatBytes(bytes: number, locale = currentLocale()): string {
     value /= 1000;
     unit++;
   }
-  const n = new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 });
+  const n = new Intl.NumberFormat(locale, {
+    numberingSystem: "latn",
+    maximumFractionDigits: unit === 0 ? 0 : 1,
+  });
   return t("settings.bytes", { n: n.format(value), unit: units[unit] ?? "B" });
 }
 
 export function formatDate(secs: number, locale = currentLocale()): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(secs * 1000),
-  );
+  return new Intl.DateTimeFormat(locale, {
+    numberingSystem: "latn",
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(secs * 1000));
 }

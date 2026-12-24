@@ -21,6 +21,7 @@ import {
   INPUT_SIZES,
   type TextFieldSize,
 } from "./TextField";
+import { formatLocale, westernDigits } from "../../i18n/numbers";
 
 export interface StepperProps {
   value?: number | null | undefined;
@@ -72,11 +73,25 @@ function fieldChars(
   format: Intl.NumberFormatOptions | undefined,
   locale: string | undefined,
 ): number {
-  const formatter = new Intl.NumberFormat(locale, format);
+  const formatter = new Intl.NumberFormat(formatLocale(locale), format);
   const ends = [min, max ?? 99_999].filter(
     (n): n is number => n !== undefined && Number.isFinite(n),
   );
   return Math.max(...ends.map((n) => formatter.format(n).length)) + 1;
+}
+
+const hasLocalDigit = (text: string) => westernDigits(text) !== text;
+
+/**
+ * Digits typed in another script become 0-9 before the field reads its text (A-I18N-DIGITS).
+ * Base UI refuses Bengali ones at the key press and on paste, so those two handlers are skipped
+ * for local digits: the browser inserts the text itself and the change arrives here.
+ */
+function toWesternDigits(input: HTMLInputElement): void {
+  if (!hasLocalDigit(input.value)) return;
+  const { selectionStart, selectionEnd } = input;
+  input.value = westernDigits(input.value); // same length, so the caret keeps its place
+  input.setSelectionRange(selectionStart, selectionEnd);
 }
 
 export function Stepper({
@@ -126,7 +141,7 @@ export function Stepper({
       step={step}
       largeStep={largeStep}
       format={format}
-      locale={locale}
+      locale={formatLocale(locale)}
       disabled={disabled}
       readOnly={readOnly}
       required={required}
@@ -141,6 +156,15 @@ export function Stepper({
       >
         <NumberField.Input
           {...aria}
+          onKeyDown={(e) => {
+            if (hasLocalDigit(e.key)) e.preventBaseUIHandler();
+          }}
+          onPaste={(e) => {
+            if (hasLocalDigit(e.clipboardData.getData("text/plain"))) e.preventBaseUIHandler();
+          }}
+          onChange={(e) => {
+            toWesternDigits(e.currentTarget);
+          }}
           className={cx(INPUT_CONTROL, "text-end tabular-nums")}
           style={{ width, minWidth: width }}
         />

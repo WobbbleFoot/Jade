@@ -32,6 +32,7 @@ import {
 } from "./fsrsLogic";
 import { NumberOption, OptionRow, ToggleOption, useTypedText } from "./rows";
 import { normalOf } from "./logic";
+import { westernDigits } from "../../i18n/numbers";
 
 const DEFAULT_RETENTION = 0.9;
 
@@ -497,7 +498,7 @@ export function FsrsOptions({
           inputMode="numeric"
           className="w-36"
           onValueChange={(v) => {
-            edit({ ignoreRevlogsBeforeDate: v.trim() });
+            edit({ ignoreRevlogsBeforeDate: westernDigits(v.trim()) });
           }}
         />
       </OptionRow>

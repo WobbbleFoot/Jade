@@ -57,6 +57,7 @@ import {
 import { COLUMN, SCREEN } from "../home/layout";
 import { CURRENT_DECK, pinnedDeckName } from "./pinned-deck";
 import { STRINGS } from "./strings";
+import { formatLocale } from "../../i18n/numbers";
 
 export type StatsApi = Pick<typeof commands, "statsGraphs">;
 export const defaultApi: StatsApi = commands;
@@ -168,8 +169,11 @@ export function StatsScreen({
     else bus.dispatch("openBrowse", "program");
   };
   const showSkeleton = useDelayedFlag(load.state === "loading");
-  const number = new Intl.NumberFormat(locale);
-  const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+  const number = new Intl.NumberFormat(formatLocale(locale));
+  const percent = new Intl.NumberFormat(formatLocale(locale), {
+    style: "percent",
+    maximumFractionDigits: 0,
+  });
 
   let body: ReactNode;
   if (load.state === "loading") {

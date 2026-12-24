@@ -818,3 +818,80 @@ fn build_search_output_is_normalised() {
         assert_eq!(norm(&out), out);
     }
 }
+
+/// A-I18N-DIGITS (owner): a number in a search may be typed in Arabic-Indic, Persian or Bengali
+/// digits. It is the same search, and it is written back in Western digits.
+#[test]
+fn numeric_values_accept_local_digits() {
+    let local = |western: &str, zero: u32| -> String {
+        western
+            .chars()
+            .map(|c| match c.to_digit(10) {
+                Some(d) => char::from_u32(zero + d).unwrap(),
+                None => c,
+            })
+            .collect()
+    };
+    for western in [
+        "card:2",
+        "flag:3",
+        "added:7",
+        "edited:14",
+        "introduced:30",
+        "resched:5",
+        "rated:7",
+        "rated:7:2",
+        "did:15,16",
+        "mid:1234567890",
+        "nid:12,34",
+        "cid:56",
+        "dupe:123,text",
+        "prop:ivl>=10",
+        "prop:due=-1",
+        "prop:reps<25",
+        "prop:lapses>3",
+        "prop:ease!=2.5",
+        "prop:pos<=100",
+        "prop:s>21.5",
+        "prop:d<0.3",
+        "prop:r<0.9",
+        "prop:rated=-1:3",
+        "prop:resched=-2",
+        "prop:cdn:key>1.5",
+        "-(rated:1 or prop:ivl>4)",
+    ] {
+        for zero in ['٠', '۰', '০'] {
+            let typed = local(western, u32::from(zero));
+            assert_eq!(parsed(&typed), parsed(western), "{typed}");
+            assert_eq!(norm(&typed), norm(western), "{typed}");
+        }
+    }
+    // Still checked as numbers.
+    for bad in [
+        "flag:٩",
+        "rated:٧:٥",
+        "added:-١",
+        "nid:١,,٢",
+        "prop:ivl>=٣x",
+    ] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+}
+
+/// Text stays exactly as typed: only numeric values are read as numbers.
+#[test]
+fn local_digits_in_text_are_not_changed() {
+    for text in [
+        "٢٥",
+        "deck:২৫",
+        "tag:۲۵",
+        "note:٢٥",
+        "front:٢٥",
+        "re:٢٥",
+        "prop:cds:key=٢٥",
+        "dupe:1,٢٥",
+    ] {
+        let digits: String = text.chars().filter(|c| !c.is_ascii()).collect();
+        assert!(norm(text).contains(&digits), "{text}");
+    }
+}

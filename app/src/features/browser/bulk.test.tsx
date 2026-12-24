@@ -384,6 +384,21 @@ describe("bulk actions", { timeout: 30_000 }, () => {
     });
   });
 
+  // A-I18N-DIGITS: core takes the days as text with Western digits only.
+  it.each(["٣-٧!", "۳-۷!", "৩-৭!"])("set due date typed as %s sends 3-7!", async (typed) => {
+    const { s, api } = spies();
+    const grid = await withSelection(api);
+    fireEvent.keyDown(grid, { key: "D", ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Set Due Date" });
+    const box = within(dialog).getByRole("textbox", { name: /Due in/ });
+    await userEvent.clear(box);
+    await userEvent.type(box, typed);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Set Due Date" }));
+    await waitFor(() => {
+      expect(s.schedulerSetDueDate).toHaveBeenCalledWith(expect.any(Array), "3-7!");
+    });
+  });
+
   /** The two selected cards are of one note, or of two notes, the second of another type. */
   const noteApi = (ids: number[], mixed = false) => {
     const { s, api } = spies();

@@ -37,6 +37,15 @@ describe("fsrs logic", () => {
     expect(parseParams("1, x")).toEqual({ ok: false, reason: "number" });
   });
 
+  // A-I18N-DIGITS
+  it("reads parameters typed in Arabic-Indic, Persian and Bengali digits", () => {
+    for (const one of ["٠.٢٥", "۰.۲۵", "০.২৫"])
+      expect(parseParams(Array.from({ length: 17 }, () => one).join(", "))).toEqual({
+        ok: true,
+        params: Array.from({ length: 17 }, () => 0.25),
+      });
+  });
+
   it("formats parameters", () => {
     expect(formatParams([0.123456, null, 2])).toBe("0.1235, 0, 2");
   });
@@ -286,6 +295,30 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(await screen.findByText("Enter a date as YYYY-MM-DD.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Tune to My Reviews" })).toBeDisabled();
   });
+
+  // A-I18N-DIGITS: core reads the date as text, so it must get (and store) Western digits.
+  it.each(["٢٠٢٣-٠٢-٢٠", "۲۰۲۳-۰۲-۲۰", "২০২৩-০২-২০"])(
+    "an ignore-before date typed as %s is the same date, kept in Western digits",
+    async (typed) => {
+      const user = userEvent.setup();
+      const compute = vi.fn<OptionsApi["schedulerFsrsComputeParams"]>(
+        commands.schedulerFsrsComputeParams,
+      );
+      const api = withApi({ schedulerFsrsComputeParams: compute });
+      renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+      const box = await screen.findByRole("textbox", { name: "Ignore reviews before" });
+      await user.type(box, typed);
+      expect(box).toHaveValue("2023-02-20");
+      expect(screen.queryByText("Enter a date as YYYY-MM-DD.")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Tune to My Reviews" }));
+      await waitFor(() => {
+        expect(compute).toHaveBeenCalledWith(
+          expect.objectContaining({ ignoreBefore: "2023-02-20" }),
+          expect.any(Number),
+        );
+      });
+    },
+  );
 
   it("trains on the search when one is set", async () => {
     const user = userEvent.setup();

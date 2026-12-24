@@ -29,6 +29,7 @@ import { ACTIONS } from "./actions-strings";
 import { type BulkApi, tagList, validDueDays } from "./bulk";
 import { deckNames } from "./model";
 import { STRINGS } from "./strings";
+import { westernDigits } from "../../i18n/numbers";
 
 interface Base {
   open: boolean;
@@ -282,7 +283,14 @@ export function DueDialog({
       }
     >
       <Labelled label={s.label} help={s.help}>
-        <TextField value={text} onValueChange={setText} invalid={!ok} spellCheck={false} />
+        <TextField
+          value={text}
+          onValueChange={(v) => {
+            setText(westernDigits(v));
+          }}
+          invalid={!ok}
+          spellCheck={false}
+        />
       </Labelled>
       {!ok && (
         <p role="alert" className="pt-1 text-ui text-danger-text">

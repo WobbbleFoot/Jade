@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { DeltaBadge } from "../../design/insights/DeltaBadge";
 import type { InsightsNode, InsightsPeriod, MasteryMethod } from "../../ipc/bindings";
 import {
+  countText,
   durationText,
   PERIOD_DAYS,
   percent,
@@ -72,7 +73,7 @@ export const COLUMNS: readonly Column[] = [
     cell: (node) => (
       <>
         <span className="flex items-center gap-2">
-          <span>{node.dueToday.toLocaleString()}</span>
+          <span>{countText(node.dueToday)}</span>
           {node.overdue > 0 && <span className={SUB}>{STRINGS.overdue(node.overdue)}</span>}
         </span>
         <span className={SUB}>{STRINGS.nextSeven(node.forecast7)}</span>

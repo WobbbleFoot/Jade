@@ -12,6 +12,7 @@ import type { ImportOutcome } from "./ImportSheet";
 import { importedSearch, logExtras, type ImportSummary, summarize } from "./logic";
 import { Footer, useLoad } from "./shared";
 import { STRINGS } from "./strings";
+import { formatLocale } from "../../i18n/numbers";
 
 const S = STRINGS.import;
 /** Previews shown per group; the rest is reachable through "Browse Imported". */
@@ -130,7 +131,7 @@ function LogView({ log }: { log: ImportLog }) {
           <div key={g} data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col px-4 py-3")}>
             <dt className="text-ui text-label-2">{S.groups[g]}</dt>
             <dd className="text-tile-title text-label tabular-nums">
-              {summary[g].toLocaleString()}
+              {summary[g].toLocaleString(formatLocale())}
             </dd>
           </div>
         ))}
@@ -145,7 +146,7 @@ function LogView({ log }: { log: ImportLog }) {
                 <Disclosure
                   key={g}
                   title={S.groups[g]}
-                  accessory={<Badge>{summary[g].toLocaleString()}</Badge>}
+                  accessory={<Badge>{summary[g].toLocaleString(formatLocale())}</Badge>}
                 >
                   <p className="pb-1 text-fine text-label-2">{S.groupHint[g]}</p>
                   <ul aria-label={S.groups[g]} className="flex flex-col">
@@ -187,7 +188,7 @@ function ImportBackup({
     );
   const backup = path === undefined ? newest() : backups.data.find((b) => b.path === path);
   if (!backup) return null;
-  const when = new Date(backup.created * 1000).toLocaleString(undefined, {
+  const when = new Date(backup.created * 1000).toLocaleString(formatLocale(), {
     dateStyle: "medium",
     timeStyle: "short",
   });

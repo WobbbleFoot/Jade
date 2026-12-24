@@ -3,6 +3,7 @@
  * only change units and wording (no scheduling, no FSRS maths).
  */
 import { t } from "../../i18n/ns/cardInfo";
+import { formatLocale } from "../../i18n/numbers";
 import type { RevlogEntry } from "../../ipc/bindings";
 
 const DAY_SECS = 86_400;
@@ -42,9 +43,10 @@ export function formatDuration(ms: number): string {
 
 /** Percentage with no decimals: 0.934 → "93%". */
 export function formatPercent(fraction: number, locale?: string): string {
-  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(
-    fraction,
-  );
+  return new Intl.NumberFormat(formatLocale(locale), {
+    style: "percent",
+    maximumFractionDigits: 0,
+  }).format(fraction);
 }
 
 /** SM-2 ease permille → "250%". */
@@ -80,7 +82,9 @@ export function formatRevlogEase(entry: RevlogEntry, fsrs: boolean, locale?: str
 }
 
 export function formatDate(secs: number, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(secs * 1000));
+  return new Intl.DateTimeFormat(formatLocale(locale), { dateStyle: "medium" }).format(
+    new Date(secs * 1000),
+  );
 }
 
 /** Compact date for chart axes: "Jul 6" this year, "Jul 22" (month + 2-digit year) otherwise. */
@@ -88,13 +92,14 @@ export function formatShortDate(secs: number, locale?: string, now: Date = new D
   const date = new Date(secs * 1000);
   const sameYear = date.getFullYear() === now.getFullYear();
   return new Intl.DateTimeFormat(
-    locale,
+    formatLocale(locale),
     sameYear ? { month: "short", day: "numeric" } : { month: "short", year: "2-digit" },
   ).format(date);
 }
 
 export function formatDateTime(secs: number, locale?: string): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(secs * 1000),
-  );
+  return new Intl.DateTimeFormat(formatLocale(locale), {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(secs * 1000));
 }
