@@ -10,8 +10,8 @@
 //!    and has no profile now is not replaced: its disk may be away, so the start says so and ends.
 //! 2. Take a shared lock on every old `collection.lock`; a profile still open in the previous
 //!    version fails with `Conflict`.
-//! 3. Copy into `<new>.migrating`, once the disk has room for all of it. Lock files, `*shm` files
-//!    and special files are left out. Folders are private, files owner-writable and with their
+//! 3. Copy into `<new>.migrating`, once the disk has room for all of it. Lock files, SQLite's
+//!    `-shm` files and special files are left out. Folders are private, files owner-writable and with their
 //!    times. A link stays a link to the same place, so media on another disk stay there. Only a
 //!    link that leads to a collection is followed: this version must never write in the old one's.
 //! 4. Verify against the original: file set, sizes, link targets, bytes of SQLite files, that the
@@ -32,7 +32,7 @@
 //! The engine is pure over the folders it is given: tests run it on temp dirs. [`start`] decides
 //! when it runs, `shell/moving.rs` says what the user must know.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -45,10 +45,12 @@ use jade_core::time::Clock;
 use serde::{Deserialize, Serialize};
 
 use super::lock::LOCK_FILE;
-use super::store::{COLLECTION_FILE, PROFILES_DIR, RENAMING_DIR, create_private_dir};
+use super::store::{
+    COLLECTION_FILE, PROFILES_DIR, RENAMING_DIR, create_private_dir, used_profiles,
+};
 
 pub mod start;
-pub use start::{News, at_start, news, settle};
+pub use start::{Moved, News, at_start, news, settle};
 
 /// The app id this version replaces (private: the only place that knows it).
 const PREVIOUS_APP_ID: &str = "io.github.wobbblefoot.athena";
@@ -64,6 +66,8 @@ pub const USED_SUFFIX: &str = ".moved";
 const SPARE_BYTES: u64 = 32 * 1024 * 1024;
 /// A small file takes a whole block of the disk.
 const BLOCK_BYTES: u64 = 4096;
+/// Media folder name inside a profile folder.
+const MEDIA_DIR: &str = "collection.media";
 /// First bytes of every SQLite database file.
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 
@@ -299,11 +303,12 @@ pub(crate) enum Move {
 ///
 /// A new data folder that was in use is never replaced, whatever it looks like now: the newer cards
 /// may be on a disk that is away, and the old copy must not take their place. It was in use when it
-/// has the marker, when it holds anything of a profile, or when [`used_path`] says so.
+/// has the marker, when its list names a profile, when it holds anything of one, or when
+/// [`used_path`] says so.
 pub(crate) fn plan(root: &Root) -> Result<Move, AppError> {
     let (old, new) = (&root.old, &root.new);
     if root.kind != RootKind::Data {
-        return Ok(match (present(old), present(new)) {
+        return Ok(match (present(old)?, present(new)?) {
             (false, _) => Move::No(Outcome::Absent),
             (true, true) => Move::No(Outcome::BothExist),
             (true, false) => Move::Yes { replaces: false },
@@ -311,30 +316,24 @@ pub(crate) fn plan(root: &Root) -> Result<Move, AppError> {
     }
     // These errors don't name the old folder: the cards may not be there.
     for place in [new.clone(), new.join(PROFILES_DIR)] {
-        match fs::symlink_metadata(&place) {
-            Ok(meta) if meta.is_symlink() && fs::metadata(&place).is_err() => {
-                return Err(not_connected(&place));
-            }
-            Err(e) if !matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-                return Err(io_err("could not read", &place, e));
-            }
-            _ => {}
+        if present(&place)? && fs::metadata(&place).is_err() {
+            return Err(not_connected(&place));
         }
     }
-    if !present(old) {
+    let look = |e| with_context(e, root, "look");
+    if !present(old).map_err(look)? {
         return Ok(Move::No(Outcome::Absent));
     }
-    if !present(new) {
+    if !present(new)? {
         return Ok(Move::Yes { replaces: false });
     }
     if in_use(new) {
         return Ok(Move::No(Outcome::BothExist));
     }
-    let look = |e| with_context(e, root, "look");
     if !holds_profiles(old).map_err(|e| look(read_err(old, e)))? {
         return Ok(Move::No(Outcome::BothExist));
     }
-    if present(&used_path(new)) {
+    if present(&used_path(new))? {
         let mut err = refused(reason::EMPTIED, new, "held profiles and is empty now");
         if let Some(details) = &mut err.details {
             details["olderPath"] = old.display().to_string().into();
@@ -351,7 +350,9 @@ pub(crate) fn plan(root: &Root) -> Result<Move, AppError> {
 /// Whether this version has worked with this data folder. One that can't be read counts: the app
 /// reports it, as at any start.
 pub(crate) fn in_use(new: &Path) -> bool {
-    present(&new.join(MARKER_FILE)) || holds_profiles(new).unwrap_or(true)
+    present(&new.join(MARKER_FILE)).unwrap_or(true)
+        || !used_profiles(new).is_empty()
+        || holds_profiles(new).unwrap_or(true)
 }
 
 /// Whether a data folder holds anything of a profile: any file or link, but for lock files. The
@@ -399,6 +400,8 @@ struct Staged<'r> {
     replaces: bool,
     tree: Tree,
     warnings: Vec<String>,
+    /// Profiles in the old list that have no collection in the old folder.
+    not_found: Vec<String>,
     /// Shared locks on the old profiles, held until the migration returns.
     _locks: Vec<File>,
 }
@@ -520,15 +523,22 @@ fn stage_root<'r>(
         Ok(warnings)
     };
     match build() {
-        Ok(warnings) => Ok(Staged {
-            root,
-            report: 0,
-            staging,
-            replaces,
-            tree,
-            warnings,
-            _locks: locks,
-        }),
+        Ok(mut warnings) => {
+            let not_found = tree.without_collection(&used_profiles(&root.old));
+            warnings.extend(not_found.iter().map(|name| {
+                format!("{name} was used, but there is no collection of it in the old folder")
+            }));
+            Ok(Staged {
+                root,
+                report: 0,
+                staging,
+                replaces,
+                tree,
+                warnings,
+                not_found,
+                _locks: locks,
+            })
+        }
         Err(err) => {
             let _ = remove_path(&staging);
             Err(err)
@@ -603,7 +613,9 @@ fn commit(
         skipped: skipped.clone(),
         warnings: done.warnings.clone(),
         // Moved before: the user took the new folder away by hand and knows where the old one is.
-        told: present(&used_path(new)),
+        told: present(&used_path(new)).unwrap_or(false),
+        not_found: done.not_found.clone(),
+        shares_folders: done.tree.shares_a_folder(new),
     };
     at(Step::Marker)
         .and_then(|()| write_marker(&done.staging, &marker))
@@ -627,7 +639,7 @@ fn commit(
             with_context(e, done.root, "commit")
         })?;
     if let Some(parent) = new.parent() {
-        sync_dir(parent);
+        let _ = sync_dir(parent);
     }
     // In place: whatever happens here is no failure of the move.
     let _ = at(Step::Done);
@@ -656,7 +668,7 @@ fn clear_the_way(new: &Path) -> Result<Option<PathBuf>, AppError> {
         PathBuf::from(name)
     };
     let mut n = 0;
-    while present(&named(n)) {
+    while present(&named(n))? {
         n += 1;
     }
     let aside = named(n);
@@ -680,13 +692,16 @@ struct Marker {
     warnings: Vec<String>,
     /// Whether the user knows that the old folder is still there ([`news`]).
     told: bool,
+    /// For what they are told: used profiles that were not in the old folder...
+    not_found: Vec<String>,
+    /// ...and whether a folder in it is a link, so that it is no full copy.
+    shares_folders: bool,
 }
 
 fn write_marker(staging: &Path, marker: &Marker) -> Result<(), AppError> {
     let path = staging.join(MARKER_FILE);
     write_new(&path, &serde_json::to_vec_pretty(marker)?)?;
-    sync_dir(staging);
-    Ok(())
+    sync_dir(staging).map_err(|e| io_err("could not flush", staging, e))
 }
 
 /// Writes a file that was not there: never over another one, never through a link.
@@ -755,6 +770,30 @@ impl Tree {
         all + largest
     }
 
+    /// The `names` of profiles that have no collection here.
+    fn without_collection(&self, names: &[String]) -> Vec<String> {
+        let mut found = BTreeSet::new();
+        for (rel, node) in &self.entries {
+            let profile = rel.parent().and_then(Path::file_name);
+            if let (Node::File(_), Some(profile)) = (node, profile)
+                && rel.starts_with(PROFILES_DIR)
+                && rel.file_name().is_some_and(|name| name == COLLECTION_FILE)
+            {
+                // A rename that was cut off can have left another case in the list.
+                found.insert(profile.to_string_lossy().to_lowercase());
+            }
+        }
+        let missing = |name: &&String| !found.contains(&name.to_lowercase());
+        names.iter().filter(missing).cloned().collect()
+    }
+
+    /// Whether a folder of the old data is a link to another place, which both versions use now.
+    fn shares_a_folder(&self, new: &Path) -> bool {
+        self.entries.values().any(
+            |node| matches!(node, Node::Link { target, dir: true } if !target.starts_with(new)),
+        )
+    }
+
     fn skip(&mut self, rel: &Path, reason: &str) {
         self.skipped.push(Skipped {
             path: rel_string(rel),
@@ -819,7 +858,9 @@ fn scan_dir(root: &Path, rel: &Path, tree: &mut Tree) -> Result<(), AppError> {
             tree.entries.insert(rel_path.clone(), Node::Dir);
             scan_dir(root, &rel_path, tree)?;
         } else if kind.is_file() {
-            if name.ends_with("-shm") || name.ends_with(".shm") {
+            // SQLite makes it again for every database. Any other file with such a name is the user's.
+            let beside = name.strip_suffix("-shm").map(|db| dir.join(db));
+            if beside.is_some_and(|db| is_sqlite(&db)) && !rel.ends_with(MEDIA_DIR) {
                 tree.skip(&rel_path, "shm file");
             } else {
                 let len = fs::metadata(&path).map_err(|e| read_err(&path, e))?.len();
@@ -953,7 +994,8 @@ fn copy_tree(
 /// never shows in the other.
 fn copy_file(from: &Path, to: &Path) -> Result<(), AppError> {
     let modified = fs::metadata(from).and_then(|meta| meta.modified());
-    fs::copy(from, to).map_err(|e| copy_err(from, to, e))?;
+    // On Windows the web view of the previous version holds its files for a moment after it ended.
+    patiently(WINDOWS_TRIES, || fs::copy(from, to)).map_err(|e| copy_err(from, to, e))?;
     make_owner_writable(to).map_err(|e| io_err("could not set permissions on", to, e))?;
     if let Ok(modified) = modified {
         // The media scan reads a file again when its time changed: slower, nothing worse.
@@ -1013,12 +1055,14 @@ fn flush_tree(staging: &Path, tree: &Tree) -> Result<(), AppError> {
         let mut results = threads.into_iter().map(|t| t.join().unwrap_or_else(lost));
         results.find(Result::is_err).unwrap_or(Ok(()))
     })?;
-    for (rel, node) in tree.entries.iter().rev() {
-        if *node == Node::Dir {
-            sync_dir(&staging.join(rel));
-        }
+    let folders = tree.entries.iter().rev();
+    let folders = folders.filter(|(_, node)| **node == Node::Dir);
+    for dir in folders
+        .map(|(rel, _)| staging.join(rel))
+        .chain([staging.to_owned()])
+    {
+        sync_dir(&dir).map_err(|e| io_err("could not flush", &dir, e))?;
     }
-    sync_dir(staging);
     Ok(())
 }
 
@@ -1129,9 +1173,10 @@ fn needs_byte_check(path: &Path) -> bool {
         .file_name()
         .map(|n| n.to_string_lossy())
         .unwrap_or_default();
-    if name.ends_with("-wal") || name.ends_with("-journal") {
-        return true;
-    }
+    name.ends_with("-wal") || name.ends_with("-journal") || is_sqlite(path)
+}
+
+fn is_sqlite(path: &Path) -> bool {
     let mut head = [0u8; 16];
     File::open(path)
         .and_then(|mut file| file.read_exact(&mut head))
@@ -1222,15 +1267,24 @@ fn patiently<T>(mut tries: u32, mut act: impl FnMut() -> std::io::Result<T>) -> 
 }
 
 fn is_refused(err: &std::io::Error) -> bool {
-    /// Another program has the file open and doesn't share it.
-    const ERROR_SHARING_VIOLATION: i32 = 32;
+    /// Another program has the file open, or a part of it, and doesn't share it
+    /// (`ERROR_SHARING_VIOLATION`, `ERROR_LOCK_VIOLATION`).
+    const IN_USE: [i32; 2] = [32, 33];
     err.kind() == ErrorKind::PermissionDenied
-        || (cfg!(windows) && err.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+        || (cfg!(windows)
+            && err
+                .raw_os_error()
+                .is_some_and(|code| IN_USE.contains(&code)))
 }
 
-/// Whether anything (even a dangling link) is at `path`.
-fn present(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok()
+/// Whether anything (even a dangling link) is at `path`. One that can't be looked at is an error,
+/// not absent.
+fn present(path: &Path) -> Result<bool, AppError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(io_err("could not read", path, e)),
+    }
 }
 
 /// `<new>.migrating`, next to `new` so the final rename stays on one filesystem.
@@ -1275,14 +1329,18 @@ fn remove_all(staged: &[Staged<'_>]) {
     }
 }
 
-/// Flushes a folder's entries to disk where the OS allows it (best effort, Unix only).
-fn sync_dir(dir: &Path) {
+/// Flushes a folder's entries to disk. Windows and some file systems can't, which is no error.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
-    if let Ok(file) = File::open(dir) {
-        let _ = file.sync_all();
+    match File::open(dir)?.sync_all() {
+        Err(e) if !matches!(e.kind(), ErrorKind::InvalidInput | ErrorKind::Unsupported) => {
+            return Err(e);
+        }
+        _ => {}
     }
     #[cfg(not(unix))]
     let _ = dir;
+    Ok(())
 }
 
 fn rel_string(rel: &Path) -> String {

@@ -30,7 +30,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::profile::migrate::{
-    BaseDirs, Hooks, News, Os, Outcome, Report, at_start, news, reason, settle,
+    BaseDirs, Hooks, Moved, News, Os, Outcome, Report, at_start, news, reason, settle,
 };
 
 /// Makes this program show the notice and nothing else.
@@ -103,10 +103,10 @@ pub fn tell<R: Runtime>(app: &AppHandle<R>, news: News) {
                 eprintln!("the older data will be mentioned again: {}", err.message);
             }
             if first
-                && let News::Moved(data) = &news
-                && let Err(err) = handle.opener().reveal_item_in_dir(&data.old)
+                && let News::Moved(moved) = &news
+                && let Err(err) = handle.opener().reveal_item_in_dir(&moved.data.old)
             {
-                eprintln!("could not show {}: {err}", data.old.display());
+                eprintln!("could not show {}: {err}", moved.data.old.display());
             }
         });
 }
@@ -133,14 +133,9 @@ fn moving_words() -> Words {
 
 fn news_words(news: &News) -> Words {
     match news {
-        News::Moved(data) => Words {
+        News::Moved(moved) => Words {
             title: "Your data has moved".into(),
-            body: format!(
-                "All your cards are in a new folder now. The old folder is still there, as a \
-                 copy:\n{}\n\n{APP_NAME} doesn’t use it any more. Once you’ve checked that all \
-                 your cards are here, you can delete it.",
-                data.old.display(),
-            ),
+            body: moved_body(moved),
         },
         News::LeftAlone(data) => Words {
             title: format!("{APP_NAME} found older data"),
@@ -153,6 +148,49 @@ fn news_words(news: &News) -> Words {
             ),
         },
     }
+}
+
+fn moved_body(moved: &Moved) -> String {
+    let mut folders = moved.data.old.display().to_string();
+    for other in &moved.others {
+        folders.push_str(&format!("\n{}", other.display()));
+    }
+    let (folder, copy, it) = if moved.others.is_empty() {
+        ("folder is", ", as a copy", "it")
+    } else {
+        ("folders are", ", as copies", "them")
+    };
+    // Neither is true in every case.
+    let complete = moved.not_found.is_empty();
+    let all = if complete { "All your" } else { "Your" };
+    let copy = if complete && !moved.shares_folders {
+        copy
+    } else {
+        ""
+    };
+    let shared = if moved.shares_folders {
+        format!(
+            "Media or backups on another disk weren’t copied. {APP_NAME} goes on using them \
+             there.\n\n"
+        )
+    } else {
+        String::new()
+    };
+    let then = if complete {
+        format!(
+            "{APP_NAME} doesn’t use {it} any more. Once you’ve checked that all your cards are \
+             here, you can delete {it}."
+        )
+    } else {
+        format!(
+            "Not found in the old folder: {}. If they’re on another disk, keep the old folder.",
+            moved.not_found.join(", ")
+        )
+    };
+    format!(
+        "{all} cards are in a new folder now. The old {folder} still there{copy}:\n{folders}\n\n\
+         {shared}{then}"
+    )
 }
 
 /// Why the app can't start with the user's cards, what to do, and where the cards are.
@@ -422,12 +460,70 @@ mod tests {
         assert!(words.body.ends_with("They’re in:\n/home/me/old.id"));
     }
 
-    #[test]
-    fn the_news_names_the_folders_and_what_the_user_can_do() {
-        let words = news_words(&News::Moved(data()));
-        for needle in ["/home/me/old.id", "as a copy", "you can delete it"] {
-            assert!(words.body.contains(needle), "{}", words.body);
+    fn moved() -> Moved {
+        Moved {
+            data: data(),
+            others: Vec::new(),
+            not_found: Vec::new(),
+            shares_folders: false,
         }
+    }
+
+    #[test]
+    fn a_plain_move_says_that_the_old_folder_is_a_copy_and_can_go() {
+        assert_eq!(
+            moved_body(&moved()),
+            format!(
+                "All your cards are in a new folder now. The old folder is still there, as a \
+                 copy:\n/home/me/old.id\n\n{APP_NAME} doesn’t use it any more. Once you’ve \
+                 checked that all your cards are here, you can delete it."
+            )
+        );
+        // Every old folder has its line, or the user leaves the others behind.
+        let others = vec![
+            "/home/me/.config/old.id".into(),
+            "/home/me/web/old.id".into(),
+        ];
+        let body = moved_body(&Moved { others, ..moved() });
+        for needle in [
+            "The old folders are still there, as copies:\n/home/me/old.id\n\
+             /home/me/.config/old.id\n/home/me/web/old.id\n\n",
+            "you can delete them.",
+        ] {
+            assert!(body.contains(needle), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_move_without_a_used_profile_names_it_and_says_to_keep_the_old_folder() {
+        let not_found = vec!["Ann".into(), "Zoe".into()];
+        let body = moved_body(&Moved {
+            not_found,
+            ..moved()
+        });
+        assert!(
+            body.starts_with("Your cards are in a new folder now."),
+            "{body}"
+        );
+        let keep = "Not found in the old folder: Ann, Zoe. If they’re on another disk, keep the \
+                    old folder.";
+        assert!(body.ends_with(keep), "{body}");
+        assert!(!body.contains("delete") && !body.contains("copy"), "{body}");
+    }
+
+    #[test]
+    fn a_folder_that_both_versions_use_is_not_called_a_copy() {
+        let body = moved_body(&Moved {
+            shares_folders: true,
+            ..moved()
+        });
+        assert!(!body.contains("as a copy"), "{body}");
+        assert!(body.contains("weren’t copied"), "{body}");
+        assert!(body.ends_with("you can delete it."), "{body}");
+    }
+
+    #[test]
+    fn older_cards_that_were_left_alone_are_named_with_both_folders() {
         let words = news_words(&News::LeftAlone(data()));
         for needle in ["/home/me/old.id", "/home/me/new.id", "rename"] {
             assert!(words.body.contains(needle), "{}", words.body);

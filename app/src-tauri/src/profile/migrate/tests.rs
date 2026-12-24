@@ -470,7 +470,9 @@ fn t05_lock_and_shm_files_are_not_copied_but_the_wal_is() {
         &world.old_data().join("profiles/User 1/collection.db-shm"),
         &[9u8; 32768],
     );
-    put(&world.old_data().join("webview/x.shm"), &[9u8; 10]);
+    let web = world.old_data().join("webview/ls.sqlite3");
+    put(&web, &sqlite_bytes(500, 3));
+    put(&web.with_file_name("ls.sqlite3-shm"), &[9u8; 10]);
     let report = migrate_ok(&world);
     let (_, _, skipped, _) = migrated(&report, RootKind::Data);
     let reasons: Vec<_> = skipped.iter().map(|s| s.reason.as_str()).collect();
@@ -479,7 +481,8 @@ fn t05_lock_and_shm_files_are_not_copied_but_the_wal_is() {
     let new = world.new_data();
     assert!(!new.join("profiles/User 1/collection.lock").exists());
     assert!(!new.join("profiles/User 1/collection.db-shm").exists());
-    assert!(!new.join("webview/x.shm").exists());
+    assert!(!new.join("webview/ls.sqlite3-shm").exists());
+    assert!(new.join("webview/ls.sqlite3").is_file());
     assert!(new.join("profiles/User 1/collection.db-wal").is_file());
 }
 
@@ -1969,16 +1972,19 @@ fn t19_what_the_user_must_hear_is_said_once() {
     assert_eq!(news(&world), None, "a fresh install");
     world.seed_old();
     start_ok(&world).unwrap();
-    let [data, _] = &world.roots()[..] else {
-        panic!("two roots");
-    };
+    let told = News::Moved(Moved {
+        data: world.roots()[0].clone(),
+        others: vec![world.old_config()],
+        not_found: Vec::new(),
+        shares_folders: false,
+    });
     // Every start says it until the user has seen it.
     for _ in 0..2 {
-        assert_eq!(news(&world), Some(News::Moved(data.clone())));
+        assert_eq!(news(&world), Some(told.clone()));
         assert_eq!(start_ok(&world).unwrap(), Report::default());
     }
     let before = snapshot(world.tmp.path());
-    settle(&News::Moved(data.clone())).unwrap();
+    settle(&told).unwrap();
     assert_eq!(news(&world), None, "said again");
     let marker = world.new_data().join(MARKER_FILE);
     let after = snapshot(world.tmp.path());
@@ -2040,7 +2046,7 @@ fn moved_and_used() -> World {
     let world = World::new();
     world.seed_old();
     start_ok(&world).unwrap();
-    settle(&News::Moved(world.roots()[0].clone())).unwrap();
+    settle(&news(Os::Linux, &world.base, NEW_ID).unwrap()).unwrap();
     let one = world.new_data().join("profiles/User 1");
     put(&one.join("collection.db"), b"newer work");
     world
@@ -2206,7 +2212,7 @@ fn t21_the_marker_is_never_written_through_a_link() {
     link(&target, &world.old_data().join(MARKER_FILE));
     let report = start_ok(&world).unwrap();
     migrated(&report, RootKind::Data);
-    settle(&News::Moved(world.roots()[0].clone())).unwrap();
+    settle(&news(Os::Linux, &world.base, NEW_ID).unwrap()).unwrap();
     assert_eq!(fs::read(&target).unwrap(), b"the user's");
     let marker = fs::symlink_metadata(world.new_data().join(MARKER_FILE)).unwrap();
     assert!(marker.is_file());
@@ -2293,6 +2299,37 @@ fn t22_a_listed_profile_without_a_collection_is_a_warning() {
     let marker = fs::read(world.new_data().join(MARKER_FILE)).unwrap();
     let marker: serde_json::Value = serde_json::from_slice(&marker).unwrap();
     assert_eq!(marker["notFound"], serde_json::json!(["Ann", "Zoe"]));
+    assert_eq!(marker["sharesFolders"], false);
+}
+
+/// What the dialog says depends on what the move found: a used profile that is not in the old
+/// folder, and a folder that both versions use now, are no reason to call it a copy or to delete it.
+#[cfg(unix)]
+#[test]
+fn t22_what_the_move_found_reaches_the_user() {
+    let world = World::new();
+    world.seed_old();
+    let index = r#"{"lastUsed":"Ann","lastOpened":{"User 1":7}}"#;
+    put(&world.old_data().join("profiles.json"), index.as_bytes());
+    let media = world.old_data().join("profiles/Bob/collection.media");
+    fs::remove_dir(&media).unwrap();
+    // Into the old folder: the new version has its own.
+    link("../User 1/collection.media", &media);
+    let found = |world: &World| match news(Os::Linux, &world.base, NEW_ID) {
+        Some(News::Moved(moved)) => (moved.not_found, moved.shares_folders),
+        other => panic!("{other:?}"),
+    };
+    start_ok(&world).unwrap();
+    assert_eq!(found(&world), (vec!["Ann".to_owned()], false));
+
+    let world = World::new();
+    world.seed_old();
+    let backups = world.old_data().join("profiles/Bob/backups");
+    let disk = world.tmp.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    link(&disk, &backups);
+    start_ok(&world).unwrap();
+    assert_eq!(found(&world), (Vec::new(), true));
 }
 
 /// D5: a folder that can't be looked at is not a folder that isn't there.

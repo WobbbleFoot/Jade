@@ -47,6 +47,15 @@ struct Index {
 }
 
 impl Index {
+    /// A missing or corrupt index loses "last used" and which profiles were opened; never block
+    /// startup on it.
+    fn read(root: &Path) -> Self {
+        fs::read(root.join(INDEX_FILE))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
     /// Drops what is known about `name`.
     fn forget(&mut self, name: &str) {
         if self.last_used.as_deref() == Some(name) {
@@ -66,6 +75,14 @@ impl Index {
             None => self.last_opened.remove(new),
         };
     }
+}
+
+/// The profiles that were used in the data folder `root`, by its index alone, in order.
+pub(super) fn used_profiles(root: &Path) -> Vec<String> {
+    let index = Index::read(root);
+    let mut names: BTreeSet<String> = index.last_opened.into_keys().collect();
+    names.extend(index.last_used);
+    names.into_iter().collect()
 }
 
 /// What a case-only rename has done so far.
@@ -280,12 +297,7 @@ impl ProfileStore {
     }
 
     fn read_index(&self) -> Index {
-        // A missing or corrupt index loses "last used" and which profiles were opened; never
-        // block startup on it.
-        fs::read(self.index_path())
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        Index::read(&self.root)
     }
 
     fn write_index(&self, index: &Index) -> Result<(), AppError> {

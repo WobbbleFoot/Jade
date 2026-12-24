@@ -44,7 +44,7 @@ pub fn at_start<T>(
     let lock_path = lock_path(&data.new);
     // The folders first, then the lock: a move that ends in between has finished both.
     let waits = matches!(plan(data)?, Move::Yes { .. });
-    if !waits && !present(&lock_path) {
+    if !waits && !present(&lock_path)? {
         remember(data);
         return Ok(Report::default());
     }
@@ -62,7 +62,8 @@ pub fn at_start<T>(
 /// old one that could take its place.
 fn remember(data: &Root) {
     let path = used_path(&data.new);
-    if !present(&data.old) || present(&path) || !in_use(&data.new) {
+    let needed = matches!((present(&data.old), present(&path)), (Ok(true), Ok(false)));
+    if !needed || !in_use(&data.new) {
         return;
     }
     let name = |path: &Path| path.file_name().unwrap_or_default().display().to_string();
@@ -87,18 +88,30 @@ fn lock_path(new: &Path) -> PathBuf {
 /// What the user hears once, over the running app ([`settle`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
-    /// The profiles were moved. The old folder is still there, and nothing here ever deletes it.
-    Moved(Root),
+    /// The profiles were moved. The old folders are still there, and nothing here ever deletes them.
+    Moved(Moved),
     /// This version has profiles of its own that did not come from the old ones, so those were
     /// left alone.
     LeftAlone(Root),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    pub data: Root,
+    /// The other old folders that exist: window sizes, the web view's own.
+    pub others: Vec<PathBuf>,
+    /// Used profiles that were not in the old folder. Their disk may have been away.
+    pub not_found: Vec<String>,
+    /// A folder in the old one is a link to a place that both versions use.
+    pub shares_folders: bool,
+}
+
 /// What the user has not heard yet. Kept in the marker, so a start that is cut off says it again.
 pub fn news(os: Os, base: &BaseDirs, new_id: &str) -> Option<News> {
-    let mut roots = roots(os, base, new_id).into_iter();
-    let data = roots.find(|root| root.kind == RootKind::Data)?;
-    if !present(&data.old) {
+    let mut roots = roots(os, base, new_id);
+    let data = roots.iter().position(|root| root.kind == RootKind::Data)?;
+    let data = roots.remove(data);
+    if !present(&data.old).unwrap_or(false) {
         return None;
     }
     let holds = |folder| holds_profiles(folder).unwrap_or(false);
@@ -114,11 +127,30 @@ pub fn news(os: Os, base: &BaseDirs, new_id: &str) -> Option<News> {
         return None;
     }
     // "You can delete it" is only true of a copy that nobody has worked with since.
-    let moved = marker.and_then(|m| m["migratedAt"].as_i64());
-    Some(match moved {
-        Some(at) if !changed_since(&data.old, at) => News::Moved(data),
-        _ => News::LeftAlone(data),
-    })
+    let Some(marker) = marker.filter(|m| {
+        let moved = m["migratedAt"].as_i64();
+        moved.is_some_and(|at| !changed_since(&data.old, at))
+    }) else {
+        return Some(News::LeftAlone(data));
+    };
+    let names = marker["notFound"].as_array().into_iter().flatten();
+    Some(News::Moved(Moved {
+        others: roots.iter().filter_map(old_folder).collect(),
+        not_found: names
+            .filter_map(|n| n.as_str().map(str::to_owned))
+            .collect(),
+        shares_folders: marker["sharesFolders"] == true,
+        data,
+    }))
+}
+
+/// The folder of a root that has the old id in its name, if it exists.
+fn old_folder(root: &Root) -> Option<PathBuf> {
+    let old = match root.kind {
+        RootKind::WebKitStore => root.old.parent()?,
+        _ => &root.old,
+    };
+    present(old).unwrap_or(false).then(|| old.to_owned())
 }
 
 /// Whether the previous version has written in a collection since `secs` (Unix time).
@@ -139,7 +171,7 @@ fn read_marker(new: &Path) -> std::io::Result<serde_json::Value> {
 
 /// The user has heard it: don't say it again.
 pub fn settle(news: &News) -> Result<(), AppError> {
-    let (News::Moved(data) | News::LeftAlone(data)) = news;
+    let (News::Moved(Moved { data, .. }) | News::LeftAlone(data)) = news;
     let mut marker = read_marker(&data.new).unwrap_or_else(
         |_| serde_json::json!({ "version": 1, "leftAlone": data.old.display().to_string() }),
     );
