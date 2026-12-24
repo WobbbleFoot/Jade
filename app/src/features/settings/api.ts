@@ -5,7 +5,7 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useRef, useState } from "react";
 import { type BackupLimits, commands, type Preferences } from "../../ipc/bindings";
-import { queryKey } from "../../ipc/queries";
+import { queryKey, useOpApplied } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
 import { patchPreferences, sanitizeUiPrefs, UI_PREFS_KEY, type UiPrefs } from "./model";
 
@@ -53,6 +53,51 @@ async function load(api: SettingsApi): Promise<Result<SettingsData>> {
   };
 }
 
+/**
+ * Keeps a control that holds its own copy of a setting on what is stored: after an undo, or a change
+ * in another window, the setting is read again and shown, once no save is on its way (`saving` before
+ * each save, `saved` once it has answered). A read that a save overtook is dropped and made again.
+ */
+export function useFollowStored<T>(read: () => Promise<Result<T>>, show: (stored: T) => void) {
+  const now = useRef({ saves: 0, run: 0, reading: false, due: false });
+  const again = () => {
+    const s = now.current;
+    if (s.saves > 0) {
+      s.due = true;
+      return;
+    }
+    s.due = false;
+    s.reading = true;
+    const id = ++s.run;
+    const land = (r: Result<T> | null) => {
+      if (id !== s.run) return;
+      s.reading = false;
+      // A failed read leaves what is shown.
+      if (r?.status === "ok") show(r.data);
+    };
+    read().then(land, () => {
+      land(null);
+    });
+  };
+  useOpApplied((changes) => {
+    if (changes.config) again();
+  });
+  return {
+    saving: () => {
+      const s = now.current;
+      s.saves += 1;
+      if (s.reading) s.due = true;
+      s.reading = false;
+      s.run += 1;
+    },
+    saved: () => {
+      const s = now.current;
+      s.saves -= 1;
+      if (s.saves === 0 && s.due) again();
+    },
+  };
+}
+
 export function useSettings(api: SettingsApi) {
   const [state, reload, setState] = useAsync(() => load(api), true);
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -62,6 +107,14 @@ export function useSettings(api: SettingsApi) {
   // is put there at once, so it applies in this window without a restart. Other windows hear of
   // it through the collection's change events. No client: a test or the gallery.
   const client = useContext(QueryClientContext);
+  const follow = useFollowStored(
+    () => load(api),
+    (stored) => {
+      setState({ state: "ok", data: stored });
+    },
+  );
+  /** The UI saves, one after the other: each reads the stored value before it writes. */
+  const uiSaves = useRef<Promise<unknown>>(Promise.resolve());
   const publish = (saved: SettingsData) => {
     client?.setQueryData(queryKey("configGetJson", [UI_PREFS_KEY]), { ...saved.ui });
     client?.setQueryData(queryKey("configGetPreferences", []), saved.prefs);
@@ -79,17 +132,20 @@ export function useSettings(api: SettingsApi) {
     current.saves.push(save);
     setState({ state: "ok", data: apply(data) });
     setStatus("saving");
+    follow.saving();
     const settle = (result: "ok" | "error") => {
       save.result = result;
       const after = (saves: Save[]) => saves.reduce((d, s) => s.apply(d), current.start);
       const saved = after(current.saves.filter((s) => s.result === "ok"));
       // Published even when another change is still on its way: this one is saved.
       if (result === "ok") publish(saved);
-      if (current.saves.some((s) => s.result === "pending")) return;
-      batch.current = null;
-      setState({ state: "ok", data: saved });
-      const lost = JSON.stringify(saved) !== JSON.stringify(after(current.saves));
-      setStatus(lost ? "error" : "saved");
+      if (!current.saves.some((s) => s.result === "pending")) {
+        batch.current = null;
+        setState({ state: "ok", data: saved });
+        const lost = JSON.stringify(saved) !== JSON.stringify(after(current.saves));
+        setStatus(lost ? "error" : "saved");
+      }
+      follow.saved();
     };
     void send().then(
       (r) => {
@@ -113,11 +169,22 @@ export function useSettings(api: SettingsApi) {
 
   const setUi = (patch: Partial<UiPrefs>) => {
     if (!data) return;
-    // Saved as one value, so this also carries the UI changes made before it.
-    const ui = sanitizeUiPrefs({ ...data.ui, ...patch });
+    const shown = data.ui;
+    const patched = (ui: UiPrefs) => sanitizeUiPrefs({ ...ui, ...patch });
+    // Core keeps these as one value: the change goes on top of what is stored now, not of what is
+    // on screen, which may have been undone since.
+    const write = async () => {
+      const stored = await api.configGetJson(UI_PREFS_KEY);
+      const now = stored.status === "ok" ? sanitizeUiPrefs(stored.data) : shown;
+      return api.configSetJson(UI_PREFS_KEY, { ...patched(now) }, true);
+    };
     commit(
-      (d) => ({ ...d, ui }),
-      () => api.configSetJson(UI_PREFS_KEY, { ...ui }, true),
+      (d) => ({ ...d, ui: patched(d.ui) }),
+      () => {
+        const sent = uiSaves.current.then(write);
+        uiSaves.current = sent.catch(() => undefined);
+        return sent;
+      },
     );
   };
 

@@ -1,5 +1,5 @@
 /** Backups tab: list, back up now, restore (destructive; the core keeps a copy first), show in folder. */
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -12,6 +12,12 @@ import { isInUse, isNoCopy, isOtherProfile, restoreOutcome } from "./restore";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.backups;
+
+/**
+ * How often an open list is read again: automatic backups are made and thinned in the background,
+ * and core sends no event for them.
+ */
+export const LIST_EVERY_MS = 15_000;
 
 type Notice = { tone: "ok" | "error"; text: string } | null;
 
@@ -42,7 +48,17 @@ export function BackupsPanel({
   /** Called after a restore replaced the collection. */
   onRestored?: (() => void) | undefined;
 }) {
-  const [list, reloadList] = useAsync(() => readBackups(api), true);
+  const [list, reloadList, , refreshList] = useAsync(() => readBackups(api), true);
+  const restoring = useRef(false);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      // A restore reads the list itself, and needs that answer.
+      if (!restoring.current) void refreshList();
+    }, LIST_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [refreshList]);
   const [busy, setBusy] = useState(false);
   const rowIds = useId();
   const [notice, setNotice] = useState<Notice>(null);
@@ -72,22 +88,34 @@ export function BackupsPanel({
   /** The command makes the safety copy itself. Whatever it refuses leaves the collection alone. */
   const restore = async ({ profile, backup }: { profile: string; backup: BackupInfo }) => {
     setNotice(null);
+    restoring.current = true;
+    try {
+      await replaceWith(profile, backup);
+    } finally {
+      restoring.current = false;
+    }
+  };
+
+  const replaceWith = async (profile: string, backup: BackupInfo) => {
     const id = await newJobId(api);
     const r =
       id.status === "error"
         ? id
         : restoreOutcome(await api.importColpkg(backup.path, profile, id.data));
     if (r.status === "error") {
+      // The backup may be gone: an automatic one can have thinned it away meanwhile.
+      const now = await refreshList();
+      const gone = now.status === "ok" && !now.data.backups.some((b) => b.path === backup.path);
       const text = isNoCopy(r.error)
         ? s.safetyFailed
         : isOtherProfile(r.error)
           ? s.otherProfile
           : isInUse(r.error)
             ? s.inUse(profile)
-            : s.restoreFailed;
+            : gone
+              ? s.gone
+              : s.restoreFailed;
       setNotice({ tone: "error", text });
-      // The backup may be gone: an automatic one can have thinned it away meanwhile.
-      await reloadList();
       return;
     }
     const { opened, rawCopyPath: copy } = r.data;

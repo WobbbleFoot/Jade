@@ -20,9 +20,12 @@ import type {
   NotetypeId,
   NotetypeNameIdUse,
   StockNotetypeKind,
+  WindowKind,
 } from "../../ipc/bindings";
 import { errorSentence } from "../../i18n/errors";
+import { UNDO_WINDOWS } from "../../app-frame/undo-fallback";
 import { featureEnabled } from "../../platform/features";
+import { currentWindowKind } from "../../platform/windows";
 import { useAsync } from "../maintenance/api";
 import { ErrorView, Loading } from "./shared";
 import { defaultApi, type NotetypesApi } from "./api";
@@ -324,7 +327,9 @@ export function NotetypesManager({
             if (!open) setPending(null);
           }}
           title={STRINGS.remove.title(pending?.kind === "delete" ? pending.nt.name : "")}
-          message={STRINGS.remove.body(pending?.kind === "delete" ? pending.nt.useCount : 0)}
+          message={(canUndoHere() ? STRINGS.remove.body : STRINGS.remove.bodyOwnWindow)(
+            pending?.kind === "delete" ? pending.nt.useCount : 0,
+          )}
           confirmLabel={STRINGS.remove.confirm}
           cancelLabel={STRINGS.common.cancel}
           destructive
@@ -338,6 +343,9 @@ export function NotetypesManager({
     </div>
   );
 }
+
+/** Whether this window's Edit menu can undo (the Note Types window's can't). */
+const canUndoHere = () => (UNDO_WINDOWS as readonly WindowKind[]).includes(currentWindowKind());
 
 /**
  * A dialog's save call: `busy` while it runs, cleared however it ends, and the sentence it

@@ -452,12 +452,20 @@ export function useOpChangesListener(client: QueryClient): void {
   }, [client]);
 }
 
-/** A client with app defaults: IPC is local, so no retries on failure and no focus refetch. */
+/**
+ * A client with app defaults: IPC is local, so no retries on failure, no focus refetch, and nothing
+ * waits for a network ("always": the default holds every query and mutation back while offline).
+ */
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: false, refetchOnWindowFocus: false, staleTime: Infinity },
-      mutations: { retry: false },
+      queries: {
+        retry: false,
+        refetchOnWindowFocus: false,
+        staleTime: Infinity,
+        networkMode: "always",
+      },
+      mutations: { retry: false, networkMode: "always" },
     },
   });
 }
