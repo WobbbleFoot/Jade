@@ -320,6 +320,43 @@ fn empty_search_is_the_whole_collection() {
     assert!(none.reviews.is_empty() && none.future_due.is_empty() && none.added.is_empty());
 }
 
+/// PERF-STATS: a search for a fifth of the cards or answers reads the whole tables, one for fewer
+/// looks its cards up. Both give the same graphs, without the other cards.
+#[test]
+fn a_small_part_of_the_collection_gives_the_same_graphs() {
+    for fsrs in [false, true] {
+        let mut f = Fixture::new();
+        f.col.set_bool(BoolKey::Fsrs, fsrs).unwrap();
+        exec(
+            &f.col,
+            r#"UPDATE cards SET data = '{"s":10.0,"d":5.5}' WHERE ivl = 30"#,
+            [],
+        );
+        let whole: Vec<GraphsData> = [0, 7]
+            .map(|days| f.col.graphs("deck:Default", days).unwrap())
+            .into();
+        // Card counts pick the way for `cards`, the cards' reps the way for `revlog`.
+        exec(&f.col, "UPDATE cards SET reps = 0", []);
+        let other: i64 = f
+            .col
+            .storage
+            .db()
+            .query_row("SELECT id FROM decks WHERE name = 'Other'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        for i in 0..40 {
+            card(&f.col, 1_000 + i, other, 2, 2, f.today, 9, 2100, "");
+        }
+        let looked_up: Vec<GraphsData> = [0, 7]
+            .map(|days| f.col.graphs("deck:Default", days).unwrap())
+            .into();
+        assert_eq!(looked_up, whole, "fsrs {fsrs}");
+        assert_eq!(whole[0].today.answer_count, 3);
+        assert_ne!(f.col.graphs("", 0).unwrap(), whole[0]);
+    }
+}
+
 /// Anki's true-retention row rule (rslib/src/stats/graphs/retention.rs:55-61): a rated,
 /// non-cram answer on a card whose previous interval was at least a day. Learn and relearn
 /// rows count when `lastIvl` is ≥ 1 day; a non-cram filtered review counts too.
