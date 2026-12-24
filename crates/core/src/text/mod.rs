@@ -483,7 +483,7 @@ fn first_group<'t>(caps: &Captures<'t>) -> Option<regex::Match<'t>> {
 }
 
 /// Decodes a captured reference into a local filename, or `None` if it isn't one.
-fn media_filename(raw: &str) -> Option<String> {
+pub(crate) fn media_filename(raw: &str) -> Option<String> {
     let decoded = decode_entities(raw);
     let name = decoded.trim();
     // Bare captures may still carry quotes, e.g. `url(&quot;a.png&quot;)` or `src=""`.

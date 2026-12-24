@@ -337,3 +337,143 @@ fn a_polygon_is_read_where_its_left_and_top_say() {
     };
     assert_eq!(points, [(0.3333, 0.2), (0.1, 0.7)]);
 }
+
+/// The fields and tags of the notes in Anki's `io.apkg` and `io_shapes.apkg` (testkit
+/// `fixtures/parity/packages/{io,io_shapes}.json`), with a comment added.
+const ANKI_NOTES: [[&str; 5]; 2] = [
+    [
+        "{{c1::image-occlusion:rect:left=.125:top=.25:width=.25:height=.125:oi=1}}<br>\
+         {{c1::image-occlusion:rect:left=.5:top=.5:width=.25:height=.125:oi=1}}<br>\
+         {{c2::image-occlusion:ellipse:left=.5:top=.25:rx=.0625:ry=.125:oi=1}}",
+        r#"<img src="heart.png">"#,
+        "<b>Heart</b>",
+        "see p. 4",
+        "a <i>comment</i>",
+    ],
+    [
+        "{{c1::image-occlusion:rect:left=.5:top=.1:angle=1250:width=.2:height=.1:oi=1}}<br>\
+         {{c2::image-occlusion:ellipse:left=.1:top=.1:rx=.1:ry=.1:fill=#00ff00:oi=1}}<br>\
+         {{c3::image-occlusion:polygon:left=.6:top=.6:points=.1,.5 .3,.5 .3,.7:oi=1}}<br>\
+         {{c4::image-occlusion:rect:left=.1:top=.8:width=.1:height=.1}}<br>\
+         {{c0::image-occlusion:text:left=.75:top=.1:text=Vein:scale=2.:fs=.05:oi=1}}<br>",
+        r#"<img src="heart.png">"#,
+        "<b>Heart</b>",
+        "see p. 4",
+        "a <i>comment</i>",
+    ],
+];
+
+fn add_raw(col: &mut Collection, fields: [&str; 5]) -> NoteId {
+    let nt = col
+        .get_notetype_by_name("Image Occlusion")
+        .unwrap()
+        .unwrap();
+    let mut note = col.new_note(nt.id).unwrap();
+    note.fields = fields.map(str::to_owned).to_vec();
+    note.tags = vec!["anatomy".into(), "Zoo::b".into()];
+    col.add_note(&mut note, crate::ids::DeckId(1)).unwrap();
+    note.id
+}
+
+fn with_image(image: &str) -> [&str; 5] {
+    let mut fields = ANKI_NOTES[0];
+    fields[1] = image;
+    fields
+}
+
+/// Image fields as people have them. Anki's `update_image_occlusion_note` never writes this
+/// field (rslib/src/image_occlusion/imagedata.rs:149-172).
+const IMAGE_FIELDS: [&str; 8] = [
+    r#"<img src="heart.png" style="max-width:60%"><div>Source: Gray's Anatomy</div>"#,
+    r#"Fig. 1 <img alt="a > b" src='heart.png'><br><img src="detail.png">"#,
+    r#"<img class=wide src=heart.png>&nbsp;caption"#,
+    r#"<img data-src="big.png" alt="5" tall" title="no src='x'" src="heart.png" />"#,
+    r#"<img src="https://example.com/heart.png?a=1&amp;b=2">"#,
+    r#"<img src="https://example.com/x.png"><img src="heart.png">"#,
+    r#"[sound:beat.mp3]<img src="heart.png">"#,
+    "heart.png",
+];
+
+#[test]
+fn a_new_note_writes_the_picture_as_anki_does() {
+    let mut col = col();
+    let mut note = sample(false);
+    note.image = "Gray's heart.png".into();
+    let id = col
+        .add_image_occlusion_note(note, crate::ids::DeckId(1))
+        .unwrap()
+        .output;
+    let stored = col.get_note(id).unwrap().unwrap();
+    assert_eq!(stored.fields[1], r#"<img src="Gray's heart.png">"#);
+}
+
+#[test]
+fn an_unchanged_save_leaves_the_raw_note_alone() {
+    let mut col = col();
+    for fields in ANKI_NOTES.into_iter().chain(IMAGE_FIELDS.map(with_image)) {
+        let id = add_raw(&mut col, fields);
+        let before = col.get_note(id).unwrap().unwrap();
+        assert_eq!(before.fields, fields);
+        let read = col.get_image_occlusion_note(id).unwrap();
+        // Over IPC and back.
+        let read = serde_json::from_str(&serde_json::to_string(&read).unwrap()).unwrap();
+        col.update_image_occlusion_note(id, read).unwrap();
+        assert_eq!(col.get_note(id).unwrap().unwrap(), before);
+    }
+}
+
+#[test]
+fn saving_masks_changes_only_the_occlusion_field() {
+    let mut col = col();
+    for image in IMAGE_FIELDS {
+        let fields = with_image(image);
+        let id = add_raw(&mut col, fields);
+        let before = col.get_note(id).unwrap().unwrap();
+        let mut note = col.get_image_occlusion_note(id).unwrap();
+        note.occlusions.pop();
+        col.update_image_occlusion_note(id, note).unwrap();
+        let after = col.get_note(id).unwrap().unwrap();
+        assert_ne!(after.fields[0], fields[0]);
+        assert_eq!(after.fields[1..], fields[1..]);
+        assert_eq!(after.tags, before.tags);
+    }
+}
+
+#[test]
+fn a_replaced_picture_keeps_the_rest_of_the_field() {
+    let new = r#"a & "b" 'c'.png"#;
+    let wanted = [
+        r#"<img src="a &amp; &quot;b&quot; 'c'.png" style="max-width:60%"><div>Source: Gray's Anatomy</div>"#,
+        r#"Fig. 1 <img alt="a > b" src='a &amp; &quot;b&quot; &#39;c&#39;.png'><br><img src="detail.png">"#,
+        r#"<img class=wide src="a &amp; &quot;b&quot; 'c'.png">&nbsp;caption"#,
+        r#"<img data-src="big.png" alt="5" tall" title="no src='x'" src="a &amp; &quot;b&quot; 'c'.png" />"#,
+        r#"<img src="a &amp; &quot;b&quot; 'c'.png">"#,
+        r#"<img src="https://example.com/x.png"><img src="a &amp; &quot;b&quot; 'c'.png">"#,
+        r#"[sound:beat.mp3]<img src="a &amp; &quot;b&quot; 'c'.png">"#,
+        r#"<img src="a &amp; &quot;b&quot; 'c'.png">heart.png"#,
+    ];
+    let mut col = col();
+    for (image, wanted) in IMAGE_FIELDS.into_iter().zip(wanted) {
+        let id = add_raw(&mut col, with_image(image));
+        let mut note = col.get_image_occlusion_note(id).unwrap();
+        note.image = new.into();
+        col.update_image_occlusion_note(id, note).unwrap();
+        assert_eq!(col.get_note(id).unwrap().unwrap().fields[1], wanted);
+        assert_eq!(col.get_image_occlusion_note(id).unwrap().image, new);
+    }
+}
+
+/// The picture shown in the editor is the field's first own picture.
+#[test]
+fn the_image_is_the_first_picture_in_the_media_folder() {
+    let mut col = col();
+    for image in IMAGE_FIELDS {
+        let id = add_raw(&mut col, with_image(image));
+        let read = col.get_image_occlusion_note(id).unwrap().image;
+        if image.contains("https") && !image.contains("\"heart.png") {
+            assert_eq!(read, image);
+        } else {
+            assert_eq!(read, "heart.png", "{image}");
+        }
+    }
+}
