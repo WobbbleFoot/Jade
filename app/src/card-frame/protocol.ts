@@ -111,6 +111,8 @@ export type FrameToHost =
    * like `key`: on the window card JS can forge it, and it moves focus into the app (T1).
    */
   | { v: 1; type: "typeAnswer"; value: string; submit: boolean }
+  /** The browser did not let the frame focus its type-in box when the host asked (TYPE-FOCUS). */
+  | { v: 1; type: "focusRefused" }
   | { v: 1; type: "audio:start"; index: number }
   | { v: 1; type: "audio:end" }
   | { v: 1; type: "audio:error"; index: number }
@@ -326,6 +328,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
   if (!isObj(data) || data.v !== PROTOCOL_VERSION) return null;
   switch (data.type) {
     case "ready":
+    case "focusRefused":
     case "audio:end":
     case "audio:hostStop":
       return { v: 1, type: data.type };

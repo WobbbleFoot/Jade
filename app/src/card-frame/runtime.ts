@@ -827,6 +827,8 @@ export function createFrameRuntime({
           heldKey = true;
           boxOwnsKeys = true;
           box.focus({ preventScroll: true });
+          // Without the focus the box has no input method, so no composed text and no dead keys.
+          if (native.activeElement(doc) !== box) post({ v: 1, type: "focusRefused" });
           break;
         }
       }

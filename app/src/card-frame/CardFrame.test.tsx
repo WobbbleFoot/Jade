@@ -352,7 +352,7 @@ describe("CardFrame", () => {
           ...t,
           askUserGesture,
           asks,
-          focusBox: () => act(() => handle.current?.focusTypeBox()),
+          focusBox: () => { act(() => handle.current?.focusTypeBox()); },
         };
       };
       const gesture = () => window.dispatchEvent(new Event(USER_GESTURE_EVENT));

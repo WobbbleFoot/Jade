@@ -27,6 +27,7 @@ import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 import { createHostSound } from "./host-sound";
 import { createWebSpeechTts, type TtsEngine } from "./tts";
+import { inUserGesture } from "./user-gesture";
 
 let sharedTts: TtsEngine | null = null;
 /** The app-wide Web Speech engine (one voice at a time across frames). */
@@ -215,6 +216,8 @@ export interface CardFrameProps {
    * engine. `null` = the caller speaks (via `onAudio`) and calls `ttsDone()` itself.
    */
   tts?: TtsEngine | null;
+  /** Has the native side fire `USER_GESTURE_EVENT` (TYPE-FOCUS). Without it a refused focus stays so. */
+  askUserGesture?: () => Promise<unknown>;
   ref?: Ref<CardFrameHandle>;
 }
 
@@ -239,6 +242,7 @@ export function CardFrame({
   onAudio,
   onKey,
   tts,
+  askUserGesture,
   ref,
 }: CardFrameProps) {
   // Computed once per frame: the URL must not change under a mounted iframe.
@@ -296,10 +300,30 @@ export function CardFrame({
     readySeen.current = false;
     keyPort.current = null;
   }, [tainted, taint?.n]);
+  /** `focusTypeBox` may be tried once more, in a user gesture (TYPE-FOCUS). */
+  const mayAskAgain = useRef(false);
   const [height, setHeight] = useState(0);
-  const handlers = useRef({ onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
+  const handlers = useRef({
+    onHeight,
+    onDrawn,
+    onTypeAnswer,
+    onLinkOpen,
+    onAudio,
+    onKey,
+    engine,
+    askUserGesture,
+  });
   useEffect(() => {
-    handlers.current = { onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine };
+    handlers.current = {
+      onHeight,
+      onDrawn,
+      onTypeAnswer,
+      onLinkOpen,
+      onAudio,
+      onKey,
+      engine,
+      askUserGesture,
+    };
   });
 
   const send = (msg: HostToFrame) => {
@@ -332,6 +356,7 @@ export function CardFrame({
     focusTypeBox: () => {
       // The element first: a frame may not take the focus from its host by itself.
       iframe.current?.focus({ preventScroll: true });
+      mayAskAgain.current = true;
       send({ v: 1, type: "focus" });
     },
   }));
@@ -398,6 +423,18 @@ export function CardFrame({
           // T1: `submit` here is forgeable by card JS, like `key`: only the text is taken.
           h.onTypeAnswer?.(msg.value, false);
           break;
+        case "focusRefused": {
+          // TYPE-FOCUS: once per request, as a card's script can send this too.
+          if (!mayAskAgain.current || !h.askUserGesture) break;
+          mayAskAgain.current = false;
+          inUserGesture(h.askUserGesture, () => {
+            const el = iframe.current;
+            // The user may have gone elsewhere, or on to another card.
+            if (el?.contentWindow === win && document.activeElement === el)
+              win.postMessage({ v: 1, type: "focus" } satisfies HostToFrame, "*");
+          });
+          break;
+        }
         case "link:open":
         case "key":
           // F4: posted on the window, these are forgeable by card JS: never acted on.
