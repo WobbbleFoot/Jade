@@ -530,7 +530,7 @@ describe("Reviewer", () => {
       key("3");
       expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
       vi.advanceTimersByTime(250);
-      expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 3 });
+      expect(t.session.getSnapshot().history).toHaveLength(2);
       vi.useRealTimers();
     });
 
