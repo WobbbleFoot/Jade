@@ -3,7 +3,7 @@
 //!
 //! Right/wrong use every counted answer (D5: types 0 to 3, ease 1 to 4, including learning
 //! steps and cram). The newest counted answer by revlog id gives the last result. Two queries:
-//! the cards (ascending id) and one revlog stream ordered by `(cid, id)` merged by id.
+//! the cards (ascending id) and one revlog stream, each card's rows oldest first, merged by id.
 
 use rusqlite::types::Value;
 
@@ -56,14 +56,16 @@ impl Collection {
             state: Vec::new(),
             due_day: Vec::new(),
         };
+        let mut reps: i64 = 0;
         {
             let sql = format!(
-                "SELECT c.id, c.type, c.queue, c.due, c.odid, c.odue FROM cards c \
+                "SELECT c.id, c.type, c.queue, c.due, c.odid, c.odue, c.reps FROM cards c \
                  WHERE {HOME_DECK} IN (SELECT value FROM json_each(?1)) ORDER BY c.id"
             );
             let mut stmt = self.storage.db().prepare_cached(&sql)?;
             let mut rows = stmt.query([&scope])?;
             while let Some(row) = rows.next()? {
+                reps = reps.saturating_add(row.get(6)?);
                 let (ctype, queue, due, odid, odue): (i64, i64, i64, i64, i64) = (
                     row.get(1)?,
                     row.get(2)?,
@@ -82,19 +84,34 @@ impl Collection {
             }
         }
         let n = map.card_ids.len();
+        let (Some(first), Some(last)) = (map.card_ids.first(), map.card_ids.last()) else {
+            return Ok(map);
+        };
+        // PERF-CORE: a lookup per card costs about five times as much per row as reading the whole
+        // revlog in id order, so a deck with a fifth of the answers or more (its cards' reps are a
+        // close guess) reads it all. Either way the merge below gets the same rows for each card.
+        let db = self.storage.db();
+        let log: i64 = db.query_row("SELECT COUNT(*) FROM revlog", [], |row| row.get(0))?;
+        let (rows_sql, params) = if reps.saturating_mul(5) >= log {
+            (
+                "+r.cid BETWEEN ?1 AND ?2 ORDER BY r.id".to_string(),
+                vec![Value::Integer(first.0), Value::Integer(last.0)],
+            )
+        } else {
+            (
+                format!(
+                    "r.cid IN (SELECT c.id FROM cards c \
+                     WHERE {HOME_DECK} IN (SELECT value FROM json_each(?1))) ORDER BY r.cid, r.id"
+                ),
+                vec![scope],
+            )
+        };
         map.right = vec![0; n];
         map.wrong = vec![0; n];
         map.last_result = vec![LastResult::None; n];
-        if n == 0 {
-            return Ok(map);
-        }
-        let sql = format!(
-            "SELECT r.cid, r.ease FROM revlog r WHERE {ANSWERS} AND r.cid IN \
-             (SELECT c.id FROM cards c WHERE {HOME_DECK} IN (SELECT value FROM json_each(?1))) \
-             ORDER BY r.cid, r.id"
-        );
-        let mut stmt = self.storage.db().prepare_cached(&sql)?;
-        let mut rows = stmt.query([&scope])?;
+        let sql = format!("SELECT r.cid, r.ease FROM revlog r WHERE {ANSWERS} AND {rows_sql}");
+        let mut stmt = db.prepare_cached(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
         while let Some(row) = rows.next()? {
             let cid: i64 = row.get(0)?;
             let ease: i64 = row.get(1)?;

@@ -220,6 +220,27 @@ fn map_last_result_ignores_uncounted_rows_even_when_newest() {
     assert_eq!(fx.map(d).last_result, vec![LastResult::Right]);
 }
 
+/// PERF-CORE: a deck with many of the answers reads the whole revlog, one with few looks its cards
+/// up. The cards' reps decide; both give the same map, without the answers of other decks.
+#[test]
+fn map_is_the_same_from_the_whole_revlog_and_from_lookups() {
+    let mut fx = Fx::new();
+    let (d, other) = (fx.deck("Map"), fx.deck("Other"));
+    for i in 0..6 {
+        // Alternating decks, so another deck's cards lie inside this deck's id range.
+        let c = fx.card(if i % 2 == 0 { d } else { other });
+        fx.answers(c, 3 + i, i);
+        fx.ans(c, -1, 50, 1 + i % 4, 1, 1000);
+        fx.ans(c, -1, 60, 1, 4, 1000); // manual: ignored
+    }
+    let whole = fx.map(d);
+    let db = fx.col.storage.db();
+    db.execute("UPDATE cards SET reps = 0", []).unwrap();
+    assert_eq!(fx.map(d), whole);
+    assert_eq!(whole.right, vec![3, 4, 3]);
+    assert_eq!(whole.wrong, vec![1, 2, 5]);
+}
+
 #[test]
 fn map_card_state_covers_suspended_and_both_buried_queues() {
     let mut fx = Fx::new();

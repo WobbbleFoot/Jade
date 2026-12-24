@@ -1565,6 +1565,49 @@ fn ids_of(f: &Fx, sql: &str, args: &[String]) -> Vec<i64> {
         .unwrap()
 }
 
+/// PERF-CORE: reading the cards first (`CROSS JOIN`) gives the same cards, in the same order, and
+/// the same count as the join SQLite orders itself, for every column. A card without a note
+/// stays out of both.
+#[test]
+fn cards_first_matches_join() {
+    use super::sqlwriter::{SearchMode, build_query};
+    let f = fixture();
+    f.col
+        .storage
+        .db()
+        .execute(
+            "INSERT INTO cards SELECT id + 1000000, nid + 1000000, did, ord, mod, usn, type, queue, \
+             due, ivl, factor, reps, lapses, left, odue, odid, flags, data FROM cards",
+            [],
+        )
+        .unwrap();
+    let mut searches = notes_driven_searches(&f);
+    searches.extend(["is:due OR is:new", "-is:new", "is:due -hola"].map(String::from));
+    let columns = f.col.browser_columns();
+    let mut cards_first = 0;
+    for search in &searches {
+        let nodes = super::parser::parse(search).unwrap();
+        for column in columns.iter().map(|c| c.column) {
+            for reverse in [false, true] {
+                let order = SearchOrder::Column { column, reverse };
+                let (sql, args) = build_query(&f.col, &nodes, SearchMode::Cards, &order).unwrap();
+                cards_first += usize::from(sql.contains("FROM cards c CROSS JOIN"));
+                let want = ids_of(&f, &sql.replace("CROSS JOIN", "JOIN"), &args);
+                let (got, total) = f
+                    .col
+                    .search_ids_page(search, SearchMode::Cards, &order, 0, 1000)
+                    .unwrap();
+                assert_eq!(got, want, "{search:?} {order:?}: {sql}");
+                assert_eq!(total as usize, want.len(), "{search:?} {order:?}");
+            }
+        }
+    }
+    assert!(
+        cards_first > 100,
+        "{cards_first} searches read the cards first"
+    );
+}
+
 /// NOTES-FILTER-ALL-BUDGET (R53): the notes-driven form (`FROM notes … AND EXISTS(card)`)
 /// returns the same notes, in the same order, and the same count as the join, for every
 /// search and order, with and without `sqlite_stat1`. The collection has multi-card notes, a

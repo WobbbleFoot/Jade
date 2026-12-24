@@ -175,12 +175,10 @@ impl Collection {
             .prepare(&format!("{sql} LIMIT {limit} OFFSET {offset}"))?
             .query_map(rusqlite::params_from_iter(args.iter()), |row| row.get(0))?
             .collect::<std::result::Result<Vec<i64>, _>>()?;
-        let (sql, args) = sqlwriter::build_query(self, &nodes, mode, &SearchOrder::None)?;
-        let total = db.query_row(
-            &format!("SELECT COUNT(*) FROM ({sql})"),
-            rusqlite::params_from_iter(args.iter()),
-            |row| row.get(0),
-        )?;
+        let (sql, args) = sqlwriter::build_count_query(self, &nodes, mode)?;
+        let total = db.query_row(&sql, rusqlite::params_from_iter(args.iter()), |row| {
+            row.get(0)
+        })?;
         Ok((ids, total))
     }
 }
