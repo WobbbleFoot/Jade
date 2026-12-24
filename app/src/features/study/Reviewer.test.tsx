@@ -535,6 +535,29 @@ describe("Reviewer", () => {
       vi.useRealTimers();
     });
 
+    it("a key the app gets while one from that card waits does not overtake it", async () => {
+      const t = await mount(4);
+      const key = connectKeyPort(frameIn("active"));
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      const past = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      key("3");
+      past.mockRestore();
+      vi.useFakeTimers();
+      key(" ");
+      key("4");
+      // The page has the keyboard by now, on Good.
+      expect(
+        fireEvent.keyDown(screen.getByRole("button", { name: /^Good/ }), { key: "Enter" }),
+      ).toBe(false);
+      fireEvent.keyDown(document.body, { key: "2" });
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+      vi.advanceTimersByTime(500);
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 4 });
+      const { history } = t.session.getSnapshot();
+      expect(history.map((h) => h.rating).sort()).toEqual(["easy", "good", "hard"]);
+      vi.useRealTimers();
+    });
+
     it("but is no shortcut when the next card has a type-in box: it was meant for the box", async () => {
       const f = fakeApi(4);
       f.typeCards.add(2);
