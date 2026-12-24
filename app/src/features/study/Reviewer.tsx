@@ -42,6 +42,7 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { keepToastsClear } from "../../design/primitives/toast-room";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
+import { commands } from "../../ipc/bindings";
 import type {
   CardId,
   NoteId,
@@ -859,6 +860,7 @@ function CardStage({
             >
               <CardFrame
                 key={page}
+                askUserGesture={commands.windowsUserGesture}
                 card={card?.rendered ?? BLANK_CARD}
                 cardId={card?.queued.card.id}
                 side={side}

@@ -341,10 +341,11 @@ describe("CardFrame", () => {
 
     describe("a refused focus (TYPE-FOCUS)", () => {
       const refused = { v: 1, type: "focusRefused" };
-      const start = () => {
+      const typed = { ...card, questionHtml: '<div>Q</div><input id="typeans">' };
+      const start = (shown = typed) => {
         const handle = createRef<CardFrameHandle>();
         const askUserGesture = vi.fn(() => Promise.resolve());
-        const t = mount({ ref: handle, askUserGesture });
+        const t = mount({ ref: handle, askUserGesture, card: shown, cardId: 1 });
         t.fromFrame({ v: 1, type: "ready" });
         const asks = () =>
           t.sent.mock.calls.filter(([m]) => (m as { type: string }).type === "focus").length;
@@ -367,12 +368,42 @@ describe("CardFrame", () => {
         expect(t.asks()).toBe(1);
         gesture();
         expect(t.asks()).toBe(2);
-        // Refused again: no loop. The next card's request may try again.
-        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledWith();
+      });
+
+      it("at most once per card, however often the app or the card asks", () => {
+        const t = start();
+        for (let i = 0; i < 3; i++) {
+          t.focusBox();
+          t.fromFrame(refused);
+          t.fromFrame(refused);
+          gesture();
+        }
         expect(t.askUserGesture).toHaveBeenCalledOnce();
+      });
+
+      it("never for a card without a type-in box", () => {
+        const t = start(card);
         t.focusBox();
         t.fromFrame(refused);
-        expect(t.askUserGesture).toHaveBeenCalledTimes(2);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+      });
+
+      it("not while the window has no focus, neither to ask nor when the answer comes", () => {
+        const t = start();
+        const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+        hasFocus.mockReturnValue(true);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+        const asks = t.asks();
+        hasFocus.mockReturnValue(false);
+        gesture();
+        expect(t.asks()).toBe(asks);
+        hasFocus.mockRestore();
       });
 
       it("a card's script can't ask for it by itself", () => {

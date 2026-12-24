@@ -425,6 +425,12 @@ export const commands = {
 	 *  for `window_target_changed` before the first call, so no change is missed.
 	 */
 	windowsTarget: (options?: InvokeOptions) => typedError<WindowTarget | null, AppError>(__TAURI_INVOKE("windows_target", undefined, options)),
+	/**
+	 *  Fires `jade-user-gesture` on this window's page, inside what the browser counts as the user's own
+	 *  act (TYPE-FOCUS): WebKit runs a script from the native side that way, and lets a field in the
+	 *  card's frame take the focus, with its input method, only then. Nothing from the caller is in it.
+	 */
+	windowsUserGesture: (options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("windows_user_gesture", undefined, options)),
 };
 
 /** Events */
@@ -2767,6 +2773,7 @@ export type MockCommandHandlers = {
     windowsCloseSyncBackground: (args: { background: boolean }) => boolean | Promise<boolean>,
     windowsCancelQuit: () => null | Promise<null>,
     windowsTarget: () => WindowTarget | null | Promise<WindowTarget | null>,
+    windowsUserGesture: () => null | Promise<null>,
 };
 
 /**
@@ -2964,6 +2971,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "windows_close_sync_background": return mockCommandHandler(mockHandlers.windowsCloseSyncBackground, "windows_close_sync_background", args);
             case "windows_cancel_quit": return mockCommandHandler(mockHandlers.windowsCancelQuit, "windows_cancel_quit", args);
             case "windows_target": return mockCommandHandler(mockHandlers.windowsTarget, "windows_target", args);
+            case "windows_user_gesture": return mockCommandHandler(mockHandlers.windowsUserGesture, "windows_user_gesture", args);
             default: throw new Error(`No mock handler registered for command '${cmd}'`);
         }
     }, { shouldMockEvents: true });

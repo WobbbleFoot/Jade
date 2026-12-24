@@ -94,8 +94,8 @@ permissions = ["allow-tags-clear-unused", "allow-tags-remove", "allow-tags-renam
 
 [[set]]
 identifier = "cmds-study"
-description = "Review queue and answering."
-permissions = ["allow-scheduler-answer-card", "allow-scheduler-custom-script-get", "allow-scheduler-custom-script-set", "allow-scheduler-states", "allow-scheduler-unbury-deck", "allow-study-congrats-info", "allow-study-counts", "allow-study-deck-tree", "allow-study-queued-cards", "allow-study-session-mark", "allow-study-session-summary"]
+description = "Review queue and answering, and the keyboard for a card's type-in box."
+permissions = ["allow-scheduler-answer-card", "allow-scheduler-custom-script-get", "allow-scheduler-custom-script-set", "allow-scheduler-states", "allow-scheduler-unbury-deck", "allow-study-congrats-info", "allow-study-counts", "allow-study-deck-tree", "allow-study-queued-cards", "allow-study-session-mark", "allow-study-session-summary", "allow-windows-user-gesture"]
 
 [[set]]
 identifier = "cmds-filtered"
