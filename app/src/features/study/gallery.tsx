@@ -5,6 +5,7 @@
  */
 import { type ReactNode, useEffect, useState } from "react";
 import type { CardState, QueuedCard, RenderedCard } from "../../ipc/bindings";
+import { CommandError } from "../../ipc/queries";
 import {
   STUDY_SUMMARY_CASES,
   type StudySummaryCaseName,
@@ -77,7 +78,10 @@ function demoQueue(count: number): QueuedCard[] {
 }
 
 /** An in-memory queue: answering removes the card; Again sends it to the back. */
-export function demoStudyApi(count = 12, opts: { long?: boolean; fail?: boolean } = {}): StudyApi {
+export function demoStudyApi(
+  count = 12,
+  opts: { long?: boolean; fail?: boolean; failAnswer?: boolean } = {},
+): StudyApi {
   const queue = demoQueue(count);
   return {
     queuedCards: (limit) =>
@@ -93,6 +97,10 @@ export function demoStudyApi(count = 12, opts: { long?: boolean; fail?: boolean 
           }),
     render: (id) => Promise.resolve(rendered(id - 1, opts.long ?? false)),
     answer: (a) => {
+      if (opts.failAnswer)
+        return Promise.reject(
+          new CommandError({ kind: "Db", message: "database or disk is full" }),
+        );
       const i = queue.findIndex((c) => c.card.id === a.cardId);
       const [card] = i >= 0 ? queue.splice(i, 1) : [];
       if (card && a.rating === "again") queue.push({ ...card, kind: "learning" });
@@ -105,19 +113,23 @@ function DemoReviewer({
   api,
   deckName,
   reveal = false,
+  answer = false,
   end,
 }: {
   api: StudyApi;
   deckName: string;
   reveal?: boolean;
+  /** Grades the first card Good. */
+  answer?: boolean;
   end?: ReactNode;
 }) {
   const [session] = useState(() => new StudySession(api));
   useEffect(() => {
     void session.start().then(() => {
-      if (reveal) session.reveal();
+      if (reveal || answer) session.reveal();
+      if (answer) session.answer("good");
     });
-  }, [session, reveal]);
+  }, [session, reveal, answer]);
   // The page colour behind the Reviewer, as in the app (the frame root is `bg-window`), so the card
   // Tile shows against it instead of the gallery section's white tile.
   return (
@@ -227,6 +239,16 @@ export const STUDY_GALLERY_SECTIONS: GallerySection[] = [
     covers: [],
     isolated: true,
     render: () => <DemoReviewer api={demoStudyApi(3, { fail: true })} deckName="Spanish" />,
+  },
+  {
+    id: "study-reviewer-error-unsaved",
+    title: "Reviewer (error, answer not saved)",
+    group: "Frame",
+    covers: [],
+    isolated: true,
+    render: () => (
+      <DemoReviewer api={demoStudyApi(3, { failAnswer: true })} deckName="Spanish" answer />
+    ),
   },
   {
     id: "study-parts",

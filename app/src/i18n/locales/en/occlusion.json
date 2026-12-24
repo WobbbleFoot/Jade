@@ -18,7 +18,7 @@
   "occlusion.kind.polygon": "Polygon",
   "occlusion.kind.rect": "Rectangle",
   "occlusion.kind.text": "Text",
-  "occlusion.loadFailed": "Couldn’t load this image occlusion note.",
+  "occlusion.loadFailed": "Couldn’t load this image occlusion note",
   "occlusion.mode": "Mode",
   "occlusion.modeHint.hideAll": "Every mask stays on the card; the one you are asked about is highlighted.",
   "occlusion.modeHint.hideOne": "Only the mask you are asked about is shown.",

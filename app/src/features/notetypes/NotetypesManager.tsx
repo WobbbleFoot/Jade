@@ -169,7 +169,7 @@ export function NotetypesManager({
                           // `!`: cx joins classes without merging, and `plain` has its own colour.
                           className={
                             nt.id === selected
-                              ? "text-accent-fg! focus-visible:outline-accent-fg focus-visible:-outline-offset-2"
+                              ? "text-accent-fg! focus-visible:outline-accent-fg focus-visible:-outline-offset-3"
                               : "text-label-2"
                           }
                         >

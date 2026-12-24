@@ -98,6 +98,8 @@ export const STUDY_STRINGS = {
   },
   error: {
     title: t("study.error.title"),
+    /** The title when answers were lost: the one thing the user must know. */
+    unsaved: (count: number) => t("study.error.unsaved", { count }),
     retry: t("study.error.retry"),
   },
   end: t("study.end"),

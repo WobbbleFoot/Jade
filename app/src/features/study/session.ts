@@ -98,6 +98,16 @@ export type SlotIndex = 0 | 1 | 2;
 
 type Slots = [PreparedCard | null, PreparedCard | null, PreparedCard | null];
 
+/** What the error screen shows. */
+export interface StudyError {
+  /** The app's sentence for the error's kind, not the core's message. */
+  sentence: string;
+  /** The error in its own words, for Details. */
+  raw: AppError;
+  /** Answers given that were never written: the one that failed and those queued behind it. */
+  unsaved: number;
+}
+
 export interface StudySnapshot {
   phase: StudyPhase;
   current: PreparedCard | null;
@@ -126,8 +136,8 @@ export interface StudySnapshot {
    * failed answer or a restart): the undo chip's key for "a fresh answer", which never repeats.
    */
   answerSeq: number;
-  /** What the error screen says: the app's sentence for the error's kind, not the core's message. */
-  error: string | null;
+  /** Set on the error screen only. */
+  error: StudyError | null;
 }
 
 export interface StudySessionOptions {
@@ -179,6 +189,23 @@ const appErrorOf = (error: unknown) => (error as { appError?: Partial<AppError> 
 function notAtTop(error: unknown): boolean {
   const app = appErrorOf(error);
   return app?.kind === "InvalidInput" && app.message === "not at top of queue";
+}
+
+/** The words of anything thrown: never empty, never "[object Object]". English, like the core's. */
+function rawMessage(error: unknown): string {
+  const said =
+    typeof error === "string"
+      ? error
+      : (error as { message?: unknown } | null | undefined)?.message;
+  if (typeof said === "string" && said.trim()) return said;
+  if (error instanceof Error) return error.name;
+  try {
+    const json = JSON.stringify(error) as string | undefined;
+    if (json && !['""', "{}", "null"].includes(json)) return json;
+  } catch {
+    // Not JSON (a cycle): nothing readable in it.
+  }
+  return "Unknown error";
 }
 
 export class StudySession {
@@ -545,7 +572,8 @@ export class StudySession {
         // either. They leave the history, and no Undo is offered for them: it would revert an
         // earlier, saved change instead. A saved answer whose queue refresh failed stays.
         const kept = saved ? historyBefore + 1 : historyBefore;
-        if (this.snapshot.history.length > kept)
+        const unsaved = Math.max(0, this.snapshot.history.length - kept);
+        if (unsaved > 0)
           this.set({
             history: this.snapshot.history.slice(0, kept),
             lastRating: saved ? rating : null,
@@ -561,7 +589,7 @@ export class StudySession {
           }
         }
         this.generation += 1;
-        this.fail(error);
+        this.fail(error, unsaved);
       }
     });
   }
@@ -694,13 +722,17 @@ export class StudySession {
     }
   }
 
-  private fail(error: unknown): void {
+  private fail(error: unknown, unsaved = 0): void {
     console.warn("study: could not go on", error);
-    const kind = appErrorOf(error)?.kind;
-    // An answer the core refuses twice is `InvalidInput`, but the user entered nothing here that
-    // they could correct: the general sentence fits ("Try again; … restart the app").
-    const said = kind === undefined || kind === "InvalidInput" ? "Internal" : kind;
-    this.set({ phase: "error", error: errorSentence(said) });
+    const kind = appErrorOf(error)?.kind ?? "Internal";
+    // An answer the core refuses twice is `InvalidInput` or `Conflict`, but the user entered
+    // nothing here that they could correct: the general sentence fits ("Try again; … restart the
+    // app").
+    const said = kind === "InvalidInput" || kind === "Conflict" ? "Internal" : kind;
+    this.set({
+      phase: "error",
+      error: { sentence: errorSentence(said), raw: { kind, message: rawMessage(error) }, unsaved },
+    });
   }
 
   /** Reads the shown card's deck options again when a change may have made them old, else null. */
