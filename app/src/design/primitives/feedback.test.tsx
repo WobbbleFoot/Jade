@@ -194,6 +194,28 @@ describe("ToastViewport", () => {
     expect(toastWith("Deck deleted")).toBeUndefined();
   });
 
+  // Beside two lines of text the button squeezed them into a narrow, tall column (TOAST-ACTION).
+  it("puts the action under a message with a second line, beside a short one", () => {
+    const toaster = setup();
+    const onAction = vi.fn();
+    act(() => {
+      toaster.show({ title: "Note deleted", action: { label: "Undo", onAction } });
+      toaster.show({
+        title: "Backups stopped",
+        description: "Your latest changes aren't backed up.",
+        action: { label: "Check Database", onAction },
+      });
+    });
+    const text = (title: string) => screen.getByText(title).parentElement;
+    const button = (name: string) => screen.getByRole("button", { name });
+    expect(text("Note deleted")).not.toContainElement(button("Undo"));
+    expect(toastWith("Note deleted")).toHaveClass("items-center");
+    expect(text("Backups stopped")).toContainElement(button("Check Database"));
+    expect(toastWith("Backups stopped")).toHaveClass("items-start");
+    fireEvent.click(button("Check Database"));
+    expect(onAction).toHaveBeenCalledOnce();
+  });
+
   it("auto-dismisses after 4 s, but not while hovered", async () => {
     const toaster = setup();
     act(() => {
