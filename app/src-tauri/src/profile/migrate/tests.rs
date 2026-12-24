@@ -2356,6 +2356,22 @@ fn t22_an_error_is_not_the_same_as_nothing_there() {
         with_ok_hooks(|hooks| world.run_roots(&roots, hooks, &[])).unwrap_err();
         assert!(!world.new_data().exists());
     }
+    // After the move the old folder may break: the app has its own.
+    start_ok(&world).unwrap();
+    let roots = roots(unreadable, world.new_data());
+    let report = with_ok_hooks(|hooks| world.run_roots(&roots, hooks, &[])).unwrap();
+    assert_eq!(outcome(&report, RootKind::Data), &Outcome::BothExist);
+}
+
+/// The new cards are not there (yet): "all your cards are here" must not be said.
+#[test]
+fn t22_nothing_is_said_about_cards_that_are_not_there() {
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    assert!(news(Os::Linux, &world.base, NEW_ID).is_some());
+    fs::remove_dir_all(world.new_data().join("profiles")).unwrap();
+    assert_eq!(news(Os::Linux, &world.base, NEW_ID), None);
 }
 
 /// D6: the copy is only taken when all of it is on the disk, its folders too.

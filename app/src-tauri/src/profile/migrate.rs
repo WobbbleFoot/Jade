@@ -212,7 +212,7 @@ pub struct Skipped {
 pub enum Outcome {
     /// No old folder: nothing to migrate.
     Absent,
-    /// Both folders exist: neither was touched.
+    /// Both folders exist, or the new one is in use: neither was touched.
     BothExist,
     /// Copied, verified, marked and committed.
     Migrated {
@@ -320,15 +320,17 @@ pub(crate) fn plan(root: &Root) -> Result<Move, AppError> {
             return Err(not_connected(&place));
         }
     }
+    let there = present(new)?;
+    if there && in_use(new) {
+        // Whatever has become of the old one: a finished move doesn't need it any more.
+        return Ok(Move::No(Outcome::BothExist));
+    }
     let look = |e| with_context(e, root, "look");
     if !present(old).map_err(look)? {
         return Ok(Move::No(Outcome::Absent));
     }
-    if !present(new)? {
+    if !there {
         return Ok(Move::Yes { replaces: false });
-    }
-    if in_use(new) {
-        return Ok(Move::No(Outcome::BothExist));
     }
     if !holds_profiles(old).map_err(|e| look(read_err(old, e)))? {
         return Ok(Move::No(Outcome::BothExist));
