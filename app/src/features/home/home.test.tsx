@@ -180,6 +180,37 @@ describe("Today screen", () => {
     expect(enterStep(1), "the same hero node, not a remount").toBe(hero);
   });
 
+  it("shows the decks while today's stats are still being read, and holds their places (PERF-START)", async () => {
+    const order: string[] = [];
+    let answer: () => void = () => undefined;
+    const api: HomeApi = {
+      ...commands,
+      studyDeckTree: () => (order.push("tree"), commands.studyDeckTree()),
+      statsGraphs: async (search, days) => {
+        order.push("stats");
+        await new Promise<void>((resolve) => (answer = resolve));
+        return answeredToday(25)(search, days);
+      },
+    };
+    setup({ api });
+    const list = await tiles();
+    expect(screen.getByRole("button", { name: "Study All" })).toBeEnabled();
+    expect(order).toEqual(["tree", "stats"]);
+    // Nothing is claimed about today before it is known, and the places are held.
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    const hero = document.querySelector('[data-enter="1"]');
+    expect(hero?.querySelector("[data-long-view] .h-28")).not.toBeNull();
+    await act(async () => {
+      answer();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(ringCentre()).toHaveTextContent("25");
+    });
+    expect(document.querySelector('[data-enter="1"]')).toBe(hero);
+    expect(await tiles()).toBe(list);
+  });
+
   it("holds the streak's and the map's place in the hero while loading (§3 Skeleton)", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {

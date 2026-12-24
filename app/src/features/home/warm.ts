@@ -48,23 +48,25 @@ export const deckOverviewKey = (deckId: number, api: object) => [
 export const HEATMAP_DAYS = 84;
 
 /**
- * Today's data: the tree, and (best effort) today's stats and the streak, in one go. Throws a
- * `CommandError` when the tree cannot be read. The Study end screen reads the ring the same way.
+ * Today's data: the tree, and (best effort) today's stats and the streak. Throws a `CommandError`
+ * when the tree cannot be read. The Study end screen reads the ring the same way.
+ *
+ * The stats are asked for last: they take 20 times as long as the rest on a big collection
+ * (PERF-START), and core answers one read at a time. `onDecks` gets the rest before them.
  */
 export async function loadToday(
   api: Pick<HomeApi, "studyDeckTree" | "statsGraphs" | "statsStudyStreak">,
+  onDecks?: (decks: Omit<TodayData, "graphs">) => void,
 ): Promise<TodayData> {
-  const [tree, graphs, streak] = await Promise.all([
+  const [tree, streak] = await Promise.all([
     api.studyDeckTree(),
-    api.statsGraphs("", HEATMAP_DAYS).catch(() => null),
     api.statsStudyStreak().catch(() => null),
   ]);
   if (tree.status === "error") throw new CommandError(tree.error);
-  return {
-    tree: tree.data,
-    graphs: graphs?.status === "ok" ? graphs.data : null,
-    streak: streak?.status === "ok" ? streak.data.days : 0,
-  };
+  const decks = { tree: tree.data, streak: streak?.status === "ok" ? streak.data.days : 0 };
+  onDecks?.(decks);
+  const graphs = await api.statsGraphs("", HEATMAP_DAYS).catch(() => null);
+  return { ...decks, graphs: graphs?.status === "ok" ? graphs.data : null };
 }
 
 /** One toast for any screen whose refresh failed: a second failure replaces it. */

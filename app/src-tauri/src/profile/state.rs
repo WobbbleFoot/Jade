@@ -174,6 +174,13 @@ impl AppState {
         self.with_open(|open| f(&mut open.col))
     }
 
+    /// Reads the deck tree as the first screen will, while the web view is still starting
+    /// (PERF-START): on a big collection its cards are then in memory when the page asks. The answer
+    /// is dropped, and so is an error, which the page gets when it asks itself.
+    pub fn read_ahead(&self) {
+        let _ = self.with_col_blocking(|col| col.deck_tree_with_counts());
+    }
+
     /// Like [`Self::with_col_blocking`], also passing the open profile's name and backup folder
     /// (periodic tasks, P09.07).
     pub fn with_profile_blocking<T>(
@@ -704,6 +711,22 @@ mod tests {
             st.with_col_blocking(|_| Ok(())).unwrap_err().kind,
             AppErrorKind::NotFound
         );
+    }
+
+    #[test]
+    fn reading_ahead_needs_no_collection_and_changes_nothing() {
+        let dir = TempDir::new("state");
+        let st = state(&dir);
+        st.read_ahead(); // nothing is open
+        st.open_on_launch().unwrap();
+        let modified = |st: &AppState| st.with_col_blocking(|col| col.modified()).unwrap();
+        // The page's own first read may note the day; reading ahead does no more than that.
+        st.with_col_blocking(|col| col.deck_tree_with_counts())
+            .unwrap();
+        let before = modified(&st);
+        st.read_ahead();
+        assert_eq!(modified(&st), before);
+        assert!(st.health().unwrap().open_problem.is_none());
     }
 
     #[test]

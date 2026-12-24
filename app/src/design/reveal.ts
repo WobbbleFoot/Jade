@@ -59,6 +59,15 @@ function placedTop(el: Element, scroller: Element): number {
   return el.getBoundingClientRect().top - drawn;
 }
 
+/**
+ * Ref callback: marks a chart's tile that is first drawn wholly below the fold. Its bars don't grow
+ * (theme.css): nobody would see it, and hundreds of them took the frames of what is in view
+ * (PERF-START). The mark stays, as bars would grow when it went.
+ */
+export function stillBelowFold(el: Element | null): void {
+  if (el && startsBelowFold(el)) el.setAttribute("data-below-fold", "");
+}
+
 /** The share of the tile (or of the screen, for a taller tile) in view when the reveal is done. */
 export const REVEAL_DONE_AT = 0.4;
 

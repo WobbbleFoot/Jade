@@ -34,6 +34,7 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { Select } from "../../design/primitives/Select";
 import { Skeleton, useDelayedFlag } from "../../design/primitives/Skeleton";
 import { Tile } from "../../design/primitives/Tile";
+import { stillBelowFold } from "../../design/reveal";
 import { type AppError, commands, type GraphsData, type HistogramBucket } from "../../ipc/bindings";
 import {
   binDays,
@@ -110,7 +111,7 @@ const retentionHints = (range: StatsRange) =>
 
 function Card({ children, wide }: { children: ReactNode; wide?: boolean }) {
   return (
-    <Tile as="section" className={wide ? `${CARD} col-span-full` : CARD}>
+    <Tile as="section" ref={stillBelowFold} className={wide ? `${CARD} col-span-full` : CARD}>
       {children}
     </Tile>
   );

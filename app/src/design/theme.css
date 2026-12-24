@@ -412,6 +412,11 @@
   background-image: var(--insights-inactive-hatch);
 }
 
+/* A chart first drawn below the fold is whole at once (`stillBelowFold`, design/reveal.ts). */
+[data-below-fold] [class*="chart-grow"] {
+  animation: none;
+}
+
 @keyframes chart-grow {
   from {
     scale: 1 0;
