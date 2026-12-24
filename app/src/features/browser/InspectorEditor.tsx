@@ -18,6 +18,7 @@ import { Alert } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { toast } from "../../design/primitives/toast-store";
 import type { AppError, BrowserMode, Note, NoteId, Notetype } from "../../ipc/bindings";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { CommandError, queryKey } from "../../ipc/queries";
 import { EDIT_STRINGS } from "../editor/edit-strings";
 import type { Editor } from "@tiptap/core";
@@ -262,9 +263,10 @@ function NoteLoader({
   const tagDraft = editable && tagText.trim() !== "";
   const pending = editable && (status === "pending" || status === "saving");
   const failed = editable && status === "failed";
+  const dirty = pending || failed || tagDraft;
   // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
   // only one that failed asks, or that takes too long. A half-typed tag is saved with the rest.
-  const leave = useLeaveGuard(failed || tagDraft, {
+  const leave = useLeaveGuard(dirty, {
     busy: pending || writing || leavers > 0,
     saveNow: () => {
       void saveAll();
@@ -275,7 +277,6 @@ function NoteLoader({
     },
   });
 
-  const dirty = pending || failed || tagDraft;
   const host = useRef(onDirty);
   useEffect(() => {
     host.current = onDirty;
@@ -513,7 +514,8 @@ function Form({
       .catch(() => null);
     setWriting(false);
     sending.current = null;
-    const error = r?.status === "error" ? r.error : null;
+    // For another collection: the text stays until the form goes (`tellOfLostEdits`).
+    const error = r?.status === "error" && !isForAnotherCollection(r.error) ? r.error : null;
     const kind = error?.kind;
     if (
       kind === "NotFound" ||

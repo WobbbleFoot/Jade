@@ -24,6 +24,7 @@ import {
 } from "@tanstack/react-query";
 import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { toastOp } from "./undo-offer";
+import { tellOfLostEdits } from "../app-frame/lost-edits";
 import { showUndoRefused } from "../app-frame/undo-refusal";
 import { collectionEpoch, nextCollection } from "./collection-epoch";
 import {
@@ -359,6 +360,7 @@ export function useMutationOp<V, T>(
  * new cache, where each reads the new collection.
  */
 export function applyProfileSwitch(client: QueryClient): void {
+  tellOfLostEdits();
   const mounted = client
     .getQueryCache()
     .getAll()

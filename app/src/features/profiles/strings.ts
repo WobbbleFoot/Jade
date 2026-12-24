@@ -112,6 +112,7 @@ export const STRINGS = {
     stillFails: t("profiles.recovery.stillFails"),
     opensAgain: (profile: string) => t("profiles.recovery.opensAgain", { profile }),
     noFileToCopy: t("profiles.recovery.noFileToCopy"),
+    copyKept: t("profiles.recovery.copyKept"),
     restoreTitle: t("profiles.recovery.restoreTitle"),
     confirmDamaged: (profile: string, d: string) =>
       t("profiles.recovery.confirmDamaged", { profile, d }),

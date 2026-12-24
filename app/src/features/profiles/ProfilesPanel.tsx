@@ -67,20 +67,41 @@ export function ProfilesPanel({
   };
 
   const open = async (name: string) => {
-    if ((await run(name, () => api.profilesOpen(name), s.switchFailed)) === "ok")
+    if ((await run(name, () => api.profilesOpen(name), s.switchFailed)) === "ok") {
       onSwitched?.(name);
-    else await explain(name);
-  };
-
-  /** Why `name` can't be opened, and its backups. This list is the only way to them then. */
-  const explain = async (name: string) => {
-    const health = await api.profilesHealth().catch(() => null);
-    if (health?.status !== "ok") return;
-    const { openProblem, switchProblem } = health.data;
-    const found = [switchProblem, openProblem].find((p) => p?.profile === name);
+      return;
+    }
+    const found = await problemOf(name);
     if (!found) return;
     setNotice(null);
     setProblem(found);
+  };
+
+  /**
+   * Why `name` can't be opened, and its backups: this list is the only way to them then. `null`:
+   * nothing keeps it from opening; `undefined`: nobody could say.
+   */
+  const problemOf = async (name: string): Promise<OpenProblem | null | undefined> => {
+    const health = await api.profilesHealth().catch(() => null);
+    if (health?.status !== "ok") return undefined;
+    const { openProblem, switchProblem } = health.data;
+    return [switchProblem, openProblem].find((p) => p?.profile === name) ?? null;
+  };
+
+  /** A restore ended, and `name` didn't open with the backup. */
+  const lookAgain = async (name: string) => {
+    const found = await problemOf(name);
+    if (found !== null) {
+      if (found) setProblem(found);
+      setNotice(STRINGS.recovery.stillFails);
+      return;
+    }
+    // Another program put a good file there, and the app opened it. Another restore from here would
+    // replace that one.
+    setProblem(null);
+    await reload();
+    const current = await api.profilesCurrent().catch(() => null);
+    if (current?.status === "ok" && current.data === name) onSwitched?.(name);
   };
 
   const showFile = (path: string) => {
@@ -113,6 +134,7 @@ export function ProfilesPanel({
         <ProblemTile
           problem={problem}
           onRestore={() => {
+            setNotice(null);
             setRestoring(true);
           }}
           onShowFolder={() => {
@@ -183,7 +205,7 @@ export function ProfilesPanel({
           }}
           onStillClosed={() => {
             setRestoring(false);
-            void explain(problem.profile);
+            void lookAgain(problem.profile);
           }}
         />
       )}
