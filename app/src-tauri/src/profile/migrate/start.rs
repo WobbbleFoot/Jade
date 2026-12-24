@@ -91,6 +91,8 @@ fn lock_path(new: &Path) -> PathBuf {
 pub enum News {
     /// The profiles were moved. The old folders are still there, and nothing here ever deletes them.
     Moved(Moved),
+    /// The new folder had been in use and was gone, so the old profiles came in again.
+    BroughtBack(Root),
     /// This version has profiles of its own that did not come from the old ones, so those were
     /// left alone.
     LeftAlone(Root),
@@ -127,10 +129,15 @@ pub fn news(os: Os, base: &BaseDirs, new_id: &str) -> Option<News> {
     {
         return None;
     }
-    // "You can delete it" is only true of a copy that nobody has worked with since.
+    if marker.as_ref().is_some_and(|m| m["again"] == true) {
+        return Some(News::BroughtBack(data));
+    }
+    // "You can delete it" is only true of a copy that has the cards, and that nobody has worked with
+    // since.
     let Some(marker) = marker.filter(|m| {
         let moved = m["migratedAt"].as_i64();
-        moved.is_some_and(|at| !changed_since(&data.old, at))
+        m["collections"].as_u64().is_some_and(|n| n > 0)
+            && moved.is_some_and(|at| !changed_since(&data.old, at))
     }) else {
         return Some(News::LeftAlone(data));
     };
@@ -154,9 +161,10 @@ fn old_folder(root: &Root) -> Option<PathBuf> {
     present(old).unwrap_or(false).then(|| old.to_owned())
 }
 
-/// Whether the previous version has written in a collection since `secs` (Unix time).
+/// Whether the previous version has written in a collection since `secs` (Unix time). Whole seconds:
+/// what it wrote when it was closed just before the move is not later.
 fn changed_since(old: &Path, secs: i64) -> bool {
-    let since = u64::try_from(secs).map(|secs| UNIX_EPOCH + Duration::from_secs(secs));
+    let since = u64::try_from(secs).map(|secs| UNIX_EPOCH + Duration::from_secs(secs + 1));
     let profiles = fs::read_dir(old.join(PROFILES_DIR));
     profiles.into_iter().flatten().flatten().any(|profile| {
         [COLLECTION_FILE, "collection.db-wal"].iter().any(|file| {
@@ -172,7 +180,7 @@ fn read_marker(new: &Path) -> std::io::Result<serde_json::Value> {
 
 /// The user has heard it: don't say it again.
 pub fn settle(news: &News) -> Result<(), AppError> {
-    let (News::Moved(Moved { data, .. }) | News::LeftAlone(data)) = news;
+    let (News::Moved(Moved { data, .. }) | News::BroughtBack(data) | News::LeftAlone(data)) = news;
     let mut marker = read_marker(&data.new).unwrap_or_else(
         |_| serde_json::json!({ "version": 1, "leftAlone": data.old.display().to_string() }),
     );

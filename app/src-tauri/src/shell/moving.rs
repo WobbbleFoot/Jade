@@ -90,7 +90,7 @@ pub fn tell<R: Runtime>(app: &AppHandle<R>, news: News) {
     let buttons = match news {
         // Closing the dialog counts as the second one.
         News::Moved(_) => MessageDialogButtons::OkCancelCustom("Show in Folder".into(), ok),
-        News::LeftAlone(_) => MessageDialogButtons::OkCustom(ok),
+        News::BroughtBack(_) | News::LeftAlone(_) => MessageDialogButtons::OkCustom(ok),
     };
     let handle = app.clone();
     app.dialog()
@@ -136,6 +136,14 @@ fn news_words(news: &News) -> Words {
         News::Moved(moved) => Words {
             title: "Your data has moved".into(),
             body: moved_body(moved),
+        },
+        News::BroughtBack(data) => Words {
+            title: "These are your older cards".into(),
+            body: format!(
+                "{APP_NAME} brought them in from the old folder, because the new folder wasn’t \
+                 there any more:\n{}",
+                data.old.display(),
+            ),
         },
         News::LeftAlone(data) => Words {
             title: format!("{APP_NAME} found older data"),
@@ -233,13 +241,24 @@ fn why_not(err: &AppError) -> Words {
         reason::STRAY_LINK => {
             format!("This link is in the way:\n{path}\n\nRemove the link, {again}")
         }
-        reason::EMPTIED => format!(
-            "Your cards were in this folder, but they aren’t there now:\n{path}\n\nIf it’s on \
-             another disk, connect that disk, {again}\n\nThere are also cards from an older \
-             version in:\n{}\n\nTo use those instead, rename the first folder, {again} Your \
-             latest changes aren’t in them.",
-            detail("olderPath").unwrap_or_default()
-        ),
+        reason::EMPTIED | reason::NO_CARDS => {
+            let older = detail("olderPath");
+            let instead = match &older {
+                Some(older) if reason == reason::EMPTIED => format!(
+                    "There are also cards from an older version in:\n{older}\n\nTo use those \
+                     instead, rename the first folder, {again} Your latest changes aren’t in them."
+                ),
+                // Without the folder there is nothing to look for.
+                folder => format!(
+                    "To start without them, rename this folder, {again}\n{}",
+                    folder.as_deref().unwrap_or(&path)
+                ),
+            };
+            format!(
+                "Your cards were in this folder, but they aren’t there now:\n{path}\n\nIf it’s on \
+                 another disk, connect that disk, {again}\n\n{instead}"
+            )
+        }
         _ => format!(
             "Restart the computer, {again} If this message comes back, this is what went \
              wrong:\n{}",
@@ -481,6 +500,32 @@ mod tests {
             assert!(!words.body.contains("safe"), "{}", words.body);
             assert!(words.body.contains("onnect"), "{}", words.body);
         }
+        // Nothing else to offer than to start without them.
+        for (details, folder) in [
+            (
+                serde_json::json!({ "reason": reason::EMPTIED, "path": "/home/me/new.id" }),
+                "/home/me/new.id",
+            ),
+            (
+                serde_json::json!({
+                    "reason": reason::NO_CARDS,
+                    "path": "/home/me/old.id/profiles",
+                    "olderPath": "/home/me/old.id",
+                }),
+                "/home/me/old.id",
+            ),
+        ] {
+            let words = failed(details, false);
+            assert_eq!(words.title, format!("{APP_NAME} can’t find your cards"));
+            assert!(!words.body.contains("older version"), "{}", words.body);
+            let start = "To start without them, rename this folder, then open";
+            assert!(words.body.contains(start), "{}", words.body);
+            assert!(
+                words.body.ends_with(&format!("again.\n{folder}")),
+                "{}",
+                words.body
+            );
+        }
         let words = failed(emptied, false);
         assert_eq!(words.title, format!("{APP_NAME} can’t find your cards"));
         for needle in [
@@ -562,6 +607,9 @@ mod tests {
 
     #[test]
     fn older_cards_that_were_left_alone_are_named_with_both_folders() {
+        let words = news_words(&News::BroughtBack(data()));
+        assert!(words.body.ends_with(":\n/home/me/old.id"), "{}", words.body);
+        assert!(!words.body.contains("delete"), "{}", words.body);
         let words = news_words(&News::LeftAlone(data()));
         for needle in ["/home/me/old.id", "/home/me/new.id", "rename"] {
             assert!(words.body.contains(needle), "{}", words.body);
