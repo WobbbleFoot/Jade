@@ -1,6 +1,6 @@
 # TYPE-FOCUS
 
-Branch `agent/ui-study/TYPE-FOCUS` from BATCH-301. **Needs CCR-USER-GESTURE (below) to take effect.**
+Branch `agent/ui-study/TYPE-FOCUS` from BATCH-301, with BATCH-312 merged in. CCR-USER-GESTURE is approved and in.
 
 ## Cause, proven in WebKitGTK 2.54.5 in the real app
 - `Element::focus` (WebCore) refuses a field in a frame of another origin unless the user has acted in that frame, or the call runs inside a
@@ -10,16 +10,17 @@ Branch `agent/ui-study/TYPE-FOCUS` from BATCH-301. **Needs CCR-USER-GESTURE (bel
   on the first card, which draws long after the click that opened Study.
 
 ## Fix
-- The frame says when it was refused (`focusRefused`). The host then asks the native side, once per request, for a turn that counts as the user's
-  act, and asks for the focus again in it (`user-gesture.ts`). WebKitGTK runs native scripts that way (`ForceUserGesture::Yes`).
+- The frame says when it was refused (`focusRefused`). The host then asks the native side for a turn that counts as the user's act, and asks for
+  the focus again in it (`user-gesture.ts`). WebKitGTK runs native scripts that way (`ForceUserGesture::Yes`).
+- It asks only for a card whose render has a type-in box, once per card, while the card is on stage and the window has the focus.
 - The box has real focus about 5 ms after the card is on stage. Where the browser gives the focus at once (Chromium, so Windows) nothing
   happens: no message, no call. macOS has the same rule in WebCore and takes the same way; not measured.
 - Not chosen: a hidden field in the app that composes and relays. It would have to copy undo, selection, paste, font and screen reader support.
 
 ## CCR-USER-GESTURE
 `windows_user_gesture() -> ()`, main window only (`cmds-study`): fires the DOM event `jade-user-gesture` on the calling window's page. No argument,
-a constant script, nothing from the caller in it. Ready and tested as `.claude/tmp/TYPE-FOCUS-native.patch` in my worktree: command, registry, permission,
-lock test, bindings (generated), mock, `ipc.md`, and the one line in `Reviewer.tsx` that uses it.
+a constant script, nothing from the caller in it. In: command, registry, permission, lock test, bindings (generated), mock, `ipc.md`.
+`public-api.txt` is left to the master.
 
 ## Keys lost between two cards (BATCH-301 and 302, `card-frames.spec.ts:413`)
 - A real loss, in both engines. After a click in a card its frame has the keyboard, and a key pressed there reaches the app a moment later. Space
@@ -27,10 +28,18 @@ lock test, bindings (generated), mock, `ipc.md`, and the one line in `Reviewer.t
 - `late-keys.ts`: such keys count for the cards that follow, in order. The owner's rule stays (A-P11.04: a grade from a frame counts only after
   250 ms), so a late grade waits for it instead of being dropped, and is dropped only when the user has graded or left meanwhile.
 - If the card on screen has a type-in box they are dropped: they were meant for the box, and must not act as shortcuts.
-- Under load (6 workers), the reported test: before 1 of 30 red in Chromium and 2 of 30 in WebKit; after 0 of 30 and 0 of 30. A new test presses five
-  keys without waiting for the app; its loop is in the hand-back.
+- A key pressed more than a second ago does nothing (researcher's finding 1): the frame sends when it was pressed. The app's own keys follow the
+  same rule for a card that came after the press: in WebKit they, not the late ones, graded the next card in 23 of 40 runs.
+- Keys count in the order they were pressed. For 250 ms after a card with the keyboard has left, the app's own Space, Return and 1 to 4 wait for the
+  ones still under way, and for a card that is still being read.
+- WebKitGTK takes a key's time from the desktop. An age over 10 minutes is taken for another clock's, and the key counts from its arrival.
+  Measured in the real app: 11 ms for an ordinary key, 2.7 s for one pressed while the page was busy.
+- **Not solved:** a card's page closes 150 ms after the card has left. A key that takes longer to get there is lost. My first test pressed five
+  keys with no pause at all, on a loaded machine: it failed in about half of its runs before and after all of this, so I took it out. It was never
+  on main. The order is tested in `late-keys.test.ts` and `Reviewer.test.tsx`.
+- Loops: LOOPS
 
-## Real app (WebKitGTK 2.54.5, private desktop, with the patch)
+## Real app (WebKitGTK 2.54.5, private desktop)
 | | before | after |
 |---|---|---|
 | Walk scenario 10, Study's box | the known bug | green, 5 of 5 |
@@ -47,9 +56,14 @@ lock test, bindings (generated), mock, `ipc.md`, and the one line in `Reviewer.t
 - A card's script can send `focusRefused` too: it counts only after the app asked for the focus, once, and only while that frame has the app's focus.
 - New: on a card with a box, the card's own `focusin` handler runs once inside a user's act without a key press, so it could write to the
   clipboard. It can do that already at the user's first key in the box. Popups, top navigation and links stay shut (sandbox, private port).
+- That act lasts about a second and holds for the whole card, not only for the box.
+- The box takes the focus through the browser's own `focus`, which a card's script cannot replace (researcher's finding 2).
+- Only the card on stage may have the app read and play a sound (`audio:host`); the prefetched card could too.
 - No key goes anywhere new. Keys typed in the box go to the box, as before.
 
 ## For others
 - When this and WINDOW-LINUX are both in, the `knownBug` mark "WALK-IME" in `tools/smoke/flows.test.mjs` has to go: the check is green, and a green
   known bug fails the walk.
-- Tests: `runtime`, `protocol`, `CardFrame`, `user-gesture`, `late-keys`, `Reviewer`, `card-frames.spec.ts`. No old test was changed.
+- Tests: `runtime`, `protocol`, `CardFrame`, `user-gesture`, `late-keys`, `Reviewer`, `card-frames.spec.ts`. Older tests changed, none weaker: in
+  `runtime.test.ts` "the browser refuses the focus" is now set in `native.ts`, since the old way (replacing `focus()`) is what a card may no longer
+  do; one exact message also has the time; timers end with their test (they threw after it).

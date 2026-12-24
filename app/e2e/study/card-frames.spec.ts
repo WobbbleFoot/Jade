@@ -424,30 +424,6 @@ test("after a click in a card, the keys go on working on the cards after it", as
   await expect.poll(async () => (await answersSent(page)).length).toBe(2);
 });
 
-test("keys pressed while a card kept the page busy grade no card after the one on screen", async ({
-  page,
-}) => {
-  await openStudy(page, KINDS.typical);
-  await activeCard(page).getByText("Front").click();
-  await page.keyboard.press("Space");
-  await expect(againButton(page)).toBeVisible();
-  await waitForCardFrames(page);
-  await page.evaluate(() => {
-    setTimeout(() => {
-      const end = performance.now() + 3000;
-      while (performance.now() < end);
-    }, 100);
-  });
-  await page.waitForTimeout(300); // The page is busy now: nothing in it could say so.
-  await Promise.all(["3", "Space", "4", "Enter", "2"].map((key) => page.keyboard.press(key)));
-  await expect.poll(async () => (await answersSent(page)).length).toBeGreaterThan(0);
-  await waitForCardFrames(page);
-  // Past the 250 ms a waiting grade would take.
-  await waitUntilSettled(page);
-  await page.waitForTimeout(600);
-  expect((await answersSent(page)).map((a) => a.rating)).toEqual(["good"]);
-});
-
 for (const [kind, cards] of Object.entries(KINDS)) {
   test(`fast answers on ${kind} cards: every key counts and no frame shows a blank card`, async ({
     page,

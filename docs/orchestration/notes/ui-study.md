@@ -260,6 +260,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - WebKit (`Element::focus`): a field in the card's frame gets the focus only inside a user's own act or after one in that frame. `postMessage` carries the act along for 1 s; React's work after a native key listener runs without it. A script from the native side (`webview.eval`, Tauri events) counts as one.
 - No focus means no input method and no dead keys, though typed letters still arrive (K1).
 - Real-app lab: copy `tools/smoke` of WINDOW-LINUX, `WALK_BIN=<jade-app>`; a card whose script logs `keydown`, `input` and `focusin` tells the story without WebDriver calls in between.
+- An event's `timeStamp` in WebKitGTK is the desktop's time for the key, so a busy page can tell how old a key is; jsdom counts it from 1970.
+- A leaving card's page lives 150 ms (`LEAVE_MS`); keys still on their way to it then are lost.
 - Playwright: the same key pressed twice at once is a held key (`repeat`), which Study ignores.
 - `slot.sh rust` mounts the worktree elsewhere: `pnpm install` inside it leaves a `.pnpm-store/` in the worktree and relinks `node_modules`.
 

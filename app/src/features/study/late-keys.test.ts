@@ -178,4 +178,16 @@ describe("late keys", () => {
     vi.advanceTimersByTime(20);
     expect(done).toEqual(["  on 2", "3 on 2", "  on 3"]);
   });
+
+  it("keys of one page keep their order, though their times are only good to a millisecond", () => {
+    const { late, done } = setup();
+    late.shown(true);
+    const at = Date.now();
+    late.add(key(" ", at - 1));
+    late.add(key("4", at - 2));
+    late.follow(key("Enter", at));
+    late.follow(key("2", at - 1));
+    vi.advanceTimersByTime(800);
+    expect(done).toEqual(["  on 2", "4 on 2", "Enter on 3", "2 on 3"]);
+  });
 });
