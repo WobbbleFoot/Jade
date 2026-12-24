@@ -110,6 +110,49 @@ describe("Reviewer modes", () => {
     expect(onExit).toHaveBeenCalled();
   });
 
+  // GAP-STUDY G31: the sentence counts the period it names, not the whole session.
+  it("counts each period on its own: its cards, and the minutes it really took", async () => {
+    let now = 0;
+    await mount({ timeLimitMins: 1, now: () => now }, 3);
+    const answer = async (rating: string) => {
+      key(" ");
+      key(rating);
+      await flush();
+    };
+    await answer("3");
+    now = 60_000;
+    await answer("3");
+    expect(await screen.findByText(/You studied 2 cards in 1 minute\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await flush();
+    // One card, forgotten twice and answered over three and a half minutes, is one card.
+    now = 90_000;
+    await answer("1");
+    now = 60_000 + 210_000;
+    await answer("1");
+    expect(await screen.findByText(/You studied 1 card in 3 minutes\./)).toBeInTheDocument();
+  });
+
+  it("answers undone from an earlier period don't hide the new ones", async () => {
+    let now = 0;
+    const t = await mount({ timeLimitMins: 1, now: () => now });
+    const answer = async () => {
+      key(" ");
+      key("3");
+      await flush();
+    };
+    now = 60_000;
+    await answer();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    await flush();
+    act(() => {
+      t.session.undoAnswer();
+    });
+    now = 120_000;
+    await answer();
+    expect(await screen.findByText(/You studied 1 card in 1 minute\./)).toBeInTheDocument();
+  });
+
   it("shows the leech notice when the backend reports leeched (CCR-12)", async () => {
     const t = await mount();
     t.leeches.add(1);

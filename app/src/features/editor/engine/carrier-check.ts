@@ -12,15 +12,34 @@
  * A paste with no such carrier (anything from a web page or a word processor) goes in at once, as
  * before. One that has some waits for the answer, then goes in at the caret (or the drop point) of
  * that moment; if the ledger cannot answer, it goes in under the strict rules, so no text is lost.
+ *
+ * A copy that holds more than a web paste may keep (a table, a line, a video, unusual formatting)
+ * is moved whole the same way: the ledger vouches for all of it at once (`field-copy.ts`).
  */
 import { Extension } from "@tiptap/core";
-import type { Node as PMNode, Slice } from "@tiptap/pm/model";
-import { Plugin, TextSelection } from "@tiptap/pm/state";
+import { DOMSerializer, Slice } from "@tiptap/pm/model";
+import type { Fragment, Node as PMNode, Schema } from "@tiptap/pm/model";
+import {
+  type EditorState,
+  NodeSelection,
+  Plugin,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { commands } from "../../../ipc/bindings";
-import { CARRIER, carrierOf } from "./display";
+import { CARRIER, CARRIER_MAX_LENGTH, carrierOf } from "./display";
+import {
+  FIELD_COPY,
+  copyPieces,
+  encodeFieldCopy,
+  needsFieldCopy,
+  readFieldCopy,
+} from "./field-copy";
 import { type HtmlAttrs, getAttr, isScriptAttr, isUnsafeAttr } from "./html";
-import { LEDGER_BATCH, LEDGER_CARRIER_MAX, cleanPasted } from "./paste";
+import { type CleanedPaste, LEDGER_BATCH, LEDGER_CARRIER_MAX, cleanPasted } from "./paste";
+import { tagOfItem } from "./schema";
 
 /** The carrier ledger, injected like `MediaApi` (tests use one in memory). */
 export interface CarrierLedger {
@@ -69,10 +88,95 @@ export function carriersToRemember(slice: Slice): string[] {
 /** A copy the ledger could not note pastes later under the strict rules: nothing else to do. */
 const ignore = () => undefined;
 
-/** A paste waiting for the ledger: the clipboard HTML and the carriers it asks about. */
+/** A copy of a whole field part on the clipboard, and the text of the clipboard around it. */
+interface FieldCopy {
+  value: string;
+  text: string;
+}
+
+/** A paste waiting for the ledger: the clipboard HTML and what it asks about. */
 interface Waiting {
   html: string;
   undecided: readonly string[];
+  copy: FieldCopy | null;
+}
+
+/** The ledger takes `LEDGER_BATCH` entries per call. */
+function batches(entries: readonly string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < entries.length; i += LEDGER_BATCH)
+    out.push(entries.slice(i, i + LEDGER_BATCH));
+  return out;
+}
+
+function fieldCopyIn(source: CleanedPaste["source"]): FieldCopy | null {
+  const value = source.querySelector(`[${FIELD_COPY}]`)?.getAttribute(FIELD_COPY) ?? "";
+  if (value === "" || value.length > CARRIER_MAX_LENGTH) return null;
+  return { value, text: source.textContent };
+}
+
+/** Writes copies as the editor shows them, with the whole copy (if any) on the first element. */
+class CopySerializer extends DOMSerializer {
+  copy: string | null = null;
+  constructor(schema: Schema) {
+    super(DOMSerializer.nodesFromSchema(schema), DOMSerializer.marksFromSchema(schema));
+  }
+  override serializeFragment(
+    fragment: Fragment,
+    options?: { document?: Document },
+    target?: HTMLElement | DocumentFragment,
+  ): HTMLElement | DocumentFragment {
+    const { copy } = this;
+    this.copy = null; // The calls for nested content must not write it again.
+    const out = super.serializeFragment(fragment, options, target);
+    if (copy !== null) out.firstElementChild?.setAttribute(FIELD_COPY, copy);
+    return out;
+  }
+}
+
+/**
+ * Whether the block at an edge of a pasted slice is open, so that it joins the line it is pasted
+ * into. A bare run always does. A code block of several lines never does: a plain line would show
+ * them as one. Anything else as it is.
+ */
+function withEdges(slice: Slice): Slice {
+  const open = (node: PMNode | null, depth: number): number => {
+    if (node?.type.name !== "paragraph") return depth;
+    if (tagOfItem(node) === null) return Math.max(depth, 1);
+    return tagOfItem(node) === "pre" && node.textContent.includes("\n") ? 0 : depth;
+  };
+  const start = open(slice.content.firstChild, slice.openStart);
+  const end = open(slice.content.lastChild, slice.openEnd);
+  if (start === slice.openStart && end === slice.openEnd) return slice;
+  return new Slice(slice.content, start, end);
+}
+
+/** `slice` with its blocks of text at the edges open, so that they join the one it goes into. */
+function openEdges(slice: Slice): Slice {
+  const open = (node: PMNode | null, depth: number) =>
+    node?.type.name === "paragraph" ? Math.max(depth, 1) : depth;
+  const start = open(slice.content.firstChild, slice.openStart);
+  const end = open(slice.content.lastChild, slice.openEnd);
+  if (start === slice.openStart && end === slice.openEnd) return slice;
+  return new Slice(slice.content, start, end);
+}
+
+const inCodeBlock = ({ selection }: EditorState): boolean =>
+  [selection.$from, selection.$to].every(({ parent }) => tagOfItem(parent) === "pre");
+
+/** Where the content the last paste among `transactions` put in ends now; `null` without one. */
+function pasteEnd(transactions: readonly Transaction[]): number | null {
+  let end: number | null = null;
+  for (const tr of transactions) {
+    if (end !== null) end = tr.mapping.map(end);
+    const map = tr.mapping.maps.at(-1);
+    if (tr.getMeta("paste") !== true || !map) continue;
+    // The first range, as ProseMirror takes it: a second one is text moved behind the paste.
+    const ends: number[] = [];
+    map.forEach((_from, _to, _newFrom, newTo) => ends.push(newTo));
+    end = ends[0] ?? end;
+  }
+  return end;
 }
 
 /** A waiting paste and the slice ProseMirror made of it (what its paste or drop handler gets). */
@@ -80,37 +184,45 @@ interface Parsed extends Waiting {
   slice: Slice;
 }
 
-function carrierCheckPlugin(ledger: CarrierLedger): Plugin {
+function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
+  const serializer = new CopySerializer(schema);
   // Set by `transformPastedHTML`, then tied to its slice by `transformPasted` of the same parse.
   let pending: Waiting | null = null;
   // The last parse's waiting paste, if any. Every parse (a paste, a drop, plain text, a drag in
   // the field) replaces it, and `handlePaste`/`handleDrop` act on it only when they get its very
   // slice, so a paste another handler took is never replayed by a later paste or drop.
   let waiting: Parsed | null = null;
-  // While a checked paste is run again: the carriers the ledger vouched for. It never asks twice.
-  let rerun: ReadonlySet<string> | null = null;
+  // While a checked paste is run again: what the ledger vouched for. It never asks twice.
+  let rerun: { trusted: ReadonlySet<string>; copy: Slice | null } | null = null;
   // Drop points of pastes being checked, kept up to date with the edits made meanwhile.
   const drops = new Set<{ pos: number }>();
 
   async function check(view: EditorView, paste: Waiting, event: Event, drop?: { pos: number }) {
     const trusted = new Set<string>();
+    const pieces = paste.copy ? copyPieces(paste.copy.value) : [];
     try {
-      const answers = await ledger.known(paste.undecided);
-      paste.undecided.forEach((c, i) => {
-        if (answers[i] === true) trusted.add(c);
-      });
+      for (const batch of batches([...pieces, ...paste.undecided])) {
+        const answers = await ledger.known(batch);
+        batch.forEach((c, i) => {
+          if (answers[i] === true) trusted.add(c);
+        });
+      }
     } catch {
       // No answer: the paste goes in under the strict rules.
     } finally {
       if (drop) drops.delete(drop);
     }
     if (view.isDestroyed) return;
+    const copy =
+      paste.copy && pieces.every((piece) => trusted.has(piece))
+        ? readFieldCopy(view.state.schema, paste.copy.value, paste.copy.text)
+        : null;
     if (drop) {
       const { doc } = view.state;
       const pos = Math.max(0, Math.min(drop.pos, doc.content.size));
       view.dispatch(view.state.tr.setSelection(TextSelection.near(doc.resolve(pos))));
     }
-    rerun = trusted;
+    rerun = { trusted, copy };
     // The run again goes through ProseMirror's paste, and TipTap's core handlers run before ours.
     // A checked paste fires TipTap's `paste` event twice: first with the strict slice, then for the
     // run again. A checked drop fires `drop` once (strict slice), then `paste` for the run again,
@@ -129,7 +241,54 @@ function carrierCheckPlugin(ledger: CarrierLedger): Plugin {
     return paste?.slice === slice ? paste : null;
   };
 
+  /**
+   * In a field that holds nothing but a table the browser has no text to select, so Chromium sends
+   * the copy or cut to the page's body, not the field: without this it would do nothing.
+   */
+  function watchCopies(view: EditorView) {
+    const page = view.dom.ownerDocument;
+    const onCopy = (event: ClipboardEvent) => {
+      const { selection } = view.state;
+      const inField = event.target instanceof Node && view.dom.contains(event.target);
+      if (inField || !event.clipboardData || selection.empty || !view.hasFocus()) return;
+      if (page.getSelection()?.isCollapsed === false) return; // Text elsewhere is copied.
+      const { dom, text } = view.serializeForClipboard(selection.content());
+      event.preventDefault();
+      event.clipboardData.clearData();
+      event.clipboardData.setData("text/html", dom.innerHTML);
+      event.clipboardData.setData("text/plain", text);
+      if (event.type === "cut" && view.editable) {
+        view.dispatch(view.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"));
+      }
+    };
+    page.addEventListener("copy", onCopy);
+    page.addEventListener("cut", onCopy);
+    return {
+      destroy() {
+        page.removeEventListener("copy", onCopy);
+        page.removeEventListener("cut", onCopy);
+      },
+    };
+  }
+
   return new Plugin({
+    view: watchCopies,
+    // After a paste ProseMirror selects a table or a line if that is what it finds next: the pasted
+    // one, or an older one right after it. Typing would replace it, so the caret goes to the end of
+    // the pasted text instead, or after a pasted table to an empty line, which stores nothing
+    // there: what follows it is no text (the caret would be in that text).
+    appendTransaction(transactions, _before, state) {
+      const { doc, selection, schema: types, tr } = state;
+      const isBlock = (s: Selection) => s instanceof NodeSelection && s.node.isBlock;
+      const end = isBlock(selection) ? pasteEnd(transactions) : null;
+      if (end === null) return null;
+      const last = Selection.near(doc.resolve(end), -1);
+      if (!isBlock(last)) return tr.setSelection(last);
+      const line = types.nodes["paragraph"]?.create();
+      if (!line) return null;
+      if (!doc.resolve(last.to).nodeAfter?.isTextblock) tr.insert(last.to, line);
+      return tr.setSelection(TextSelection.create(tr.doc, last.to + 1));
+    },
     state: {
       init: () => null,
       apply(tr, value) {
@@ -139,33 +298,47 @@ function carrierCheckPlugin(ledger: CarrierLedger): Plugin {
     },
     props: {
       transformCopied(slice) {
-        const carriers = carriersToRemember(slice);
-        for (let i = 0; i < carriers.length; i += LEDGER_BATCH) {
-          ledger.remember(carriers.slice(i, i + LEDGER_BATCH)).catch(ignore);
-        }
+        const copy = needsFieldCopy(slice) ? encodeFieldCopy(slice) : null;
+        serializer.copy = copy;
+        const entries = [...carriersToRemember(slice), ...(copy === null ? [] : copyPieces(copy))];
+        for (const batch of batches(entries)) ledger.remember(batch).catch(ignore);
         return slice;
       },
+      clipboardSerializer: serializer,
       transformPastedHTML(html) {
-        const cleaned = cleanPasted(html, rerun ?? undefined);
+        const { html: cleaned, undecided, source } = cleanPasted(html, rerun?.trusted);
+        const copy = rerun === null ? fieldCopyIn(source) : null;
         pending =
-          rerun === null && cleaned.undecided.length > 0
-            ? { html, undecided: cleaned.undecided }
+          rerun === null && (undecided.length > 0 || copy !== null)
+            ? { html, undecided, copy }
             : null;
-        return cleaned.html;
+        return cleaned;
       },
-      transformPasted(slice, view, plain) {
+      transformPasted(parsed, view, plain) {
+        if (view.dragging) {
+          waiting = pending = null;
+          return parsed;
+        }
+        const slice = withEdges(rerun?.copy ?? parsed);
         // Only the end of an HTML parse may take `pending`: that parse ran `transformPastedHTML`
         // just before. Plain text (`plain`) and a drag within the field (`view.dragging`: its own
         // slice, nothing parsed) never do, so a `pending` left by a parse that failed half-way is
         // dropped here, not paired with another paste's slice.
-        waiting = pending && !plain && !view.dragging ? { ...pending, slice } : null;
+        waiting = pending && !plain ? { ...pending, slice } : null;
         pending = null;
         return slice;
       },
       handlePaste(view, event, slice) {
         const paste = take(slice);
-        if (!paste) return false;
-        void check(view, paste, event);
+        if (paste) {
+          void check(view, paste, event);
+          return true;
+        }
+        // Inside a code block, pasted code joins it: a block of its own would cut it in two.
+        const joined = inCodeBlock(view.state) ? openEdges(slice) : slice;
+        if (joined === slice) return false;
+        const tr = view.state.tr.replaceSelection(joined).scrollIntoView();
+        view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
         return true;
       },
       handleDrop(view, event, slice) {
@@ -190,6 +363,6 @@ export const CarrierCheck = Extension.create<CarrierCheckOptions>({
   name: "carrierCheck",
   addOptions: () => ({ ledger: defaultCarrierLedger }),
   addProseMirrorPlugins() {
-    return [carrierCheckPlugin(this.options.ledger)];
+    return [carrierCheckPlugin(this.options.ledger, this.editor.schema)];
   },
 });

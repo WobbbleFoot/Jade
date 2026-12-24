@@ -26,3 +26,7 @@
 
 ## Not run
 Playwright, the smoke walk, the full suites, the real app.
+
+## Merge of master/BATCH-302 (NOTE-BASE)
+NOTE-BASE's `InspectorEditor.tsx` is the base. On top of it: the Edit Masks… button above the form, which waits for the NoteLoader's `saveAll`, and `onEditMasks` to the Browser. After a mask save the Browser bumps `revision`, which is NOTE-BASE's own reload (waiting edits saved, form locked, note read again). `FormControl.reload` had no caller left and is gone. In `masks.test.tsx` its test is unchanged; only the fixture got both sides' parts.
+Green on the merge: 590 tests (`features/browser`, `features/add`, `editor/occlusion`, `table.test.tsx`), `tsc`, ESLint. Red: without that reload its test fails; with the button inside what is built anew the focus test fails.

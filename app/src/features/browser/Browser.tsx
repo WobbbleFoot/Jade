@@ -1054,10 +1054,11 @@ export function Browser({
             setMasks({ ...masks, open: false });
           }}
           onSaved={() => {
-            // The rows on screen and the inspector; cards a new mask made come with the save's event.
+            // The rows on screen; the inspector saves what waits, locks and reads its note again.
+            // Cards a new mask made come with the save's own event.
             editedSinceOp.mark();
             setSaves((n) => n + 1);
-            setElsewhere((n) => n + 1);
+            setNoteRevision((n) => n + 1);
           }}
         />
       )}

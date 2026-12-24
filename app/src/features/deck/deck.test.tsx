@@ -328,6 +328,35 @@ describe("Deck overview", () => {
       offKeys();
       open.mockRestore();
     });
+
+    // Another deck was studied last, a filtered one too: this page's own sheet opens, no window.
+    it.each(["keyboard", "menu", "palette"] as const)(
+      "a filtered deck: its own Edit Filtered Deck sheet (%s)",
+      async (source) => {
+        const made = await commands.schedulerFilteredGet(0);
+        if (made.status !== "ok") throw new Error("no filtered defaults");
+        const saved = await commands.schedulerFilteredSave({ ...made.data, name: "Cram" });
+        if (saved.status !== "ok") throw new Error("filtered deck not saved");
+        const id = saved.data.output;
+        store.currentDeckId = 1001;
+        const open = vi.spyOn(commands, "windowsOpen");
+        const { bus } = setup(id);
+        const elsewhere = vi.fn();
+        // The frame's handler, which only knows the deck studied last.
+        const off = bus.register("openDeckOptions", elsewhere, { fallback: true });
+        await screen.findByRole("button", { name: /^Edit Filtered Deck/ });
+        act(() => {
+          bus.dispatch("openDeckOptions", source);
+        });
+        const sheet = await screen.findByRole("dialog");
+        expect(await within(sheet).findByDisplayValue("Cram")).toBeInTheDocument();
+        expect(elsewhere).not.toHaveBeenCalled();
+        expect(open).not.toHaveBeenCalled();
+        expect(store.currentDeckId).toBe(1001);
+        off();
+        open.mockRestore();
+      },
+    );
   });
 
   it("opening a deck's page writes nothing, and leaves Study's scope alone", async () => {

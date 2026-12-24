@@ -10,8 +10,8 @@
 //!     --no-fail-fast --success-output immediate
 //! ```
 //!
-//! macOS is left out for the reason `webview_proof.rs` gives; `examples/webrtc_probe.rs` measures
-//! the bare engine there.
+//! macOS is left out for the reason `webview_proof.rs` gives; `examples/webrtc_probe.rs` runs the
+//! harness there, bare and with the dead proxy.
 #![cfg(any(windows, target_os = "linux"))]
 
 use std::collections::BTreeMap;
@@ -21,7 +21,10 @@ use jade_core::time::SystemClock;
 use serde_json::json;
 use tauri::{AppHandle, Builder, WebviewUrl, WebviewWindowBuilder, Wry};
 
-use super::webrtc_harness::{CARD_LINKS, CHANNELS, DOCS, MEDIA, Observed, run};
+use super::webrtc_harness::{
+    CARD_LINKS, CHANNELS, DOCS, Extras, MEDIA, Observed, Outcome, judge_far, judge_proxy,
+    judge_script, media_bytes, run,
+};
 use crate::commands::windows::WindowKind;
 use crate::profile::store::tests::TempDir;
 use crate::profile::{AppState, ProfileStore};
@@ -32,7 +35,7 @@ fn observe(
     open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
 ) -> Observed {
     let dir = TempDir::new("webrtc-proof");
-    let seen = run(builder.any_thread(), dir.path(), open).unwrap();
+    let seen = run(builder.any_thread(), dir.path(), Extras::default(), open).unwrap();
     println!("{}", seen.table(scenario));
     seen
 }
@@ -182,6 +185,134 @@ fn a_zero_counts_only_when_the_control_sent_bytes() {
     );
 }
 
+/// The macOS check (`examples/webrtc_probe.rs --dead-proxy`) passes only on what the control showed.
+#[test]
+fn the_proxy_check_needs_a_control_that_connects() {
+    let facts = |links: usize, ran: bool, media: &str| {
+        json!({
+            "docs": {"top": ran, "card": ran, "srcdoc": ran},
+            "links": {"link-top": links, "link-card-markup": links, "link-card-script": links,
+                      "link-srcdoc": links},
+            "media": {"image": media, "sound": media},
+        })
+    };
+    let all = |control, proxy| {
+        let checks = judge_proxy(&control, &proxy);
+        assert_eq!(checks.len(), 9);
+        let outcome = |c: &(String, Outcome)| c.1;
+        let (links, loads) = checks.split_at(4);
+        let same = |part: &[(String, Outcome)]| {
+            assert!(part.iter().all(|c| c.1 == part[0].1), "{part:?}");
+            outcome(&part[0])
+        };
+        (same(links), same(loads))
+    };
+    use Outcome::{Failed, NotMeasured, Ok};
+    let good = || facts(1, true, "loaded");
+    assert_eq!(all(good(), facts(0, true, "loaded")), (Ok, Ok));
+    assert_eq!(all(good(), good()), (Failed, Ok));
+    assert_eq!(all(good(), facts(0, false, "error")), (Ok, Failed));
+    // The control shows nothing: a zero with the proxy proves nothing, but a connection still fails.
+    let nothing = || facts(0, false, "error");
+    assert_eq!(all(nothing(), nothing()), (NotMeasured, NotMeasured));
+    assert_eq!(all(nothing(), good()), (Failed, Ok));
+    assert_eq!(all(json!(null), json!(null)), (NotMeasured, NotMeasured));
+}
+
+/// The same for `--no-constructors`: a zero, a refusal or a silence counts only next to a control
+/// that shows the way in works.
+#[test]
+fn the_constructor_check_needs_a_control_that_sends() {
+    let facts = |ctors: serde_json::Value, sent: usize| {
+        let sent: BTreeMap<_, _> = CHANNELS.map(|c| (format!("{c}-late"), sent)).into();
+        json!({"ctors": ctors, "sent": sent})
+    };
+    let judge = |doc, control: &serde_json::Value, script| {
+        let checks = judge_script(&[doc], control, &script);
+        checks.into_iter().map(|c| c.1).collect::<Vec<_>>()
+    };
+    use Outcome::{Failed, NotMeasured, Ok};
+    let late = |ctor: &str, sent| facts(json!({"late": ctor}), sent);
+    let control = late("function", 100);
+    assert_eq!(judge("late", &control, late("undefined", 0)), [Ok, Ok]);
+    assert_eq!(judge("late", &control, late("function", 0)), [Failed, Ok]);
+    assert_eq!(judge("late", &control, late("undefined", 1)), [Ok, Failed]);
+    assert_eq!(judge("late", &control, json!(null)), [NotMeasured; 2]);
+    assert_eq!(
+        judge("late", &json!(null), late("undefined", 0)),
+        [NotMeasured; 2]
+    );
+    // One channel of the control is enough, none is not.
+    let mut quiet = late("function", 0);
+    quiet["sent"]["icetcp-late"] = json!(1);
+    assert_eq!(judge("late", &quiet, late("undefined", 0)), [Ok, Ok]);
+    assert_eq!(judge("late", &quiet, late("undefined", 1)), [Ok, Failed]);
+    let quiet = late("function", 0);
+    assert_eq!(
+        judge("late", &quiet, late("undefined", 0)),
+        [Ok, NotMeasured]
+    );
+
+    let ctors = |map| facts(map, 0);
+    let open = ctors(json!({"blank-top": "function", "js-top": "function"}));
+    let nothing = json!(null);
+    let blank = |ctor: &str| ctors(json!({"blank": ctor}));
+    assert_eq!(judge("blank", &open, blank("refused")), [Ok]);
+    assert_eq!(judge("blank", &nothing, blank("refused")), [NotMeasured]);
+    assert_eq!(judge("blank", &open, blank("function")), [Failed]);
+    // Open to the card, even if there is no constructor in it now.
+    assert_eq!(judge("blank", &open, blank("undefined")), [Failed]);
+    assert_eq!(judge("blank", &open, nothing.clone()), [NotMeasured]);
+    let ran = || ctors(json!({"js-top": "undefined"}));
+    assert_eq!(judge("js-markup", &open, ran()), [Ok]);
+    assert_eq!(judge("js-markup", &nothing, ran()), [NotMeasured]);
+    assert_eq!(judge("js-markup", &open, nothing.clone()), [NotMeasured]);
+    let leaked = ctors(json!({"js-top": "undefined", "js-markup": "undefined"}));
+    assert_eq!(judge("js-markup", &open, leaked), [Failed]);
+}
+
+/// `--far` passes only on a capture that shows the control and ran to the end.
+#[test]
+fn the_outside_address_check_needs_a_complete_capture() {
+    // A line as macOS prints it.
+    let syn = |ip: &str, port: u16, flags: &str| {
+        format!(
+            "00:43:17.390279 IP 192.168.64.7.60153 > {ip}.{port}: Flags [{flags}], seq 1257005707, \
+             win 65535, options [mss 1460], length 0\n"
+        )
+    };
+    let control = syn("192.0.2.2", 80, "SEW") + &syn("192.0.2.2", 443, "S");
+    let end = syn("192.0.2.3", 80, "S");
+    let full = format!("{control}{end}");
+    let asked = |lines: &[&str]| lines.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
+    let connect = asked(&["CONNECT 192.0.2.1:443 HTTP/1.1"]);
+    let judge = |packets: &str, asked: &[String]| {
+        let checks = judge_far("192.0.2.1".parse().unwrap(), packets, asked);
+        checks.into_iter().map(|c| c.1).collect::<Vec<_>>()
+    };
+    use Outcome::{Failed, NotMeasured, Ok};
+    assert_eq!(judge(&full, &connect), [Ok, Ok, Ok]);
+    // One direct packet fails, whatever else the capture shows.
+    let direct = syn("192.0.2.1", 443, "SEW");
+    assert_eq!(
+        judge(&format!("{full}{direct}"), &connect),
+        [Ok, Failed, Ok]
+    );
+    assert_eq!(judge(&direct, &connect), [NotMeasured, Failed, Ok]);
+    // No capture, no control, a control on one port only, a capture that stopped early.
+    assert_eq!(judge("", &connect), [NotMeasured, NotMeasured, Ok]);
+    assert_eq!(judge(&end, &connect), [NotMeasured, NotMeasured, Ok]);
+    let one = syn("192.0.2.2", 80, "S") + &end;
+    assert_eq!(judge(&one, &connect), [Ok, NotMeasured, Ok]);
+    assert_eq!(judge(&control, &connect), [NotMeasured, NotMeasured, Ok]);
+    // Nobody asked the proxy, or only for other addresses.
+    let other = asked(&[
+        "CONNECT 192.0.2.10:443 HTTP/1.1",
+        "a connection without a request",
+    ]);
+    assert_eq!(judge(&full, &other), [Ok, Ok, NotMeasured]);
+}
+
 /// The channels the control must send on in every document: all of them in WebView2. WebKitGTK is
 /// asked for STUN only (`webrtc_harness.rs`), because the proof there is that no document has a
 /// constructor; the other lines say NOT MEASURED.
@@ -285,22 +416,6 @@ fn webrtc_is_off_in_a_window_opened_off_the_main_thread() {
     });
     assert_webrtc_is_off(&control, &seen, scenario);
     assert_no_preconnect(&seen, &seen.table(scenario));
-}
-
-/// Files the engine really decodes: a 1x1 GIF and a tenth of a second of silence.
-pub(super) fn media_bytes() -> [Vec<u8>; 2] {
-    let gif =
-        b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
-    let (rate, samples) = (8000u32, 800u32);
-    let mut wav = b"RIFF".to_vec();
-    wav.extend((36 + samples).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0"); // PCM, mono
-    wav.extend(rate.to_le_bytes());
-    wav.extend(rate.to_le_bytes());
-    wav.extend(b"\x01\0\x08\0data"); // one byte a sample
-    wav.extend(samples.to_le_bytes());
-    wav.extend(vec![0x80; samples as usize]);
-    [gif.to_vec(), wav]
 }
 
 /// An open profile in `dir` whose media folder holds `files`.

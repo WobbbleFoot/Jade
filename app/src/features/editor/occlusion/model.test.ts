@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Occlusion } from "../../../ipc/bindings";
+import type { Occlusion, OcclusionShape } from "../../../ipc/bindings";
 import {
   boundsOf,
   commit,
@@ -50,6 +50,142 @@ describe("occlusion model", () => {
   it("moves within the image and never past an edge", () => {
     const s = moveShape({ rect: { left: 0.1, top: 0.1, width: 0.3, height: 0.3 } }, 5, -5);
     expect(boundsOf(s)).toEqual({ left: 0.7, top: 0, right: 1, bottom: 0.3 });
+  });
+
+  it("moves a long label at the right only where asked (IO-KEEP)", () => {
+    // Anki draws this label inside the picture; its width can only be guessed here.
+    const label = {
+      text: { left: 0.75, top: 0.1234567, text: "Superior vena cava", scale: 1, fs: 0.05 },
+    };
+    expect(moveShape(label, 0, 0.01)).toEqual({ text: { ...label.text, top: 0.1335 } });
+    expect(moveShape(label, 0.1, 0)).toEqual({ text: { ...label.text, left: 0.85 } });
+    // Its corner stays in the picture.
+    expect(moveShape(label, 5, -5)).toEqual({ text: { ...label.text, left: 1, top: 0 } });
+  });
+
+  const overhanging: [string, OcclusionShape][] = [
+    ["rectangle, right and bottom", { rect: { left: 0.8, top: 0.9, width: 0.22, height: 0.13 } }],
+    ["rectangle, left and top", { rect: { left: -0.02, top: -0.03, width: 0.2, height: 0.2 } }],
+    ["ellipse", { ellipse: { left: 0.9, top: -0.01, rx: 0.06, ry: 0.1 } }],
+    [
+      "polygon",
+      {
+        polygon: {
+          points: [
+            [0.9, 0.5],
+            [1.03, 0.5],
+            [0.95, -0.02],
+          ],
+        },
+      },
+    ],
+    ["text", { text: { left: 1.02, top: -0.04, text: "x", scale: 1, fs: 0.05 } }],
+  ];
+
+  it.each(overhanging)("a shape past an edge stays or comes back: %s", (_name, shape) => {
+    const before = boundsOf(shape);
+    const by = (dx: number, dy: number) => {
+      const after = boundsOf(moveShape(shape, dx, dy));
+      return [after.left - before.left, after.top - before.top] as const;
+    };
+    for (const [dx, dy] of [
+      [0, 0.01],
+      [0.01, 0],
+      [0, -0.01],
+      [-0.01, 0],
+      [0.01, -0.01],
+    ] as const) {
+      const [x, y] = by(dx, dy);
+      // Never further than asked, nor the other way: each axis moves by 0 or by what was asked.
+      expect(Math.min(Math.abs(x), Math.abs(x - dx))).toBeLessThan(1e-9);
+      expect(Math.min(Math.abs(y), Math.abs(y - dy))).toBeLessThan(1e-9);
+    }
+    // Inwards on both axes is always possible.
+    const inX = before.left < 0 ? 0.01 : -0.01;
+    const inY = before.top < 0 ? 0.01 : -0.01;
+    const [x, y] = by(inX, inY);
+    expect(x).toBeCloseTo(inX, 9);
+    expect(y).toBeCloseTo(inY, 9);
+    // Further out never.
+    expect(by(-inX, -inY).map((d) => Math.abs(d) < 1e-9)).toEqual([true, true]);
+  });
+
+  it.each(overhanging.filter(([name]) => name !== "text"))(
+    "resizing a shape past an edge moves only the side asked for: %s",
+    (_name, shape) => {
+      const before = boundsOf(shape);
+      for (const [dw, dh] of [
+        [0.01, 0],
+        [-0.01, 0],
+        [0, 0.01],
+        [0, -0.01],
+        [0.01, -0.01],
+        [5, 5],
+        [-5, -5],
+      ] as const) {
+        const after = boundsOf(resizeShape(shape, dw, dh));
+        // The left and top sides stay, to the last digit.
+        expect([after.left, after.top]).toEqual([before.left, before.top]);
+        for (const [was, is, d] of [
+          [before.right, after.right, dw],
+          [before.bottom, after.bottom, dh],
+        ] as const) {
+          const by = is - was;
+          if (d === 0) expect(by).toBe(0);
+          // Never the other way, and never further out than the edge.
+          else if (d < 0) expect(by).toBeLessThan(0);
+          else expect(by).toBeGreaterThanOrEqual(0);
+          if (d > 0) expect(is).toBeLessThanOrEqual(Math.max(1, was));
+          if (Math.abs(d) < 1 && by !== 0) expect(by).toBeCloseTo(d, 9);
+        }
+      }
+    },
+  );
+
+  it("resizing a label changes only its size, and only with the height", () => {
+    const low = { text: { left: 0.75, top: 0.98, text: "Superior vena cava", scale: 2, fs: 0.05 } };
+    // Its guessed box passes the right and bottom edges: that alone must not shrink it.
+    for (const [dw, dh] of [
+      [0.01, 0],
+      [-0.01, 0],
+      [0, 0.01],
+    ] as const)
+      expect(resizeShape(low, dw, dh)).toEqual(low);
+    expect(resizeShape(low, 0, -0.01)).toEqual({ text: { ...low.text, fs: 0.04 } });
+    const unset = { text: { left: 0.1, top: 0.1, text: "a", scale: 1 } };
+    expect(resizeShape(unset, 0.01, 0)).toEqual(unset);
+  });
+
+  it("resizing keeps the exact numbers of what wasn't resized", () => {
+    const rect = { left: 0.1234567, top: 0.7654321, width: 0.2222222, height: 0.005 };
+    expect(resizeShape({ rect }, 0.1, 0)).toEqual({ rect: { ...rect, width: 0.3222 } });
+    // Already below the minimum: shrinking further is refused, not turned into growing.
+    expect(resizeShape({ rect }, 0, -0.01)).toEqual({ rect });
+    const polygon = {
+      points: [
+        [0.1234567, 0.2],
+        [0.3, 0.7654321],
+        [0.2, 0.4],
+      ] as [number, number][],
+    };
+    expect(resizeShape({ polygon }, 0.1, 0)).toEqual({
+      polygon: {
+        points: [
+          [0.1234567, 0.2],
+          [0.4, 0.7654321],
+          [0.2434, 0.4],
+        ],
+      },
+    });
+    expect(resizeShape({ polygon }, 0, 0)).toEqual({ polygon });
+  });
+
+  it("a drag of nothing changes nothing, not even the digits", () => {
+    const fine: OcclusionShape = {
+      rect: { left: 0.1234567, top: 0.7654321, width: 0.2, height: 0.1 },
+    };
+    for (const shape of [fine, ...overhanging.map(([, s]) => s)])
+      expect(moveShape(shape, 0, 0)).toEqual(shape);
   });
 
   it("keeps angle and fill when moving and resizing", () => {

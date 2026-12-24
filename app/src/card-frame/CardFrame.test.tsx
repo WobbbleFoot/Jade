@@ -1,6 +1,8 @@
-import { act, render } from "@testing-library/react";
+import { clearMocks } from "@tauri-apps/api/mocks";
+import { act, render, waitFor } from "@testing-library/react";
 import { createRef } from "react";
-import type { RenderedCard } from "../ipc/bindings";
+import { mockCommands, type MockCommandHandlers, type RenderedCard } from "../ipc/bindings";
+import { buildMockHandlers } from "../ipc/mock/install";
 import {
   CARD_SANDBOX,
   CardFrame,
@@ -370,6 +372,95 @@ describe("CardFrame", () => {
     expect(stop).toHaveBeenCalled();
   });
 
+  describe("sounds the frame hands over (SOUND-UBUNTU)", () => {
+    const players: { url: string; onended?: () => void; pause: () => void }[] = [];
+    const read = vi.fn<MockCommandHandlers["renderCardSound"]>();
+    beforeEach(() => {
+      players.length = 0;
+      read.mockReset();
+      read.mockReturnValue({ mime: "audio/mpeg", data: [1, 2, 3] });
+      mockCommands({ ...buildMockHandlers("typical").handlers, renderCardSound: read });
+      vi.stubGlobal(
+        "Audio",
+        class {
+          pause = vi.fn();
+          constructor(readonly url: string) {
+            players.push(this);
+          }
+          play = () => Promise.resolve();
+        },
+      );
+      URL.createObjectURL = vi.fn(() => "blob:sound");
+      URL.revokeObjectURL = vi.fn();
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      clearMocks();
+    });
+    const ask = (id: number, filename: string) => ({ v: 1, type: "audio:host", id, filename });
+    const playing = (n: number) =>
+      waitFor(() => {
+        expect(players).toHaveLength(n);
+      });
+
+    it("plays the file in the page and answers only whether it played", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(4, "a.mp3"));
+      await playing(1);
+      expect(read).toHaveBeenCalledWith({ filename: "a.mp3" });
+      expect(players[0]?.url).toBe("blob:sound");
+      players[0]?.onended?.();
+      expect(sent).toHaveBeenLastCalledWith(
+        { v: 1, type: "audio:hostDone", id: 4, played: true },
+        "*",
+      );
+    });
+
+    it("says so when there is no such sound", async () => {
+      read.mockImplementation(() => {
+        throw new Error("gone");
+      });
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(1, "gone.mp3"));
+      await waitFor(() => {
+        expect(sent).toHaveBeenLastCalledWith(
+          { v: 1, type: "audio:hostDone", id: 1, played: false },
+          "*",
+        );
+      });
+    });
+
+    it("stops with the frame's word, a new card and the end of the page", async () => {
+      const { fromFrame, rerender, unmount } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      const next = async (n: number) => {
+        fromFrame(ask(n, "a.mp3"));
+        await playing(n);
+        expect(players[n - 1]?.pause).not.toHaveBeenCalled();
+      };
+      await next(1);
+      fromFrame({ v: 1, type: "audio:hostStop" });
+      expect(players[0]?.pause).toHaveBeenCalled();
+      await next(2);
+      rerender(<CardFrame card={card} side="answer" theme="light" platform="linux" />);
+      expect(players[1]?.pause).toHaveBeenCalled();
+      await next(3);
+      unmount();
+      expect(players[2]?.pause).toHaveBeenCalled();
+    });
+
+    it("a card that asks a hundred times makes the page read two files at most", async () => {
+      const { fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      for (let id = 1; id <= 100; id += 1) fromFrame(ask(id, `${String(id)}.mp3`));
+      await playing(1);
+      expect(read.mock.calls.length).toBeLessThanOrEqual(2);
+      expect(read).toHaveBeenLastCalledWith({ filename: "100.mp3" });
+    });
+  });
+
   it("leaves speech to the caller with tts={null}", () => {
     const { sent, fromFrame } = mount({ tts: null });
     fromFrame({ v: 1, type: "ready" });
@@ -504,11 +595,9 @@ describe("CardFrame", () => {
   });
 });
 
-// CARD-BASE-CSS: the reference centres the box and gives it the field's font and size
-// (qt/aqt/reviewer.py:742-751). The core writes them on the answer's placeholder (template/card.rs type_field).
-describe("buildRenderPayload: the type-in box's look", () => {
-  const box =
-    '<input type="text" id="typeans" autocomplete="off" autocapitalize="off" spellcheck="false">';
+// The core writes the type-in box centred, in its field's font and size (TYPED-PARITY; its
+// typed_answer_tests.rs). The payload adds nothing, and reads no deck's HTML with a pattern (G1).
+describe("buildRenderPayload: a card's own HTML", () => {
   const opts = {
     theme: "light",
     platform: "mac",
@@ -517,32 +606,24 @@ describe("buildRenderPayload: the type-in box's look", () => {
     mediaBase: "/media/",
     seq: 1,
   } as const;
-  const question = (font: string, size: string) =>
-    buildRenderPayload(
-      {
-        ...card,
-        questionHtml: `Dog?${box}`,
-        answerHtml: `<code id="typeans" data-expected="perro" data-nc data-font="${font}" data-size="${size}"></code>`,
-      },
-      "question",
-      opts,
-    ).html;
-  const styled = (html: string) => {
-    document.body.innerHTML = html;
-    return document.querySelector<HTMLInputElement>("center > input#typeans");
-  };
 
-  it("is centred, in the field's font and size", () => {
-    const input = styled(question("Noto &#91;Serif&quot;", "28"));
-    expect(input?.style.fontFamily).toContain("Noto [Serif");
-    expect(input?.style.fontSize).toBe("28px");
-    expect(input?.getAttribute("spellcheck")).toBe("false");
+  it("goes out as the core wrote it", () => {
+    const questionHtml =
+      'Dog?<center><input type="text" id="typeans" style="font-size: 20px;"></center>';
+    const answerHtml =
+      '<code id="typeans" data-expected="x" data-font="Arial" data-size="28"></code>';
+    const typed = { ...card, questionHtml, answerHtml };
+    expect(buildRenderPayload(typed, "question", opts).html).toBe(questionHtml);
+    expect(buildRenderPayload(typed, "answer", opts).html).toBe(answerHtml);
   });
 
-  it("falls back to the comparison's 20 px for a field with no font", () => {
-    const input = styled(question("", "0"));
-    expect(input?.style.fontFamily).toBe("");
-    expect(input?.style.fontSize).toBe("20px");
+  it("a hostile 1 MB answer costs next to nothing, on either side", () => {
+    const part = '<code id="typeans" data-font="';
+    const hostile = { ...card, answerHtml: part.repeat(Math.ceil(1_000_000 / part.length)) };
+    const from = performance.now();
+    buildRenderPayload(hostile, "question", opts);
+    buildRenderPayload(hostile, "answer", opts);
+    expect(performance.now() - from).toBeLessThan(250);
   });
 });
 
@@ -774,6 +855,19 @@ describe("a look-only re-render keeps the card's audio (STUDY-CARD-THEME)", () =
     expect(last()).toMatchObject({ autoplay: true });
     expect(last()).not.toHaveProperty("keepAudio");
     expect(stop).toHaveBeenCalled();
+  });
+
+  it("a card that leaves (autoplay turned off) keeps no audio, nor any that is still to come", () => {
+    const { sent, fromFrame, rerender } = mount({ cardId: 1, theme: "dark" });
+    fromFrame({ v: 1, type: "ready" });
+    const base = { side: "question", platform: "mac", theme: "dark", cardId: 1 } as const;
+    rerender(<CardFrame card={card} {...base} autoplay={false} />);
+    expect(renders(sent)).toHaveLength(2);
+    expect(renders(sent).at(-1)?.payload).toMatchObject({ autoplay: false });
+    expect(renders(sent).at(-1)?.payload).not.toHaveProperty("keepAudio");
+    // Off and still off: what the user replays by hand goes on.
+    rerender(<CardFrame card={card} {...base} autoplay={false} fontScale={1.5} />);
+    expect(renders(sent).at(-1)?.payload).toMatchObject({ keepAudio: true });
   });
 
   it("a card loaded silently ahead plays when it comes up", () => {

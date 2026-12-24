@@ -38,7 +38,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `profiles_list` | — | `Vec<ProfileInfo>` | P09.01 | All profiles, last used first. |
 | `profiles_current` | — | `Option<String>` | P09.01 | Name of the open profile. |
-| `profiles_health` | — | `CollectionHealth { openProblem }` | DAMAGED-WAY-OUT 5 (CCR-COLLECTION-HEALTH) | Null while a profile is open; else which profile failed to open and the reason, as in `profiles_open`. Main window only. |
+| `profiles_health` | — | `CollectionHealth { openProblem }` | DAMAGED-WAY-OUT 5 (CCR-COLLECTION-HEALTH) | Null while a profile is open; else which profile failed to open and the reason, as in `profiles_open`, with its backups (null when the backups folder can't be read). Main window only. |
 | `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. A collection that can't be opened is left as it is, and the error says why in `details.reason`: `missing`, `damaged`, `inUse`, `newer` or `unreadable` (DAMAGED-WAY-OUT). |
 | `profiles_create` | name: String | `()` | P09.01 | Creates an empty profile. |
 | `profiles_rename` | old_name: String, new_name: String | `()` | P09.01 | Renames a profile. |
@@ -133,7 +133,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notes_get` | id: NoteId | `Option<Note>` | P01.07 | A note. |
 | `notes_card_ids` | id: NoteId | `Vec<CardId>` | P01.07 | A note's cards. |
 | `notes_add` | note: Note, deck_id: DeckId, fieldNames: string[] | `OpOutput<NoteId>` | P02.07, NOTE-ADD-LAYOUT-GUARD | Adds a note and its cards; a stale field layout is refused (Conflict). |
-| `notes_update` | note: Note, fieldNames: string[] | `OpOutput<()>` | P02.07, NOTE-UPDATE-LAYOUT-GUARD | Saves a note; a stale field layout is refused (Conflict). |
+| `notes_update` | note: Note, fieldNames: string[], base: NoteContent \| null | `OpOutput<()>` | P02.07, NOTE-UPDATE-LAYOUT-GUARD, CCR NOTE-BASE | Saves a note; a stale field layout is refused (Conflict). `base` (`{ fields, tags }`) is what the editor last read or saved: only what was edited since is saved, on top of the note as it is stored now, per field and per tag (the editor wins in a field changed on both sides). `null` writes the whole note. After a save the next base is what was sent. |
 | `notes_remove` | ids: Vec<NoteId> | `OpOutput<u32>` | P02.07 | Deletes notes. |
 | `notes_fields_check` | note: Note | `NoteFieldsState` | P02.07 | Empty/duplicate/cloze warnings. |
 | `notes_find_duplicates` | notetype_id: NotetypeId, field_name: String, search: String | `Vec<DuplicateGroup>` | P02.07 | Find Duplicates. |
@@ -163,6 +163,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
+| `render_card_sound` | filename: String | `CardSound { mime, data }` | SOUND-UBUNTU | One sound directly in the media folder, at most 16 MiB, for the app page to play when the card's web view can't (WebKitGTK before 2.54.5). Main, Add, Browse, Note Types; never a card. |
 | `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
 | `notetypes_render_preview` | notetype: Notetype, note: Note, template_idx: u32, options: RenderOptions | `RenderedCard` | CCR-20 | Renders a card from an unsaved note type (no writes). |
 | `render_typed_answer` | answer_html: String, typed: String | `TypedAnswer` | P02.09; STUDY-WIRE (CCR-TYPED-ANSWER, replaces `render_compare_answer`); TYPED-CAP | Fills the type-in comparison into a rendered card's answer HTML (card frame only) and returns it as plain text runs too. `typed` is untrusted text. Over 2,000 characters on either side: both texts whole, not letter by letter. |
@@ -256,7 +257,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | `import_apkg` | path: String, options: ImportAnkiPackageOptions, job_id: u32 | `OpOutput<ImportLog>` | P08.03 | Imports an .apkg. |
 | `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns> | `CsvMetadata` | P08.06; IMPORT-SAFETY (CCR-CSV-COLUMNS) | CSV header, preview and proposed mapping. `columns` (tags, deck, note type, ID; from 1) replace the header's special columns, and the fields are mapped around them. |
 | `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06; IMPORT-SAFETY | Imports a CSV, after a backup made under the same hold of the collection; a failed backup stops the import. |
-| `import_colpkg` | path: String, profile: String, job_id: u32 | `RestoreResult { mediaFiles, rawCopyPath }` | P08.05; DAMAGED-WAY-OUT 4 | Replaces the collection of `profile`: the open one, or with none open the one whose collection is damaged or missing. A safety copy comes first: a normal backup, else the file copied as it is (`rawCopyPath`). Nothing is replaced when neither works (`details.reason` `noCopy`), when another profile is open (`otherProfile`), when another program holds the collection (`inUse`), or when the collection failed to open for another reason (`inUse`, `newer`, `unreadable`). `replacedNotOpened` is the one error after the replacement: the new collection is in place but doesn't open (`details.rawCopyPath` as above). `notPutBack`: nothing was replaced, but the old `-wal` could not be put back, so the profile stays closed until it is opened again, which does it. |
+| `import_colpkg` | path: String, profile: String, job_id: u32 | `RestoreResult { mediaFiles, rawCopyPath }` | P08.05; DAMAGED-WAY-OUT 4 | Replaces the collection of `profile`: the open one, or with none open the one whose collection is damaged or missing. A safety copy comes first: a normal backup, else the file copied as it is (`rawCopyPath`). Nothing is replaced when neither works (`details.reason` `noCopy`), when another profile is open (`otherProfile`), when another program holds the collection (`inUse`), or when the collection failed to open for another reason (`inUse`, `newer`, `unreadable`). A collection that failed to open is tried once more first: if it opens, it is the open one and nothing is replaced (`opensAgain`). `replacedNotOpened` is the one error after the replacement: the new collection is in place but doesn't open (`details.rawCopyPath` as above). `notPutBack`: nothing was replaced, but the old `-wal` could not be put back, so the profile stays closed until it is opened again, which does it. |
 
 ### `export_*` — `commands/export.rs` — owner: interop-parity
 

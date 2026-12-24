@@ -43,6 +43,7 @@ import {
   seededRandom,
   statesFor,
 } from "./fixtures";
+import { putEditsOnStored } from "./note-base";
 
 export interface MockStore extends Dataset {
   currentDeckId: number;
@@ -878,9 +879,10 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         return op(store, "addNote", id, "notes", "cards", "studyQueues", "browserTable");
       });
     },
-    notesUpdate: ({ note, fieldNames }) => {
-      requireLayout(store, note, fieldNames);
-      const old = findNote(note.id);
+    notesUpdate: ({ note: sent, fieldNames, base }) => {
+      requireLayout(store, sent, fieldNames);
+      const old = findNote(sent.id);
+      const note = old ? putEditsOnStored(old, sent, base) : sent;
       if (
         old &&
         JSON.stringify([old.fields, old.tags]) === JSON.stringify([note.fields, note.tags])
@@ -973,6 +975,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       const note = findNote(card.noteId) ?? fail("NotFound", "note not found");
       return renderNote(store, note, card.templateIdx);
     },
+    renderCardSound: () => fail("NotFound", "there is no such sound"),
     renderNotePreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),
     // CCR-20: live preview with a (possibly unsaved) note type; the mock renders like a note preview.
     notetypesRenderPreview: ({ note, templateIdx }) => renderNote(store, note, templateIdx),

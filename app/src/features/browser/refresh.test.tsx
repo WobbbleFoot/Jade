@@ -22,6 +22,7 @@ import {
 } from "../../ipc/bindings";
 import { changes, NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
+import { putEditsOnStored } from "../../ipc/mock/note-base";
 import { createQueryClient, IpcQueryProvider, useOpApplied } from "../../ipc/queries";
 import fixture from "../../ipc/op-changes.fixture.json";
 import { toast } from "../../design/primitives/toast-store";
@@ -129,8 +130,9 @@ async function world(ids: number[]) {
     notesGet: (id) => ok(w.ids.includes(id) ? note(id) : null),
     notetypesGet: () => ok(notetype),
     schedulerSetFlag: flag,
-    notesUpdate: ({ id, fields, tags }) => {
-      edits.set(id, { fields, tags });
+    notesUpdate: (sent, _names, base) => {
+      const { fields, tags } = putEditsOnStored(note(sent.id), sent, base);
+      edits.set(sent.id, { fields, tags });
       return ok({ ...real("editNote"), output: null, undoStep: 9 });
     },
   };
@@ -375,7 +377,16 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
       await waitFor(() => {
         expect(save).toHaveBeenCalled();
       });
-      expect(save.mock.calls[0]?.[0].fields.slice(0, 2)).toEqual(["front 2 theirs", "mine"]);
+      const kept = await w.api.notesGet(2);
+      expect(kept.status === "ok" && kept.data?.fields.slice(0, 2)).toEqual([
+        "front 2 theirs",
+        "mine",
+      ]);
+      // The form shows both too.
+      await waitFor(() => {
+        expect(within(inspector).getAllByRole("textbox")[0]).toHaveTextContent("front 2 theirs");
+      });
+      expect(within(inspector).getAllByRole("textbox")[1]).toHaveTextContent("mine");
     },
   );
 

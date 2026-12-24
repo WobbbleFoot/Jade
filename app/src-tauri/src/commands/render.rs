@@ -6,6 +6,7 @@ use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, with_col};
+use crate::protocols::media::{CardSound, read_sound};
 
 /// Renders a card for the card frame. (core step P02.09)
 #[tauri::command]
@@ -17,6 +18,25 @@ pub async fn render_card(
     options: jade_core::template::RenderOptions,
 ) -> Result<jade_core::template::RenderedCard, AppError> {
     with_col(&state, move |col| col.render_card(card_id, options)).await
+}
+
+/// A sound of the card on screen, for the app page to play itself where the engine can't play it
+/// in the card (SOUND-UBUNTU, `app/src/card-frame/host-sound.ts`). Never passed on to the card.
+#[tauri::command]
+#[specta::specta]
+pub async fn render_card_sound(
+    state: State<'_, AppState>,
+
+    filename: String,
+) -> Result<CardSound, AppError> {
+    let read = move |state: &AppState| {
+        read_sound(&filename, |name| {
+            state
+                .with_col_blocking(|col| col.media_file_path(name))
+                .ok()
+        })
+    };
+    state.run_blocking(read).await
 }
 
 /// Renders an unsaved note. (core step P02.09)

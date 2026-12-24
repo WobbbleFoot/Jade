@@ -21,7 +21,13 @@ import type {
 import { collectionEpoch, useCollectionEpoch } from "../../ipc/collection-epoch";
 import { interrupted } from "../maintenance/api";
 import { useJob } from "../maintenance/useJob";
-import { isInUse, isOtherProfile, type Replaced, restoreOutcome } from "../profiles/restore";
+import {
+  isInUse,
+  isOtherProfile,
+  opensAgain,
+  type Replaced,
+  restoreOutcome,
+} from "../profiles/restore";
 import { defaultApi, type FileBridge, type Result, type TransferApi, tauriFiles } from "./api";
 import { CsvOptions } from "./CsvOptions";
 import { Group, SelectRow, ToggleRow } from "./controls";
@@ -294,6 +300,7 @@ function errorBody(error: AppError, restoring: string | null): string {
   if (isBackupFailure(error)) return S.backupFailed;
   if (isOtherProfile(error)) return S.otherProfile;
   if (restoring !== null && isInUse(error)) return S.inUse(restoring);
+  if (restoring !== null && opensAgain(error)) return S.opensAgain(restoring);
   if (isNotUtf8(error)) return S.notUtf8;
   if (isTooLarge(error)) return S.tooLarge;
   if (isKindMergeConflict(error)) return S.kindMergeConflict;
@@ -473,18 +480,29 @@ function CsvStep({
   );
 }
 
+interface Target {
+  profile: string;
+  /** Which safety copy there is: a backup of an open collection, a copy of a damaged file, none. */
+  state: "open" | "damaged" | "missing";
+}
+
 /**
  * The profile whose collection a package can replace: the open one, else the one that didn't open,
  * if a backup helps there. `null`: none.
  */
-async function profileToReplace(api: TransferApi): Promise<Result<string | null>> {
+async function profileToReplace(api: TransferApi): Promise<Result<Target | null>> {
   const current = await api.profilesCurrent();
-  if (current.status === "error" || current.data !== null) return current;
+  if (current.status === "error") return current;
+  if (current.data !== null)
+    return { status: "ok", data: { profile: current.data, state: "open" } };
   const health = await api.profilesHealth();
   if (health.status === "error") return health;
-  const problem = health.data.openProblem;
-  const helps = problem?.reason === "damaged" || problem?.reason === "missing";
-  return { status: "ok", data: helps ? problem.profile : null };
+  const { profile, reason } = health.data.openProblem ?? {};
+  const target =
+    profile !== undefined && (reason === "damaged" || reason === "missing")
+      ? { profile, state: reason }
+      : null;
+  return { status: "ok", data: target };
 }
 
 function ColpkgStep({
@@ -496,7 +514,7 @@ function ColpkgStep({
 }: StepProps & { onImport: (profile: string) => void }) {
   // What is replaced is one profile's collection, so the question names it.
   const current = useLoad("profile", () => profileToReplace(api));
-  const profile = current?.state === "ok" ? current.data : null;
+  const target = current?.state === "ok" ? current.data : null;
   return (
     <div className="flex flex-col gap-4">
       {header}
@@ -504,7 +522,7 @@ function ColpkgStep({
         <Skeleton className="h-24 w-full" />
       ) : (
         <div role="alert" data-tile="" className={cx(TILE_ON_SHEET, "flex flex-col gap-1 p-4")}>
-          {profile === null ? (
+          {target === null ? (
             <p className="text-reading text-label-2">
               {current?.state === "ok" ? S.noneOpen : S.noProfile}
             </p>
@@ -514,21 +532,24 @@ function ColpkgStep({
                 <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
                 {S.replaceWarningTitle}
               </p>
-              <p className="text-reading text-label-2">{S.replaceWarning(profile)}</p>
+              <p className="text-reading text-label-2">
+                {S.replaceWarning[target.state](target.profile)}
+              </p>
             </>
           )}
         </div>
       )}
-      <BackupNotice />
+      {/* No backup is made of a collection that didn't open. */}
+      {(target === null || target.state === "open") && <BackupNotice />}
       <StepFooter
         choose={choose}
         onClose={onClose}
         primary={
           <Button
             variant="destructive"
-            disabled={profile === null}
+            disabled={target === null}
             onClick={() => {
-              if (profile !== null) onImport(profile);
+              if (target !== null) onImport(target.profile);
             }}
           >
             {S.replace}

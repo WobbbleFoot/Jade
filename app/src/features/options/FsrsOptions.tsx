@@ -50,11 +50,16 @@ function JobBar({
   job,
   onCancel,
   labelKey,
+  cancelled = S.cancelled,
+  failed = S.failed,
 }: {
   job: JobState<unknown>;
   onCancel?: (() => void) | undefined;
   /** The core's progress label to show until (or unless) the first progress event names one. */
   labelKey?: string | undefined;
+  /** What to say when the job ends early, if something was already changed before it. */
+  cancelled?: string;
+  failed?: string;
 }) {
   if (job.state === "running") {
     const p = job.progress;
@@ -81,14 +86,14 @@ function JobBar({
   if (job.state === "cancelled") {
     return (
       <p role="status" className="px-3 py-2 text-ui text-label-2">
-        {S.cancelled}
+        {cancelled}
       </p>
     );
   }
   if (job.state === "error") {
     return (
       <p role="alert" className="px-3 py-2 text-ui text-danger-text">
-        {S.failed}
+        {failed}
       </p>
     );
   }
@@ -349,8 +354,12 @@ export function FsrsOptions({
     setToggleError(false);
     const r = await api.configSetBool("fsrs", on).catch(() => null);
     if (r?.status !== "ok") {
-      setToggleError(true);
-      return;
+      // The switch is written before the cards are updated, so an error can come after it.
+      const now = await api.configGetBool("fsrs").catch(() => null);
+      if (now?.status !== "ok" || now.data !== on) {
+        setToggleError(true);
+        return;
+      }
     }
     c.setFsrs(on);
     if (on) await recompute.run((id) => api.schedulerFsrsRecompute({ preset: presetId }, id));
@@ -402,12 +411,20 @@ export function FsrsOptions({
     />
   );
 
+  const toggleAlert = toggleError && (
+    <p role="alert" className="px-3 py-2 text-ui text-danger-text">
+      {S.toggleFailed}
+    </p>
+  );
+
   if (enabled === false) {
     return (
       <FormSection header={S.section}>
         {header}
+        {toggleAlert}
         <p className="px-3 py-2 text-ui text-label-2">{S.offNote}</p>
-        <JobBar job={recompute.job} />
+        {/* Turned off meanwhile (an undo); how the update ended says that it is on. */}
+        {recompute.running && <JobBar job={recompute.job} />}
       </FormSection>
     );
   }
@@ -415,12 +432,13 @@ export function FsrsOptions({
   return (
     <FormSection header={S.section}>
       {header}
-      {toggleError && (
-        <p role="alert" className="px-3 py-2 text-ui text-danger-text">
-          {S.toggleFailed}
-        </p>
-      )}
-      <JobBar job={recompute.job} onCancel={() => void recompute.cancel()} />
+      {toggleAlert}
+      <JobBar
+        job={recompute.job}
+        onCancel={() => void recompute.cancel()}
+        cancelled={S.recomputeCancelled}
+        failed={S.recomputeFailed}
+      />
 
       <FormRow label={S.retention.label} description={S.retention.note}>
         <Slider

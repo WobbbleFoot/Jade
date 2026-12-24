@@ -36,6 +36,7 @@ export const STRINGS = {
     deleteMessage: t("profiles.profiles.deleteMessage"),
     deleteConfirm: t("profiles.profiles.deleteConfirm"),
     deleteBlocked: t("profiles.profiles.deleteBlocked"),
+    failedBlocked: t("profiles.profiles.failedBlocked"),
     switchFailed: t("profiles.profiles.switchFailed"),
     actionFailed: t("profiles.profiles.actionFailed"),
     errEmpty: t("profiles.profiles.errEmpty"),
@@ -88,6 +89,10 @@ export const STRINGS = {
       damaged: t("profiles.recovery.bodyNoBackups.damaged"),
       missing: t("profiles.recovery.bodyNoBackups.missing"),
     },
+    bodyBackupsUnreadable: {
+      damaged: t("profiles.recovery.bodyBackupsUnreadable.damaged"),
+      missing: t("profiles.recovery.bodyBackupsUnreadable.missing"),
+    },
     ways: {
       restore: t("profiles.recovery.ways.restore"),
       tryAgain: t("profiles.common.retry"),
@@ -95,6 +100,7 @@ export const STRINGS = {
       showFolder: t("profiles.recovery.ways.showFolder"),
     },
     stillFails: t("profiles.recovery.stillFails"),
+    opensAgain: (profile: string) => t("profiles.recovery.opensAgain", { profile }),
     restoreTitle: t("profiles.recovery.restoreTitle"),
     confirmDamaged: (profile: string, d: string) =>
       t("profiles.recovery.confirmDamaged", { profile, d }),

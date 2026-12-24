@@ -248,6 +248,11 @@ fn chrome<'a, R: Runtime, M: Manager<R>>(
             TRAFFIC_LIGHT_X,
             TRAFFIC_LIGHT_Y,
         ));
+    // Every window's web traffic goes to the dead proxy (macOS builds; `shell/webrtc.rs`).
+    let builder = match super::webrtc::dead_proxy() {
+        Some(proxy) => builder.proxy_url(proxy),
+        None => builder,
+    };
     // SEC-CARD-NET: the same WebView2 arguments as the main window (`shell/webrtc.rs`).
     #[cfg(target_os = "windows")]
     let builder = builder

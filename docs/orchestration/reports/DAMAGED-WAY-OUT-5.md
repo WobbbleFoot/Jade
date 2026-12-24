@@ -50,12 +50,35 @@ Core's red run used the old `replace_file` with the new signature; afterwards th
 New sentences for the designer: `profiles.backups.inUse` and `import.import.inUse` (his recovery sentence, with the profile's name), `import.import.noneOpen`.
 `public-api.txt`: new `import_export::NOT_PUT_BACK`.
 
+## FIX3 (both reviews of f90897aca), a commit of its own on BATCH-291
+**Researcher, three points**
+| Point | Now | Red before |
+|---|---|---|
+| 1. An unreadable backups folder looked empty | `list_backups` skips a backup that can't be read or is deleted meanwhile; if nothing can be read, that is an error. `OpenProblem.backups` is null then, and the screen says "The backups folder couldn’t be read." instead of "there are no backups" | `a_backup_that_cannot_be_read_does_not_hide_the_others`, `a_backups_folder_that_cannot_be_read_is_not_an_empty_one` |
+| 2. The import warning promised a backup of a collection that didn't open | Damaged: "A copy of the damaged file is kept first. Pictures and sounds with the same names are replaced too, and the copy doesn’t include them." Missing: only that pictures and sounds are replaced. The line "Your collection is backed up automatically…" below it goes too in both cases | UI tests, not run on the old code |
+| 3. A planted year | Names with a year past 9999 are no backups. A huge one overflowed the date sum before | `a_year_past_9999_is_no_backup_name` |
+
+**Data safety, five points**
+| Point | Now | Red before |
+|---|---|---|
+| 1. A file that had come back, or that a newer version wrote, was replaced on the reason of the last failed open | Under the lock the collection is tried once more. If it opens, it is the open one and nothing is replaced (`opensAgain`): "“{profile}” can be opened again, so nothing was replaced." If a backup no longer helps, the error says what is wrong now. The success message names the raw copy when the question didn't promise one | `a_collection_that_opens_again_is_not_replaced`, `a_restore_goes_by_what_is_wrong_now`, part of `a_stopped_restore_that_leaves_nothing_open_is_told` |
+| 2. A lock error left the old reason on the screen | It is stored and sent | `a_restore_goes_by_what_is_wrong_now` (its second half was not reached in the red run) |
+| 3. `notPutBack` blamed the backup | The sheet closes, as for an open failure, and whenever the reason is no longer damaged or missing | UI |
+| 4. Focus fell to the page after Try Again with another reason | It goes to the primary button | UI |
+| 5. Rename and Delete for the broken profile always failed | Disabled, with a description | UI |
+
+UI red run on the old screen: 31 tests, 6 failed (points 1, 3, 4, 5).
+**Green:** 90 core tests (backup, restore), 391 shell tests, clippy for both crates; UI: 420 tests (profiles, import, gate, deep links, i18n, IPC mock); `tsc`, ESLint, Prettier.
+Two tests were changed on purpose: `a_collection_without_its_rows_is_not_opened` put the good file back before the restore, which now rightly opens it; it does so inside the swap now. `recovery.test.tsx` shows the screen through a small stand-in for the gate, so that the reason can change.
+New sentences for the designer: `profiles.recovery.bodyBackupsUnreadable.damaged` and `.missing` (the researcher's sentence inside his), `import.import.replaceWarningDamaged` and `.replaceWarningMissing`, `opensAgain` (both screens, the coordinator's words), `profiles.profiles.failedBlocked`: "This profile can’t be renamed or deleted now. Open another profile first."
+`public-api.txt`: `OpenProblem.backups` is an `Option<Vec<BackupInfo>>`.
+
 ## Pictures for the designer
 `docs/orchestration/reports/assets/DAMAGED-WAY-OUT-5/`: all seven states in light and dark, the list with 1 and 30 backups in light and dark, the question, working, both failures, still failing, 700 px, Extra Large. I looked at all of them. One thing for him to judge: in light, the list in the sheet has no visible box (white on white), in dark it has one; that is how `FormSection` looks in every sheet.
 
 ## Decisions
 1. The gate waits for its code before it replaces the app; until then the app shows the error states it has anyway.
-2. If the backup is in place but the profile still doesn't open, the sheet closes and the screen says "It still can’t be opened.", with the new reason.
+2. If the backup is in place but the profile still doesn't open, the sheet closes and the screen says "It still can’t be opened.", with the new reason (true for every refusal since FIX3).
 3. While the damaged file is being copied the text is "Copying the damaged file…"; the core's first progress report turns it into "Restoring…".
 
 ## Requests to master

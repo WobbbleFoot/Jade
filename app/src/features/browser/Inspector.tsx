@@ -35,12 +35,11 @@ function Preview({
 }) {
   const { resolved } = useAppearance();
   const onKey = useFrameChords(onFind);
-  const [card, , setCard, refresh] = useAsync(
-    () => api.renderCard(cardId, { browser: true, partial: false }),
-    false,
-  );
-  // MATHJAX: one frame for every row, given each new card. A new frame per row would load MathJax
-  // again at every arrow key.
+  // With its id: `card` is still the last row's while the next one is read.
+  const [card, , setCard, refresh] = useAsync(async () => {
+    const r = await api.renderCard(cardId, { browser: true, partial: false });
+    return r.status === "ok" ? { ...r, data: { cardId, rendered: r.data } } : r;
+  }, false);
   useEffect(() => {
     void refresh((r) => {
       if (r.status === "error") setCard({ state: "error", error: r.error });
@@ -52,7 +51,10 @@ function Preview({
   if (card.state !== "ok") return <Loading label={STRINGS.inspector.preview} />;
   return (
     <CardFrame
-      card={card.data}
+      // A card's script lives as long as its frame: a new one for each card (G2), kept while its
+      // note is edited.
+      key={card.data.cardId}
+      card={card.data.rendered}
       side="answer"
       theme={resolved.scheme}
       platform={resolved.platform}

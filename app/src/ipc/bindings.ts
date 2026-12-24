@@ -172,9 +172,11 @@ export const commands = {
 	notesAdd: (note: Note, deckId: DeckId, fieldNames: string[], options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add", { note, deckId, fieldNames }, options)),
 	/**
 	 *  Saves a note. `field_names` are the note type's field names the editor rendered; a stale
-	 *  layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD).
+	 *  layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD). With `base`, what
+	 *  the editor last read or saved, only what was edited since is saved, on top of the note as it is
+	 *  now (NOTE-BASE).
 	 */
-	notesUpdate: (note: Note, fieldNames: string[], options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note, fieldNames }, options)),
+	notesUpdate: (note: Note, fieldNames: string[], base: NoteContent | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note, fieldNames, base }, options)),
 	/**  Deletes notes. (core step P02.07) */
 	notesRemove: (ids: NoteId[], options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("notes_remove", { ids }, options)),
 	/**  Empty/duplicate/cloze warnings. (core step P02.07) */
@@ -216,6 +218,11 @@ export const commands = {
 	notetypesCheckDraft: (original: Notetype, draft: Notetype, options?: InvokeOptions) => typedError<NotetypeDraftCheck, AppError>(__TAURI_INVOKE("notetypes_check_draft", { original, draft }, options)),
 	/**  Renders a card for the card frame. (core step P02.09) */
 	renderCard: (cardId: CardId, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_card", { cardId, options }, _options)),
+	/**
+	 *  A sound of the card on screen, for the app page to play itself where the engine can't play it
+	 *  in the card (SOUND-UBUNTU, `app/src/card-frame/host-sound.ts`). Never passed on to the card.
+	 */
+	renderCardSound: (filename: string, options?: InvokeOptions) => typedError<CardSound, AppError>(__TAURI_INVOKE("render_card_sound", { filename }, options)),
 	/**  Renders an unsaved note. (core step P02.09) */
 	renderNotePreview: (note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_note_preview", { note, templateIdx, options }, _options)),
 	/**  Renders a card from an unsaved note type (note type manager preview). (CCR-20) */
@@ -735,6 +742,12 @@ export type CardQueue = "new" |
 "dayLearn" | 
 /**  Filtered-deck preview: `due` is a unix timestamp. */
 "previewRepeat" | "suspended" | "schedBuried" | "userBuried";
+
+/**  A sound of the media folder, for the app page to play (`render_card_sound`). */
+export type CardSound = {
+	mime: string,
+	data: number[],
+};
 
 export type CardState = ({ normal: NormalState }) & { filtered?: never } | ({ filtered: FilteredState }) & { normal?: never };
 
@@ -1737,6 +1750,12 @@ export type Note = {
 	checksum: number | null,
 };
 
+/**  The part of a note that an editor edits, as it last read or saved it. */
+export type NoteContent = {
+	fields: string[],
+	tags: string[],
+};
+
 export type NoteField = {
 	/**  Position; `None` for a field not yet saved. */
 	ord: number | null,
@@ -1965,8 +1984,8 @@ export type OpenProblem = {
 	reason: OpenFailure,
 	/**  What to point the file manager at: the collection file, or what is left of its folder. */
 	folder: string,
-	/**  Its backups, newest first. */
-	backups: BackupInfo[],
+	/**  Its backups, newest first. Null if the backups folder can't be read. */
+	backups: BackupInfo[] | null,
 };
 
 /**  `.apkg` package versions (ANALYSIS §20.1). */
@@ -2645,7 +2664,7 @@ export type MockCommandHandlers = {
     notesGet: (args: { id: NoteId }) => Note | null | Promise<Note | null>,
     notesCardIds: (args: { id: NoteId }) => CardId[] | Promise<CardId[]>,
     notesAdd: (args: { note: Note; deckId: DeckId; fieldNames: string[] }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
-    notesUpdate: (args: { note: Note; fieldNames: string[] }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notesUpdate: (args: { note: Note; fieldNames: string[]; base: NoteContent | null }) => OpOutput<null> | Promise<OpOutput<null>>,
     notesRemove: (args: { ids: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     notesFieldsCheck: (args: { note: Note }) => NoteFieldsState | Promise<NoteFieldsState>,
     notesFindDuplicates: (args: { notetypeId: NotetypeId; fieldName: string; search: string }) => DuplicateGroup[] | Promise<DuplicateGroup[]>,
@@ -2665,6 +2684,7 @@ export type MockCommandHandlers = {
     notetypesChangeDefaults: (args: { oldNotetypeId: NotetypeId; newNotetypeId: NotetypeId }) => NotetypeChangeDefaults | Promise<NotetypeChangeDefaults>,
     notetypesCheckDraft: (args: { original: Notetype; draft: Notetype }) => NotetypeDraftCheck | Promise<NotetypeDraftCheck>,
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
+    renderCardSound: (args: { filename: string }) => CardSound | Promise<CardSound>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     notetypesRenderPreview: (args: { notetype: Notetype; note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderTypedAnswer: (args: { answerHtml: string; typed: string }) => TypedAnswer | Promise<TypedAnswer>,
@@ -2861,6 +2881,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "notetypes_change_defaults": return mockCommandHandler(mockHandlers.notetypesChangeDefaults, "notetypes_change_defaults", args);
             case "notetypes_check_draft": return mockCommandHandler(mockHandlers.notetypesCheckDraft, "notetypes_check_draft", args);
             case "render_card": return mockCommandHandler(mockHandlers.renderCard, "render_card", args);
+            case "render_card_sound": return mockCommandHandler(mockHandlers.renderCardSound, "render_card_sound", args);
             case "render_note_preview": return mockCommandHandler(mockHandlers.renderNotePreview, "render_note_preview", args);
             case "notetypes_render_preview": return mockCommandHandler(mockHandlers.notetypesRenderPreview, "notetypes_render_preview", args);
             case "render_typed_answer": return mockCommandHandler(mockHandlers.renderTypedAnswer, "render_typed_answer", args);

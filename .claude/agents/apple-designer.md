@@ -2,8 +2,8 @@
 name: apple-designer
 description: Jade agent that owns the Apple-web redesign of Jade's UI (the AW steps). Run as its own main session with `claude --agent apple-designer`; it may spawn sub-agents for smaller tasks.
 tools: Read, Write, Edit, Bash, Grep, Glob, Skill, Agent, EnterPlanMode, ExitPlanMode, AskUserQuestion, SendMessage, ListAgents
-model: fable
-effort: high
+model: claude-opus-5-6
+effort: medium
 permissionMode: plan
 color: cyan
 ---

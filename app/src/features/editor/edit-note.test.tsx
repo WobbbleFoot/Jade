@@ -84,6 +84,8 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
           fields: expect.arrayContaining(["edited"]) as unknown,
         }),
         ["Front", "Back"],
+        // The note as it was read (NOTE-BASE).
+        { fields: ["犬 (いぬ)", "dog"], tags: ["lang::ja", "jlpt::n5"] },
       );
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
@@ -158,6 +160,25 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
   });
 
+  it("keeps what another window saved while the sheet was open (NOTE-BASE)", async () => {
+    const { onClose } = renderSheet({ api: withApi({}) });
+    await typeInto("Front", "edited");
+    const read = await commands.notesGet(NOTE_ID);
+    const note = read.status === "ok" ? read.data : null;
+    if (!note) throw new Error("no note");
+    const theirs = { ...note, fields: [note.fields[0] ?? "", "their back"], tags: ["theirs"] };
+    await commands.notesUpdate(theirs, ["Front", "Back"], null);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
+    const now = await commands.notesGet(NOTE_ID);
+    expect(now.status === "ok" && now.data).toMatchObject({
+      fields: ["edited", "their back"],
+      tags: ["theirs"],
+    });
+  });
+
   it("a save against a stale field layout is refused: the Conflict tile offers Reload", async () => {
     // The sheet rendered a layout the note type no longer has (reordered elsewhere): core (and
     // the mock, like core) refuses the save as a Conflict (NOTE-UPDATE-LAYOUT-GUARD).
@@ -171,7 +192,11 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     await typeInto("Front", "mine");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText(/This note couldn’t be saved/)).toBeInTheDocument();
-    expect(notesUpdate).toHaveBeenCalledWith(expect.anything(), ["Back", "Front"]);
+    expect(notesUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      ["Back", "Front"],
+      expect.anything(),
+    );
     expect(onSaved).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
   });
@@ -218,6 +243,7 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
       expect(notesUpdate).toHaveBeenCalledWith(
         expect.objectContaining({ fields: expect.arrayContaining(["edited", stored]) as unknown }),
         ["Front", "Back"],
+        expect.objectContaining({ fields: expect.arrayContaining([stored]) as unknown }),
       );
     });
   });

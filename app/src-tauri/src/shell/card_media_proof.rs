@@ -19,8 +19,9 @@ use tauri::http::{HeaderValue, header};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Builder, Runtime, Wry};
 
-use super::webrtc_harness::run_page;
-use super::webrtc_proof::{media_bytes, open_hidden, profile_with_media};
+use super::webrtc_harness::{self, media_bytes, run_page, run_page_with};
+use super::webrtc_proof::{open_hidden, profile_with_media};
+use crate::commands::render;
 use crate::profile::AppState;
 use crate::profile::store::tests::TempDir;
 use crate::protocols::card::{self, FRAME_ASSET, FRAME_PATH};
@@ -69,8 +70,9 @@ const MASK_PROBE: &str = r##"<script>
 }
 </script>"##;
 
-/// The host's half of the frame protocol: answers `ready` with one render and reports once the card
-/// has said everything in `__WANTED__`.
+/// The host's half of the frame protocol: answers `ready` with one render, plays the sounds the frame
+/// can't (as `app/src/card-frame/host-sound.ts` does), and reports once the card has said everything
+/// in `__WANTED__`.
 const TOP_PAGE: &str = r#"<!doctype html><html><body><script>
 const seen = {};
 let sent = false;
@@ -90,6 +92,19 @@ addEventListener("message", (e) => {
     frame.contentWindow.postMessage({ v: 1, type: "render", payload: __PAYLOAD__ }, "*");
   }
   if (m.cardProbe) Object.assign(seen, m.cardProbe);
+  if (m.type === "audio:host") {
+    window.__TAURI_INTERNALS__.invoke("render_card_sound", { filename: m.filename }).then((sound) => {
+      const blob = new Blob([new Uint8Array(sound.data)], { type: sound.mime });
+      const a = new Audio(URL.createObjectURL(blob));
+      return new Promise((resolve, reject) => {
+        a.onended = resolve;
+        a.onerror = () => reject(a.error);
+        a.play().catch(reject);
+      });
+    }).then(() => true, () => false).then((played) => {
+      frame.contentWindow.postMessage({ v: 1, type: "audio:hostDone", id: m.id, played }, "*");
+    });
+  }
   if (m.type === "audio:error") seen.sound = "error";
   if (m.type === "audio:end") seen.sound ??= "played";
   if (__WANTED__.every((name) => seen[name])) send();
@@ -152,20 +167,55 @@ impl<R: Runtime> Assets<R> for Built {
 
 /// Shows a card made of `html`, with one sound to play, and returns what it reported.
 fn show(html: &str, builder: Builder<Wry>, dir: &TempDir, state: AppState) -> Value {
+    show_with(html, &["probe.wav"], true, builder, dir, state)
+}
+
+/// [`show`] with the `sounds` of the card's playlist. Without `page_plays` the page has no command
+/// to get a sound with, so only what the card itself finds counts.
+fn show_with(
+    html: &str,
+    sounds: &[&str],
+    page_plays: bool,
+    builder: Builder<Wry>,
+    dir: &TempDir,
+    state: AppState,
+) -> Value {
     let builder = builder.manage(state).any_thread();
-    let page = Built::card(
-        html,
-        "",
-        json!([{"kind": "sound", "filename": "probe.wav"}]),
-        &["image", "stylesheet", "sound"],
-    );
-    run_page(builder, dir.path(), page, None, |app| {
-        open_hidden(app, true)
-    })
+    let sounds: Vec<Value> = sounds
+        .iter()
+        .map(|name| json!({"kind": "sound", "filename": name}))
+        .collect();
+    let wanted = ["image", "stylesheet", "sound"];
+    let page = Built::card(html, "", json!(sounds), &wanted);
+    let open = |app: &tauri::AppHandle<Wry>| open_hidden(app, true);
+    if page_plays {
+        run_page_with(
+            tauri::generate_handler![webrtc_harness::probe_done, render::render_card_sound],
+            builder,
+            dir.path(),
+            page,
+            None,
+            open,
+        )
+    } else {
+        run_page(builder, dir.path(), page, None, open)
+    }
     .unwrap()
 }
 
-fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
+/// Whether this engine plays a media file that a card's own `<audio>` or `<video>` names.
+/// WebKitGTK does so for an app's own protocol from 2.54.5; before, it answers with an error at once
+/// and only the card's `[sound:]` files play, in the app page (SOUND-UBUNTU).
+fn cards_play_files_themselves() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    let version = tauri::webview_version().unwrap();
+    let numbers: Vec<u32> = version.split('.').map_while(|n| n.parse().ok()).collect();
+    numbers >= vec![2, 54, 5]
+}
+
+fn observe(scenario: &str, page_plays: bool, builder: Builder<Wry>) -> Value {
     let dir = TempDir::new("card-media-proof");
     let [gif, wav] = media_bytes();
     let files = [
@@ -173,7 +223,8 @@ fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
         ("probe.wav", wav),
         ("_probe.css", b"p { color: red }".to_vec()),
     ];
-    let seen = show(CARD_HTML, builder, &dir, profile_with_media(&dir, &files));
+    let state = profile_with_media(&dir, &files);
+    let seen = show_with(CARD_HTML, &["probe.wav"], page_plays, builder, &dir, state);
     println!("SUMMARY card media by relative name, {scenario}: {seen}");
     seen
 }
@@ -181,9 +232,32 @@ fn observe(scenario: &str, builder: Builder<Wry>) -> Value {
 #[test]
 #[ignore = "opens a real webview"]
 fn a_card_finds_its_media_by_relative_name() {
-    let seen = observe("shell", crate::shell_builder(Builder::default()));
+    let seen = observe("shell", true, crate::shell_builder(Builder::default()));
     let want = json!({"ready": true, "image": "loaded", "stylesheet": "loaded", "sound": "played"});
     assert_eq!(seen, want);
+}
+
+/// The kinds of sound decks hold, one after another, on whatever engine and packages this machine
+/// has: each is played to its end, in the card or in the app page. One that fails makes it "error".
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_plays_wav_mp3_and_ogg_sounds() {
+    let [gif, wav] = media_bytes();
+    let files = [
+        ("probe.gif", gif),
+        ("_probe.css", b"p { color: red }".to_vec()),
+        ("tone.wav", wav),
+        ("tone.mp3", include_bytes!("sounds/tone.mp3").to_vec()),
+        ("tone.ogg", include_bytes!("sounds/tone.ogg").to_vec()),
+    ];
+    let dir = TempDir::new("card-media-sounds");
+    let state = profile_with_media(&dir, &files);
+    let builder = crate::shell_builder(Builder::default());
+    let sounds = ["tone.wav", "tone.mp3", "tone.ogg"];
+    let seen = show_with(CARD_HTML, &sounds, true, builder, &dir, state);
+    let (engine, sound) = (tauri::webview_version().unwrap(), &seen["sound"]);
+    println!("SUMMARY card sounds wav, mp3, ogg in webview {engine}: {sound}");
+    assert_eq!(sound, "played", "{seen}");
 }
 
 /// The whole way of a shared deck: Anki's package imported with its picture, its card rendered by
@@ -258,7 +332,7 @@ fn a_card_finds_no_media_when_the_csp_refuses_the_base() {
             }
             res
         });
-    let seen = observe("control, base-uri 'none'", builder);
+    let seen = observe("control, base-uri 'none'", false, builder);
     let want = json!({"ready": true, "image": "error", "stylesheet": "error", "sound": "error"});
     assert_eq!(seen, want);
 }
@@ -322,6 +396,13 @@ fn a_card_plays_and_seeks_large_sounds() {
     let state = profile_with_large_media(&dir, &files);
     let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
     println!("SUMMARY card with large sounds: {seen}");
+    if !cards_play_files_themselves() {
+        println!("SUMMARY large sounds NOT MEASURED: this WebKitGTK plays none in a card");
+        for name in ["whole", "seek", "over"] {
+            assert_ne!(seen[name], Value::Null, "{seen}");
+        }
+        return;
+    }
     assert_eq!(seen["whole"], "ended at 60 of 60 s");
     assert_eq!(seen["seek"], "ended at 60 of 60 s");
     let over = if cfg!(target_os = "linux") { 68 } else { 70 };
@@ -378,8 +459,12 @@ fn a_card_flooding_every_lane_does_not_exhaust_memory() {
     let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
     let kib = peak_kib();
     println!("SUMMARY a flood in every lane: peak {kib} KiB, {seen}");
-    assert!(seen["seeks"].as_u64() > Some(5), "{seen}");
     assert!(kib < 1280 * 1024, "{kib} KiB");
+    if !cards_play_files_themselves() {
+        println!("SUMMARY jumps NOT MEASURED: this WebKitGTK plays no sound in a card");
+        return;
+    }
+    assert!(seen["seeks"].as_u64() > Some(5), "{seen}");
 }
 
 /// MEDIA-RESPONSE-CAP: a card asks 80 times for a 1 GiB file, as a picture and as a sound. The
@@ -468,6 +553,10 @@ fn a_card_seeks_ten_times_in_a_large_sound_without_waiting() {
     let state = profile_with_large_media(&dir, &[large_wav("whole.wav", 60)]);
     let seen = show(HTML, crate::shell_builder(Builder::default()), &dir, state);
     println!("SUMMARY ten seeks in a 92 MB sound, ms each: {seen}");
+    if !cards_play_files_themselves() {
+        println!("SUMMARY seeks NOT MEASURED: this WebKitGTK plays no sound in a card");
+        return;
+    }
     let waits: Vec<u64> = seen["seeks"]
         .as_array()
         .unwrap_or_else(|| panic!("the seeks did not finish: {seen}"))

@@ -18,11 +18,13 @@ import {
   type BrowserPage,
   commands,
   type Note,
+  type NoteContent,
   type Notetype,
   type OpChanges,
   type OpOutput,
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
+import { putEditsOnStored } from "../../ipc/mock/note-base";
 import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import { connectKeyPort } from "../../card-frame/test-key-port";
 import { commandBus } from "../../platform";
@@ -142,10 +144,15 @@ function world(n = 3, noteOf: (card: number) => number = (card) => card) {
   });
   // `(note, fieldNames)`: the layout the save was made against is in `mock.calls[i][1]`.
   const notesUpdate = vi.fn<
-    (note: Note, fieldNames: string[]) => Promise<{ status: "ok"; data: OpOutput<null> }>
-  >(async (note) => {
+    (
+      note: Note,
+      fieldNames: string[],
+      base: NoteContent | null,
+    ) => Promise<{ status: "ok"; data: OpOutput<null> }>
+  >(async (note, _names, base) => {
     order.push(`update ${String(note.id)} ${note.fields[0] ?? ""}`);
-    notes.set(note.id, structuredClone(note));
+    const stored = notes.get(note.id);
+    notes.set(note.id, structuredClone(stored ? putEditsOnStored(stored, note, base) : note));
     return ok({ output: null, changes: NOTE_CHANGES, op: "updateNote" as const, undoStep: 1 });
   });
   const opDone = (name: string) => {
@@ -209,12 +216,12 @@ function typeInto(name: string, text: string) {
 function holdNextSave(w: World) {
   let release: () => void = () => undefined;
   const real = w.notesUpdate.getMockImplementation();
-  w.notesUpdate.mockImplementationOnce(async (note, names) => {
+  w.notesUpdate.mockImplementationOnce(async (...args) => {
     await new Promise<void>((r) => {
       release = r;
     });
     if (!real) throw new Error("no fake");
-    return real(note, names);
+    return real(...args);
   });
   return () => {
     release();
@@ -324,7 +331,7 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
     let most = 0;
     const real = w.notesUpdate.getMockImplementation();
     let release: () => void = () => undefined;
-    w.notesUpdate.mockImplementation(async (note, names) => {
+    w.notesUpdate.mockImplementation(async (note, names, base) => {
       running++;
       most = Math.max(most, running);
       if (note.fields[0] === "one")
@@ -333,7 +340,7 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
         });
       running--;
       if (!real) throw new Error("no fake");
-      return real(note, names);
+      return real(note, names, base);
     });
     typeInto(front(), "one");
     await tick(600);
@@ -543,8 +550,8 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     expect(renderCard).toHaveBeenCalled();
   });
 
-  // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the card has a formula.
-  it("the preview keeps its frame from row to row, and shows no old card when one fails", async () => {
+  // G2: a card's script stays alive as long as its frame, so no other card is shown in it.
+  it("the preview gives each card a new frame, and shows no old card when one fails", async () => {
     const w = world();
     const card = {
       questionHtml: "q",
@@ -567,10 +574,24 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     const frame = inspector.querySelector("iframe");
     expect(frame).not.toBeNull();
     grid.focus();
+    let read: () => void = () => undefined;
+    renderCard.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          read = () => {
+            void ok({ ...card, answerHtml: "a2" }).then(resolve);
+          };
+        }),
+    );
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     await settle();
     expect(renderCard.mock.lastCall?.[0]).toBe(2);
+    // The new card is never drawn in the old frame, and nothing blinks while it is read.
     expect(inspector.querySelector("iframe")).toBe(frame);
+    read();
+    await settle();
+    expect(inspector.querySelector("iframe")).not.toBeNull();
+    expect(inspector.querySelector("iframe")).not.toBe(frame);
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     await settle();
     expect(renderCard.mock.lastCall?.[0]).toBe(3);
@@ -792,42 +813,90 @@ describe(
       });
       await settle();
       expect(w.notes.get(1)).toMatchObject({ fields, tags: ["theirs", "zzver"] });
-      expect(field(front()).box).toHaveTextContent("their field 1");
     });
 
-    it("an op's result that can't be read is not written over: Try Again reads it first", async () => {
+    it("a save that waits behind a running import keeps what the import wrote", async () => {
       const w = world();
-      const { inspector } = await mount(w);
-      let finish: () => void = () => undefined;
-      const real = w.browserToggleMark.getMockImplementation();
-      w.browserToggleMark.mockImplementationOnce(async () => {
-        await new Promise<void>((r) => {
-          finish = r;
-        });
-        const note = w.notes.get(1);
-        if (note) w.notes.set(1, { ...note, tags: ["marked"] });
-        if (!real) throw new Error("no fake");
-        return real();
-      });
-      fireEvent.keyDown(inspector, { key: "K", ctrlKey: true, shiftKey: true });
-      await settle();
+      await mount(w);
+      // Core runs one op at a time: the save was sent before the import landed, and runs after it.
+      const release = holdNextSave(w);
       typeInto(front(), "mine");
-      const get = w.notesGet.getMockImplementation();
-      w.notesGet.mockResolvedValue(FAILED as never);
-      finish();
+      await tick(600);
+      expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+      const fields = theirs(w);
+      release();
       await settle();
-      const alert = within(inspector).getByRole("alert");
-      // Typing on doesn't write the old copy either.
+      expect(w.notes.get(1)?.fields).toEqual(["mine", ...fields.slice(1)]);
+      expect(w.notes.get(1)?.tags).toEqual(["theirs"]);
+      // The next save goes on from what was sent, and still knows nothing of the import.
       typeInto(front(), "mine too");
       await tick(600);
       await settle();
-      expect(w.notesUpdate).not.toHaveBeenCalled();
-      if (get) w.notesGet.mockImplementation(get);
-      fireEvent.click(within(alert).getByRole("button", { name: "Try Again" }));
+      expect(w.notes.get(1)?.fields).toEqual(["mine too", ...fields.slice(1)]);
+      expect(w.notes.get(1)?.tags).toEqual(["theirs"]);
+    });
+
+    it("another window's change that can't be read is kept by the next save", async () => {
+      const w = world();
+      const { client } = await mount(w, { client: true });
+      const fields = theirs(w);
+      w.notesGet.mockResolvedValue(FAILED as never);
+      await act(async () => {
+        await applyChanges(client, NOTE_CHANGES).catch(() => undefined);
+      });
       await settle();
-      expect(w.notes.get(1)?.fields[0]).toBe("mine too");
-      expect(w.notes.get(1)?.tags).toEqual(["marked"]);
-      expect(field(front()).box).toHaveTextContent("mine too");
+      typeInto(front(), "mine");
+      await tick(600);
+      await settle();
+      expect(w.notes.get(1)?.fields).toEqual(["mine", ...fields.slice(1)]);
+      expect(w.notes.get(1)?.tags).toEqual(["theirs"]);
+    });
+
+    it("another row picked while the note is read again: the tag typed is saved, then that row shows", async () => {
+      const w = world();
+      const { client, inspector, grid } = await mount(w, { client: true });
+      await typeTag(inspector, "zzver");
+      const fields = theirs(w);
+      const reads = holdReads(w);
+      await act(async () => {
+        void applyChanges(client, NOTE_CHANGES);
+        await Promise.resolve();
+      });
+      await settle();
+      await reads.next();
+      expect(tagInput().closest("[inert]")).not.toBeNull();
+      fireEvent.keyDown(grid, { key: "ArrowDown" });
+      await settle();
+      expect(field(front()).box, "the note is held").toHaveTextContent("front 1");
+      for (let i = 0; i < 10; i++) await reads.next();
+      expect(w.notes.get(1)).toMatchObject({ fields, tags: ["theirs", "zzver"] });
+      expect(field(front()).box).toHaveTextContent("front 2");
+      expect(tagInput()).toHaveValue("");
+    });
+
+    it("Try Again after an error starts with the tag typed last, not with an older one", async () => {
+      const w = world();
+      const { client, inspector } = await mount(w, { client: true });
+      await typeTag(inspector, "zzver");
+      const change = async () => {
+        await act(async () => {
+          await applyChanges(client, NOTE_CHANGES);
+        });
+        await settle();
+      };
+      await change();
+      expect(tagInput()).toHaveValue("zzver");
+      await typeTag(inspector, "");
+      const note = w.notes.get(1);
+      if (!note) throw new Error("no note");
+      w.notes.delete(1);
+      await change();
+      w.notes.set(1, note);
+      fireEvent.click(within(inspector).getByRole("button", { name: "Try Again" }));
+      await settle();
+      expect(field(front()).box).toHaveTextContent("front 1");
+      expect(tagInput()).toHaveValue("");
+      expect(w.notesUpdate).not.toHaveBeenCalled();
     });
 
     it("the editor's own saves never reload it, so typing is not clobbered", async () => {
@@ -1611,8 +1680,7 @@ describe("BROWSE-EDIT v3 review round 2", { timeout: 30_000 }, () => {
     fireEvent.drop(host, { dataTransfer: { files: [file], types: ["Files"] } });
     await settle();
     expect(w.api.mediaAddFile).toHaveBeenCalled();
-    // Only the reload can't read the note: a save against a note it never read would be refused.
-    w.notesGet.mockResolvedValueOnce(FAILED as never);
+    w.notesGet.mockResolvedValue(FAILED as never);
     fireEvent.keyDown(grid, { key: "K", ctrlKey: true, shiftKey: true });
     await settle();
     expect(formLocked()).toBe(false);

@@ -86,7 +86,9 @@ pub async fn notes_add(
 }
 
 /// Saves a note. `field_names` are the note type's field names the editor rendered; a stale
-/// layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD).
+/// layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD). With `base`, what
+/// the editor last read or saved, only what was edited since is saved, on top of the note as it is
+/// now (NOTE-BASE).
 #[tauri::command]
 #[specta::specta]
 pub async fn notes_update(
@@ -95,10 +97,11 @@ pub async fn notes_update(
 
     note: jade_core::notes::Note,
     field_names: Vec<String>,
+    base: Option<jade_core::notes::NoteContent>,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| {
         let mut note = note;
-        col.update_note_checked(&mut note, &field_names)
+        col.update_note_checked(&mut note, &field_names, base.as_ref())
     })
     .await
 }
@@ -328,7 +331,7 @@ mod tests {
             let n = opened.clone();
             let err = with_col(&st, move |col| {
                 let mut n = n;
-                col.update_note_checked(&mut n, &stale)
+                col.update_note_checked(&mut n, &stale, None)
             })
             .await
             .unwrap_err();
@@ -337,7 +340,7 @@ mod tests {
             with_col(&st, move |col| {
                 let mut n = opened;
                 n.fields[0] = "saved".into();
-                col.update_note_checked(&mut n, &current)
+                col.update_note_checked(&mut n, &current, None)
             })
             .await
             .unwrap();

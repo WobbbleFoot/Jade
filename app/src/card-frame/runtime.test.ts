@@ -357,6 +357,14 @@ describe("frame runtime", () => {
       },
     );
 
+    it("a card told to be silent before it was drawn never plays", () => {
+      const { render, rt, audio } = setup();
+      render({ html: '<img src="slow.png">', autoplay: true, avTags });
+      rt.receive({ v: 1, type: "audio:stop" });
+      render({ seq: 2, html: "drawn at once", keepAudio: true, avTags });
+      expect(audio.played).toEqual([]);
+    });
+
     it("a normal render still stops the queue", () => {
       const { render, audio, posted } = setup();
       render({ autoplay: true, avTags });
@@ -1178,6 +1186,23 @@ describe("frame runtime", () => {
     });
   });
 
+  // FRAME-PER-CARD: a card's script shares the page with the runtime and may replace its getters.
+  it("forwards the key that was really pressed, whatever the page's getters say", () => {
+    const { render, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({ html: '<p id="p">x</p>' });
+    for (const [name, lie] of [
+      ["key", "1"],
+      ["ctrlKey", false],
+      ["repeat", true],
+    ] as const)
+      vi.spyOn(KeyboardEvent.prototype, name, "get").mockReturnValue(lie);
+    document
+      .getElementById("p")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "3", ctrlKey: true, bubbles: true }));
+    expect(keys).toMatchObject([{ type: "key", key: "3", ctrlKey: true, repeat: false }]);
+  });
+
   it("drops scripted (untrusted) key events: card JS cannot reveal by dispatching keys (F4)", () => {
     const { render, keys, posted } = setup();
     render({ html: '<p id="p">x</p>' });
@@ -1719,6 +1744,71 @@ describe("audio queue", () => {
     expect(audio.played).toEqual(["a.mp3", "c.mp3"]);
     audio.finish();
     expect(posted.at(-1)).toEqual({ v: 1, type: "audio:end" });
+  });
+
+  describe("a file the frame can't play, on Linux (SOUND-UBUNTU)", () => {
+    const sounds = ["a.mp3", "b.mp3", "c.mp3"].map((filename) => ({
+      kind: "sound" as const,
+      filename,
+    }));
+    const start = (hostPlays: boolean) => {
+      const audio = fakeAudio();
+      const posted: FrameToHost[] = [];
+      const q = new AudioQueue(audio.backend, (m) => posted.push(m));
+      q.hostPlays = hostPlays;
+      q.play(sounds);
+      const since = () => posted.splice(0);
+      return { audio, q, since };
+    };
+
+    it("the host plays it, and the next ones without another try in the frame", () => {
+      const { audio, q, since } = start(true);
+      audio.fail();
+      expect(since()).toEqual([
+        { v: 1, type: "audio:start", index: 0 },
+        { v: 1, type: "audio:host", id: 1, filename: "a.mp3" },
+      ]);
+      q.hostDone(7, true); // not the one asked for
+      expect(since()).toEqual([]);
+      q.hostDone(1, true);
+      expect(since()).toEqual([
+        { v: 1, type: "audio:start", index: 1 },
+        { v: 1, type: "audio:host", id: 2, filename: "b.mp3" },
+      ]);
+      q.hostDone(2, false);
+      expect(since()).toEqual([
+        { v: 1, type: "audio:error", index: 1 },
+        { v: 1, type: "audio:start", index: 2 },
+        { v: 1, type: "audio:host", id: 3, filename: "c.mp3" },
+      ]);
+      q.hostDone(3, true);
+      expect(since()).toEqual([{ v: 1, type: "audio:end" }]);
+      expect(audio.played).toEqual(["a.mp3"]);
+    });
+
+    it("stopping stops the host, and its late answer changes nothing", () => {
+      const { audio, q, since } = start(true);
+      audio.fail();
+      since();
+      q.stop();
+      q.stop();
+      expect(since()).toEqual([{ v: 1, type: "audio:hostStop" }]);
+      q.hostDone(1, true);
+      expect(since()).toEqual([]);
+    });
+
+    it("the frame keeps playing what it can, and elsewhere the host is never asked", () => {
+      const linux = start(true);
+      linux.audio.finish();
+      expect(linux.audio.played).toEqual(["a.mp3", "b.mp3"]);
+      const other = start(false);
+      other.audio.fail();
+      expect(other.since()).toEqual([
+        { v: 1, type: "audio:start", index: 0 },
+        { v: 1, type: "audio:error", index: 0 },
+        { v: 1, type: "audio:start", index: 1 },
+      ]);
+    });
   });
 
   it("ignores callbacks from a cancelled playlist", () => {

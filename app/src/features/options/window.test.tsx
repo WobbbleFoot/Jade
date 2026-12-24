@@ -3,10 +3,12 @@ import { emit } from "@tauri-apps/api/event";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { renderThemed } from "../../design/testing";
 import { type AppError, commands, type DayLimit, type DeckId } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
+import { createCommandBus, installCommandBus } from "../../platform";
 import { type FakeWindow, fakeWindow } from "../../platform/test-window";
 import { DeckOptionsWindow } from "./DeckOptionsWindow";
 import { normalOf, withNormal } from "./logic";
@@ -728,3 +730,75 @@ describe("today-only limits in the window", { timeout: 30_000 }, () => {
     expect(spanish()?.reviewLimitToday).toEqual({ limit: 9, today: 400 });
   });
 });
+
+// GAP-STUDY G12: chosen from a window other than main, no deck is named: the current deck, which
+// may be a filtered one. It has no options here, only its own sheet in the main window.
+describe(
+  "Deck Options for a filtered deck, and from this window itself",
+  { timeout: 30_000 },
+  () => {
+    const cram = async () => {
+      const made = await commands.schedulerFilteredGet(0);
+      if (made.status !== "ok") throw new Error("no filtered defaults");
+      const saved = await commands.schedulerFilteredSave({ ...made.data, name: "Cram" });
+      if (saved.status !== "ok") throw new Error("filtered deck not saved");
+      return saved.data.output;
+    };
+
+    it.each(["the current deck", "the deck it was opened for"])(
+      "%s is filtered: says where its options are, and goes there",
+      async (which) => {
+        const id = await cram();
+        if (which === "the current deck") store.currentDeckId = id;
+        else vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(id));
+        const opened = vi.spyOn(commands, "windowsOpen");
+        const bus = createCommandBus();
+        const off = installCommandBus(bus, { platform: "linux", tauri: false });
+        renderThemed(
+          <CommandBusContext value={bus}>
+            <DeckOptionsWindow />
+          </CommandBusContext>,
+        );
+        expect(
+          await screen.findByRole("heading", { name: "“Cram” is a filtered deck" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("Options couldn’t be loaded")).toBeNull();
+        expect(screen.queryByRole("button", { name: "Try Again" })).toBeNull();
+        await userEvent.click(screen.getByRole("button", { name: "Show Main Window" }));
+        expect(opened.mock.calls).toEqual([["main", null, false]]);
+        off();
+      },
+    );
+
+    it("opened again for a normal deck, it shows that deck's options", async () => {
+      store.currentDeckId = await cram();
+      renderThemed(<DeckOptionsWindow />);
+      await screen.findByRole("heading", { name: "“Cram” is a filtered deck" });
+      await openFor(B);
+      await heading("Biology");
+    });
+
+    it("O and the menu item in this window keep the deck it shows", async () => {
+      vi.spyOn(commands, "windowsTarget").mockResolvedValue(named(B));
+      const bus = createCommandBus();
+      const off = installCommandBus(bus, { platform: "linux", tauri: false });
+      renderThemed(
+        <CommandBusContext value={bus}>
+          <DeckOptionsWindow />
+        </CommandBusContext>,
+      );
+      await heading("Biology");
+      const opened = vi.spyOn(commands, "windowsOpen");
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "o", code: "KeyO", bubbles: true }),
+        );
+        expect(bus.dispatch("openDeckOptions", "menu")).toBe(true);
+      });
+      await settle();
+      expect(opened).not.toHaveBeenCalled();
+      await heading("Biology");
+      off();
+    });
+  },
+);

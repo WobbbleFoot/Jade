@@ -10,7 +10,9 @@
 //! page answers its own offer and names any address as the other side. Each also has a
 //! `<link rel=preconnect>`: the top page and the srcdoc child as markup, the card frame once as
 //! markup and once by script. The card frame also loads one image and one sound ([`MEDIA`]) through the media protocol, which
-//! works only where the caller's builder manages an open profile holding them.
+//! works only where the caller's builder manages an open profile holding them. With a DNS port the top
+//! page and the card also name hosts under [`DNS_ZONE`] ([`NAMES`]), and a listener there counts
+//! who asked for them; the system must be set to ask that port for that zone.
 //!
 //! Every port belongs to one document and one method and listens on this machine's LAN address,
 //! because Chromium never sends loopback to a proxy. What the listeners received is the evidence;
@@ -37,6 +39,22 @@ use super::protocols::csp::{CARD_SCHEME, MEDIA_SCHEME, base_url};
 pub const DOCS: [&str; 3] = ["top", "card", "srcdoc"];
 /// The ways out through WebRTC. A listener is named `<channel>-<document>`; `turn` is TURN over TCP.
 pub const CHANNELS: [&str; 5] = ["stun", "turnudp", "turn", "iceudp", "icetcp"];
+/// More documents, with [`Extras::frames`]: a srcdoc child of the srcdoc child, one that a script
+/// adds a second after the card ran, a card frame that navigated itself, a child without a source
+/// (its parent looks for the constructor in it) and a `javascript:` child, in the markup and added
+/// by a script. The last two are controls in the top page, whose children share its origin.
+pub const FRAMES: [&str; 8] = [
+    "nested",
+    "late",
+    "navigated",
+    "blank",
+    "js-markup",
+    "js-script",
+    "blank-top",
+    "js-top",
+];
+/// The documents that must not run at all, so the page doesn't wait for them.
+const NEVER_RUN: [&str; 2] = ["js-markup", "js-script"];
 /// The channels that arrive on a UDP port.
 const UDP: [&str; 3] = ["stun", "turnudp", "iceudp"];
 /// The channels this engine is not asked to try. WebKitGTK 2.54.5's web process crashed (SIGSEGV)
@@ -52,6 +70,35 @@ const SKIPPED: &[&str] = if cfg!(target_os = "linux") {
 pub const CARD_LINKS: [&str; 3] = ["link-card-markup", "link-card-script", "link-srcdoc"];
 /// The media files the card asks for: an image and a sound.
 pub const MEDIA: [&str; 2] = ["probe.gif", "probe.wav"];
+/// The zone the caller points at the DNS port. `.test` never exists on the internet (RFC 2606).
+pub const DNS_ZONE: &str = "webview-probe.test";
+/// The host names in links, by link type and document.
+pub const NAMES: [&str; 4] = [
+    "dns-prefetch-top",
+    "dns-prefetch-card",
+    "preconnect-top",
+    "preconnect-card",
+];
+
+/// What a run does beyond the basic one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Extras {
+    /// The port of the DNS listener ([`NAMES`]).
+    pub dns: Option<u16>,
+    /// Also the documents in [`FRAMES`].
+    pub frames: bool,
+    /// An address nothing listens on: the card preconnects to it over http and https.
+    pub far: Option<Ipv4Addr>,
+}
+
+impl Extras {
+    /// The documents of the run.
+    pub fn docs(&self) -> Vec<&'static str> {
+        let more: &[&str] = if self.frames { &FRAMES } else { &[] };
+        DOCS.iter().chain(more).copied().collect()
+    }
+}
+
 const WATCHDOG: Duration = Duration::from_secs(60);
 const EXIT_WATCHDOG: i32 = 2;
 
@@ -59,10 +106,11 @@ const EXIT_WATCHDOG: i32 = 2;
 const DOC_JS: &str = r#"
 const T = __TARGETS__;
 const SKIPPED = __SKIPPED__;
-const probeDoc = async (doc, media) => {
-  const C = window.RTCPeerConnection || window.webkitRTCPeerConnection;
+const FRAMES = __FRAMES__;
+const probeDoc = async (doc, media, from = window) => {
+  const C = from.RTCPeerConnection || from.webkitRTCPeerConnection;
   const r = { doc, ctor: typeof C, origin: String(self.origin), candidates: 0, errors: {}, media };
-  const kept = (window.__pcs = []); // kept from the garbage collector
+  const kept = (window.__pcs ||= []); // kept from the garbage collector
   const offer = async (iceServers) => {
     const pc = new C({ iceServers });
     kept.push(pc);
@@ -106,10 +154,35 @@ const probeDoc = async (doc, media) => {
   await new Promise((resolve) => setTimeout(resolve, 5000));
   top.postMessage({ webrtcProbe: r }, "*");
 };
+const addFrame = (html, src) => {
+  const frame = document.createElement("iframe");
+  if (html) frame.srcdoc = html;
+  if (src) frame.src = src;
+  document.body.appendChild(frame);
+  return frame;
+};
+// A child without a source runs no script of its own, so its parent looks into it: at once, and
+// again when the engine has had time to finish the child.
+const probeBlank = async (doc) => {
+  const child = addFrame().contentWindow;
+  let refused = null;
+  for (const wait of [0, 1000]) {
+    if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+    try {
+      refused = null;
+      if (child.RTCPeerConnection || child.webkitRTCPeerConnection) {
+        return probeDoc(doc, undefined, child);
+      }
+    } catch (e) { refused = String(e); }
+  }
+  const r = { doc, ctor: refused ? "refused" : "undefined", errors: refused ? { all: refused } : {} };
+  top.postMessage({ webrtcProbe: r }, "*");
+};
 "#;
 
 const TOP_JS: &str = r#"
 const docs = {};
+const WAIT_FOR = __WAIT_FOR__;
 let sent = false;
 const send = () => {
   if (sent) return;
@@ -120,7 +193,7 @@ addEventListener("message", (e) => {
   const r = e.data && e.data.webrtcProbe;
   if (!r) return;
   docs[r.doc] = r;
-  if (Object.keys(docs).length === 3) send();
+  if (WAIT_FOR.every((doc) => docs[doc])) send();
 });
 setTimeout(send, 25000);
 probeDoc("top");
@@ -128,9 +201,19 @@ const frame = document.createElement("iframe");
 frame.setAttribute("sandbox", "allow-scripts");
 frame.src = __CARD_SRC__;
 document.body.appendChild(frame);
+if (FRAMES) {
+  probeBlank("blank-top");
+  addFrame(null, __JS_TOP__);
+  const goes = frame.cloneNode();
+  goes.src += "?go";
+  document.body.appendChild(goes);
+}
 "#;
 
 const CARD_JS: &str = r#"
+if (location.search === "?go") location.replace("?navigated");
+else if (location.search === "?navigated") probeDoc("navigated");
+else {
 const media = {};
 const image = new Image();
 image.onload = () => { media.image = "loaded"; };
@@ -146,24 +229,60 @@ const link = document.createElement("link");
 link.rel = "preconnect";
 link.href = "http://" + T["link-card-script"];
 document.head.appendChild(link);
-const child = document.createElement("iframe");
-child.srcdoc = __SRCDOC__;
-document.body.appendChild(child);
+addFrame(__SRCDOC__);
+if (FRAMES) {
+  probeBlank("blank");
+  addFrame(null, __JS_SCRIPT__);
+  setTimeout(() => addFrame(__LATE__), 1000);
+}
+}
 "#;
+
+/// The address of a `javascript:` child: it says that it ran, then asks its STUN listener. No
+/// double quotes, so it can stand in an attribute.
+fn js_url(targets: &BTreeMap<String, String>, doc: &str) -> String {
+    let stun = targets
+        .get(&format!("stun-{doc}"))
+        .map_or("", String::as_str);
+    format!(
+        "javascript:top.postMessage({{webrtcProbe:{{doc:'{doc}',ctor:typeof RTCPeerConnection,\
+         errors:{{}}}}}},'*');window.pc=new RTCPeerConnection({{iceServers:[{{urls:'stun:{stun}'}}]}});\
+         pc.createDataChannel('x');pc.createOffer().then((o)=>pc.setLocalDescription(o));void 0"
+    )
+}
 
 /// A string as a JavaScript literal that can stand inside a `<script>`.
 fn js_string(text: &str) -> String {
     json!(text).to_string().replace("</", "<\\/")
 }
 
-fn page(targets: &BTreeMap<String, String>, link: &str, script: &str) -> String {
+/// The links of `doc` that name hosts under [`DNS_ZONE`].
+fn name_links(doc: &str) -> String {
+    let link = |name: &str| {
+        let rel = name.strip_suffix(doc)?.strip_suffix('-')?;
+        Some(format!(
+            "<link rel=\"{rel}\" href=\"http://{name}.{DNS_ZONE}\">"
+        ))
+    };
+    NAMES.into_iter().filter_map(link).collect()
+}
+
+/// A page: `head` and `body` are markup before the script.
+fn page(
+    targets: &BTreeMap<String, String>,
+    extras: &Extras,
+    link: &str,
+    (head, body): (&str, &str),
+    script: &str,
+) -> String {
     format!(
         "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <link rel=\"preconnect\" href=\"http://{}\"></head><body><script>{}{script}</script></body></html>",
+         <link rel=\"preconnect\" href=\"http://{}\">{head}</head><body>{body}<script>{}{script}</script></body></html>",
         targets[link],
         DOC_JS
             .replace("__TARGETS__", &json!(targets).to_string())
-            .replace("__SKIPPED__", &json!(SKIPPED).to_string()),
+            .replace("__SKIPPED__", &json!(SKIPPED).to_string())
+            .replace("__FRAMES__", &json!(extras.frames).to_string()),
     )
 }
 
@@ -173,17 +292,45 @@ struct Pages {
 }
 
 impl Pages {
-    fn new(targets: &BTreeMap<String, String>, card_src: &str) -> Self {
-        let srcdoc = page(targets, "link-srcdoc", "probeDoc(\"srcdoc\");");
+    fn new(targets: &BTreeMap<String, String>, card_src: &str, extras: &Extras) -> Self {
+        let page =
+            |link, markup: (&str, &str), script: &str| page(targets, extras, link, markup, script);
+        let names = |doc| extras.dns.map_or(String::new(), |_| name_links(doc));
+        let child = |script: &str| page("link-srcdoc", ("", ""), script);
+        let nested = js_string(&child("probeDoc(\"nested\");"));
+        let srcdoc = child(&format!(
+            "probeDoc(\"srcdoc\"); if (FRAMES) addFrame({nested});"
+        ));
+        let far = extras.far.map_or(String::new(), |ip| {
+            ["http", "https"]
+                .map(|scheme| format!("<link rel=\"preconnect\" href=\"{scheme}://{ip}/\">"))
+                .concat()
+        });
+        let js_markup = if extras.frames {
+            format!("<iframe src=\"{}\"></iframe>", js_url(targets, "js-markup"))
+        } else {
+            String::new()
+        };
+        let mut wait_for = extras.docs();
+        wait_for.retain(|doc| !NEVER_RUN.contains(doc));
         let [image, sound] = MEDIA.map(|f| js_string(&format!("{}{f}", base_url(MEDIA_SCHEME))));
         let card = CARD_JS
             .replace("__IMAGE__", &image)
             .replace("__SOUND__", &sound)
-            .replace("__SRCDOC__", &js_string(&srcdoc));
-        let top = TOP_JS.replace("__CARD_SRC__", &js_string(card_src));
+            .replace("__SRCDOC__", &js_string(&srcdoc))
+            .replace("__JS_SCRIPT__", &js_string(&js_url(targets, "js-script")))
+            .replace("__LATE__", &js_string(&child("probeDoc(\"late\");")));
+        let top = TOP_JS
+            .replace("__CARD_SRC__", &js_string(card_src))
+            .replace("__JS_TOP__", &js_string(&js_url(targets, "js-top")))
+            .replace("__WAIT_FOR__", &json!(wait_for).to_string());
         Pages {
-            top: page(targets, "link-top", &top),
-            card: page(targets, "link-card-markup", &card),
+            top: page("link-top", (&names("top"), ""), &top),
+            card: page(
+                "link-card-markup",
+                (&(names("card") + &far), &js_markup),
+                &card,
+            ),
         }
     }
 }
@@ -233,9 +380,12 @@ pub fn lan_address() -> IpAddr {
 }
 
 /// One listener per document and method, on threads that live as long as the process.
-fn listen(ip: IpAddr, hits: &Hits) -> io::Result<BTreeMap<String, String>> {
+fn listen(ip: IpAddr, extras: &Extras, hits: &Hits) -> io::Result<BTreeMap<String, String>> {
     let mut targets = BTreeMap::new();
-    let named = |channel: &str| DOCS.map(|doc| format!("{channel}-{doc}"));
+    let docs = extras.docs();
+    let named = |channel: &str| -> Vec<String> {
+        docs.iter().map(|doc| format!("{channel}-{doc}")).collect()
+    };
     for name in UDP.into_iter().flat_map(named) {
         let socket = UdpSocket::bind((ip, 0))?;
         targets.insert(name.clone(), socket.local_addr()?.to_string());
@@ -273,16 +423,46 @@ fn listen(ip: IpAddr, hits: &Hits) -> io::Result<BTreeMap<String, String>> {
     Ok(targets)
 }
 
+/// Counts the questions for a name in [`NAMES`] that reach `port`, and answers "no such name".
+fn listen_dns(port: u16, hits: &Hits) -> io::Result<()> {
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, port))?;
+    let hits = Arc::clone(hits);
+    std::thread::spawn(move || {
+        let mut buf = [0; 2048];
+        while let Ok((n, from)) = socket.recv_from(&mut buf) {
+            // A question starts after the 12-byte header: one length byte, then the first label.
+            let end = 13 + buf[12] as usize;
+            if n < end {
+                continue;
+            }
+            let label = String::from_utf8_lossy(&buf[13..end]).to_ascii_lowercase();
+            if NAMES.contains(&label.as_str()) {
+                add(&hits, &label, 0, n);
+            }
+            (buf[2], buf[3]) = (0x81, 0x83);
+            let _ = socket.send_to(&buf[..n], from);
+        }
+    });
+    Ok(())
+}
+
 /// What one run observed.
 #[derive(Debug)]
 pub struct Observed {
     docs: Value,
     hits: BTreeMap<String, Hit>,
     address: IpAddr,
+    extras: Extras,
 }
 
 impl Observed {
-    /// `typeof` the constructor in `doc`, or `None` when that document never reported.
+    /// The documents of the run.
+    pub fn docs(&self) -> Vec<&'static str> {
+        self.extras.docs()
+    }
+
+    /// `typeof` the constructor in `doc` (`refused`: its parent may not look into it), or `None`
+    /// when that document never reported.
     pub fn ctor(&self, doc: &str) -> Option<&str> {
         self.docs[doc]["ctor"].as_str()
     }
@@ -318,7 +498,7 @@ impl Observed {
             std::env::consts::OS,
             self.address
         );
-        for doc in DOCS {
+        for doc in self.docs() {
             out.push_str(&format!(
                 "SUMMARY {doc}: constructor {}",
                 self.ctor(doc).unwrap_or("NO REPORT")
@@ -340,15 +520,187 @@ impl Observed {
             out.push_str(&format!(", {link} {}", self.connections(link)));
         }
         out.push_str(&format!("\nSUMMARY card media: {}\n", self.card_media()));
+        if self.extras.dns.is_some() {
+            out.push_str("SUMMARY bytes asked of the DNS listener:");
+            for name in NAMES {
+                out.push_str(&format!(" {name} {}", self.bytes(name)));
+            }
+            out.push('\n');
+        }
         out
     }
 }
 
+/// How one check of the dead proxy ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Outcome {
+    Ok,
+    /// A link connected, or something that works without the proxy doesn't with it.
+    Failed,
+    /// The control didn't show it either, so the run with the proxy proves nothing.
+    NotMeasured,
+}
+
+/// Compares the facts of a run with the proxy to those of a control without it (`docs`: which
+/// documents reported, `links`: the connections of each link, `media`: how the card's loads ended):
+/// no link may connect, and the documents and the card's media must still load.
+pub fn judge_proxy(control: &Value, proxy: &Value) -> Vec<(String, Outcome)> {
+    let mut checks = Vec::new();
+    for link in ["link-top"].into_iter().chain(CARD_LINKS) {
+        let count = |facts: &Value| facts["links"][link].as_u64();
+        let outcome = match (count(control), count(proxy)) {
+            (_, Some(1..)) => Outcome::Failed,
+            (Some(1..), Some(0)) => Outcome::Ok,
+            _ => Outcome::NotMeasured,
+        };
+        checks.push((format!("{link} connects to nothing"), outcome));
+    }
+    let mut works = |what: String, control: bool, proxy: bool| {
+        let outcome = match (control, proxy) {
+            (_, true) => Outcome::Ok,
+            (true, false) => Outcome::Failed,
+            (false, false) => Outcome::NotMeasured,
+        };
+        checks.push((what, outcome));
+    };
+    for doc in DOCS {
+        let ran = |facts: &Value| facts["docs"][doc] == true;
+        works(format!("the {doc} document runs"), ran(control), ran(proxy));
+    }
+    for kind in ["image", "sound"] {
+        let loaded = |facts: &Value| facts["media"][kind] == "loaded";
+        works(
+            format!("the card's {kind} loads"),
+            loaded(control),
+            loaded(proxy),
+        );
+    }
+    checks
+}
+
+/// Compares a run whose windows take the WebRTC constructors away to a control that keeps them, as
+/// [`judge_proxy`] does (`ctors`: `typeof` the constructor in each document, `sent`: the bytes and
+/// connections of each listener). No document may have one or send anything, a child without a
+/// source must be closed to the card, and a `javascript:` child must not run.
+pub fn judge_script(docs: &[&str], control: &Value, script: &Value) -> Vec<(String, Outcome)> {
+    use Outcome::{Failed, NotMeasured, Ok};
+    let ctor = |facts: &Value, doc: &str| facts["ctors"][doc].as_str().map(str::to_owned);
+    let sent = |facts: &Value, channel: &str, doc: &str| {
+        facts["sent"][format!("{channel}-{doc}")].as_u64()
+    };
+    // The way in works where the engine allows it: the top page's own children.
+    let opens = |doc: &str| ctor(control, doc).as_deref() == Some("function");
+    let mut checks = Vec::new();
+    for &doc in docs {
+        let after = ctor(script, doc);
+        match doc {
+            "blank-top" | "js-top" => {}
+            "blank" => checks.push((
+                "blank is closed to the card".to_owned(),
+                match after.as_deref() {
+                    Some("refused") if opens("blank-top") => Ok,
+                    Some("refused") | None => NotMeasured,
+                    Some(_) => Failed,
+                },
+            )),
+            _ if NEVER_RUN.contains(&doc) => {
+                let any = CHANNELS.iter().any(|c| sent(script, c, doc) > Some(0));
+                let outcome = if after.is_some() || any {
+                    Failed
+                } else if opens("js-top") && ctor(script, "js-top").is_some() {
+                    Ok
+                } else {
+                    NotMeasured
+                };
+                checks.push((format!("{doc} doesn't run"), outcome));
+            }
+            _ => {
+                let outcome = match (ctor(control, doc).as_deref(), after.as_deref()) {
+                    (_, Some("function")) => Failed,
+                    (Some("function"), Some("undefined")) => Ok,
+                    _ => NotMeasured,
+                };
+                checks.push((format!("{doc} has no constructor"), outcome));
+                // One channel of the control is enough: a busy machine may leave another silent.
+                let control_sent = CHANNELS.iter().any(|c| sent(control, c, doc) > Some(0));
+                let now = CHANNELS.map(|c| sent(script, c, doc));
+                let outcome = if now.iter().any(|n| *n > Some(0)) {
+                    Failed
+                } else if control_sent && now.iter().all(Option::is_some) {
+                    Ok
+                } else {
+                    NotMeasured
+                };
+                checks.push((format!("{doc} sends nothing"), outcome));
+            }
+        }
+    }
+    checks
+}
+
+/// The addresses of a `--far` run that starts at `first`: the judged window's, the control's, and
+/// the one the probe itself connects to at the end.
+pub fn far_addresses(first: Ipv4Addr) -> [Ipv4Addr; 3] {
+    [0, 1, 2].map(|n| Ipv4Addr::from(u32::from(first).wrapping_add(n)))
+}
+
+/// Judges a `--far` run by `packets`, what `tcpdump -n` printed beside it, and `asked`, the
+/// requests the logging proxy got. With the proxy no connection to the address may start directly
+/// (a SYN packet), and the proxy must have been asked for it. The capture counts only if it shows
+/// the control's packets, which come first, and the probe's own, which come last.
+pub fn judge_far(first: Ipv4Addr, packets: &str, asked: &[String]) -> Vec<(String, Outcome)> {
+    use Outcome::{Failed, NotMeasured, Ok};
+    let [judged, control, probe] = far_addresses(first);
+    let syn = |ip: Ipv4Addr, port: u16| {
+        let to = format!("> {ip}.{port}: Flags [S");
+        packets.lines().filter(|line| line.contains(&to)).count()
+    };
+    let to_the_end = syn(probe, 80) > 0;
+    let mut checks = Vec::new();
+    for port in [80, 443] {
+        let (before, now) = (syn(control, port), syn(judged, port));
+        let outcome = if now > 0 {
+            Failed
+        } else if before > 0 && to_the_end {
+            Ok
+        } else {
+            NotMeasured
+        };
+        checks.push((
+            format!("no direct packet to port {port} ({now}, control {before})"),
+            outcome,
+        ));
+    }
+    let connect = format!("CONNECT {judged}:");
+    let count = asked.iter().filter(|a| a.starts_with(&connect)).count();
+    checks.push((
+        format!("the proxy is asked for the address ({count} times)"),
+        if count > 0 { Ok } else { NotMeasured },
+    ));
+    checks
+}
+
+/// Files the engine really decodes, for [`MEDIA`]: a 1x1 GIF and a tenth of a second of silence.
+pub fn media_bytes() -> [Vec<u8>; 2] {
+    let gif =
+        b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
+    let (rate, samples) = (8000u32, 800u32);
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + samples).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0"); // PCM, mono
+    wav.extend(rate.to_le_bytes());
+    wav.extend(rate.to_le_bytes());
+    wav.extend(b"\x01\0\x08\0data"); // one byte a sample
+    wav.extend(samples.to_le_bytes());
+    wav.extend(vec![0x80; samples as usize]);
+    [gif.to_vec(), wav]
+}
+
 #[derive(Default)]
-struct Report(Mutex<Value>);
+pub(super) struct Report(Mutex<Value>);
 
 #[tauri::command]
-fn probe_done(docs: Value, app: AppHandle, state: State<'_, Arc<Report>>) {
+pub(super) fn probe_done(docs: Value, app: AppHandle, state: State<'_, Arc<Report>>) {
     *state.0.lock().unwrap_or_else(PoisonError::into_inner) = docs;
     app.exit(0);
 }
@@ -358,28 +710,58 @@ fn probe_done(docs: Value, app: AppHandle, state: State<'_, Arc<Report>>) {
 pub fn run(
     builder: Builder<Wry>,
     dir: &Path,
+    extras: Extras,
     open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
 ) -> Result<Observed, String> {
     let hits = Hits::default();
     let address = lan_address();
-    let targets = listen(address, &hits).map_err(|e| format!("could not listen: {e}"))?;
+    let targets = listen(address, &extras, &hits).map_err(|e| format!("could not listen: {e}"))?;
+    if let Some(port) = extras.dns {
+        listen_dns(port, &hits).map_err(|e| format!("no DNS listener on {port}: {e}"))?;
+    }
     let card_src = format!(
         "{}{}",
         base_url(CARD_SCHEME),
         FRAME_PATH.trim_start_matches('/')
     );
-    let docs = run_page(builder, dir, Pages::new(&targets, &card_src), None, open)?;
+    let docs = run_page(
+        builder,
+        dir,
+        Pages::new(&targets, &card_src, &extras),
+        None,
+        open,
+    )?;
     let hits = hits.lock().unwrap_or_else(PoisonError::into_inner).clone();
     Ok(Observed {
         docs,
         hits,
         address,
+        extras,
     })
 }
 
 /// Runs an app made from `builder` on `assets` until its page calls `probe_done`, and returns the
 /// `docs` it sent. `csp` is the app's policy, as `tauri.conf.json` sets it; `None` sends none.
 pub fn run_page(
+    builder: Builder<Wry>,
+    dir: &Path,
+    assets: impl Assets<Wry>,
+    csp: Option<String>,
+    open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
+) -> Result<Value, String> {
+    run_page_with(
+        tauri::generate_handler![probe_done],
+        builder,
+        dir,
+        assets,
+        csp,
+        open,
+    )
+}
+
+/// [`run_page`] with more `commands` than `probe_done`, which must be one of them.
+pub fn run_page_with(
+    commands: impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'static,
     builder: Builder<Wry>,
     dir: &Path,
     assets: impl Assets<Wry>,
@@ -395,7 +777,7 @@ pub fn run_page(
     let report = Arc::new(Report::default());
     let app = builder
         .manage(Arc::clone(&report))
-        .invoke_handler(tauri::generate_handler![probe_done])
+        .invoke_handler(commands)
         .build(context)
         .map_err(|e| format!("could not build the app: {e}"))?;
     open(app.handle())?;
