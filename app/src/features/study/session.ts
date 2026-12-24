@@ -104,7 +104,10 @@ export interface StudyError {
   sentence: string;
   /** The error in its own words, for Details. */
   raw: AppError;
-  /** Answers given that were never written: the one that failed and those queued behind it. */
+  /**
+   * Answers given since the last saved one (or `start()`) that were never written: those that
+   * failed, and those queued behind them.
+   */
   unsaved: number;
 }
 
@@ -258,6 +261,11 @@ export class StudySession {
    * the user's `start()` re-arms it.
    */
   private backstopArmed = true;
+  /**
+   * `StudyError.unsaved` so far. It outlives the backstop's silent restart, so an error screen that
+   * comes later still tells of the answers lost before it.
+   */
+  private unsaved = 0;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
   private readonly undone: QueuedCard[] = [];
   /** The undo step of the last answer given; null until it is saved (`lastAnswerStep`). */
@@ -309,6 +317,7 @@ export class StudySession {
   /** Loads (or reloads after an error) the session from the queue head. */
   start(): Promise<void> {
     this.backstopArmed = true;
+    this.unsaved = 0;
     return this.restart();
   }
 
@@ -542,7 +551,10 @@ export class StudySession {
         // One that failed wrote nothing: Redo still restores the undone answer.
         this.changed();
         // Only this generation's answer ends its refusal streak (an older one may land after Undo).
-        if (gen === this.generation) this.backstopArmed = true;
+        if (gen === this.generation) {
+          this.backstopArmed = true;
+          this.unsaved = 0;
+        }
         if (result?.leeched) this.onLeech?.(answer.cardId);
         // A restart reset the count: an older answer landing now is not one of this generation's.
         if (gen === this.generation) this.pendingAnswers -= 1;
@@ -572,12 +584,14 @@ export class StudySession {
         // either. They leave the history, and no Undo is offered for them: it would revert an
         // earlier, saved change instead. A saved answer whose queue refresh failed stays.
         const kept = saved ? historyBefore + 1 : historyBefore;
-        const unsaved = Math.max(0, this.snapshot.history.length - kept);
-        if (unsaved > 0)
+        const dropped = this.snapshot.history.length - kept;
+        if (dropped > 0) {
+          this.unsaved += dropped;
           this.set({
             history: this.snapshot.history.slice(0, kept),
             lastRating: saved ? rating : null,
           });
+        }
         if (notAtTop(error) || appErrorOf(error)?.kind === "Conflict") {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale), or the card
@@ -589,7 +603,7 @@ export class StudySession {
           }
         }
         this.generation += 1;
-        this.fail(error, unsaved);
+        this.fail(error);
       }
     });
   }
@@ -722,7 +736,7 @@ export class StudySession {
     }
   }
 
-  private fail(error: unknown, unsaved = 0): void {
+  private fail(error: unknown): void {
     console.warn("study: could not go on", error);
     const kind = appErrorOf(error)?.kind ?? "Internal";
     // An answer the core refuses twice is `InvalidInput` or `Conflict`, but the user entered
@@ -731,7 +745,11 @@ export class StudySession {
     const said = kind === "InvalidInput" || kind === "Conflict" ? "Internal" : kind;
     this.set({
       phase: "error",
-      error: { sentence: errorSentence(said), raw: { kind, message: rawMessage(error) }, unsaved },
+      error: {
+        sentence: errorSentence(said),
+        raw: { kind, message: rawMessage(error) },
+        unsaved: this.unsaved,
+      },
     });
   }
 
