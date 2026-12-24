@@ -8,6 +8,7 @@ import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Editor } from "@tiptap/core";
+import { toast } from "../design/primitives/toast-store";
 import { renderThemed } from "../design/testing";
 import { AddWindow } from "../features/add/AddWindow";
 import { NotetypesManager } from "../features/notetypes/NotetypesManager";
@@ -43,6 +44,7 @@ beforeEach(() => {
   win = fakeWindow();
 });
 afterEach(async () => {
+  toast.dismiss();
   cleanup();
   await new Promise((resolve) => setTimeout(resolve, 0));
   clearMocks();
@@ -145,6 +147,26 @@ describe.each(WINDOWS)("the $kind window with a draft", { timeout: 30_000 }, (w)
       expect(win.closed).toBe(true);
     });
     expect(cancelQuit).toHaveBeenCalledOnce();
+  });
+
+  it("says that the draft went with the closed collection, and nothing where there was none", async () => {
+    const client = await open();
+    const told = "Your last changes in this window weren’t saved.";
+    expect(screen.queryByText(told)).toBeNull();
+    act(() => {
+      applyProfileSwitch(client);
+    });
+    await w.fresh();
+    expect(screen.getByText(told)).toBeInTheDocument();
+    expect(toast.getVisible().map((t) => t.duration)).toEqual([Infinity]);
+    act(() => {
+      toast.dismiss();
+    });
+    act(() => {
+      applyProfileSwitch(client);
+    });
+    await w.fresh();
+    expect(toast.getVisible()).toEqual([]);
   });
 
   it.each(["this window", "another window"])("a change made by %s leaves the draft", async (by) => {

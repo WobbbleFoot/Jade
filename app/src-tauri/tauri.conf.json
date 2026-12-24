@@ -64,7 +64,11 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "displayLanguageSelector": false
+        "languages": ["English"],
+        "customLanguageFiles": { "English": "../../packaging/windows/English.nsh" },
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
       }
     },
     "linux": {

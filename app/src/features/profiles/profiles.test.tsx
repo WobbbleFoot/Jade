@@ -131,6 +131,90 @@ describe("Profiles", () => {
       expect(screen.queryByText("“Work” can’t be opened")).toBeNull();
     });
 
+    const refusing = (details: Record<string, string>) => {
+      const error: AppError = { kind: "Conflict", message: "x", details };
+      return Promise.resolve({ status: "error" as const, error });
+    };
+    const restoreWork = async () => {
+      const alert = await tryWork();
+      await userEvent.click(within(alert).getByRole("button", { name: "Restore Backup…" }));
+      const sheet = await screen.findByRole("dialog", { name: "Restore a backup" });
+      await userEvent.click(within(sheet).getByRole("button", { name: "Restore…" }));
+      const question = await screen.findByRole("alertdialog");
+      await userEvent.click(within(question).getByRole("button", { name: "Restore" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+    };
+
+    // A second Restore would replace that file, under a question that calls it damaged.
+    it.each(["Work", "User 1"])(
+      "goes when another program put a good file there meanwhile; %s is open then",
+      async (open) => {
+        let back = false;
+        const onSwitched = vi.fn();
+        const api = broken(problem("damaged"), {
+          importColpkg: () => {
+            back = true;
+            return refusing({ reason: "changedMeanwhile" });
+          },
+          profilesHealth: () =>
+            ok({
+              openProblem: null,
+              switchProblem: back ? null : problem("damaged"),
+              backupTrouble: null,
+            }),
+          profilesCurrent: () => ok<string | null>(back ? open : "User 1"),
+        });
+        renderThemed(<ProfilesWindow api={api} onSwitched={onSwitched} />);
+        await restoreWork();
+        await waitFor(() => {
+          expect(screen.queryByText("“Work” can’t be opened")).toBeNull();
+        });
+        const other = open === "Work" ? "User 1" : "Work";
+        expect(await screen.findByRole("button", { name: `Open ${other}` })).toBeEnabled();
+        expect(screen.queryByRole("button", { name: `Open ${open}` })).toBeNull();
+        expect(onSwitched.mock.calls).toEqual(open === "Work" ? [["Work"]] : []);
+        expect(screen.queryByText("It still can’t be opened.")).toBeNull();
+      },
+    );
+
+    const COPY = "/p/Work/backups/unrepaired-2026-11-18.db";
+    it.each([
+      ["replacedNotOpened", COPY],
+      ["replacedNotOpened", null],
+      ["inUse", null],
+    ] as const)(
+      "says that it still doesn't open after a restore (%s, copy %s)",
+      async (why, copy) => {
+        const reveal = vi.fn(() => Promise.resolve());
+        const details = { reason: why, ...(copy && { rawCopyPath: copy }) };
+        const api = broken(problem("damaged"), { importColpkg: () => refusing(details) });
+        renderThemed(<ProfilesWindow api={api} reveal={reveal} />);
+        await restoreWork();
+        expect(await screen.findByText("It still can’t be opened.")).toHaveRole("alert");
+        expect(screen.getByText("“Work” can’t be opened")).toBeInTheDocument();
+        const [told, ...more] = toast.getVisible();
+        expect(more).toEqual([]);
+        if (why === "inUse") {
+          expect(told).toBeUndefined();
+          return;
+        }
+        expect(told?.title).toBe("“Work” couldn’t be opened.");
+        expect(told?.duration).toBe(Infinity);
+        expect(told?.description).toMatch(
+          copy === null
+            ? /^The backup from .* was restored\.$/
+            : /^The backup from .* was restored\. A copy of the damaged file is in the backups folder\.$/,
+        );
+        told?.action?.onAction();
+        expect(reveal.mock.calls).toEqual(copy === null ? [] : [[copy]]);
+        // Another try starts afresh.
+        await userEvent.click(screen.getByRole("button", { name: "Restore Backup…" }));
+        expect(screen.queryByText("It still can’t be opened.")).toBeNull();
+      },
+    );
+
     it("shows its folder when there is no backup, and offers none", async () => {
       const reveal = vi.fn(() => Promise.resolve());
       renderThemed(<ProfilesWindow api={broken(problem("missing", 0))} reveal={reveal} />);

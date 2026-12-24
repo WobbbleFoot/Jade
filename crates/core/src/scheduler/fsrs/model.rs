@@ -107,6 +107,41 @@ impl Fsrs {
         }
     }
 
+    /// The parameters inside the ranges the crate's model uses. Its simulator takes them as given,
+    /// and `FSRS::new` doesn't hand out its own copy (fsrs-6.6.2 parameter_clipper.rs:56-78, for
+    /// `ModelConfig::default()`).
+    pub(crate) fn clipped_params(&self) -> Vec<f32> {
+        const S_MIN: f32 = 0.001;
+        const RANGES: [(f32, f32); 21] = [
+            (S_MIN, 100.0),
+            (S_MIN, 100.0),
+            (S_MIN, 100.0),
+            (S_MIN, 100.0),
+            (1.0, 10.0),
+            (0.001, 4.0),
+            (0.001, 4.0),
+            (0.001, 0.75),
+            (0.0, 4.5),
+            (0.0, 0.8),
+            (0.001, 3.5),
+            (0.001, 5.0),
+            (0.001, 0.25),
+            (0.001, 0.9),
+            (0.0, 4.0),
+            (0.0, 1.0),
+            (1.0, 6.0),
+            (0.0, 2.0),
+            (0.0, 2.0),
+            (0.0, 0.8),
+            (0.1, 0.8),
+        ];
+        self.w
+            .iter()
+            .zip(RANGES)
+            .map(|(w, (low, high))| w.clamp(low, high))
+            .collect()
+    }
+
     /// `decay` stored in `cards.data` (= w20, positive).
     pub(crate) fn decay(&self) -> f32 {
         self.w[20]

@@ -2,6 +2,7 @@
 //! (`transact`).
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 use super::{DeckConfig, DeckConfigInner};
 use crate::cards::CardType;
@@ -13,6 +14,12 @@ use crate::limits::{check_cut_mark, check_name_length, shown_name};
 use crate::ops::OpChanges;
 use crate::scheduler::states::steps::remaining_after_change;
 use crate::time::TimestampSecs;
+
+/// Desired retentions a preset, or a deck of its own, can have.
+pub(crate) const DESIRED_RETENTION_RANGE: RangeInclusive<f32> = 0.7..=0.99;
+
+/// The highest daily limit of a preset.
+const MAX_DAILY_LIMIT: u32 = 9999;
 
 /// Name of the seeded preset 1.
 const DEFAULT_PRESET_NAME: &str = "Default";
@@ -84,6 +91,84 @@ impl DeckConfigInner {
         }
         *self = serde_json::from_value(value)?;
         Ok(reset)
+    }
+
+    /// Puts every number outside its range back to its §3.6 default. Port of Anki's
+    /// `ensure_deck_config_values_valid` (rslib/src/deckconfig/mod.rs:227-327), called as there
+    /// when a preset is read (storage/deckconfig/mod.rs:19-23). Jade deviation: a daily limit above
+    /// the highest reads as the highest, since Jade's screen used to offer up to 99,999.
+    pub(crate) fn ensure_values_valid(&mut self) {
+        fn ensure<T: PartialOrd>(value: &mut T, default: T, range: RangeInclusive<T>) {
+            // Not a number is in no range.
+            if !range.contains(value) {
+                *value = default;
+            }
+        }
+        let default = Self::default();
+        self.new_per_day = self.new_per_day.min(MAX_DAILY_LIMIT);
+        self.reviews_per_day = self.reviews_per_day.min(MAX_DAILY_LIMIT);
+        ensure(
+            &mut self.new_per_day_minimum,
+            default.new_per_day_minimum,
+            0..=9999,
+        );
+        ensure(&mut self.initial_ease, default.initial_ease, 1.31..=5.0);
+        ensure(
+            &mut self.easy_multiplier,
+            default.easy_multiplier,
+            1.0..=5.0,
+        );
+        ensure(
+            &mut self.hard_multiplier,
+            default.hard_multiplier,
+            0.5..=1.3,
+        );
+        ensure(
+            &mut self.lapse_multiplier,
+            default.lapse_multiplier,
+            0.0..=1.0,
+        );
+        ensure(
+            &mut self.interval_multiplier,
+            default.interval_multiplier,
+            0.5..=2.0,
+        );
+        ensure(
+            &mut self.maximum_review_interval,
+            default.maximum_review_interval,
+            1..=36_500,
+        );
+        ensure(
+            &mut self.minimum_lapse_interval,
+            default.minimum_lapse_interval,
+            1..=36_500,
+        );
+        ensure(
+            &mut self.graduating_interval_good,
+            default.graduating_interval_good,
+            1..=36_500,
+        );
+        ensure(
+            &mut self.graduating_interval_easy,
+            default.graduating_interval_easy,
+            1..=36_500,
+        );
+        ensure(&mut self.leech_threshold, default.leech_threshold, 1..=9999);
+        ensure(
+            &mut self.cap_answer_time_to_secs,
+            default.cap_answer_time_to_secs,
+            1..=9999,
+        );
+        ensure(
+            &mut self.desired_retention,
+            default.desired_retention,
+            DESIRED_RETENTION_RANGE,
+        );
+        ensure(
+            &mut self.historical_retention,
+            default.historical_retention,
+            0.7..=0.97,
+        );
     }
 }
 

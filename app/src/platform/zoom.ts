@@ -7,7 +7,7 @@
  * The factor is kept in integer tenths so ten steps return exactly to 1.0 (no 0.1 + 0.2 drift).
  */
 import { isTauriRuntime, type Platform } from "../design/theme";
-import { type ActionHandler, type CommandBus, markForwardedKey } from "./bus";
+import { type ActionHandler, type CommandBus, offerKey } from "./bus";
 
 /** One step, in tenths of a factor (10 %). */
 export const ZOOM_STEP = 1;
@@ -60,17 +60,8 @@ export interface ZoomOptions {
  */
 function forwardKey(element: Element, action: ZoomAction, platform: Platform): boolean {
   if (action === "zoomReset") return false;
-  const event = new KeyboardEvent("keydown", {
-    key: action === "zoomIn" ? "=" : "-",
-    code: action === "zoomIn" ? "Equal" : "Minus",
-    metaKey: platform === "mac",
-    ctrlKey: platform !== "mac",
-    bubbles: true,
-    cancelable: true,
-  });
-  // Marked, so the bus's key bindings (which see it bubble) do not zoom a second time.
-  markForwardedKey(event);
-  return !element.dispatchEvent(event);
+  const key = action === "zoomIn" ? { key: "=", code: "Equal" } : { key: "-", code: "Minus" };
+  return offerKey(element, key, platform);
 }
 
 /** The three zoom handlers of one window. */

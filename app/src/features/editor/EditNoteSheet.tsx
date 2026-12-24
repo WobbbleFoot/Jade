@@ -150,6 +150,7 @@ function Form({
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
   const [tagText, setTagText] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [status, setStatus] = useState<"idle" | "saving" | "failed" | "conflict">("idle");
   /** What core has: the note as loaded, or as last saved from here. */
   const [stored, setStored] = useState({ fields: initial.note.fields, tags: initial.note.tags });
@@ -234,8 +235,9 @@ function Form({
   });
 
   const onKeyDown = (e: KeyboardEvent) => {
-    // The question about leaving is up: its keys bubble here through React's tree.
-    if (leave.open) return;
+    // The question about leaving is up, or a field's own dialog: their keys bubble here through
+    // React's tree.
+    if (leave.open || dialogOpen) return;
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       void save();
@@ -257,6 +259,7 @@ function Form({
         }))}
         values={fields}
         onValuesChange={setFields}
+        onDialogChange={setDialogOpen}
         tags={tags}
         onTagsChange={setTags}
         tagText={tagText}

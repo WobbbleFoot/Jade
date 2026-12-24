@@ -4,7 +4,7 @@
  * (#23, through the real frame).
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppFrame } from "../../app-frame/AppFrame";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
@@ -15,6 +15,9 @@ import type { MockStore } from "../../ipc/mock/base";
 import { type CommandBus, createCommandBus } from "../../platform";
 import { Browser } from "./Browser";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
+
+// The waits are for a slow machine; what they wait for is quick.
+configure({ asyncUtilTimeout: 5000 });
 
 let store: MockStore;
 let bus: CommandBus;

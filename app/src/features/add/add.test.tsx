@@ -768,6 +768,25 @@ describe("a note type changed while adding (NOTE-ADD-LAYOUT-GUARD)", { timeout: 
     expect(lastFields()).toEqual(["the house", "la casa"]);
   });
 
+  // The shell refused it: the note type it would read now is another collection's.
+  it("keeps the draft as it is when another collection was opened", async () => {
+    renderAdd();
+    await typeBoth();
+    await changeFields((f) => [...f].reverse());
+    const error = { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } };
+    const add = vi
+      .spyOn(commands, "notesAdd")
+      .mockResolvedValue({ status: "error", error } as never);
+    await pressAdd();
+    expect(
+      await screen.findByText("Your last changes in this window weren’t saved."),
+    ).toBeInTheDocument();
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(LAYOUT_CHANGED)).toBeNull();
+    expect(shown()).toEqual(["la casa", "the house"]);
+    add.mockRestore();
+  });
+
   it("after a rename keeps the text under the new name", async () => {
     renderAdd();
     await typeBoth();

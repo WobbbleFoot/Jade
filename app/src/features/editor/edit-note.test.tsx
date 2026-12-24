@@ -1,6 +1,6 @@
 // In-context note editing (P11.08).
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
@@ -94,6 +94,25 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(onSaved).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it("Ctrl+Enter in a field's own dialog is the dialog's: the sheet stays", async () => {
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    const { onClose } = renderSheet({ api: withApi({ notesUpdate }) });
+    const front = await screen.findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    act(() => {
+      (front as HTMLElement & { editor?: Editor }).editor?.commands.focus("end");
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "MathJax Inline" }));
+    const dialog = await screen.findByRole("dialog", { name: "MathJax" });
+    await userEvent.type(within(dialog).getByRole("textbox"), "x^2");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "MathJax" })).toBeNull();
+    });
+    expect(front).toHaveTextContent("\\(x^2\\)");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(notesUpdate).not.toHaveBeenCalled();
   });
 
   it("saves text typed into a field the stored note doesn't have yet", async () => {

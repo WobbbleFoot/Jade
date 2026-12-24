@@ -9,7 +9,6 @@ use super::{DeckFsrsInputs, FsrsScope};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfig;
-use crate::decks::DeckKind;
 use crate::error::Result;
 use crate::ids::{DeckConfigId, DeckId};
 use crate::ops::{Op, OpChanges, OpOutput};
@@ -27,14 +26,16 @@ pub(crate) struct InputsChange {
 impl Collection {
     /// The inputs of deck `id`; `None` for a filtered or missing deck.
     pub(crate) fn fsrs_inputs_of_deck(&self, id: DeckId) -> Result<Option<DeckFsrsInputs>> {
-        let Some(DeckKind::Normal(normal)) = self.get_deck(id)?.map(|deck| deck.kind) else {
+        let Some(deck) = self.get_deck(id)?.filter(|deck| !deck.is_filtered()) else {
             return Ok(None);
         };
         let config = self.config_for_deck(id)?.inner;
         Ok(Some(DeckFsrsInputs {
             deck_id: id,
             params: Fsrs::preset_params(&config).to_vec(),
-            desired_retention: normal.desired_retention.unwrap_or(config.desired_retention),
+            desired_retention: deck
+                .own_desired_retention()
+                .unwrap_or(config.desired_retention),
             easy_days_percentages: config.easy_days_percentages,
         }))
     }

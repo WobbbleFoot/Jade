@@ -4,13 +4,14 @@
 //! `backups/`) and `<root>/profiles.json` holding the last-used profile and open stamps.
 //! Pure filesystem logic; no Tauri types, so it is unit-tested with temp dirs.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use jade_core::AppError;
 use serde::{Deserialize, Serialize};
 
+use super::lock::CollectionLock;
 use crate::commands::profiles::ProfileInfo;
 
 /// Collection file name inside a profile folder.
@@ -21,6 +22,11 @@ pub const BACKUP_DIR: &str = "backups";
 pub const INDEX_FILE: &str = "profiles.json";
 /// Start of the hidden folder name a removed profile gets until it is deleted.
 const REMOVED_PREFIX: &str = ".removed-";
+/// Holds a profile, under its old name, while a rename changes only the case of that name.
+const RENAMING_DIR: &str = ".renaming";
+/// Start of the hidden name such a profile had before [`RENAMING_DIR`], in no released version. It
+/// doesn't say whose it is, so it is only reported.
+const OLD_RENAMING_PREFIX: &str = ".rename-";
 /// Start of the second name a backup has while it is being restored (not the backup job's own prefix: the next
 /// backup deletes such files by their age).
 pub(crate) const PINNED_PREFIX: &str = ".restoring-";
@@ -38,6 +44,41 @@ struct Index {
     last_opened: BTreeMap<String, i64>,
 }
 
+impl Index {
+    /// Drops what is known about `name`.
+    fn forget(&mut self, name: &str) {
+        if self.last_used.as_deref() == Some(name) {
+            self.last_used = None;
+        }
+        self.last_opened.remove(name);
+    }
+
+    /// Moves what is known about `old` to `new`.
+    fn rename(&mut self, old: &str, new: &str) {
+        if self.last_used.as_deref() == Some(old) {
+            self.last_used = Some(new.to_owned());
+        }
+        // Without a stamp it was never opened, whatever once had the new name.
+        match self.last_opened.remove(old) {
+            Some(stamp) => self.last_opened.insert(new.to_owned(), stamp),
+            None => self.last_opened.remove(new),
+        };
+    }
+}
+
+/// What a case-only rename has done so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// The folder to hide the profile in exists.
+    Prepared,
+    /// The profile is in it.
+    Hidden,
+    /// The profile has its new name.
+    Renamed,
+    /// The index has it too.
+    Indexed,
+}
+
 /// Profiles rooted at one directory (the OS app-data dir in the app, a temp dir in tests).
 #[derive(Debug, Clone)]
 pub struct ProfileStore {
@@ -49,9 +90,99 @@ impl ProfileStore {
     pub fn new(root: impl Into<PathBuf>) -> Result<Self, AppError> {
         let store = Self { root: root.into() };
         create_private_dir(&store.profiles_dir())?;
+        store.repair_renames();
+        for entry in fs::read_dir(store.profiles_dir())?.flatten() {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(OLD_RENAMING_PREFIX)
+            {
+                eprintln!("whose profile is this? {}", entry.path().display());
+            }
+        }
         #[cfg(unix)]
         store.tighten();
         Ok(store)
+    }
+
+    /// [`Self::finish_renames`], which never stops its caller: a profile that can't be put back now
+    /// can be later.
+    fn repair_renames(&self) {
+        if let Err(err) = self.finish_renames() {
+            eprintln!("could not finish a profile rename: {}", err.message);
+        }
+    }
+
+    /// Finishes a case-only rename that was cut off: a hidden profile gets its old name back, and
+    /// an index that still has the old name of a renamed folder follows it.
+    fn finish_renames(&self) -> Result<(), AppError> {
+        let aside = self.profiles_dir().join(RENAMING_DIR);
+        if !aside.exists() && self.stale_cases(&self.read_index())?.is_empty() {
+            return Ok(());
+        }
+        // Taken by a rename that is still running, in another copy of the app: it ends by itself.
+        let Ok(_lock) = CollectionLock::acquire(&self.root) else {
+            return Ok(());
+        };
+        // Read again: only now nobody else changes any of it.
+        for (hidden, name) in self.hidden_by_rename()? {
+            if self.find(&name)?.is_some() {
+                eprintln!("a profile has the name of {}", hidden.display());
+            } else {
+                fs::rename(&hidden, self.profiles_dir().join(&name))?;
+            }
+        }
+        // Only when empty.
+        let _ = fs::remove_dir(&aside);
+        let mut index = self.read_index();
+        let stale = self.stale_cases(&index)?;
+        for (old, new) in &stale {
+            if index.last_opened.contains_key(new) {
+                // The folder's profile has its own entry, so the other one's profile is gone.
+                index.forget(old);
+            } else {
+                index.rename(old, new);
+            }
+        }
+        if stale.is_empty() {
+            return Ok(());
+        }
+        self.write_index(&index)
+    }
+
+    /// The profiles in [`RENAMING_DIR`], with their names.
+    fn hidden_by_rename(&self) -> Result<Vec<(PathBuf, String)>, AppError> {
+        let aside = self.profiles_dir().join(RENAMING_DIR);
+        if !aside.exists() {
+            return Ok(Vec::new());
+        }
+        let mut hidden = Vec::new();
+        for entry in fs::read_dir(aside)? {
+            let entry = entry?;
+            let name = entry.file_name().to_str().map(str::to_owned);
+            if let Some(name) = name.filter(|n| validate_name(n).is_ok()) {
+                hidden.push((entry.path(), name));
+            }
+        }
+        Ok(hidden)
+    }
+
+    /// Names in the index whose folder differs from them only in case, with the folder's name. Not
+    /// a folder that never held a collection: a rename doesn't leave one for a used profile.
+    fn stale_cases(&self, index: &Index) -> Result<Vec<(String, String)>, AppError> {
+        let folders = self.names()?;
+        // Each name once: moving it a second time would drop its stamp.
+        let known: BTreeSet<_> = index.last_opened.keys().chain(&index.last_used).collect();
+        let mut stale = Vec::new();
+        for name in known.into_iter().filter(|name| !folders.contains(name)) {
+            let mut same = folders.iter().filter(|f| existing_case_only(name, f));
+            if let (Some(folder), None) = (same.next(), same.next())
+                && (self.collection_path(folder)?.exists() || !self.no_backups(folder)?)
+            {
+                stale.push((name.clone(), folder.clone()));
+            }
+        }
+        Ok(stale)
     }
 
     /// Takes the access of other users away from the root and the profile folders that already
@@ -135,11 +266,15 @@ impl ProfileStore {
     /// Whether `name` never held a collection, as far as we can tell: it was not opened before
     /// and has no backups. Only then may a missing or empty collection file become a new one.
     pub fn is_new(&self, name: &str) -> Result<bool, AppError> {
-        let no_backups = match fs::read_dir(self.backup_dir(name)?) {
+        Ok(self.no_backups(name)? && !self.read_index().last_opened.contains_key(name))
+    }
+
+    /// Whether `name` has no backups. One whose backups can't be read may have some.
+    fn no_backups(&self, name: &str) -> Result<bool, AppError> {
+        Ok(match fs::read_dir(self.backup_dir(name)?) {
             Ok(mut entries) => entries.next().is_none(),
             Err(err) => err.kind() == std::io::ErrorKind::NotFound,
-        };
-        Ok(no_backups && !self.read_index().last_opened.contains_key(name))
+        })
     }
 
     fn read_index(&self) -> Index {
@@ -232,12 +367,22 @@ impl ProfileStore {
     /// Creates an empty profile folder. Names are unique case-insensitively.
     pub fn create(&self, name: &str) -> Result<(), AppError> {
         let name = validate_name(name)?;
-        if self.find(name)?.is_some() {
+        self.repair_renames();
+        // A profile that is still hidden keeps its name, or it could never come back.
+        let hidden = self.hidden_by_rename()?;
+        let is_hidden = |(_, held): &(PathBuf, String)| held.to_lowercase() == name.to_lowercase();
+        if self.find(name)?.is_some() || hidden.iter().any(is_hidden) {
             return Err(already_exists(name));
         }
-        // An earlier profile of this name whose folder was deleted by hand: this one is new.
-        let mut index = self.read_index();
-        if index.last_opened.remove(name).is_some() {
+        // An earlier profile of this name, in any case, whose folder was deleted by hand: this one
+        // is new.
+        let before = self.read_index();
+        let mut index = before.clone();
+        let known = before.last_opened.keys().chain(&before.last_used);
+        for old in known.filter(|old| old.to_lowercase() == name.to_lowercase()) {
+            index.forget(old);
+        }
+        if index != before {
             self.write_index(&index)?;
         }
         create_private_dir(&self.profiles_dir().join(name))?;
@@ -259,38 +404,48 @@ impl ProfileStore {
 
     /// Renames a profile folder and its index entries. The caller ensures it is not open.
     pub fn rename(&self, old: &str, new: &str) -> Result<(), AppError> {
+        self.rename_with(old, new, &|_| {})
+    }
+
+    /// [`Self::rename`], which tells `at` about each step of a case-only rename once it is done.
+    /// Tests cut it off there.
+    fn rename_with(&self, old: &str, new: &str, at: &dyn Fn(Step)) -> Result<(), AppError> {
         self.check_rename(old, new)?;
         if old == new {
             return Ok(());
         }
         let from = self.profiles_dir().join(old);
         let to = self.profiles_dir().join(new);
+        let mut lock = None;
         if existing_case_only(old, new) {
-            // Case-insensitive filesystems: go through a temporary name.
-            let tmp = self
-                .profiles_dir()
-                .join(format!(".rename-{}", std::process::id()));
-            fs::rename(&from, &tmp)?;
-            // The list hides the temporary name: never leave the profile there.
-            fs::rename(&tmp, &to).inspect_err(|_| {
-                let _ = fs::rename(&tmp, &from);
+            // Case-insensitive filesystems: go through another folder. The list hides it, so if
+            // this is cut off, the next start puts the profile back (`finish_renames`), and the
+            // lock keeps a start from doing that now.
+            lock = Some(CollectionLock::acquire(&self.root)?);
+            let aside = self.profiles_dir().join(RENAMING_DIR);
+            create_private_dir(&aside)?;
+            at(Step::Prepared);
+            let hidden = aside.join(old);
+            fs::rename(&from, &hidden)?;
+            at(Step::Hidden);
+            // Never leave the profile there.
+            fs::rename(&hidden, &to).inspect_err(|_| {
+                let _ = fs::rename(&hidden, &from);
             })?;
+            at(Step::Renamed);
+            let _ = fs::remove_dir(&aside);
         } else {
             fs::rename(&from, &to)?;
         }
         let mut index = self.read_index();
-        if index.last_used.as_deref() == Some(old) {
-            index.last_used = Some(new.to_owned());
-        }
-        // Without a stamp it was never opened, whatever once had the new name.
-        match index.last_opened.remove(old) {
-            Some(stamp) => index.last_opened.insert(new.to_owned(), stamp),
-            None => index.last_opened.remove(new),
-        };
+        index.rename(old, new);
         // Renamed but not in the index, the next launch would look for the old name.
         self.write_index(&index).inspect_err(|_| {
             let _ = fs::rename(&to, &from);
-        })
+        })?;
+        at(Step::Indexed);
+        drop(lock);
+        Ok(())
     }
 
     /// Removes a profile: from here on it is gone from the list and the index. Returns its folder,
@@ -574,6 +729,207 @@ pub(crate) mod tests {
         assert_eq!(
             store.rename("missing", "x").unwrap_err().kind,
             AppErrorKind::NotFound
+        );
+    }
+
+    /// A store with a used profile "ann" whose collection holds "x", and a second one.
+    fn store_with_ann(dir: &TempDir) -> ProfileStore {
+        let store = ProfileStore::new(dir.path()).unwrap();
+        store.create("bob").unwrap();
+        store.create("ann").unwrap();
+        fs::write(store.collection_path("ann").unwrap(), b"x").unwrap();
+        store.mark_opened("bob", 3).unwrap();
+        store.mark_opened("ann", 7).unwrap();
+        store
+    }
+
+    /// The profile is there under `name` alone, with its data, its stamp and as the last used one.
+    fn assert_whole(store: &ProfileStore, name: &str, when: &str) {
+        assert_eq!(names(store), [name, "bob"], "{when}");
+        assert_eq!(store.last_used().unwrap().as_deref(), Some(name), "{when}");
+        let list = store.list().unwrap();
+        assert_eq!(list[0].last_opened, Some(7), "{when}");
+        assert_eq!(list[1].last_opened, Some(3), "{when}");
+        let collection = store.collection_path(name).unwrap();
+        assert_eq!(fs::read(collection).unwrap(), b"x", "{when}");
+        assert_eq!(store.read_index().last_opened.len(), 2, "{when}");
+        let hidden: Vec<_> = fs::read_dir(store.profiles_dir())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with('.'))
+            .collect();
+        assert!(hidden.is_empty(), "{when}: {hidden:?}");
+    }
+
+    /// SAFE-EDGES: a rename that is cut off after any step loses nothing. The panic stands for the
+    /// end of the process: nothing after it runs, and the lock goes.
+    #[test]
+    fn a_case_only_rename_cut_off_anywhere_is_put_right_at_the_next_start() {
+        for (stop, name) in [
+            (Step::Prepared, "ann"),
+            (Step::Hidden, "ann"),
+            (Step::Renamed, "Ann"),
+            (Step::Indexed, "Ann"),
+        ] {
+            let when = format!("cut off at {stop:?}");
+            let dir = TempDir::new("rename-cut");
+            let store = store_with_ann(&dir);
+            let cut = std::panic::catch_unwind(|| {
+                store.rename_with("ann", "Ann", &|step| {
+                    if step == stop {
+                        panic!("{step:?}, as the test wants");
+                    }
+                })
+            });
+            assert!(cut.is_err(), "{when}");
+            if stop == Step::Hidden {
+                assert_eq!(names(&store), ["bob"], "{when}: nobody sees it");
+            }
+            assert_whole(&ProfileStore::new(dir.path()).unwrap(), name, &when);
+            // And the rename works now.
+            let store = ProfileStore::new(dir.path()).unwrap();
+            store.rename(name, "ANN").unwrap();
+            assert_whole(&store, "ANN", &when);
+        }
+    }
+
+    /// The start itself can be cut off between the folder and the index.
+    #[test]
+    fn a_start_cut_off_while_it_puts_a_profile_back_is_finished_by_the_next() {
+        let dir = TempDir::new("rename-twice");
+        let store = store_with_ann(&dir);
+        let profiles = store.profiles_dir();
+        fs::create_dir(profiles.join(RENAMING_DIR)).unwrap();
+        // The profile is back; the empty folder and half an index are left.
+        fs::write(dir.path().join(format!("{INDEX_FILE}.tmp")), b"{\"last").unwrap();
+        assert_whole(
+            &ProfileStore::new(dir.path()).unwrap(),
+            "ann",
+            "folder left",
+        );
+    }
+
+    /// While another copy of the app renames, a start leaves its profile alone.
+    #[test]
+    fn a_start_waits_for_a_rename_that_is_still_running() {
+        let dir = TempDir::new("rename-busy");
+        let store = store_with_ann(&dir);
+        let seen = std::cell::Cell::new(false);
+        store
+            .rename_with("ann", "Ann", &|step| {
+                if step == Step::Hidden {
+                    let other = ProfileStore::new(dir.path()).unwrap();
+                    assert_eq!(names(&other), ["bob"]);
+                    seen.set(true);
+                }
+            })
+            .unwrap();
+        assert!(seen.get());
+        assert_whole(&store, "Ann", "after");
+    }
+
+    /// The hidden name used before says nothing about the profile, so nobody guesses: the folder
+    /// stays as it is, even if just one profile is missing.
+    #[test]
+    fn a_folder_with_the_earlier_hidden_name_is_left_alone() {
+        let dir = TempDir::new("rename-old");
+        let store = store_with_ann(&dir);
+        let hidden = store.profiles_dir().join(".rename-4242");
+        fs::rename(store.profiles_dir().join("ann"), &hidden).unwrap();
+        let store = ProfileStore::new(dir.path()).unwrap();
+        assert_eq!(names(&store), ["bob"]);
+        assert_eq!(fs::read(hidden.join(COLLECTION_FILE)).unwrap(), b"x");
+    }
+
+    /// "ann" was used, its folder was deleted by hand, and "Ann" is a new profile: it gets nothing
+    /// of the old one, or its missing collection would count as lost and it could not be opened.
+    #[test]
+    fn a_new_profile_takes_nothing_from_a_deleted_one_of_another_case() {
+        let dir = TempDir::new("case-new");
+        let store = store_with_ann(&dir);
+        fs::remove_dir_all(store.dir("ann").unwrap()).unwrap();
+        store.create("Ann").unwrap();
+        let store = ProfileStore::new(dir.path()).unwrap();
+        assert!(store.is_new("Ann").unwrap());
+        assert_eq!(store.last_used().unwrap().as_deref(), Some("bob"));
+        let index = store.read_index();
+        assert_eq!(index.last_used, None);
+        assert_eq!(index.last_opened.into_keys().collect::<Vec<_>>(), ["bob"]);
+    }
+
+    /// The same with an index that `create` didn't clean (an earlier build, or a folder made by
+    /// hand): the start gives an empty folder no stamp.
+    #[test]
+    fn a_start_gives_an_empty_folder_no_stamp_of_another_case() {
+        let dir = TempDir::new("case-empty");
+        let store = store_with_ann(&dir);
+        fs::remove_dir_all(store.dir("ann").unwrap()).unwrap();
+        fs::create_dir(store.profiles_dir().join("Ann")).unwrap();
+        let store = ProfileStore::new(dir.path()).unwrap();
+        assert!(store.is_new("Ann").unwrap());
+        // With a backup it did hold a collection: the stamp follows, and nothing starts it anew.
+        let backups = store.backup_dir("Ann").unwrap();
+        fs::create_dir(&backups).unwrap();
+        fs::write(backups.join("one.colpkg"), b"b").unwrap();
+        let store = ProfileStore::new(dir.path()).unwrap();
+        assert_eq!(store.last_used().unwrap().as_deref(), Some("Ann"));
+        assert_eq!(store.read_index().last_opened.get("Ann"), Some(&7));
+    }
+
+    /// A folder with its own stamp keeps it; only the entry without a folder goes.
+    #[test]
+    fn a_start_keeps_the_own_stamp_of_a_folder() {
+        let dir = TempDir::new("case-both");
+        let store = store_with_ann(&dir);
+        fs::rename(store.dir("ann").unwrap(), store.dir("Ann").unwrap()).unwrap();
+        let mut index = store.read_index();
+        index.last_opened.insert("Ann".into(), 9);
+        store.write_index(&index).unwrap();
+        let index = ProfileStore::new(dir.path()).unwrap().read_index();
+        assert_eq!(index.last_opened.get("Ann"), Some(&9));
+        assert_eq!(index.last_opened.get("ann"), None);
+        assert_eq!(index.last_used, None);
+    }
+
+    /// The start could not put "ann" back. A new profile must not take its name, in any case; once
+    /// the way is free, `create` puts it back itself.
+    #[test]
+    fn a_new_profile_cannot_take_the_name_of_a_hidden_one() {
+        let dir = TempDir::new("case-hidden");
+        let store = store_with_ann(&dir);
+        let aside = store.profiles_dir().join(RENAMING_DIR);
+        fs::create_dir(&aside).unwrap();
+        fs::rename(store.dir("ann").unwrap(), aside.join("ann")).unwrap();
+        let busy = CollectionLock::acquire(dir.path()).unwrap();
+        for name in ["ann", "Ann"] {
+            let err = store.create(name).unwrap_err();
+            assert_eq!(err.kind, AppErrorKind::Conflict, "{name}");
+        }
+        store.create("eve").unwrap();
+        fs::remove_dir(store.dir("eve").unwrap()).unwrap();
+        drop(busy);
+        let err = store.create("Ann").unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::Conflict);
+        assert_whole(&store, "ann", "put back by create");
+    }
+
+    /// Never over another profile, and never a guess between two folders.
+    #[test]
+    fn putting_a_profile_back_replaces_nothing() {
+        let dir = TempDir::new("rename-taken");
+        let store = store_with_ann(&dir);
+        let aside = store.profiles_dir().join(RENAMING_DIR);
+        fs::create_dir_all(aside.join("ANN")).unwrap();
+        fs::write(aside.join("ANN").join(COLLECTION_FILE), b"y").unwrap();
+        let store = ProfileStore::new(dir.path()).unwrap();
+        assert_eq!(names(&store), ["ann", "bob"]);
+        assert_eq!(
+            fs::read(store.collection_path("ann").unwrap()).unwrap(),
+            b"x"
+        );
+        assert_eq!(
+            fs::read(aside.join("ANN").join(COLLECTION_FILE)).unwrap(),
+            b"y"
         );
     }
 

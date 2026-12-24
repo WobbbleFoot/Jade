@@ -32,7 +32,7 @@
 //! collection) and [`Collection::store_latex_images`] (under the collection again).
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::LazyLock;
@@ -41,10 +41,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-use crate::cloze::expand_clozes_to_reveal_latex;
+use crate::cloze::{ClozeField, ClozePlace};
 use crate::collection::Collection;
 use crate::error::{AppError, AppErrorKind, Result};
 use crate::ids::NoteId;
+use crate::limits::MAX_RENDERED_BYTES;
 use crate::progress::JobContext;
 use crate::text::spans::{find_from, replace_spans, strip_word};
 use crate::text::{encode_attribute, regex, strip_html_exact};
@@ -190,12 +191,7 @@ pub(crate) fn contains_latex(text: &str) -> bool {
 pub(crate) fn extract_latex(text: &str, svg: bool) -> (Cow<'_, str>, Vec<ExtractedLatex>) {
     let mut extracted = Vec::new();
     let new_text = replace_spans(text, latex_spans(text), |(kind, latex), out| {
-        let latex = match kind {
-            0 => Cow::Borrowed(latex),
-            1 => Cow::Owned(format!("${latex}$")),
-            _ => Cow::Owned(format!(r"\begin{{displaymath}}{latex}\end{{displaymath}}")),
-        };
-        let latex = strip_html_for_latex(&latex).into_owned();
+        let latex = latex_source(kind, latex);
         let fname = fname_for_latex(&latex, svg);
         out.push_str(&image_link(&latex, &fname));
         extracted.push(ExtractedLatex { fname, latex });
@@ -203,13 +199,136 @@ pub(crate) fn extract_latex(text: &str, svg: bool) -> (Cow<'_, str>, Vec<Extract
     (new_text, extracted)
 }
 
-/// [`extract_latex`] on both sides of every cloze, as Anki does for cloze fields.
-pub(crate) fn extract_latex_expanding_clozes(text: &str, svg: bool) -> Vec<ExtractedLatex> {
-    if text.contains("{{c") {
-        extract_latex(&expand_clozes_to_reveal_latex(text), svg).1
-    } else {
-        extract_latex(text, svg).1
+/// The LaTeX of a tag of `kind` (an index into [`LATEX_TAGS`]) with this text in it.
+fn latex_source(kind: usize, inside: &str) -> String {
+    let latex = match kind {
+        0 => Cow::Borrowed(inside),
+        1 => Cow::Owned(format!("${inside}$")),
+        _ => Cow::Owned(format!(r"\begin{{displaymath}}{inside}\end{{displaymath}}")),
+    };
+    strip_html_for_latex(&latex).into_owned()
+}
+
+/// The bytes of card sides [`latex_of_field`] looks at: this many, and this many times the
+/// field. A field of 1 MB may have about 100 clozes in its expressions, a short one about 1,000.
+const SIDES_BYTES: usize = 64 * 1024 * 1024;
+const SIDES_PER_BYTE: usize = 64;
+
+/// Calls `found` for each expression of a field once: those of [`extract_latex`], and for a
+/// field with clozes those on both sides of every cloze number, as Anki
+/// (`rslib/src/latex.rs`, `extract_latex_expanding_clozes`). One side is in memory at a time.
+///
+/// `false` if the field has more to look at than [`SIDES_BYTES`] allows: it may have expressions
+/// that `found` wasn't given.
+///
+/// **Deviation:** a text with `{{c` but no numbered cloze (`[latex]\frac{{c}}{d}[/latex]`) is
+/// read as it is. Anki finds nothing there, so its Check Media calls that picture unused.
+#[must_use]
+pub(crate) fn latex_of_field(text: &str, svg: bool, found: &mut dyn FnMut(ExtractedLatex)) -> bool {
+    if !contains_latex(text) {
+        return true;
     }
+    let mut seen = HashSet::new();
+    let mut read = |side: &str| {
+        for (_, (kind, inside)) in latex_spans(side) {
+            let latex = latex_source(kind, inside);
+            let fname = fname_for_latex(&latex, svg);
+            if seen.insert(fname.clone()) {
+                found(ExtractedLatex { fname, latex });
+            }
+        }
+    };
+    let field = ClozeField::new(text);
+    if field.ordinals().is_empty() {
+        read(text);
+        return true;
+    }
+    let (shown, places) = field.shown();
+    let hiding = numbers_hiding_latex(&shown, &places);
+    // Every answer side has the expressions of `shown`: only the class of a cloze differs, and
+    // that is part of a tag, which an expression loses. The one text that isn't escaped inside a
+    // tag is that of an image occlusion: if it holds a LaTeX tag, an expression may end there.
+    let own_answers = places
+        .iter()
+        .any(|place| place.image && has_latex_tag(&shown[place.range.clone()]));
+    let mut left = SIDES_BYTES.saturating_add(text.len().saturating_mul(SIDES_PER_BYTE));
+    let mut shown = Some(shown);
+    // A number that is only inside an image occlusion isn't shown and has no sides.
+    let shown_ordinals: BTreeSet<u16> = places
+        .iter()
+        .flat_map(|place| place.ordinals.iter().copied())
+        .filter(|&ord| ord != 0)
+        .collect();
+    for ord in shown_ordinals {
+        let own: &[bool] = match (hiding.contains(&ord), own_answers) {
+            (true, true) => &[true, false],
+            (true, false) => &[true],
+            (false, _) => &[],
+        };
+        for &question in own {
+            let side = field.side(ord, question);
+            // A side past the output limit isn't complete.
+            let cost = side.len().max(text.len());
+            let rest = left
+                .checked_sub(cost)
+                .filter(|_| side.len() <= MAX_RENDERED_BYTES);
+            let Some(rest) = rest else {
+                if let Some(shown) = shown {
+                    read(&shown);
+                }
+                return false;
+            };
+            left = rest;
+            read(&side);
+        }
+        if own.len() < 2
+            && let Some(shown) = shown.take()
+        {
+            read(&shown);
+        }
+    }
+    true
+}
+
+/// The cloze numbers whose question side can have other expressions than `shown`, the field with
+/// all clozes shown: those of a cloze that is in, or around, an expression or a LaTeX tag, or
+/// whose hint makes one.
+///
+/// Any other cloze can be hidden without a change. That takes away no LaTeX tag and adds none
+/// (its own span keeps `[hint]` apart from the text around it), so the same tags pair up, and
+/// what is between them doesn't have the cloze in it.
+fn numbers_hiding_latex(shown: &str, places: &[ClozePlace<'_>]) -> HashSet<u16> {
+    let expressions: Vec<Range<usize>> = latex_spans(shown).map(|(range, _)| range).collect();
+    let touches_one = |range: &Range<usize>| {
+        let next = expressions.partition_point(|e| e.end <= range.start);
+        expressions.get(next).is_some_and(|e| e.start < range.end)
+    };
+    places
+        .iter()
+        .filter(|place| {
+            touches_one(&place.range)
+                || has_latex_tag(&shown[place.range.clone()])
+                || has_latex_tag(&format!("[{}]", place.hint))
+        })
+        .flat_map(|place| place.ordinals.iter().copied())
+        .collect()
+}
+
+/// Whether `text` has an opening or closing LaTeX tag.
+fn has_latex_tag(text: &str) -> bool {
+    text.match_indices('[').any(|(at, _)| {
+        let rest = &text[at + 1..];
+        let rest = rest.strip_prefix('/').unwrap_or(rest);
+        LATEX_TAGS.iter().any(|tag| strip_word(rest, tag).is_some())
+    })
+}
+
+/// [`latex_of_field`] as a list, for fields it reads completely.
+#[cfg(test)]
+pub(crate) fn extract_latex_expanding_clozes(text: &str, svg: bool) -> Vec<ExtractedLatex> {
+    let mut list = Vec::new();
+    assert!(latex_of_field(text, svg, &mut |item| list.push(item)));
+    list
 }
 
 fn strip_html_for_latex(html: &str) -> Cow<'_, str> {
@@ -562,9 +681,9 @@ impl Collection {
             };
             let svg = nt.config.latex_svg;
             for field in &note.fields {
-                for item in extract_latex_expanding_clozes(field, svg) {
+                let complete = latex_of_field(field, svg, &mut |item| {
                     if folder.join(&item.fname).exists() {
-                        continue;
+                        return;
                     }
                     let refusal = if let Some(bad) = forbidden_command(&item.latex) {
                         Some(forbidden_message(bad))
@@ -592,6 +711,14 @@ impl Collection {
                             svg,
                         });
                     }
+                });
+                if !complete {
+                    items.push(PlanItem::Refused {
+                        note: id,
+                        message: "A field has too many cloze deletions in LaTeX to find all its \
+                                  images."
+                            .to_owned(),
+                    });
                 }
             }
         }

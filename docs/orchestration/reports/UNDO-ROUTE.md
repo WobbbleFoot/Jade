@@ -1,0 +1,40 @@
+# UNDO-ROUTE: Undo and Redo reach the editor with the focus
+
+Branch `agent/platform/UNDO-ROUTE`, from `master/BATCH-313`. Findings J13, J14 and J18 of JOIN-REVIEW-312.
+
+## What was wrong, in the real app on Linux
+The menu takes Ctrl+Z and Ctrl+Y; the page never sees the key (checked at each press in the new walk).
+
+- **J13, confirmed.** Two masks drawn in Add, Ctrl+Z: both masks stayed and the note added before was removed from the collection.
+- **J14, confirmed, but narrower than written.** In a page where nothing was typed (a note opened in Browse), a cut was not given back by Ctrl+Z: the field stayed empty. After typing in the same page it worked: WebKitGTK then tells the field "undo", and the field's own history answers. So it fails exactly where the webview's own list is empty. I did not see it change another field in the real app; the review saw that in headless browsers.
+
+## Fix
+- **Fields** (`platform/bus.ts`): Undo or Redo from the menu or the palette is first offered to the focused text element as its own key, as Zoom In already is (`offerKey`, now shared with `zoom.ts`). Whoever takes it, that was the undo. Only if nobody does, the webview's own undo runs, so plain inputs and the HTML view (no history of its own) keep it.
+- **A field with nothing left to undo takes the key too** (`engine/editor.ts`, `|| true` three times). Otherwise the webview's list, shared by all fields, would be asked next. This is the only edit in the helper's files.
+- **Masks** (`OcclusionEditor.tsx`): the editor takes Undo and Redo from the bus from a press or focus in it until one elsewhere. The focus alone is not enough: a removed mask, or a clicked button on macOS, leaves it on the page. It works in the Edit Masks sheet, not under a question in front of it, and not during a save.
+- **J18**: the word "drop" is gone ("Paste or choose a picture, …"). Taking real drops needs a stored-name way into `OcclusionNoteEditor.tsx`, about 30 lines with the handler and outside the allowed files.
+
+Nothing undoes twice: the made-up key is marked, the keyboard layer skips it, and an editor that takes it ends the matter.
+
+## macOS and Windows (read, not run)
+- **macOS**: the same menu item with ⌘Z and the same bus, so the same bug and the same fix, for a click and for the key. If the web view should see the key before the menu, the editor takes it there and the menu never fires.
+- **Windows**: no native menu; the key reaches the page and the editor directly, so fields and masks were right already with the focus in them. With nothing left to undo in a field, the bus then asked the webview's shared list; that is fixed. So is the mask editor with the focus on the page.
+- **Open, Windows only**: Edit › Undo clicked in the ⋯ menu *inside* the main window still undoes the collection, because opening that menu takes the focus out of the field. Browse saves the typing first, so that undo takes back the last saved edit. Remembering the field across that menu would be a change in `AppFrame.tsx`; the key and the palette are right.
+
+## Tests
+**Real app on Linux (WebKitGTK 2.54.5), scenario 14:** 9 of 9 checks green with the fix: Ctrl+Z after a cut in the second field, after a paste (and Ctrl+Y), after bold, with nothing left, on masks, outside the editors, and in a note where nothing was typed. On `master/BATCH-313`:
+- the mask check is red (masks 2 instead of 1, notes 1 instead of 2), and the check after it falls with it;
+- the check in a note where nothing was typed is red: the cut text is not given back (`["",""]`). That comes from the run where the check stood second. In its present place the old build fails it earlier, because the mask check has by then undone both notes;
+- the four checks after typing in Add are green in the old build too. They guard, they don't prove.
+
+**Page tests:** new `app-frame/undo-route.test.tsx` with real field editors, the real mask editor and the real collection fallback. 8 of the first 11 were red on the old code (one of them from a mistake in the test, the HTML view one); 11 of 11 now. The neighbours (platform, editor, Add, undo, Study, Browse inspector, i18n): 1,436 passed; the 2 that failed were mistakes in the new file, since fixed. tsc and eslint clean.
+
+**The rest of the walk with the fix** (scenarios 0 to 6): no new failure of a check itself. 13 checks are red only because their bug is fixed and their `knownBug` mark is still there (Ctrl+2 to Ctrl+7 and Ctrl+Backspace in Browse; audit rows 2, 3, 8, 9, 22 and 27). I left the marks: they are not this step's. `agent/platform/WINDOW-LINUX` has already taken nearly all marks off.
+
+The new walk is `tools/smoke/undo.test.mjs` (scenario 14), listed in `walk.sh` and the README. `agent/platform/WINDOW-LINUX` changes the same line of `walk.sh` and the same table row of the README: keep all file names when joining. It works with that branch's helpers and with today's.
+
+## For the master
+- No contract, binding or Rust change.
+- Limit of the walk: under the driver the page's file input opens no dialog, so the picture is given to the input directly.
+
+Skills loaded: none new.

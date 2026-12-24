@@ -767,3 +767,57 @@ fn a_cancel_reports_no_finished_render() {
         "a cancelled render never reports itself finished: {reports:?}"
     );
 }
+
+// ---- large cloze fields ----
+
+/// A picture of 1 MB kept in the field, and 17 clozes, one of them in an expression.
+#[test]
+fn a_large_cloze_field_plans_the_pictures_its_cards_show() {
+    let (mut col, _dir) = file_col("large-cloze");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    let mut front = format!(
+        "<img src=\"data:image/png;base64,{}\">",
+        "A".repeat(1 << 20)
+    );
+    front.push_str(r"[$]\frac{ {{c1::a}} }{b}[/$]");
+    for n in 2..=17 {
+        front.push_str(&format!(" {{{{c{n}::word}}}}"));
+    }
+    add(&mut col, nt, &front, "");
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    let r = working();
+    let rendered = render_latex_plan_with(&plan, &JobContext::none(), &r, &never).unwrap();
+    let out = col.store_latex_images(rendered).unwrap();
+    assert!(out.errors.is_empty(), "{:?}", out.errors);
+    assert_eq!(
+        *r.rendered.borrow(),
+        [r"$\frac{ [...] }{b}$", r"$\frac{ a }{b}$"].map(|tex| tex_document("PRE", tex, "POST"))
+    );
+}
+
+/// More sides than are looked at: no picture is made up, and the note says so.
+#[test]
+fn a_field_with_too_many_clozes_in_latex_is_reported() {
+    let (mut col, _dir) = file_col("many-cloze");
+    enable(&mut col);
+    let nt = notetype_with(&mut col, "T", "PRE", "POST");
+    let mut front = String::from("[$]x[/$][$]");
+    for n in 0..100_000 {
+        front.push_str(&format!("{{{{c{}::a}}}}", n % 65_535 + 1));
+    }
+    front.push_str("[/$]");
+    let id = add(&mut col, nt, &front, "");
+    let start = std::time::Instant::now();
+    let plan = col.plan_latex_images(&[], &JobContext::none()).unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(60));
+    let r = working();
+    let rendered = render_latex_plan_with(&plan, &JobContext::none(), &r, &never).unwrap();
+    let out = col.store_latex_images(rendered).unwrap();
+    assert_eq!(*r.rendered.borrow(), [tex_document("PRE", "$x$", "POST")]);
+    let too_many = out
+        .errors
+        .iter()
+        .filter(|(note, message)| *note == id && message.contains("too many cloze deletions"));
+    assert_eq!(too_many.count(), 1, "{:?}", out.errors.last());
+}

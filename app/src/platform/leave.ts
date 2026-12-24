@@ -40,6 +40,8 @@ interface Guard {
   ask: (go: Go) => void;
   /** Asks before the window closes. */
   close: () => void;
+  /** Whether something is unsaved now. */
+  unsaved: () => boolean;
 }
 
 /**
@@ -57,6 +59,9 @@ export function leaving(go: Go): void {
 
 /** Something here is unsaved, so `leaving` would ask (or may be: a `commitsOnBlur` page). */
 export const wouldLose = (): boolean => guards.length > 0;
+
+/** Something here is unsaved, for a caller that can't ask. */
+export const hasUnsaved = (): boolean => guards.some((guard) => guard.unsaved());
 
 /** The current window, or null outside Tauri (nothing to hold there). */
 async function currentWindow() {
@@ -237,6 +242,10 @@ export function useLeaveGuard(
     autosave.current = saveNow;
   });
   const disarm = useRef<() => void>(() => undefined);
+  const losing = useRef(unsaved);
+  useLayoutEffect(() => {
+    losing.current = unsaved;
+  });
   const pending = unsaved || busy;
   const armed = pending || commitsOnBlur;
   useCloseHold();
@@ -255,6 +264,10 @@ export function useLeaveGuard(
       },
       close: () => {
         if (!waiting.current?.closes) start({ go: requestClose, closes: true });
+      },
+      unsaved: () => {
+        if (commitsOnBlur) commitField();
+        return losing.current;
       },
     };
     guards.push(guard);

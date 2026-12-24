@@ -675,6 +675,43 @@ fn an_original_written_during_the_check_is_kept() {
     assert_every_reference_resolves(&col);
 }
 
+/// MEDIA-HASH-CHECK: the original goes only once its copy is known to hold the same bytes.
+#[test]
+fn an_original_is_kept_when_the_hash_name_holds_another_file() {
+    let (_dir, mut col, nid) = one_bad_reference("hash-name");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    let (stem, ext) = good.rsplit_once('.').unwrap();
+    let hashed = format!("{stem}-{}.{ext}", sha1_hex(b"img"));
+    std::fs::write(folder.join(good), b"first").unwrap();
+    std::fs::write(folder.join(&hashed), b"edited").unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    let [(old, new)] = &out.renamed[..] else {
+        panic!("{:?}", out.renamed);
+    };
+    assert_eq!(old, bad);
+    assert_eq!(std::fs::read(folder.join(new)).unwrap(), b"img");
+    assert_eq!(std::fs::read(folder.join(good)).unwrap(), b"first");
+    assert_eq!(std::fs::read(folder.join(&hashed)).unwrap(), b"edited");
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{new}\">"));
+}
+
+#[test]
+fn an_original_is_kept_when_its_copy_changes_during_the_check() {
+    let (_dir, mut col, _) = one_bad_reference("copy-changed");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    col.check_media_inner(&JobContext::none(), &mut |stage| {
+        if stage == CheckStage::BeforeCleanup {
+            std::fs::write(folder.join(good), b"").unwrap();
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(std::fs::read(folder.join(bad)).unwrap(), b"img");
+}
+
 /// MEDIA-CHECK-ATOMIC-r1 finding 3: an original that cannot be removed (a locked file on Windows;
 /// here a read-only folder) is left behind and shown, and the check still returns its report.
 /// A process that can write into a read-only folder (root) can't run this test: it is skipped
@@ -886,4 +923,53 @@ fn a_bad_name_that_normalises_to_a_temp_name_gets_no_hidden_copy() {
     assert!(out.unused.is_empty(), "{:?}", out.unused);
     assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad]));
     assert_every_reference_resolves(&col);
+}
+
+/// A large field is read card by card too: neither picture of its expression is unused.
+#[test]
+fn latex_pictures_of_a_large_cloze_field_are_not_unused() {
+    let words: String = (2..=17).map(|n| format!(" {{{{c{n}::word}}}}")).collect();
+    let picture = format!(
+        "<img src=\"data:image/png;base64,{}\">",
+        "A".repeat(1 << 20)
+    );
+    let long: String = (2..=420)
+        .map(|n| format!(" {{{{c{n}::{}}}}}", "w".repeat(40)))
+        .collect();
+    for rest in [format!("{picture}{words}"), long] {
+        let dir = TempDir::new("latex-large");
+        let mut col = open(&dir);
+        let ntid = add_notetype(&mut col);
+        let front = format!(r"[$]\frac{{ {{{{c1::a}}}} }}{{b}}[/$]{rest}");
+        add_note(&mut col, ntid, &front, "");
+        let name = |source: &str| format!("latex-{}.png", sha1_hex(source.as_bytes()));
+        for source in [r"$\frac{ [...] }{b}$", r"$\frac{ a }{b}$"] {
+            write(&col, &name(source), b"used");
+        }
+        let stale = name("no note has this");
+        write(&col, &stale, b"stale");
+        let out = col.check_media(&JobContext::none()).unwrap().output;
+        assert_eq!(out.unused, vec![stale]);
+        assert!(out.missing.is_empty(), "{:?}", out.missing);
+    }
+}
+
+/// When a field has more sides than are looked at, no LaTeX picture is called unused.
+#[test]
+fn latex_pictures_stay_when_a_field_has_too_many_clozes() {
+    let dir = TempDir::new("latex-many");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let mut front = String::from("[$]");
+    for n in 0..100_000 {
+        front.push_str(&format!("{{{{c{}::a}}}}", n % 65_535 + 1));
+    }
+    front.push_str("[/$]");
+    add_note(&mut col, ntid, &front, "");
+    write(&col, "latex-0123.png", b"perhaps used");
+    write(&col, "unused.jpg", b"u");
+    let start = std::time::Instant::now();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert!(start.elapsed() < std::time::Duration::from_secs(60));
+    assert_eq!(out.unused, ["unused.jpg"]);
 }

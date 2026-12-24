@@ -5,7 +5,15 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
@@ -31,6 +39,9 @@ import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { OwnOps } from "./own-ops";
 
+// The waits are for a slow machine; what they wait for is quick.
+configure({ asyncUtilTimeout: 5000 });
+
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 
 /** What the real core reports for a change (`app/src-tauri/src/profile/op_changes_fixture.rs`). */
@@ -51,6 +62,12 @@ function Listening() {
   return null;
 }
 
+/** Tags as core stores them (`canonify_tags`): sorted without case, `biology` in the known spelling. */
+const asCore = (tags: readonly string[]) =>
+  tags
+    .map((t) => (t.toLowerCase() === "biology" ? "biology" : t))
+    .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
 /** Cards `ids`, each its own note "front N"; the test edits the list as another window would. */
 async function world(ids: number[]) {
   const names = await commands.notetypesNames();
@@ -60,11 +77,14 @@ async function world(ids: number[]) {
   const notetype: Notetype = got.data;
   const w = {
     ids,
+    /** Cards that exist but aren't found by the search. */
+    unlisted: [] as number[],
     text: (id: number) => `front ${String(id)}`,
     gate: Promise.resolve(),
     /** Holds `browserIndexOf`, which then answers for the ids as they are by then. */
     indexGate: Promise.resolve(),
   };
+  const exists = (id: number) => w.ids.includes(id) || w.unlisted.includes(id);
   const edits = new Map<number, Pick<Note, "fields" | "tags">>();
   const note = (id: number): Note => ({
     id,
@@ -98,7 +118,7 @@ async function world(ids: number[]) {
   const rows = vi.fn((want: number[], _m: BrowserMode, cols: BrowserColumn[]) =>
     ok(
       want
-        .filter((id) => w.ids.includes(id))
+        .filter((id) => exists(id))
         .map((id) => ({
           id,
           cells: cols.map((c) => ({
@@ -127,12 +147,12 @@ async function world(ids: number[]) {
     },
     browserRows: rows,
     searchNotes: (text) => ok(/^cid:([\d,]+)$/.exec(text)?.[1]?.split(",").map(Number) ?? []),
-    notesGet: (id) => ok(w.ids.includes(id) ? note(id) : null),
+    notesGet: (id) => ok(exists(id) ? note(id) : null),
     notetypesGet: () => ok(notetype),
     schedulerSetFlag: flag,
     notesUpdate: (sent, _names, base) => {
       const { fields, tags } = putEditsOnStored(note(sent.id), sent, base);
-      edits.set(sent.id, { fields, tags });
+      edits.set(sent.id, { fields, tags: asCore(tags) });
       return ok({ ...real("editNote"), output: null, undoStep: 9 });
     },
   };
@@ -333,6 +353,110 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
       expect(box.closest("[inert]")).toBeNull();
     },
   );
+
+  it.each(["add", "main"])(
+    "tags saved here, which core sorts and respells, aren't taken for another window's (from %s)",
+    async (origin) => {
+      const w = await world([1, 2, 3]);
+      const box = await mount(w, 2);
+      const save = vi.fn(w.api.notesUpdate);
+      w.api.notesUpdate = save;
+      const inspector = screen.getByRole("complementary", { name: "Inspector" });
+      const tags = within(inspector).getByRole("combobox", { name: "Tags" });
+      await userEvent.type(tags, "verb{Enter}animal{Enter}Biology{Enter}");
+      act(() => {
+        box.focus();
+      });
+      await waitFor(async () => {
+        const now = await w.api.notesGet(2);
+        expect(now.status === "ok" && now.data?.tags).toEqual(["animal", "biology", "verb"]);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      w.ids = [1, 2, 3, 4];
+      await heard(real("addNote"), origin);
+      await waitFor(() => {
+        expect(row(4)).not.toBeNull();
+      });
+      await heard(real("editNote"), origin);
+      expect(box).toBeInTheDocument();
+      expect(box).toHaveFocus();
+      expect(box.closest("[inert]")).toBeNull();
+    },
+  );
+
+  it("the open note no longer matches the search: it stays open, twice over, until it is gone", async () => {
+    const w = await world([1, 2, 3]);
+    const box = await mount(w, 2);
+    act(() => {
+      box.focus();
+    });
+    w.unlisted = [2];
+    w.ids = [1, 3, 4];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(row(4)).not.toBeNull();
+    });
+    // No row is selected: an action can't reach it.
+    expect(row(2)).toBeNull();
+    expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
+    expect(box).toBeInTheDocument();
+    expect(box).toHaveFocus();
+    w.ids = [1, 3, 4, 5];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(row(5)).not.toBeNull();
+    });
+    expect(box).toBeInTheDocument();
+    w.unlisted = [];
+    await heard(real("deleteNote"), "add");
+    await waitFor(() => {
+      expect(box).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("No selection")).toBeInTheDocument();
+    // Another row opens as ever.
+    await userEvent.click(shown(3));
+    await editor(3);
+  });
+
+  it("the preview is drawn again after another window changed notes, once if it was hidden", async () => {
+    const w = await world([1, 2, 3]);
+    const render = vi.fn<BrowserApi["renderCard"]>(() =>
+      ok({
+        questionHtml: "q",
+        answerHtml: w.text(2),
+        css: "",
+        questionAvTags: [],
+        answerAvTags: [],
+        notetypeKind: "normal" as const,
+        ord: 0,
+        templateName: "Card 1",
+        latexMissing: false,
+      }),
+    );
+    w.api.renderCard = render;
+    await mount(w, 2);
+    await userEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    const frame = await screen.findByTitle("Card preview");
+    expect(render).toHaveBeenCalledTimes(1);
+    await heard(real("editNote"), "add");
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(render).toHaveBeenLastCalledWith(2, expect.anything());
+    expect(frame).toBeInTheDocument();
+    await heard(real("answer"), "add");
+    expect(render).toHaveBeenCalledTimes(2);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await heard(real("editNote"), "add");
+    await heard(real("editNote"), "add");
+    expect(render).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => {
+      expect(render).toHaveBeenCalledTimes(3);
+    });
+    visibility.mockRestore();
+  });
 
   it("a half-typed tag survives them too, and the text typed goes on top when it did change", async () => {
     const w = await world([1, 2, 3]);

@@ -39,6 +39,9 @@ export interface TagRow {
   depth: number;
   hasChildren: boolean;
   collapsed: boolean;
+  /** 1-based place among its siblings, and how many there are: not every row is drawn. */
+  posinset: number;
+  setsize: number;
 }
 
 /**
@@ -48,7 +51,7 @@ export interface TagRow {
 export function flattenTags(tree: readonly TagTreeNode[], toggled: ReadonlySet<string>): TagRow[] {
   const rows: TagRow[] = [];
   const walk = (nodes: readonly TagTreeNode[], depth: number) => {
-    for (const n of nodes) {
+    nodes.forEach((n, i) => {
       const collapsed = n.collapsed !== toggled.has(n.fullName);
       rows.push({
         fullName: n.fullName,
@@ -56,9 +59,11 @@ export function flattenTags(tree: readonly TagTreeNode[], toggled: ReadonlySet<s
         depth,
         hasChildren: n.children.length > 0,
         collapsed,
+        posinset: i + 1,
+        setsize: nodes.length,
       });
       if (!collapsed) walk(n.children, depth + 1);
-    }
+    });
   };
   walk(tree, 0);
   return rows;

@@ -17,6 +17,7 @@ import {
   parseUnformatted,
   plainTextOf,
   reopensTooMuch,
+  tagOf,
 } from "./html";
 
 /** Elements dropped together with their content. */
@@ -196,7 +197,7 @@ function cleanCode(nodes: Iterable<Node>, run: Cleaning): string {
     if (!/\n(<\/[a-z]+>)*$/.test(last.slice(-80))) add("\n");
   };
   for (const node of nodes) {
-    if (node instanceof Element && DROP_TAGS.has(node.localName)) continue;
+    if (DROP_TAGS.has(tagOf(node) ?? "")) continue;
     if (node.nodeName === "BR") add("\n");
     else if (node instanceof HTMLTableElement) {
       endLine();
@@ -346,8 +347,7 @@ function cleanNode(node: Node, run: Cleaning, cleanInner = cleanNodes): string {
   if (node.nodeType === Node.TEXT_NODE) return escapeText(node.nodeValue ?? "");
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
   const el = node as Element;
-  const source = el.localName;
-  if (DROP_TAGS.has(source)) return "";
+  if (DROP_TAGS.has(tagOf(el) ?? "")) return "";
   if (el instanceof HTMLTableElement) return cleanTable(el, run);
   const tag = outputTag(el);
   const inner = VOID.has(tag)
@@ -420,6 +420,8 @@ export function cleanPasted(
     };
   }
   const source = parseFragment(TABLE_PART.test(part) ? `<table>${part}</table>` : part);
+  // They would be dropped with their content below. Here, so that nothing walks past one.
+  for (const form of source.querySelectorAll("form")) Element.prototype.remove.call(form);
   const run: Cleaning = { trusted, undecided: new Set() };
   const out = cleanNodes(Array.from(source.childNodes), run);
   const undecided = run.undecided.size <= LEDGER_BATCH ? [...run.undecided] : [];

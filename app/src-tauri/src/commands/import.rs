@@ -15,7 +15,7 @@ use tauri_specta::Event;
 use crate::events::ProgressEvent;
 use crate::profile::jobs::{emit_progress, job_context};
 use crate::profile::ops::op_changes_event;
-use crate::profile::state::REPLACED_NOT_OPENED;
+use crate::profile::state::is_another_file;
 use crate::profile::store::{PINNED_PREFIX, PINNING_PREFIX, unpin};
 use crate::profile::{AppState, JobRegistry, with_col};
 
@@ -74,7 +74,8 @@ pub(super) async fn after_backup<T: Send + 'static>(
 
 /// Runs `attempt` as job `job_id` in one hold of the open profile's collection, with its backup
 /// folder. `attempt` returns `None` when another backup into the folder is running, before it has
-/// changed anything: the collection is let go for a moment and `attempt` is called again.
+/// changed anything: the collection is let go for a moment and `attempt` is called again. If another
+/// one is open by then, the job is refused.
 pub(super) async fn in_one_hold<T: Send + 'static>(
     state: &AppState,
     jobs: &JobRegistry,
@@ -90,19 +91,9 @@ pub(super) async fn in_one_hold<T: Send + 'static>(
     state
         .run_blocking(move |s| {
             let _guard = guard; // unregisters when the job ends, even on error
-            let profile = s
-                .current()?
-                .ok_or_else(|| AppError::not_found("no profile is open"))?;
             check()?;
             loop {
-                let done = s.with_profile_blocking(|open, folder, col| {
-                    if open != profile {
-                        return Err(AppError::conflict(
-                            "another profile was opened before the job started",
-                        ));
-                    }
-                    attempt(col, folder, &job)
-                })?;
+                let done = s.with_profile_blocking(|_, folder, col| attempt(col, folder, &job))?;
                 if let Some(done) = done {
                     return Ok(done);
                 }
@@ -310,16 +301,6 @@ fn restore_and_tell(
     let another = shown.as_deref() == Some(profile) && is_another_file(&restored);
     let stale = another || state.current()? != shown;
     Ok((restored, stale))
-}
-
-fn is_another_file<T>(restored: &Result<T, AppError>) -> bool {
-    let Err(err) = restored else { return true };
-    let reason = err
-        .details
-        .as_ref()
-        .and_then(|details| details.get("reason"));
-    let reason = reason.and_then(|reason| reason.as_str());
-    matches!(reason, Some(REPLACED_NOT_OPENED | "changedMeanwhile"))
 }
 
 fn restore_colpkg(

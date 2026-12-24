@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
 import { Alert, Dialog, DialogClose } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -6,7 +6,9 @@ import { IconButton } from "../../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator } from "../../design/primitives/Menu";
 import { TextField } from "../../design/primitives/TextField";
 import { TILE } from "../../design/primitives/Tile";
+import { observeResize } from "../../design/primitives/resize";
 import { toast } from "../../design/primitives/toast-store";
+import { useVirtualRows } from "../../design/primitives/virtual";
 import type { TagTreeNode } from "../../ipc/bindings";
 import { defaultApi, type MaintenanceApi, useAsync } from "./api";
 import { allTagNames, canReparent, flattenTags, isValidTagName, type TagRow } from "./logic";
@@ -25,7 +27,6 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
   const [toggled, setToggled] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState<Pending>(null);
   const [newName, setNewName] = useState("");
-  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   const after = async (
     p: Promise<{ status: "ok" } | { status: "error" }>,
@@ -57,7 +58,6 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
 
   const nodes: readonly TagTreeNode[] = tree.state === "ok" ? tree.data : [];
   const rows = flattenTags(nodes, toggled);
-  const names = allTagNames(nodes);
   const renameValid = isValidTagName(newName);
 
   return (
@@ -73,48 +73,25 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
         <EmptyState size="inline" title={S.noneTitle} description={S.noneBody} />
       )}
       {rows.length > 0 && (
-        <div
-          role="tree"
-          tabIndex={-1}
-          aria-label={S.treeLabel}
-          data-tile=""
-          className={`min-h-0 flex-1 overflow-y-auto py-1 ${TILE}`}
-          onDragOver={(e) => {
-            if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+        <TagTree
+          rows={rows}
+          nodes={nodes}
+          onToggle={(tag) => {
+            setToggled((prev) => {
+              const next = new Set(prev);
+              if (!next.delete(tag)) next.add(tag);
+              return next;
+            });
           }}
-          onDrop={(e) => {
-            // Dropped on empty space: move to the top level.
-            const tag = e.dataTransfer.getData(DRAG_TYPE);
-            setDropTarget(null);
-            if (tag) reparent(tag, null);
+          onReparent={reparent}
+          onRename={(tag) => {
+            setNewName(tag);
+            setPending({ kind: "rename", tag });
           }}
-        >
-          {rows.map((row) => (
-            <TagItem
-              key={row.fullName}
-              row={row}
-              isDropTarget={dropTarget === row.fullName}
-              moveTargets={names.filter((n) => canReparent(row.fullName, n))}
-              canMoveTop={canReparent(row.fullName, null)}
-              onToggle={() => {
-                setToggled((prev) => {
-                  const next = new Set(prev);
-                  if (!next.delete(row.fullName)) next.add(row.fullName);
-                  return next;
-                });
-              }}
-              onDragTarget={setDropTarget}
-              onReparent={reparent}
-              onRename={() => {
-                setNewName(row.fullName);
-                setPending({ kind: "rename", tag: row.fullName });
-              }}
-              onDelete={() => {
-                setPending({ kind: "delete", tag: row.fullName });
-              }}
-            />
-          ))}
-        </div>
+          onDelete={(tag) => {
+            setPending({ kind: "delete", tag });
+          }}
+        />
       )}
       <Dialog
         open={pending?.kind === "rename"}
@@ -169,11 +146,163 @@ export function TagManagerPanel({ api = defaultApi }: { api?: MaintenanceApi }) 
   );
 }
 
+interface TagActions {
+  onToggle: (tag: string) => void;
+  onReparent: (tag: string, parent: string | null) => void;
+  onRename: (tag: string) => void;
+  onDelete: (tag: string) => void;
+}
+
+/** Row height before the first measurement: one `reading` line (25 px) and its padding. */
+const ROW_HEIGHT_FALLBACK = 37;
+/** The list's own padding above and below the rows (`py-1`), kept clear when a row scrolls in. */
+const LIST_PADDING = 8;
+/** Rows a Page key moves while the list has no layout yet. */
+const PAGE_FALLBACK = 10;
+
+/**
+ * The tags as a tree of which only the rows on screen are drawn, plus the one with the focus and
+ * the one being dragged: taken away while scrolling, they would end the keyboard's place or the drag.
+ */
+function TagTree({
+  rows,
+  nodes,
+  ...actions
+}: { rows: readonly TagRow[]; nodes: readonly TagTreeNode[] } & TagActions) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [rowHeight, setRowHeight] = useState(ROW_HEIGHT_FALLBACK);
+  const [measured, setMeasured] = useState<HTMLElement | null>(null);
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const moveFocus = useRef(false);
+
+  useEffect(() => {
+    if (!measured) return;
+    const stop = observeResize([measured], () => {
+      const height = measured.getBoundingClientRect().height;
+      if (height > 0) setRowHeight(height);
+    });
+    return () => {
+      stop?.();
+    };
+  }, [measured]);
+
+  const virtual = useVirtualRows({
+    count: rows.length,
+    rowHeight,
+    scrollRef,
+    inset: LIST_PADDING,
+  });
+  const indexOf = (tag: string | null) =>
+    tag === null ? -1 : rows.findIndex((r) => r.fullName === tag);
+  const active = Math.max(0, indexOf(activeTag));
+  const { start, end } = virtual.range;
+  const drawn = Array.from({ length: end - start }, (_, i) => start + i);
+  for (const index of new Set([active, indexOf(dragged)]))
+    if (index >= 0 && (index < start || index >= end)) drawn.push(index);
+  drawn.sort((a, b) => a - b);
+
+  // The row to go to may only be drawn by the render that made it the active one.
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    scrollRef.current
+      ?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')
+      ?.focus({ preventScroll: true });
+  }, [active]);
+
+  const go = (to: number) => {
+    const index = Math.max(0, Math.min(rows.length - 1, to));
+    virtual.scrollToIndex(index);
+    if (index === active) return;
+    moveFocus.current = true;
+    setActiveTag(rows[index]?.fullName ?? null);
+  };
+
+  const onKeyDown = (e: KeyboardEvent, row: TagRow) => {
+    if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
+    const height = scrollRef.current?.clientHeight ?? 0;
+    const page = height > 0 ? Math.max(1, Math.floor(height / rowHeight)) : PAGE_FALLBACK;
+    const targets: Readonly<Record<string, number>> = {
+      ArrowDown: active + 1,
+      ArrowUp: active - 1,
+      PageDown: active + page,
+      PageUp: active - page,
+      Home: 0,
+      End: rows.length - 1,
+    };
+    const to = targets[e.key];
+    if (to !== undefined) go(to);
+    // ←/→ collapse/expand (WAI-ARIA tree pattern).
+    else if (row.hasChildren && e.key === (row.collapsed ? "ArrowRight" : "ArrowLeft"))
+      actions.onToggle(row.fullName);
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <div
+      ref={scrollRef}
+      role="tree"
+      tabIndex={-1}
+      aria-label={S.treeLabel}
+      data-tile=""
+      className={`min-h-0 flex-1 overflow-y-auto py-1 ${TILE}`}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault();
+      }}
+      onDrop={(e) => {
+        // Dropped on empty space: move to the top level.
+        const tag = e.dataTransfer.getData(DRAG_TYPE);
+        setDropTarget(null);
+        if (tag) actions.onReparent(tag, null);
+      }}
+      onDragEnd={() => {
+        setDragged(null);
+      }}
+    >
+      <div role="presentation" className="relative" style={{ height: virtual.totalHeight }}>
+        {drawn.map((index) => {
+          const row = rows[index];
+          return (
+            row && (
+              <TagItem
+                key={row.fullName}
+                row={row}
+                nodes={nodes}
+                top={index * rowHeight}
+                rowRef={index === start ? setMeasured : undefined}
+                isActive={index === active}
+                isDropTarget={dropTarget === row.fullName}
+                onFocus={() => {
+                  setActiveTag(row.fullName);
+                }}
+                onKeyDown={(e) => {
+                  onKeyDown(e, row);
+                }}
+                onDragged={setDragged}
+                onDragTarget={setDropTarget}
+                {...actions}
+              />
+            )
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function TagItem({
   row,
+  nodes,
+  top,
+  rowRef,
+  isActive,
   isDropTarget,
-  moveTargets,
-  canMoveTop,
+  onFocus,
+  onKeyDown,
+  onDragged,
   onToggle,
   onDragTarget,
   onReparent,
@@ -181,37 +310,35 @@ function TagItem({
   onDelete,
 }: {
   row: TagRow;
+  nodes: readonly TagTreeNode[];
+  /** Distance from the top of the list, in px. */
+  top: number;
+  rowRef: ((element: HTMLElement | null) => void) | undefined;
+  /** The rows' one Tab stop; its actions are the next one. */
+  isActive: boolean;
   isDropTarget: boolean;
-  moveTargets: string[];
-  canMoveTop: boolean;
-  onToggle: () => void;
+  onFocus: () => void;
+  onKeyDown: (e: KeyboardEvent) => void;
+  onDragged: (tag: string) => void;
   onDragTarget: (tag: string | null) => void;
-  onReparent: (tag: string, parent: string | null) => void;
-  onRename: () => void;
-  onDelete: () => void;
-}) {
+} & TagActions) {
   return (
     <div
       role="treeitem"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        // ←/→ collapse/expand (WAI-ARIA tree pattern).
-        if (!row.hasChildren || e.target !== e.currentTarget) return;
-        if (
-          (e.key === "ArrowRight" && row.collapsed) ||
-          (e.key === "ArrowLeft" && !row.collapsed)
-        ) {
-          e.preventDefault();
-          onToggle();
-        }
-      }}
+      ref={rowRef}
+      tabIndex={isActive ? 0 : -1}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
       aria-level={row.depth + 1}
+      aria-posinset={row.posinset}
+      aria-setsize={row.setsize}
       aria-expanded={row.hasChildren ? !row.collapsed : undefined}
       aria-selected={false}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData(DRAG_TYPE, row.fullName);
         e.dataTransfer.effectAllowed = "move";
+        onDragged(row.fullName);
       }}
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
@@ -229,10 +356,10 @@ function TagItem({
         const tag = e.dataTransfer.getData(DRAG_TYPE);
         if (tag) onReparent(tag, row.fullName);
       }}
-      className={`group flex items-center gap-1 pe-2 text-reading ${
+      className={`group absolute inset-x-0 flex items-center gap-1 pe-2 text-reading ${
         isDropTarget ? "bg-accent text-accent-fg" : "text-label hover:bg-fill-3"
       }`}
-      style={{ paddingInlineStart: `calc(var(--spacing) * ${2 + row.depth * 5})` }}
+      style={{ top, paddingInlineStart: `calc(var(--spacing) * ${2 + row.depth * 5})` }}
     >
       <span className="flex size-6 items-center justify-center">
         {row.hasChildren && (
@@ -240,7 +367,9 @@ function TagItem({
             type="button"
             aria-label={row.name}
             tabIndex={-1}
-            onClick={onToggle}
+            onClick={() => {
+              onToggle(row.fullName);
+            }}
             className="text-label-2 motion-safe:transition-transform"
             style={{ transform: row.collapsed ? "rotate(0deg)" : "rotate(90deg)" }}
           >
@@ -257,39 +386,65 @@ function TagItem({
             label={S.actionsFor(row.fullName)}
             size="sm"
             variant="plain"
+            tabIndex={isActive ? 0 : -1}
             className="text-label-2"
           >
             <MoreIcon />
           </IconButton>
         }
       >
-        <MenuItem onSelect={onRename}>{S.rename}</MenuItem>
+        <MenuItem
+          onSelect={() => {
+            onRename(row.fullName);
+          }}
+        >
+          {S.rename}
+        </MenuItem>
         <MenuSeparator />
-        {canMoveTop && (
-          <MenuItem
-            onSelect={() => {
-              onReparent(row.fullName, null);
-            }}
-          >
-            {S.moveToItem(S.moveTop)}
-          </MenuItem>
-        )}
-        {moveTargets.slice(0, MAX_MOVE_TARGETS).map((t) => (
-          <MenuItem
-            key={t}
-            onSelect={() => {
-              onReparent(row.fullName, t);
-            }}
-          >
-            {S.moveToItem(t)}
-          </MenuItem>
-        ))}
+        <MoveItems tag={row.fullName} nodes={nodes} onReparent={onReparent} />
         <MenuSeparator />
-        <MenuItem destructive onSelect={onDelete}>
+        <MenuItem
+          destructive
+          onSelect={() => {
+            onDelete(row.fullName);
+          }}
+        >
           {S.delete}
         </MenuItem>
       </Menu>
     </div>
+  );
+}
+
+/** Where a tag can go. Its own component, so the places are looked up only while the menu is open. */
+function MoveItems({
+  tag,
+  nodes,
+  onReparent,
+}: { tag: string; nodes: readonly TagTreeNode[] } & Pick<TagActions, "onReparent">) {
+  const places = allTagNames(nodes).filter((n) => canReparent(tag, n));
+  return (
+    <>
+      {canReparent(tag, null) && (
+        <MenuItem
+          onSelect={() => {
+            onReparent(tag, null);
+          }}
+        >
+          {S.moveToItem(S.moveTop)}
+        </MenuItem>
+      )}
+      {places.slice(0, MAX_MOVE_TARGETS).map((t) => (
+        <MenuItem
+          key={t}
+          onSelect={() => {
+            onReparent(tag, t);
+          }}
+        >
+          {S.moveToItem(t)}
+        </MenuItem>
+      ))}
+    </>
   );
 }
 

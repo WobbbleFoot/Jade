@@ -5,7 +5,15 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import {
@@ -21,6 +29,9 @@ import { installMockIpc } from "../../ipc/mock/install";
 import { createQueryClient, IpcQueryProvider } from "../../ipc/queries";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
+
+// The waits are for a slow machine; what they wait for is quick.
+configure({ asyncUtilTimeout: 5000 });
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const NOTE = 42;

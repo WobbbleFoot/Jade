@@ -75,6 +75,7 @@
   "profiles.recovery.confirm": "Restore",
   "profiles.recovery.confirmDamaged": "Anything you did in “{profile}” after {d} isn’t in this backup. A copy of the damaged file is kept in the backups folder.",
   "profiles.recovery.confirmMissing": "Anything you did in “{profile}” after {d} isn’t in this backup.",
+  "profiles.recovery.copyKept": "A copy of the damaged file is in the backups folder.",
   "profiles.recovery.copyFailed": "The damaged file couldn’t be copied, so nothing was replaced. Free up some disk space, then try again.",
   "profiles.recovery.inUseTitle": "“{profile}” is already open",
   "profiles.recovery.newerTitle": "“{profile}” needs a newer {appName}",

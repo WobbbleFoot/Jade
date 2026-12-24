@@ -478,6 +478,51 @@ fn deck_tree_budget() {
     }
 }
 
+/// The time grows with the number of decks, not with its square: this took minutes when every
+/// top-level deck built its own limit tree over all decks.
+#[test]
+fn many_top_level_decks_are_counted_in_one_pass() {
+    const DECKS: usize = 20_000;
+    let mut col = Collection::new_in_memory(FixedClock::at_secs(NOW)).unwrap();
+    let names = {
+        let mut stmt = col
+            .storage
+            .db()
+            .prepare("PRAGMA table_info(decks)")
+            .unwrap();
+        let rows = stmt.query_map([], |r| r.get::<_, String>(1)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap()
+    };
+    let values: Vec<&str> = names
+        .iter()
+        .map(|name| match name.as_str() {
+            "id" => "1000 + n",
+            "name" => "'d' || n",
+            other => other,
+        })
+        .collect();
+    col.storage
+        .db()
+        .execute(
+            &format!(
+                "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < {DECKS}) \
+                 INSERT INTO decks SELECT {} FROM decks, c WHERE id = 1",
+                values.join(", ")
+            ),
+            [],
+        )
+        .unwrap();
+    let nt = notetype(&mut col, 1);
+    note(&mut col, nt, DeckId(1000 + 7), &[(CardQueue::New, 1, 0)]);
+    let start = Instant::now();
+    let tree = col.deck_tree_with_counts().unwrap();
+    let elapsed = start.elapsed();
+    assert_eq!(tree.children.len(), DECKS + 1);
+    assert_eq!(find(&tree, DeckId(1007)).unwrap().new_count, 1);
+    // Far above what one pass needs, also unoptimised on a busy machine.
+    assert!(elapsed.as_secs() < 30, "took {elapsed:?}");
+}
+
 // ---- next_day_when: "the next day starts today/tomorrow", from core (DAY-FROM-CORE) ----
 
 /// A clock in a real time zone: `local_offset_mins_at` reads the zone's offset at each instant,
