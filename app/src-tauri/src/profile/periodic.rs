@@ -49,12 +49,13 @@ pub struct TickOutcome {
 /// Watcher state, reset whenever the open profile changes.
 #[derive(Debug, Default)]
 pub struct Periodic {
-    profile: Option<String>,
+    /// Which opening of a collection this is about ([`AppState::with_opening_blocking`]).
+    opening: Option<u64>,
     last_day: Option<u32>,
     last_backup_check: Option<i64>,
-    /// The "backup" thread whose outcome wasn't read yet, and the profile it backs up. The watcher
+    /// The "backup" thread whose outcome wasn't read yet, and the opening it backs up. The watcher
     /// never drops in the app; tests do, and wait for it.
-    backup: Option<(String, JoinHandle<Result<PathBuf, AppError>>)>,
+    backup: Option<(u64, JoinHandle<Result<PathBuf, AppError>>)>,
 }
 
 impl Drop for Periodic {
@@ -75,8 +76,8 @@ impl Periodic {
     pub fn tick(&mut self, state: &AppState) -> TickOutcome {
         let ended = self.backup_ended(state);
         let (mut outcome, job) = self.tick_start(state);
-        if let (Some(job), Some(profile)) = (job, &self.profile) {
-            self.backup = spawn_backup(job).map(|handle| (profile.clone(), handle));
+        if let (Some(job), Some(opening)) = (job, self.opening) {
+            self.backup = spawn_backup(job).map(|handle| (opening, handle));
         }
         outcome.health_changed |= ended;
         outcome
@@ -84,7 +85,7 @@ impl Periodic {
 
     /// Reads how the latest backup thread ended, once it has. True if the health changed.
     fn backup_ended(&mut self, state: &AppState) -> bool {
-        let Some((profile, handle)) = self.backup.take_if(|(_, handle)| handle.is_finished())
+        let Some((opening, handle)) = self.backup.take_if(|(_, handle)| handle.is_finished())
         else {
             return false;
         };
@@ -95,7 +96,7 @@ impl Periodic {
             // It panicked, over something it read.
             Err(_) => Some(BackupCause::Data),
         };
-        note(state, &profile, trouble)
+        note(state, opening, trouble)
     }
 
     /// [`Self::tick`] without running the backup job it started (the caller runs it).
@@ -109,10 +110,10 @@ impl Periodic {
             health_changed: false,
             sleep: MAX_SLEEP,
         };
-        let result = state.with_profile_blocking(|name, backups, col| {
-            if self.profile.as_deref() != Some(name) {
-                // Another profile: start over (no rollover event for the switch itself).
-                self.profile = Some(name.to_owned());
+        let result = state.with_opening_blocking(|opening, _, backups, col| {
+            if self.opening != Some(opening) {
+                // Another collection: start over (no rollover event for the switch itself).
+                self.opening = Some(opening);
                 self.last_day = None;
                 self.last_backup_check = None;
             }
@@ -153,7 +154,7 @@ impl Periodic {
         let mut outcome = match result {
             Ok(outcome) => outcome,
             Err(err) if err.kind == AppErrorKind::NotFound => {
-                self.profile = None; // nothing open (profile being switched or closed)
+                self.opening = None; // nothing open (profile being switched or closed)
                 idle
             }
             Err(err) => {
@@ -161,8 +162,8 @@ impl Periodic {
                 idle
             }
         };
-        if let (Some(trouble), Some(profile)) = (ended, &self.profile) {
-            outcome.health_changed = note(state, profile, trouble);
+        if let (Some(trouble), Some(opening)) = (ended, self.opening) {
+            outcome.health_changed = note(state, opening, trouble);
         }
         (outcome, pending)
     }
@@ -189,8 +190,8 @@ fn after_start(started: &Result<Option<BackupJob>, AppError>) -> Option<Option<B
 }
 
 /// [`AppState::note_backup`]; a failure of its own is no news.
-fn note(state: &AppState, profile: &str, trouble: Option<BackupCause>) -> bool {
-    state.note_backup(profile, trouble).unwrap_or(false)
+fn note(state: &AppState, opening: u64, trouble: Option<BackupCause>) -> bool {
+    state.note_backup(opening, trouble).unwrap_or(false)
 }
 
 /// Runs a started backup on a thread named "backup" (the collection is not needed). A job
@@ -387,20 +388,21 @@ mod tests {
     #[test]
     fn another_backup_or_another_profile_ends_the_trouble() {
         let (_dir, clock, st) = setup("periodic-ended");
-        let profile = crate::profile::DEFAULT_PROFILE;
-        assert!(st.note_backup(profile, Some(BackupCause::Data)).unwrap());
-        assert!(!st.note_backup(profile, Some(BackupCause::Data)).unwrap());
+        let opening = |st: &AppState| st.with_opening_blocking(|opening, _, _, _| Ok(opening));
+        let first = opening(&st).unwrap();
+        assert!(st.note_backup(first, Some(BackupCause::Data)).unwrap());
+        assert!(!st.note_backup(first, Some(BackupCause::Data)).unwrap());
         st.with_profile_blocking(|_, backups, col| col.maybe_backup(backups, true).map(|_| ()))
             .unwrap();
         assert_eq!(next_check(&mut Periodic::new(), &st, &clock), [true]);
         assert_eq!(trouble(&st), None);
 
-        st.note_backup(profile, Some(BackupCause::Data)).unwrap();
+        st.note_backup(first, Some(BackupCause::Data)).unwrap();
         st.create("Other").unwrap();
         st.open("Other").unwrap();
         assert_eq!(trouble(&st), None);
         // The outcome of one that was still running then.
-        assert!(!st.note_backup(profile, Some(BackupCause::Data)).unwrap());
+        assert!(!st.note_backup(first, Some(BackupCause::Data)).unwrap());
         assert_eq!(trouble(&st), None);
     }
 

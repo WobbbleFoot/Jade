@@ -108,6 +108,9 @@ pub struct BackupTrouble {
 pub struct CollectionHealth {
     /// Null while a profile is open.
     pub open_problem: Option<OpenProblem>,
+    /// The profile the user last tried to switch to, if it could not be opened and another one stayed
+    /// open. It can be restored like the one of `open_problem`.
+    pub switch_problem: Option<OpenProblem>,
     /// Null while automatic backups work, and before the first one was tried.
     pub backup_trouble: Option<BackupTrouble>,
 }

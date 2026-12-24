@@ -2509,3 +2509,22 @@ fn export_of_a_filtered_deck_takes_its_notes_and_cards() {
         }
     }
 }
+
+/// The notice about failed backups goes by these: a full disk is not the collection's fault.
+#[test]
+fn a_full_disk_keeps_its_name_while_a_package_is_written() {
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch("PRAGMA max_page_count = 3; CREATE TABLE t (x)")
+        .unwrap();
+    let full = db
+        .execute("INSERT INTO t VALUES (zeroblob(100000))", [])
+        .unwrap_err();
+    let err = sqlite_err(full);
+    assert_eq!(err.kind, crate::error::AppErrorKind::Db);
+    assert_eq!(err.details.unwrap()["cause"], "diskFull");
+    assert!(err.message.contains("package"), "{}", err.message);
+
+    let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+    let err = zip_err(zip::result::ZipError::Io(full));
+    assert_eq!(err.kind, crate::error::AppErrorKind::Io);
+}

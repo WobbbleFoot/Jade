@@ -84,11 +84,11 @@ pub async fn export_backup_now(
 ) -> Result<Option<String>, AppError> {
     let (made, works_again) = state
         .run_blocking(|s| {
-            let (profile, made) = s.with_profile_blocking(|name, backups, col| {
+            let (opening, made) = s.with_opening_blocking(|opening, _, backups, col| {
                 std::fs::create_dir_all(backups)?;
-                Ok((name.to_owned(), col.maybe_backup(backups, true)?))
+                Ok((opening, col.maybe_backup(backups, true)?))
             })?;
-            Ok((made, s.note_backup(&profile, None)?))
+            Ok((made, s.note_backup(opening, None)?))
         })
         .await?;
     if works_again {

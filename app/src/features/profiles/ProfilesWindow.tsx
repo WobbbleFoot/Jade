@@ -39,7 +39,7 @@ export function ProfilesWindow({
         </TabList>
       </div>
       <TabPanel value="profiles" className={PANEL}>
-        <ProfilesPanel api={api} onSwitched={onSwitched} />
+        <ProfilesPanel api={api} reveal={reveal} onSwitched={onSwitched} />
       </TabPanel>
       <TabPanel value="backups" className={PANEL}>
         <BackupsPanel api={api} reveal={reveal} onRestored={onRestored} />

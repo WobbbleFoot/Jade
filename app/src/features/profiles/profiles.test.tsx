@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type AppError } from "../../ipc/bindings";
+import { commands, type AppError, type OpenProblem } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { type ProfilesApi } from "./api";
 import { LIST_EVERY_MS } from "./BackupsPanel";
@@ -77,6 +77,91 @@ describe("Profiles", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open Work" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be opened");
     expect(onSwitched).not.toHaveBeenCalled();
+  });
+
+  // Once another profile is open the recovery screen is gone, and this is the way back.
+  describe("a profile that can't be switched to", () => {
+    const problem = (reason: OpenProblem["reason"], backups = 2): OpenProblem => ({
+      profile: "Work",
+      reason,
+      folder: "/p/Work/collection.db",
+      backups: Array.from({ length: backups }, (_, i) => ({
+        path: `/p/Work/backups/${String(i)}.colpkg`,
+        created: 1_795_000_000 - i * 86_400,
+        sizeBytes: 1000,
+      })),
+    });
+    const broken = (what: OpenProblem, over: Partial<ProfilesApi> = {}) =>
+      withApi({
+        ...base,
+        profilesOpen: () =>
+          Promise.resolve({
+            status: "error",
+            error: { kind: "Db", message: "x", details: { reason: what.reason } },
+          }),
+        profilesHealth: () => ok({ openProblem: null, switchProblem: what, backupTrouble: null }),
+        ...over,
+      });
+    const tryWork = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Open Work" }));
+      return screen.findByRole("alert");
+    };
+
+    it("says why, and restores one of its backups into it", async () => {
+      const importColpkg = vi.fn(() => ok(RESTORED));
+      const onSwitched = vi.fn();
+      const api = broken(problem("damaged"), { importColpkg, jobsNewId: () => ok(77) });
+      renderThemed(<ProfilesWindow api={api} onSwitched={onSwitched} />);
+      const alert = await tryWork();
+      expect(alert).toHaveTextContent("“Work” can’t be opened");
+      expect(alert).toHaveTextContent(
+        "Its collection file is damaged. You can go back to a backup.",
+      );
+      await userEvent.click(within(alert).getByRole("button", { name: "Restore Backup…" }));
+      const sheet = await screen.findByRole("dialog", { name: "Restore a backup" });
+      await userEvent.click(within(sheet).getByRole("button", { name: "Restore…" }));
+      const question = await screen.findByRole("alertdialog");
+      expect(question).toHaveTextContent("Anything you did in “Work”");
+      expect(importColpkg).not.toHaveBeenCalled();
+      await userEvent.click(within(question).getByRole("button", { name: "Restore" }));
+      await waitFor(() => {
+        expect(onSwitched).toHaveBeenCalledWith("Work");
+      });
+      expect(importColpkg).toHaveBeenCalledWith("/p/Work/backups/0.colpkg", "Work", 77);
+      expect(screen.queryByText("“Work” can’t be opened")).toBeNull();
+    });
+
+    it("shows its folder when there is no backup, and offers none", async () => {
+      const reveal = vi.fn(() => Promise.resolve());
+      renderThemed(<ProfilesWindow api={broken(problem("missing", 0))} reveal={reveal} />);
+      const alert = await tryWork();
+      expect(alert).toHaveTextContent("there are no backups of this profile");
+      expect(within(alert).queryByRole("button", { name: "Restore Backup…" })).toBeNull();
+      await userEvent.click(within(alert).getByRole("button", { name: "Show Folder" }));
+      expect(reveal).toHaveBeenCalledWith("/p/Work/collection.db");
+    });
+
+    it.each([
+      ["inUse", "“Work” is already open"],
+      ["newer", /“Work” needs a newer/],
+      ["unreadable", "couldn’t read its folder"],
+    ] as const)("%s: names the reason and offers no backup", async (reason, text) => {
+      renderThemed(<ProfilesWindow api={broken(problem(reason))} />);
+      const alert = await tryWork();
+      expect(alert).toHaveTextContent(text);
+      expect(within(alert).queryByRole("button", { name: "Restore Backup…" })).toBeNull();
+    });
+
+    it("goes when something else is done", async () => {
+      renderThemed(<ProfilesWindow api={broken(problem("damaged"))} />);
+      await tryWork();
+      await userEvent.click(screen.getByRole("button", { name: "New Profile…" }));
+      await userEvent.type(await screen.findByRole("textbox", { name: "Profile name" }), "Third");
+      await userEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => {
+        expect(screen.queryByText("“Work” can’t be opened")).toBeNull();
+      });
+    });
   });
 
   it("creates a profile, rejecting duplicates", async () => {

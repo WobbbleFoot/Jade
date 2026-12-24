@@ -931,6 +931,11 @@ export type CloseSyncReopenedEvent = null;
 export type CollectionHealth = {
 	/**  Null while a profile is open. */
 	openProblem: OpenProblem | null,
+	/**
+	 *  The profile the user last tried to switch to, if it could not be opened and another one stayed
+	 *  open. It can be restored like the one of `open_problem`.
+	 */
+	switchProblem: OpenProblem | null,
 	/**  Null while automatic backups work, and before the first one was tried. */
 	backupTrouble: BackupTrouble | null,
 };

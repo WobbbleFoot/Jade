@@ -405,6 +405,7 @@ describe("Import", () => {
       status: "ok" as const,
       data: {
         openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] },
+        switchProblem: null,
         backupTrouble: null,
       },
     });
@@ -464,7 +465,7 @@ describe("Import", () => {
       () =>
         Promise.resolve({
           status: "ok" as const,
-          data: { openProblem: null, backupTrouble: null },
+          data: { openProblem: null, switchProblem: null, backupTrouble: null },
         }),
       "No profile is open, so there is nothing to replace.",
     ],
