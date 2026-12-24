@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use super::{LocatedRef, RefPattern, first_group, locate_media_refs, media_filename};
+use super::{LocatedRef, RefPattern, locate_media_refs, media_filename};
 
 /// Occurrences of the old name checked per written form inside one reference. A name capture
 /// decodes to the name, so the name rarely appears in it more than once; each check re-reads
@@ -223,13 +223,10 @@ fn reads_as_one_reference(field: &str, found: &LocatedRef, capture: &str, new: &
     let whole = format!("{before}{capture}{after}");
     #[cfg(test)]
     super::scan_budget::spend(whole.len());
-    let Some(caps) = found.pattern.regex().captures(&whole) else {
+    let Some((matched, name)) = found.pattern.matches(&whole).next() else {
         return false;
     };
-    let (Some(matched), Some(name)) = (caps.get(0), first_group(&caps)) else {
-        return false;
-    };
-    matched.range() == (0..whole.len())
-        && name.range() == (before.len()..before.len() + capture.len())
-        && media_filename(name.as_str()).as_deref() == Some(new)
+    matched == (0..whole.len())
+        && name == (before.len()..before.len() + capture.len())
+        && media_filename(&whole[name]).as_deref() == Some(new)
 }

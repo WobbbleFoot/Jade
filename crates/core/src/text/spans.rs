@@ -6,6 +6,11 @@
 
 use std::borrow::Cow;
 use std::ops::Range;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+use super::regex;
 
 /// `text` with each span of `spans` (in order, disjoint) replaced by what `write` appends for it.
 /// Borrowed if there is none.
@@ -105,4 +110,136 @@ fn html_block_end(text: &str, start: usize, closes: &mut [bool; 3]) -> Option<us
     };
     closes[kind] = closer.is_some();
     closer.map(|found| found.end)
+}
+
+/// What Anki's `HTML_MEDIA_TAGS` (`rslib/src/text.rs`) looks for before and in a media tag.
+static MEDIA_TAG: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"(?i)<(?:img|audio|video|object|source)\b"));
+static PATH_ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)\b(?:src|data)="));
+
+/// The file name of a media tag and where the tag ends.
+#[derive(Clone, Copy)]
+struct Path {
+    start: usize,
+    end: usize,
+    tag_end: usize,
+}
+
+/// The nearest quote of one kind.
+#[derive(Clone, Copy)]
+struct Quote {
+    at: usize,
+    /// The first `>` after it.
+    tag_end: Option<usize>,
+    /// What the pattern finds if it goes on just after it.
+    found: Option<Path>,
+}
+
+/// The media tags of `text` and the file name in each: exactly the matches of Anki's
+/// `HTML_MEDIA_TAGS`, in order.
+///
+/// After the tag's name the pattern skips single characters other than `>`, or whole quoted
+/// texts, up to the first `src=` or `data=` with a usable value. It tries, at each place: that
+/// attribute; one character; a quoted text. So what it finds from a place follows from what it
+/// finds from later ones, and one pass from the end has the answer for every tag. A regex starts
+/// again at each tag, and with quotes that don't pair up it reads to the end every time.
+pub(super) fn media_tag_spans(
+    text: &str,
+) -> impl Iterator<Item = (Range<usize>, Range<usize>)> + '_ {
+    let mut tags: Vec<(Range<usize>, Option<Path>)> = MEDIA_TAG
+        .find_iter(text)
+        .map(|tag| (tag.range(), None))
+        .collect();
+    if let Some(first) = tags.first().map(|(tag, _)| tag.end) {
+        find_paths(text, first, &mut tags);
+    }
+    let mut from = 0;
+    tags.into_iter().filter_map(move |(tag, path)| {
+        let path = path.filter(|_| tag.start >= from)?;
+        from = path.tag_end;
+        Some((tag.start..path.tag_end, path.start..path.end))
+    })
+}
+
+/// Fills in the path of each tag of `tags`, whose first one ends at `first`.
+fn find_paths(text: &str, first: usize, tags: &mut [(Range<usize>, Option<Path>)]) {
+    let attributes: Vec<Range<usize>> = PATH_ATTRIBUTE
+        .find_iter(text)
+        .map(|attribute| attribute.range())
+        .collect();
+    let mut attributes = attributes.into_iter().rev().peekable();
+    let mut tags = tags
+        .iter_mut()
+        .rev()
+        // Nothing follows a tag name at the very end.
+        .skip_while(|(tag, _)| tag.end == text.len())
+        .peekable();
+    // Of the text after byte `i`: what the pattern finds from there, and the nearest `>`, quotes,
+    // and space or `>`.
+    let mut found: Option<Path> = None;
+    let mut tag_end = None;
+    let (mut double, mut single): (Option<Quote>, Option<Quote>) = (None, None);
+    let mut bare_end = None;
+    // The value of the attribute that is being passed.
+    let mut value = None;
+    let bytes = text.as_bytes();
+    for i in (first..bytes.len()).rev() {
+        let byte = bytes[i];
+        let quote = match byte {
+            b'"' => double,
+            b'\'' => single,
+            _ => None,
+        }
+        // Not empty.
+        .filter(|closing| closing.at > i + 1);
+
+        let after = found;
+        let path = attributes
+            .next_if(|a| a.start == i)
+            .and_then(|_| value.take());
+        // Another attribute may end just where that one started.
+        if attributes.peek().is_some_and(|a| a.end == i) {
+            let quoted = quote.and_then(|closing| {
+                Some(Path {
+                    start: i + 1,
+                    end: closing.at,
+                    tag_end: closing.tag_end? + 1,
+                })
+            });
+            value = quoted.or_else(|| {
+                // Up to a space or `>` after the first character, which may be a space itself:
+                // the pattern's `[^ >]` is in verbose mode, where a space means nothing.
+                let end = bare_end.filter(|_| byte != b'>')?;
+                Some(Path {
+                    start: i,
+                    end,
+                    tag_end: tag_end? + 1,
+                })
+            });
+        }
+        found = path
+            .or(after.filter(|_| byte != b'>'))
+            .or_else(|| quote?.found);
+        if let Some((_, path)) = tags.next_if(|(tag, _)| tag.end == i) {
+            *path = found;
+        }
+
+        match byte {
+            b'"' | b'\'' => {
+                let this = Some(Quote {
+                    at: i,
+                    tag_end,
+                    found: after,
+                });
+                if byte == b'"' {
+                    double = this;
+                } else {
+                    single = this;
+                }
+            }
+            b'>' => (tag_end, bare_end) = (Some(i), Some(i)),
+            b' ' => bare_end = Some(i),
+            _ => {}
+        }
+    }
 }
