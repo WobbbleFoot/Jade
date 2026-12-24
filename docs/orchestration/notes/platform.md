@@ -171,3 +171,4 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - WebKitGTK sends the first media request without a Range and takes that answer's length for the whole file, so a short 206 cuts a sound or video there.
 - Run a hostile-memory proof with a watchdog on MemAvailable: `systemd-run --user --scope` failed in one of the lane runs.
 - Don't run `pnpm exec` inside `slot.sh rust`: the lane mount makes pnpm reinstall `node_modules` from the network.
+- Walk (tools/smoke): the driver's clicks and mutter's real keys are two paths, so a click can overtake a key: wait between them. In a card, `activeElement` says nothing; type and read the value. Input method: `scenario(…, { inputMethod: true })`; wry turns preedit off on Linux. Pointer: moves count from the last one, so go to the corner first and trust only what each point reports.

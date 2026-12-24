@@ -56,6 +56,7 @@ scenario("0 keys", (check, app) => {
   for (const n of [1, 2, 3, 4, 5, 6, 7])
     check(`Ctrl+${n} in Browse sets a flag on the selected card`, async () => {
       await app.s.press("Escape");
+      await sleep(300); // the driver's click can overtake a real key
       await pickRow();
       const got = await press(app, `ctrl+${n}`);
       await soon(`flag ${n}`, () => app.rows("select 1 from cards where flags & 7 = ?", n).length === 1, 2000).catch((err) => {

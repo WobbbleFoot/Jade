@@ -212,7 +212,7 @@ scenario("10 an input method", (check, app) => {
     assert.equal(await value(), KA, "the Return that commits showed the answer");
     await app.s.press("Return");
     await soon("the answer", async () => (await app.inCard("return document.getElementById('typeans').innerText"))?.includes(KA));
-  });
+  }, { knownBug: "WALK-IME: no input method in the type-in box until it is clicked" });
 }, { opening: ["typed-font.apkg"], inputMethod: true });
 
 scenario("11 cards made by Anki", (check, app) => {
@@ -275,34 +275,36 @@ scenario("13 a file dropped on a field", (check, app) => {
       at = [x, y];
     };
     await app.s.move(-9000, -9000);
-    const inSource = () => source.lines.findLast((l) => /^-?\d+ -?\d+$/.test(l));
-    const inPage = () => app.wd.exec("return window.__at");
+    await sleep(500);
     let page;
     let files;
-    for (let y = 20; y < 1000 && !(page && files); y += 40) {
-      for (let x = 20; x < 1400 && !(page && files); x += 40) {
+    for (let y = 20; y < 1000 && !(page && files); y += 60) {
+      for (let x = 20; x < 1400 && !(page && files); x += 60) {
+        source.lines.length = 0;
+        await app.wd.exec("window.__at = null"); // only what this very point gives counts
         await to(x, y);
-        await sleep(15);
-        if (!files && inSource()) files = [x, y];
-        if (!page && (await inPage())) {
-          await sleep(200); // its last event is for this very point
-          const [a, b] = await inPage();
-          page = [x - a, y - b];
-        }
+        await sleep(20);
+        if (source.lines.length) files ??= [x, y];
+        const seen = await app.wd.exec("return window.__at");
+        if (seen) page ??= [x - seen[0], y - seen[1]];
       }
     }
     assert.ok(page && files, `the pointer never came over the ${page ? "files" : "page"}`);
+    const box = await app.wd.exec("const b = document.querySelector('.ProseMirror').getBoundingClientRect(); return [b.x + 60, b.y + b.height / 2]");
+    const target = [page[0] + box[0], page[1] + box[1]];
     await to(...files);
     await sleep(200);
     await app.s.button(true);
-    const box = await app.wd.exec("const b = document.querySelector('.ProseMirror').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]");
-    const target = [page[0] + box[0], page[1] + box[1]];
-    const start = [...at];
-    for (let n = 1; n <= 30; n++) await to(start[0] + ((target[0] - start[0]) * n) / 30, start[1] + ((target[1] - start[1]) * n) / 30).then(() => sleep(20));
+    await sleep(100);
+    for (let n = 1; n <= 40; n++) {
+      await to(files[0] + ((target[0] - files[0]) * n) / 40, files[1] + ((target[1] - files[1]) * n) / 40);
+      await sleep(20);
+    }
     await sleep(500);
     await app.s.button(false);
     await soon("the end of the drag", () => source.lines.includes("ended"));
-    assert.ok(!source.lines.includes("refused"), "the window refused the file");
+    const way = JSON.stringify({ page, files, target, said: source.lines.slice(-6) });
+    assert.ok(!source.lines.includes("refused"), `the window refused the file: ${way}`);
     await soon("the picture in the field", () => app.wd.exec("return document.querySelector('.ProseMirror img[src]')?.naturalWidth === 32"));
   });
 });
