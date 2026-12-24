@@ -431,8 +431,11 @@ test("after a click in a card, keys pressed all at once count too", async ({ pag
   await expect(againButton(page)).toBeVisible();
   await waitForCardFrames(page);
   // None waits for the app to take the one before: more of them still come from the first card.
-  await Promise.all(["3", "Space", "3", "Space", "3"].map((key) => page.keyboard.press(key)));
-  await expect.poll(async () => (await answersSent(page)).length).toBe(3);
+  // Five different keys: the same one pressed again before it is up would be a held key.
+  await Promise.all(["3", "Space", "4", "Enter", "2"].map((key) => page.keyboard.press(key)));
+  await expect
+    .poll(async () => (await answersSent(page)).map((a) => a.rating))
+    .toEqual(["good", "easy", "hard"]);
 });
 
 for (const [kind, cards] of Object.entries(KINDS)) {
