@@ -56,6 +56,7 @@ import {
 import { STRINGS } from "./strings";
 import { readCurrentDeck } from "../../app-frame/current-deck";
 import { useScreenReady } from "../../app-frame/ScreenReady";
+import { formatLocale } from "../../i18n/numbers";
 
 export interface DeckOverviewProps {
   deckId: DeckId;
@@ -722,7 +723,9 @@ function Completion({
 
   const nextDay = view ? new Date(view.nextDayAt * 1000) : null;
   const time = nextDay
-    ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(nextDay)
+    ? new Intl.DateTimeFormat(formatLocale(), { hour: "numeric", minute: "2-digit" }).format(
+        nextDay,
+      )
     : "";
   return (
     <section aria-label={STRINGS.done.title} className="mt-6 flex flex-col items-start gap-3">

@@ -4,6 +4,7 @@
  */
 import type { InsightsNode, InsightsPeriod, InsightsTree } from "../../ipc/bindings";
 import { STRINGS } from "./strings";
+import { formatLocale } from "../../i18n/numbers";
 
 export interface VisibleRow {
   node: InsightsNode;
@@ -43,17 +44,19 @@ export const isEmptyTree = (tree: InsightsTree): boolean =>
 
 export function percent(value: number | null, locale?: string): string {
   if (value === null || !Number.isFinite(value)) return STRINGS.none;
-  return new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 }).format(
-    value,
-  );
+  return new Intl.NumberFormat(formatLocale(locale), {
+    style: "percent",
+    maximumFractionDigits: 0,
+  }).format(value);
 }
 
 export function secondsText(secs: number | null, locale?: string): string {
   if (secs === null || !Number.isFinite(secs)) return STRINGS.none;
   return STRINGS.seconds(
-    new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(
-      secs,
-    ),
+    new Intl.NumberFormat(formatLocale(locale), {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    }).format(secs),
   );
 }
 
@@ -92,7 +95,7 @@ export function retentionStatus(node: InsightsNode): string | null {
 /** Plain count with grouping ("1,284"); null or non-finite shows "No data", never 0 or NaN. */
 export function countText(value: number | null, locale?: string): string {
   if (value === null || !Number.isFinite(value)) return STRINGS.none;
-  return new Intl.NumberFormat(locale).format(value);
+  return new Intl.NumberFormat(formatLocale(locale)).format(value);
 }
 
 /**

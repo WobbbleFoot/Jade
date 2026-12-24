@@ -271,3 +271,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Browse's sidebar selection is derived (row + its own search === the field's text), not kept by the Sidebar. A combined search (Alt/Ctrl-click) selects no row, or the next plain click on that row is dropped.
 - Red/green under a shared queue: keep the unfixed and the fixed files in `.claude/tmp/{orig,fix}` and let one script swap them inside one slot (with a lock between the vitest and the Playwright script). WebKit for one spec: a scratch config in `.claude/tmp` that spreads the repo's config.
 - Mock: `is:suspended` matches nothing and `__50k__` gives 50 000 cards; wait for the count before the next click, or the 150 ms search delay races it.
+
+## DIGITS
+- Every `Intl` number/date formatter and `toLocaleString` takes `formatLocale()` (`i18n/numbers.ts`), `wordLocale()` for words; Base UI number controls get `locale={formatLocale(locale)}`. `i18n/numbers.test.tsx` fails otherwise.
+- Any new typed number goes through `westernDigits()` before parsing or storing.
+- Base UI's NumberField refuses Bengali digits at keydown, change and paste. The Stepper skips Base UI's keydown/paste handlers for local digits (`preventBaseUIHandler`) and rewrites the input in `onChange`, which runs before Base UI's.
+- The session scratchpad is shared between agents: use your own subfolder.

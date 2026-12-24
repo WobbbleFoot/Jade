@@ -74,6 +74,8 @@ function parseArg(body: string): Node {
 
 const plurals = new Map<string, Intl.PluralRules>();
 const numbers = new Map<string, Intl.NumberFormat>();
+/** Western digits in every language (A-I18N-DIGITS). */
+const westernNumbers = (l: string) => new Intl.NumberFormat(l, { numberingSystem: "latn" });
 function cached<T>(map: Map<string, T>, locale: string, make: (l: string) => T): T {
   let v = map.get(locale);
   if (!v) map.set(locale, (v = make(locale)));
@@ -96,18 +98,20 @@ function render(nodes: Node[], params: Params, locale: string, hash?: string): s
           chosen ?? [],
           params,
           locale,
-          cached(numbers, locale, (l) => new Intl.NumberFormat(l)).format(num),
+          cached(numbers, locale, westernNumbers).format(num),
         );
       }
       if (n.kind === "select" && n.cases) {
         return render(n.cases.get(String(v)) ?? n.cases.get("other") ?? [], params, locale, hash);
       }
-      if (n.kind === "number")
-        return cached(numbers, locale, (l) => new Intl.NumberFormat(l)).format(Number(v));
+      if (n.kind === "number") return cached(numbers, locale, westernNumbers).format(Number(v));
       if (n.kind === "date") {
         const style = (n.style === "" ? "medium" : (n.style ?? "medium")) as
           "short" | "medium" | "long";
-        return new Intl.DateTimeFormat(locale, { dateStyle: style }).format(v as Date | number);
+        return new Intl.DateTimeFormat(locale, {
+          numberingSystem: "latn",
+          dateStyle: style,
+        }).format(v as Date | number);
       }
       return String(v);
     })
