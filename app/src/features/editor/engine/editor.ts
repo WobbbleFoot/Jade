@@ -17,14 +17,17 @@ import { parseFieldBlocks, parseFieldHtml } from "./parse";
 import { FieldImage, fieldSchemaExtensions } from "./schema";
 import { serializeFieldDoc } from "./serialize";
 
-/** Undo history (ProseMirror's), with the standard shortcuts. */
+/**
+ * Undo history (ProseMirror's), with the standard shortcuts. A key with nothing left to undo is taken
+ * too: the webview's own undo list is shared by all fields and would change another one (UNDO-ROUTE).
+ */
 export const FieldHistory = Extension.create({
   name: "fieldHistory",
   addProseMirrorPlugins: () => [history()],
   addKeyboardShortcuts: () => ({
-    "Mod-z": ({ editor }) => undo(editor.state, editor.view.dispatch),
-    "Mod-Shift-z": ({ editor }) => redo(editor.state, editor.view.dispatch),
-    "Mod-y": ({ editor }) => redo(editor.state, editor.view.dispatch),
+    "Mod-z": ({ editor }) => undo(editor.state, editor.view.dispatch) || true,
+    "Mod-Shift-z": ({ editor }) => redo(editor.state, editor.view.dispatch) || true,
+    "Mod-y": ({ editor }) => redo(editor.state, editor.view.dispatch) || true,
   }),
 });
 

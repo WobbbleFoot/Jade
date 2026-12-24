@@ -8,7 +8,8 @@
  * removes), the "Add …" buttons create masks without a pointer, and a live region announces
  * changes. Pure geometry lives in `model.ts`.
  */
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useCommandBus } from "../../../app-frame/useActionHandlers";
 import type { Occlusion } from "../../../ipc/bindings";
 import { Button } from "../../../design/primitives/Button";
 import { EmptyState } from "../../../design/primitives/EmptyState";
@@ -38,6 +39,7 @@ import {
   type Item,
   type ShapeKind,
 } from "./model";
+import { isEditableTarget } from "../../../platform/bus";
 import type { ImageProblem } from "./host";
 import { OCC_STRINGS as S } from "./strings";
 
@@ -191,6 +193,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   const panRef = useRef<{ x: number; y: number; sl: number; st: number } | null>(null);
   const modeId = useId();
   const items = history.present;
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const apply = (next: Item[], message?: string) => {
     setHistory((h) => commit(h, next));
@@ -223,6 +226,47 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   const doUngroup = () => {
     apply(ungroup(items, selected), S.status.ungrouped);
   };
+
+  // Undo and Redo from the menu, which on Linux and macOS takes the key before this page does
+  // (UNDO-ROUTE). They are this editor's from a press or focus in it until one elsewhere: a clicked
+  // button or a removed mask can leave the focus nowhere, and the collection must not be undone then.
+  const bus = useCommandBus();
+  const [active, setActive] = useState(false);
+  const step = useRef<(which: "undo" | "redo") => void>(() => undefined);
+  useEffect(() => {
+    step.current = (which) => {
+      // A text field's own undo had nothing left; and nothing changes during a save.
+      if (isEditableTarget(document.activeElement) || rootRef.current?.closest("[inert]")) return;
+      if (which === "undo") jump(undo(history), S.status.undone);
+      else jump(redo(history), S.status.redone);
+    };
+  });
+  useEffect(() => {
+    const at = (e: Event) => {
+      setActive(rootRef.current?.contains(e.target as Node) === true);
+    };
+    const events = ["focusin", "pointerdown"] as const;
+    for (const type of events) document.addEventListener(type, at, true);
+    return () => {
+      for (const type of events) document.removeEventListener(type, at, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (!active) return;
+    const offs = (["undo", "redo"] as const).map((which) =>
+      // In the Edit Masks sheet too. A dialog in front of that has the focus.
+      bus.register(
+        which,
+        () => {
+          step.current(which);
+        },
+        { underSheet: true },
+      ),
+    );
+    return () => {
+      for (const off of offs) off();
+    };
+  }, [active, bus]);
 
   const point = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = svgRef.current?.getBoundingClientRect();
@@ -414,6 +458,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     // Keyboard, paste and drop events bubble up from the interactive children inside.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
+      ref={rootRef}
       className="flex min-h-0 w-full flex-col gap-3"
       role="group"
       aria-label={S.title}
