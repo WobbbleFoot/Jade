@@ -66,9 +66,21 @@ beforeEach(() => {
       });
     }) as typeof add);
   });
+  const later = window.setTimeout.bind(window);
+  const timers: number[] = [];
+  const timer = vi.spyOn(window, "setTimeout").mockImplementation(((
+    ...args: Parameters<typeof later>
+  ) => {
+    const id = later(...args);
+    timers.push(id);
+    return id;
+  }) as typeof window.setTimeout);
   return () => {
     dropListeners();
     for (const spy of spies) spy.mockRestore();
+    timer.mockRestore();
+    // A reveal's last timer would run after the test page is gone.
+    for (const id of timers) window.clearTimeout(id);
   };
 });
 

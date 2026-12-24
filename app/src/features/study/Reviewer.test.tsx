@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 import type { RenderPayload } from "../../card-frame/protocol";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
+import { commands } from "../../ipc/bindings";
 import { changes } from "../../ipc/mock/base";
 import { CommandError } from "../../ipc/queries";
 import type { ReviewerActionsApi } from "./actions";
@@ -608,6 +609,27 @@ describe("Reviewer", () => {
         window.dispatchEvent(new MessageEvent("message", { data, source: win }));
       });
       expect(speak).not.toHaveBeenCalled();
+    });
+
+    it("only the card on stage may have the app read and play a sound (audio:host)", async () => {
+      const read = vi
+        .spyOn(commands, "renderCardSound")
+        .mockResolvedValue({ status: "error", error: { kind: "NotFound", message: "" } });
+      await mount(4);
+      const ask = async (role: string) => {
+        const frame = frameIn(role);
+        draw(frame);
+        act(() => {
+          const data = { v: 1, type: "audio:host", id: 1, filename: `${role}.mp3` };
+          window.dispatchEvent(new MessageEvent("message", { data, source: frame.contentWindow }));
+        });
+        await flush();
+      };
+      await ask("next");
+      await ask("outgoing");
+      expect(read).not.toHaveBeenCalled();
+      await ask("active");
+      expect(read.mock.calls).toEqual([["active.mp3"]]);
     });
 
     it("answers faster than that still give each card a page of its own", async () => {

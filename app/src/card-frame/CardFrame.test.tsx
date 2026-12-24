@@ -518,6 +518,16 @@ describe("CardFrame", () => {
       );
     });
 
+    it("reads and plays nothing for a card that is not on stage", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux", onStage: false });
+      fromFrame({ v: 1, type: "ready" });
+      const before = sent.mock.calls.length;
+      fromFrame(ask(1, "a.mp3"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(read).not.toHaveBeenCalled();
+      expect(sent.mock.calls).toHaveLength(before);
+    });
+
     it("says so when there is no such sound", async () => {
       read.mockImplementation(() => {
         throw new Error("gone");
