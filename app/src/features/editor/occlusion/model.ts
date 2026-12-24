@@ -132,48 +132,38 @@ const within = (d: number, low: number, high: number) =>
 /** An axis that doesn't move keeps its exact number. */
 const shift = (n: number | null, d: number) => (d === 0 ? n : round(num(n) + d));
 
-/** Grows (positive) or shrinks the shape's bounding box from its bottom-right corner. */
+/**
+ * Grows (positive) or shrinks a shape by its right and bottom sides, up to the image's edges and
+ * down to `MIN_SIZE`. As in `moveShape`, never more than asked nor the other way; the left and top
+ * sides, and a side that isn't resized, keep their exact numbers.
+ */
 export function resizeShape(s: OcclusionShape, dw: number, dh: number): OcclusionShape {
   const b = boundsOf(s);
-  const w = Math.min(1 - b.left, Math.max(MIN_SIZE, b.right - b.left + dw));
-  const h = Math.min(1 - b.top, Math.max(MIN_SIZE, b.bottom - b.top + dh));
+  const width = b.right - b.left;
+  const height = b.bottom - b.top;
+  const w = within(dw, width - MIN_SIZE, b.right);
+  const h = within(dh, height - MIN_SIZE, b.bottom);
   if ("rect" in s)
+    return { rect: { ...s.rect, width: shift(s.rect.width, w), height: shift(s.rect.height, h) } };
+  if ("ellipse" in s)
     return {
-      rect: {
-        ...s.rect,
-        left: round(b.left),
-        top: round(b.top),
-        width: round(w),
-        height: round(h),
-      },
+      ellipse: { ...s.ellipse, rx: shift(s.ellipse.rx, w / 2), ry: shift(s.ellipse.ry, h / 2) },
     };
-  if ("ellipse" in s) {
-    return {
-      ellipse: {
-        ...s.ellipse,
-        left: round(b.left),
-        top: round(b.top),
-        rx: round(w / 2),
-        ry: round(h / 2),
-      },
-    };
-  }
   if ("polygon" in s) {
-    const ow = Math.max(b.right - b.left, MIN_SIZE);
-    const oh = Math.max(b.bottom - b.top, MIN_SIZE);
+    // Each point moves by its share of the change: none at the left or top side.
+    const share = (n: number | null, low: number, size: number, d: number) =>
+      shift(n, size === 0 ? 0 : (d * (num(n) - low)) / size);
     return {
       polygon: {
         ...s.polygon,
         points: s.polygon.points.map(([px, py]) => [
-          round(clamp01(b.left + ((num(px) - b.left) / ow) * w)),
-          round(clamp01(b.top + ((num(py) - b.top) / oh) * h)),
+          share(px, b.left, width, w),
+          share(py, b.top, height, h),
         ]),
       },
     };
   }
-  const old = Math.max(b.bottom - b.top, MIN_SIZE);
-  const fs = round(Math.min(1, Math.max(MIN_SIZE, (num(s.text.fs) || 0.05) * (h / old))));
-  return { text: { ...s.text, fs } };
+  return h === 0 ? s : { text: { ...s.text, fs: round((num(s.text.fs) || 0.05) + h) } };
 }
 
 export function setText(s: OcclusionShape, text: string): OcclusionShape {

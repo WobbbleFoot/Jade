@@ -110,6 +110,76 @@ describe("occlusion model", () => {
     expect(by(-inX, -inY).map((d) => Math.abs(d) < 1e-9)).toEqual([true, true]);
   });
 
+  it.each(overhanging.filter(([name]) => name !== "text"))(
+    "resizing a shape past an edge moves only the side asked for: %s",
+    (_name, shape) => {
+      const before = boundsOf(shape);
+      for (const [dw, dh] of [
+        [0.01, 0],
+        [-0.01, 0],
+        [0, 0.01],
+        [0, -0.01],
+        [0.01, -0.01],
+        [5, 5],
+        [-5, -5],
+      ] as const) {
+        const after = boundsOf(resizeShape(shape, dw, dh));
+        // The left and top sides stay, to the last digit.
+        expect([after.left, after.top]).toEqual([before.left, before.top]);
+        for (const [was, is, d] of [
+          [before.right, after.right, dw],
+          [before.bottom, after.bottom, dh],
+        ] as const) {
+          const by = is - was;
+          if (d === 0) expect(by).toBe(0);
+          // Never the other way, and never further out than the edge.
+          else if (d < 0) expect(by).toBeLessThan(0);
+          else expect(by).toBeGreaterThanOrEqual(0);
+          if (d > 0) expect(is).toBeLessThanOrEqual(Math.max(1, was));
+          if (Math.abs(d) < 1 && by !== 0) expect(by).toBeCloseTo(d, 9);
+        }
+      }
+    },
+  );
+
+  it("resizing a label changes only its size, and only with the height", () => {
+    const low = { text: { left: 0.75, top: 0.98, text: "Superior vena cava", scale: 2, fs: 0.05 } };
+    // Its guessed box passes the right and bottom edges: that alone must not shrink it.
+    for (const [dw, dh] of [
+      [0.01, 0],
+      [-0.01, 0],
+      [0, 0.01],
+    ] as const)
+      expect(resizeShape(low, dw, dh)).toEqual(low);
+    expect(resizeShape(low, 0, -0.01)).toEqual({ text: { ...low.text, fs: 0.04 } });
+    const unset = { text: { left: 0.1, top: 0.1, text: "a", scale: 1 } };
+    expect(resizeShape(unset, 0.01, 0)).toEqual(unset);
+  });
+
+  it("resizing keeps the exact numbers of what wasn't resized", () => {
+    const rect = { left: 0.1234567, top: 0.7654321, width: 0.2222222, height: 0.005 };
+    expect(resizeShape({ rect }, 0.1, 0)).toEqual({ rect: { ...rect, width: 0.3222 } });
+    // Already below the minimum: shrinking further is refused, not turned into growing.
+    expect(resizeShape({ rect }, 0, -0.01)).toEqual({ rect });
+    const polygon = {
+      points: [
+        [0.1234567, 0.2],
+        [0.3, 0.7654321],
+        [0.2, 0.4],
+      ] as [number, number][],
+    };
+    expect(resizeShape({ polygon }, 0.1, 0)).toEqual({
+      polygon: {
+        points: [
+          [0.1234567, 0.2],
+          [0.4, 0.7654321],
+          [0.2434, 0.4],
+        ],
+      },
+    });
+    expect(resizeShape({ polygon }, 0, 0)).toEqual({ polygon });
+  });
+
   it("a drag of nothing changes nothing, not even the digits", () => {
     const fine: OcclusionShape = {
       rect: { left: 0.1234567, top: 0.7654321, width: 0.2, height: 0.1 },
