@@ -20,6 +20,11 @@ export function isOtherProfile(error: AppError): boolean {
   return details(error)["reason"] === "otherProfile";
 }
 
+/** Another program holds the collection, so nothing was replaced. */
+export function isInUse(error: AppError): boolean {
+  return details(error)["reason"] === "inUse";
+}
+
 const OPEN_FAILURES: ReadonlySet<unknown> = new Set<OpenFailure>([
   "missing",
   "damaged",

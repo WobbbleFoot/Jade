@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::colpkg::{NEW_COLLECTION_SUFFIX, move_aside};
+use super::colpkg::{NEW_COLLECTION_SUFFIX, move_aside, replace_file};
 use super::package::tempfile::TempFile;
 use super::package::test_writer::TestDir;
 use super::{import_colpkg, undo_interrupted_restore};
@@ -240,6 +240,51 @@ fn a_failed_replacement_puts_the_old_siblings_back() {
     }
     assert!(target.join("x").exists());
     assert_eq!(dir.entries(), entries, "no temporary left");
+}
+
+/// An old collection with rows only in its `-wal`, and the new file that is to replace it.
+fn about_to_replace(dir: &TestDir) -> (PathBuf, TempFile) {
+    let target = dir.file("col.anki2");
+    std::fs::write(&target, "old").unwrap();
+    std::fs::write(sidecar(&target, "-wal"), "old rows").unwrap();
+    let (new, file) =
+        TempFile::create_private_in(target.parent().unwrap(), NEW_COLLECTION_SUFFIX).unwrap();
+    drop(file);
+    (target, new)
+}
+
+/// Windows refuses both renames while another program looks at the files. The rows must neither be
+/// forgotten nor swept: the next lock of the profile puts them back.
+#[test]
+fn old_rows_that_cannot_be_put_back_are_not_forgotten() {
+    let dir = TestDir::new();
+    let (target, new) = about_to_replace(&dir);
+    let err = replace_file(new, &target, &|_, _| Err(std::io::Error::other("in use"))).unwrap_err();
+    assert!(!sidecar(&target, "-wal").exists());
+    undo_interrupted_restore(&target).unwrap();
+    let wal = std::fs::read(sidecar(&target, "-wal")).unwrap_or_default();
+    assert_eq!(wal, b"old rows");
+    assert_eq!(err.kind, AppErrorKind::Io);
+    assert_eq!(err.details.unwrap()["reason"], "notPutBack");
+}
+
+#[test]
+fn putting_the_old_rows_back_is_tried_again() {
+    let dir = TestDir::new();
+    let (target, new) = about_to_replace(&dir);
+    let left = std::cell::Cell::new(2);
+    let err = replace_file(new, &target, &|from, to| {
+        if left.get() == 0 {
+            return std::fs::rename(from, to);
+        }
+        left.set(left.get() - 1);
+        Err(std::io::Error::other("in use"))
+    })
+    .unwrap_err();
+    let wal = std::fs::read(sidecar(&target, "-wal")).unwrap_or_default();
+    assert_eq!(wal, b"old rows");
+    assert_eq!(err.details, None, "nothing is left to do");
+    assert_eq!(dir.entries(), 2, "no temporary left");
 }
 
 /// The collection `col.anki2` as a power failure leaves it when it hits a restore just before the

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { renderThemed } from "../../design/testing";
 import { APP_NAME } from "../../config/brand";
-import { type AppError, commands, type ExportScope } from "../../ipc/bindings";
+import { type AppError, commands, type ExportScope, type OpenFailure } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import type { FileBridge, TransferApi } from "./api";
 import { ExportFlow, ExportSheet } from "./ExportSheet";
@@ -346,19 +346,67 @@ describe("Import", () => {
     expect(importColpkg).not.toHaveBeenCalled();
   });
 
-  it("replaces nothing without a profile to name", async () => {
-    const profilesCurrent = () => Promise.resolve({ status: "ok" as const, data: null });
-    renderThemed(
-      <ImportFlow
-        initialPath="/x/all.colpkg"
-        api={withApi({ profilesCurrent })}
-        files={fakeFiles()}
-      />,
-    );
-    expect(
-      await screen.findByText(/^The open profile couldn’t be read, so nothing was/),
-    ).toBeInTheDocument();
+  const none = () => Promise.resolve({ status: "ok" as const, data: null });
+  const failedToOpen = (reason: OpenFailure) => () =>
+    Promise.resolve({
+      status: "ok" as const,
+      data: { openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] } },
+    });
+
+  it.each(["damaged", "missing"] as const)(
+    "names and replaces the profile that didn't open (%s)",
+    async (reason) => {
+      const importColpkg = vi.fn(commands.importColpkg);
+      const api = withApi({
+        importColpkg,
+        profilesCurrent: none,
+        profilesHealth: failedToOpen(reason),
+      });
+      renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+      const button = await replaceButton();
+      expect(screen.getByRole("alert")).toHaveTextContent("in the profile “Bio”");
+      await userEvent.click(button);
+      await waitFor(() => {
+        expect(importColpkg).toHaveBeenCalledWith("/x/all.colpkg", "Bio", expect.any(Number));
+      });
+    },
+  );
+
+  // The collection may be fine, or there is none; and a failed read is something else again.
+  const failed = () =>
+    Promise.resolve({
+      status: "error" as const,
+      error: { kind: "Internal" as const, message: "x" },
+    });
+  it.each([
+    ["in use", none, failedToOpen("inUse"), "No profile is open, so there is nothing to replace."],
+    [
+      "nothing tried yet",
+      none,
+      () => Promise.resolve({ status: "ok" as const, data: { openProblem: null } }),
+      "No profile is open, so there is nothing to replace.",
+    ],
+    [
+      "unknown",
+      failed,
+      failedToOpen("damaged"),
+      "The open profile couldn’t be read, so nothing was replaced. Try again in a moment.",
+    ],
+  ])("replaces nothing without a profile to name: %s", async (_, current, health, text) => {
+    const api = withApi({ profilesCurrent: current, profilesHealth: health });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace Collection" })).toBeDisabled();
+  });
+
+  it("blames the program that holds the collection, not the file", async () => {
+    const error: AppError = { kind: "Db", message: "busy", details: { reason: "inUse" } };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    const api = withApi({ importColpkg });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    await userEvent.click(await replaceButton());
+    const alert = await screen.findByText(/another program is using “User 1”/);
+    expect(alert).not.toHaveTextContent(/damaged/);
   });
 
   // The old collection is gone then: "nothing was imported" would be false.

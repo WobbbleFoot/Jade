@@ -474,8 +474,9 @@ impl SqliteStorage {
             .db
             .query_row("PRAGMA wal_checkpoint(FULL)", [], |row| row.get(0))?;
         if busy != 0 {
-            return Err(AppError::db(
-                "WAL checkpoint could not complete (database busy)",
+            return Err(with_reason(
+                AppError::db("WAL checkpoint could not complete (database busy)"),
+                "inUse",
             ));
         }
         self.db.close().map_err(|(_, err)| AppError::from(err))

@@ -256,6 +256,15 @@ describe("Backups", () => {
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
   });
 
+  it("blames the program that holds the collection, not the backup", async () => {
+    const error: AppError = { kind: "Db", message: "busy", details: { reason: "inUse" } };
+    const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    expect(await screen.findByText(/another program is using “User 1”/)).toBeInTheDocument();
+  });
+
   it("says that nothing was restored when another profile is open by now", async () => {
     const error: AppError = {
       kind: "Conflict",

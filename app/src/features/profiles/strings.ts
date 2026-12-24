@@ -69,6 +69,7 @@ export const STRINGS = {
     restoreFailed: t("profiles.backups.restoreFailed"),
     safetyFailed: t("profiles.backups.safetyFailed"),
     otherProfile: t("profiles.backups.otherProfile"),
+    inUse: (profile: string) => t("profiles.backups.inUse", { profile }),
     rawCopyKept: t("profiles.backups.rawCopyKept"),
   },
   /** The screen shown when a profile can't be opened (DAMAGED-WAY-OUT D; words: the designer's). */

@@ -55,6 +55,8 @@ export const STRINGS = {
     replaceWarningTitle: t("import.import.replaceWarningTitle"),
     replaceWarning: (profile: string) => t("import.import.replaceWarning", { profile }),
     noProfile: t("import.import.noProfile"),
+    noneOpen: t("import.import.noneOpen"),
+    inUse: (profile: string) => t("import.import.inUse", { profile }),
     otherProfile: t("import.import.otherProfile"),
     start: t("import.import.start"),
     replace: t("import.import.replace"),

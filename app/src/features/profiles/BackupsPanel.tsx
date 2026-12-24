@@ -8,7 +8,7 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { toast } from "../../design/primitives/toast-store";
 import type { BackupInfo } from "../../ipc/bindings";
 import { newJobId, type ProfilesApi, type Result, type Reveal, useAsync } from "./api";
-import { isNoCopy, isOtherProfile, restoreOutcome } from "./restore";
+import { isInUse, isNoCopy, isOtherProfile, restoreOutcome } from "./restore";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.backups;
@@ -82,7 +82,9 @@ export function BackupsPanel({
         ? s.safetyFailed
         : isOtherProfile(r.error)
           ? s.otherProfile
-          : s.restoreFailed;
+          : isInUse(r.error)
+            ? s.inUse(profile)
+            : s.restoreFailed;
       setNotice({ tone: "error", text });
       // The backup may be gone: an automatic one can have thinned it away meanwhile.
       await reloadList();

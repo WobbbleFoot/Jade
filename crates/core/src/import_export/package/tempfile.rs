@@ -68,6 +68,12 @@ impl TempFile {
         &self.path
     }
 
+    /// Leaves the file where it is.
+    pub(crate) fn keep(mut self) {
+        // Drop removes nothing then.
+        self.path = PathBuf::new();
+    }
+
     /// Renames the temp file over `target` (replacing it), so `target` holds either its old
     /// bytes or the complete new ones, never a partial file (Anki's `atomic_rename`, anki-ref
     /// `rslib/io/src/lib.rs:255-284`). Every handle to the file must be closed first (Windows

@@ -37,6 +37,18 @@ Startup bytes: 564,334 with the gate and 563,015 without (base BATCH-285), so 1,
 **Tests changed on purpose:** none of the existing ones, apart from the new sentences.
 **Not run:** full suites, the app itself, macOS, Windows.
 
+## FIX2 (data safety review of 4e6fabe63), a commit of its own
+| Point | Now | Red before |
+|---|---|---|
+| 1. The old `-wal` could be lost when both renames fail | It is tried four times in 0.6 s. If that fails, the new file stays, so `undo_interrupted_restore` knows whose rows those are. The error is `notPutBack` with `rawCopyPath`; the profile stays closed, and the recovery screen's Try Again puts the rows back and opens it | `old_rows_that_cannot_be_put_back_are_not_forgotten`, `putting_the_old_rows_back_is_tried_again` (core), `a_collection_without_its_rows_is_not_opened` (shell) |
+| 2. A stopped restore could leave nothing open without telling | Logged, and the windows are told (`profile_switched`; `collection_health` anyway) | `a_stopped_restore_that_leaves_nothing_open_is_told` |
+| 3. A held collection was blamed on the file | The close error has the reason `inUse`; both screens: "Another {appName} window or another program is using “{profile}”. Close it, then try again." | `a_restore_that_cannot_close_the_collection_leaves_it_open` |
+| 4. "No profile is open" was shown as a failed read | The import sheet names the profile that failed to open and replaces it if the reason is damaged or missing. Else: "No profile is open, so there is nothing to replace." | new UI tests |
+
+Core's red run used the old `replace_file` with the new signature; afterwards the final file was compared byte for byte. Green: 600 core tests (import and export, storage, backup), 388 shell tests, 407 UI tests, clippy for both crates.
+New sentences for the designer: `profiles.backups.inUse` and `import.import.inUse` (his recovery sentence, with the profile's name), `import.import.noneOpen`.
+`public-api.txt`: new `import_export::NOT_PUT_BACK`.
+
 ## Pictures for the designer
 `docs/orchestration/reports/assets/DAMAGED-WAY-OUT-5/`: all seven states in light and dark, the list with 1 and 30 backups in light and dark, the question, working, both failures, still failing, 700 px, Extra Large.
 
