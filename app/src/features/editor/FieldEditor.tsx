@@ -531,15 +531,20 @@ export function FieldEditor({
   // Pressed states in the format bar follow the selection.
   useEditorTick(editor);
 
+  // The value the engine shows: as it was given, or as the engine last reported it. The engine's own
+  // HTML can differ from a given one without an edit (it writes a table's <tbody>).
+  const shown = useRef(html);
   // Mount the engine once per field (rich-text fields only).
   useEffect(() => {
     if (plainText || !host.current) return;
+    shown.current = latest.current.html;
     const ed = createFieldEditor({
       element: host.current,
       html: latest.current.html,
       mediaUrl,
       otherFields: () => latest.current.otherFields?.() ?? [],
       onChange: (next) => {
+        shown.current = next;
         latest.current.html = next;
         latest.current.onChange(next);
       },
@@ -575,7 +580,9 @@ export function FieldEditor({
 
   // Controlled value: apply outside changes (e.g. sticky reset after Add, HTML view edits).
   useEffect(() => {
-    if (editor && getFieldHtml(editor) !== html) setFieldHtml(editor, html);
+    if (!editor || shown.current === html) return;
+    shown.current = html;
+    if (getFieldHtml(editor) !== html) setFieldHtml(editor, html);
   }, [editor, html]);
 
   useEffect(() => {

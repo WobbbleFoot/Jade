@@ -179,6 +179,63 @@ describe("FieldEditor / NoteEditor", { timeout: 20_000 }, () => {
     });
   });
 
+  it("a field that gets the focus with a table at its end: no edit, and typing goes after it", async () => {
+    const onChange = vi.fn();
+    // As imported: the browser's own form of it has a <tbody>.
+    const html = "<table><tr><td>a</td><td>b</td></tr></table>";
+    function Host() {
+      const [value, setValue] = useState(html);
+      return (
+        <FieldEditor
+          name="Front"
+          html={value}
+          onChange={(next) => {
+            onChange(next);
+            setValue(next);
+          }}
+          focusOnMount
+        />
+      );
+    }
+    renderThemed(<Host />);
+    const box = await screen.findByRole("textbox", { name: "Front" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(onChange).not.toHaveBeenCalled();
+    const { editor } = box as HTMLElement & { editor?: Editor };
+    for (const letter of ["x", "y"])
+      act(() => {
+        editor?.view.dispatch(editor.state.tr.insertText(letter));
+      });
+    expect(onChange).toHaveBeenLastCalledWith(`${TABLE}xy`);
+  });
+
+  it("follows its value back to the one it was opened with", () => {
+    function Host() {
+      const [value, setValue] = useState("one");
+      return (
+        <>
+          <FieldEditor name="Front" html={value} onChange={setValue} />
+          <button
+            onClick={() => {
+              setValue("one");
+            }}
+          >
+            Reset
+          </button>
+        </>
+      );
+    }
+    renderThemed(<Host />);
+    const box = screen.getByRole("textbox", { name: "Front" });
+    const { editor } = box as HTMLElement & { editor?: Editor };
+    act(() => {
+      editor?.view.dispatch(editor.state.tr.insertText("two ", 1));
+    });
+    expect(box).toHaveTextContent("two one");
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(box).toHaveTextContent(/^one$/);
+  });
+
   it("marks empty fields so the description shows as a placeholder", () => {
     renderThemed(<Harness fields={FIELDS} initial={["filled", ""]} />);
     expect(textbox("Front")).not.toHaveAttribute("data-empty");
