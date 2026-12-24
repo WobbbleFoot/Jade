@@ -438,10 +438,9 @@ export function CardFrame({
       prev !== null &&
       prev[1] === s &&
       (sameRenderedCard(prev[0], c) || (id !== undefined && prev[7] === id));
-    // Nothing about its audio is new, autoplay turned on since included: what plays goes on, and what
-    // was to play once it is drawn still does (the frame knows whether it has).
-    const keepAudio =
-      sameSide && (prev[4] === true || !a) && sideAudio(prev[0], s) === sideAudio(c, s);
+    // Nothing about its audio is new: what plays goes on, and what was to play once it is drawn still
+    // does (the frame knows whether it has). Autoplay turned off (the card leaves) ends both.
+    const keepAudio = sameSide && prev[4] === a && sideAudio(prev[0], s) === sideAudio(c, s);
     lastSent.current = content;
     // A new card or side silences the previous one's speech.
     if (!lookOnly && !keepAudio) handlers.current.engine?.stop();
