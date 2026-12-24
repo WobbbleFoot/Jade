@@ -16,6 +16,8 @@ use crate::commands::profiles::ProfileInfo;
 
 /// Collection file name inside a profile folder.
 pub const COLLECTION_FILE: &str = "collection.db";
+/// Folder of all profiles inside the root.
+pub(super) const PROFILES_DIR: &str = "profiles";
 /// Backup folder name inside a profile folder.
 pub const BACKUP_DIR: &str = "backups";
 /// Index file name in the root.
@@ -23,7 +25,7 @@ pub const INDEX_FILE: &str = "profiles.json";
 /// Start of the hidden folder name a removed profile gets until it is deleted.
 const REMOVED_PREFIX: &str = ".removed-";
 /// Holds a profile, under its old name, while a rename changes only the case of that name.
-const RENAMING_DIR: &str = ".renaming";
+pub(super) const RENAMING_DIR: &str = ".renaming";
 /// Start of the hidden name such a profile had before [`RENAMING_DIR`], in no released version. It
 /// doesn't say whose it is, so it is only reported.
 const OLD_RENAMING_PREFIX: &str = ".rename-";
@@ -229,7 +231,7 @@ impl ProfileStore {
     }
 
     fn profiles_dir(&self) -> PathBuf {
-        self.root.join("profiles")
+        self.root.join(PROFILES_DIR)
     }
 
     fn index_path(&self) -> PathBuf {

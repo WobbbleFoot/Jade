@@ -123,10 +123,10 @@ struct Words {
 
 fn moving_words() -> Words {
     Words {
-        title: "Moving your data to its new place…".into(),
+        title: "Moving your data to a new folder…".into(),
         body: format!(
-            "This happens only once and can take a few minutes. {APP_NAME} opens by itself when \
-             it is done."
+            "Your cards are copied, and the old folder stays as it is. This happens only once and \
+             can take a few minutes. {APP_NAME} opens by itself when it’s done."
         ),
     }
 }
@@ -136,18 +136,18 @@ fn news_words(news: &News) -> Words {
         News::Moved(data) => Words {
             title: "Your data has moved".into(),
             body: format!(
-                "{APP_NAME} now keeps your cards in a new folder. The old folder is still there, \
-                 as a copy:\n{}\n\n{APP_NAME} doesn't use it any more. When you have seen that \
-                 all your cards are here, you can delete it.",
+                "All your cards are in a new folder now. The old folder is still there, as a \
+                 copy:\n{}\n\n{APP_NAME} doesn’t use it any more. Once you’ve checked that all \
+                 your cards are here, you can delete it.",
                 data.old.display(),
             ),
         },
         News::LeftAlone(data) => Words {
             title: format!("{APP_NAME} found older data"),
             body: format!(
-                "There are cards from an older version in:\n{}\n\nThey were left as they are, \
-                 because {APP_NAME} already has cards in:\n{}\n\nTo use the older ones instead, \
-                 close {APP_NAME}, rename the second folder, and open {APP_NAME} again.",
+                "There are also cards from an older version in:\n{}\n\nNothing was changed. \
+                 {APP_NAME} goes on using the cards in:\n{}\n\nTo use the older ones instead, \
+                 close {APP_NAME}, rename the second folder, then open {APP_NAME} again.",
                 data.old.display(),
                 data.new.display(),
             ),
@@ -155,7 +155,7 @@ fn news_words(news: &News) -> Words {
     }
 }
 
-/// Why the data could not be moved, what to do, and where it still is.
+/// Why the app can't start with the user's cards, what to do, and where the cards are.
 fn why_not(err: &AppError) -> Words {
     let detail = |key: &str| {
         let details = err.details.as_ref()?;
@@ -163,43 +163,66 @@ fn why_not(err: &AppError) -> Words {
     };
     let path = detail("path").unwrap_or_default();
     let again = format!("then open {APP_NAME} again.");
-    let why = match detail("reason").as_deref() {
-        Some(reason::IN_USE) => {
+    let reason = detail("reason").unwrap_or_default();
+    let why = match reason.as_str() {
+        reason::IN_USE => {
             format!("An older version of the app is still open. Close it, {again}")
         }
-        Some(reason::NO_SPACE) => {
+        reason::NO_SPACE => {
             let needed = err.details.as_ref().and_then(|d| d["needed"].as_u64());
             let needed = needed.map_or(String::new(), |bytes| {
                 format!(" {APP_NAME} needs {} for the move.", size(bytes))
             });
-            format!("There isn't enough free space on the disk.{needed} Make room, {again}")
+            format!("There isn’t enough free space on the disk.{needed} Make room, {again}")
         }
-        Some(reason::NO_ACCESS) => format!(
-            "{APP_NAME} isn't allowed to use this place:\n{path}\n\nMake sure that the disk isn't \
+        reason::NO_ACCESS => format!(
+            "{APP_NAME} isn’t allowed to use this place:\n{path}\n\nMake sure that the disk isn’t \
              read-only and that the folder is yours, {again}"
         ),
-        Some(reason::NOT_CONNECTED) => {
-            format!("This is on a disk that isn't connected:\n{path}\n\nConnect the disk, {again}")
+        reason::NOT_CONNECTED => {
+            format!("This is on a disk that isn’t connected:\n{path}\n\nConnect the disk, {again}")
         }
-        Some(reason::LINK) => format!(
-            "This is a link, and {APP_NAME} can't move it:\n{path}\n\nPut the real file or folder \
+        reason::LINK => format!(
+            "This is a link, and {APP_NAME} can’t move it:\n{path}\n\nPut the real file or folder \
              in its place, {again}"
         ),
-        Some(reason::NEW_IS_LINK) => {
-            format!("This is a link that leads to no cards:\n{path}\n\nRemove the link, {again}")
+        reason::NEW_IS_LINK => format!(
+            "The new folder is a link that doesn’t lead to any cards:\n{path}\n\nRemove the link, \
+             {again}"
+        ),
+        reason::STRAY_LINK => {
+            format!("This link is in the way:\n{path}\n\nRemove the link, {again}")
         }
+        reason::EMPTIED => format!(
+            "There are no cards in this folder any more:\n{path}\n\nIf it’s on another disk, \
+             connect that disk, {again}\n\nTo use the older cards instead, rename this folder, \
+             {again} They’re in:\n{}",
+            detail("olderPath").unwrap_or_default()
+        ),
         _ => format!(
             "Restart the computer, {again} If this message comes back, this is what went \
              wrong:\n{}",
             err.message
         ),
     };
-    let safe = detail("oldPath").map_or(String::new(), |old| {
-        format!("\n\nYour cards are safe. Nothing in the old folder was changed:\n{old}")
-    });
+    // Without an old path no move was tried: the cards were in the new folder.
+    let Some(old) = detail("oldPath") else {
+        return Words {
+            title: format!("{APP_NAME} can’t find your cards"),
+            body: why,
+        };
+    };
     Words {
-        title: format!("{APP_NAME} couldn't move your data"),
-        body: format!("{why}{safe}"),
+        title: format!("{APP_NAME} couldn’t move your data"),
+        body: if reason == reason::NOT_CONNECTED {
+            // The cards are on that disk, not in the old folder.
+            why
+        } else {
+            format!(
+                "Your cards are safe. They’re still in the old folder, and nothing in it was \
+                 changed.\n\n{why}\n\nThe old folder:\n{old}"
+            )
+        },
     }
 }
 
@@ -328,58 +351,75 @@ mod tests {
         }
     }
 
-    fn failed(details: serde_json::Value) -> Words {
-        let mut details = details;
-        details["oldPath"] = "/home/me/old.id".into();
-        why_not(&AppError::io("could not copy /x: broken").with_details(details))
+    fn failed(mut details: serde_json::Value, old: bool) -> Words {
+        if old {
+            details["oldPath"] = "/home/me/old.id".into();
+        }
+        let words =
+            why_not(&AppError::io("could not copy /x: broken").with_details(details.clone()));
+        assert!(!words.body.contains('\''), "{}", words.body);
+        assert!(words.body.contains("then open"), "{}", words.body);
+        // The place the user has to look at.
+        let path = details["path"].as_str().unwrap_or_default();
+        assert!(words.body.contains(path), "{}", words.body);
+        words
     }
 
-    /// Every message says where the cards are and what to do next.
+    /// A move that failed says where the cards are, why it failed and what to do.
     #[test]
     fn a_failed_move_says_why_what_to_do_and_where_the_cards_are() {
-        for (details, needles) in [
-            (
-                serde_json::json!({ "reason": reason::IN_USE }),
-                &["older version", "Close it"][..],
-            ),
+        for (details, needle) in [
+            (serde_json::json!({ "reason": reason::IN_USE }), "Close it"),
             (
                 serde_json::json!({ "reason": reason::NO_SPACE, "needed": 5_320_000_001_u64 }),
-                &["free space", "needs 5.4 GB", "Make room"],
+                "needs 5.4 GB for the move. Make room",
             ),
             (
-                serde_json::json!({ "reason": reason::NO_SPACE, "path": "/x" }),
-                &["free space on the disk. Make room"],
+                serde_json::json!({ "reason": reason::NO_SPACE, "path": "" }),
+                "free space on the disk. Make room",
             ),
             (
-                serde_json::json!({ "reason": reason::NO_ACCESS, "path": "/home/me/new.id" }),
-                &["/home/me/new.id", "read-only"],
-            ),
-            (
-                serde_json::json!({ "reason": reason::NOT_CONNECTED, "path": "/p/Ann" }),
-                &["/p/Ann", "Connect the disk"],
+                serde_json::json!({ "reason": reason::NO_ACCESS, "path": "/home/me/x" }),
+                "read-only",
             ),
             (
                 serde_json::json!({ "reason": reason::LINK, "path": "/p/Ann" }),
-                &["/p/Ann", "is a link"],
+                "Put the real file",
             ),
             (
                 serde_json::json!({ "reason": reason::NEW_IS_LINK, "path": "/n" }),
-                &["/n", "Remove the link"],
+                "Remove the link",
             ),
             (
-                serde_json::json!({}),
-                &["Restart", "could not copy /x: broken"],
+                serde_json::json!({ "reason": reason::STRAY_LINK, "path": "/n.lock" }),
+                "Remove the link",
             ),
+            (serde_json::json!({}), "could not copy /x: broken"),
         ] {
-            let words = failed(details);
-            assert_eq!(words.title, format!("{APP_NAME} couldn't move your data"));
-            for needle in needles {
-                assert!(words.body.contains(needle), "{needle}: {}", words.body);
-            }
-            for always in ["then open", "Your cards are safe", "/home/me/old.id"] {
-                assert!(words.body.contains(always), "{always}: {}", words.body);
-            }
+            let words = failed(details, true);
+            assert_eq!(words.title, format!("{APP_NAME} couldn’t move your data"));
+            assert!(words.body.starts_with("Your cards are safe."));
+            assert!(words.body.contains(needle), "{needle}: {}", words.body);
+            assert!(words.body.ends_with("The old folder:\n/home/me/old.id"));
         }
+    }
+
+    /// The cards are not in the old folder, so nothing says that they are.
+    #[test]
+    fn cards_on_another_disk_are_not_said_to_be_in_the_old_folder() {
+        let away = serde_json::json!({ "reason": reason::NOT_CONNECTED, "path": "/p/Ann" });
+        let emptied = serde_json::json!({
+            "reason": reason::EMPTIED, "path": "/home/me/new.id", "olderPath": "/home/me/old.id",
+        });
+        let moving = failed(away.clone(), true);
+        assert_eq!(moving.title, format!("{APP_NAME} couldn’t move your data"));
+        for words in [moving, failed(away, false), failed(emptied.clone(), false)] {
+            assert!(!words.body.contains("safe"), "{}", words.body);
+            assert!(words.body.contains("onnect"), "{}", words.body);
+        }
+        let words = failed(emptied, false);
+        assert_eq!(words.title, format!("{APP_NAME} can’t find your cards"));
+        assert!(words.body.ends_with("They’re in:\n/home/me/old.id"));
     }
 
     #[test]
