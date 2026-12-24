@@ -795,14 +795,15 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       async () => {
         refreshScript();
         // The preset is gone either way, so its edits and the selection of it go too (in the
-        // same commit as the new list, so nothing flashes as unsaved).
+        // same commit as the new list, so nothing flashes as unsaved). The deck's own unsaved
+        // limits are not the preset's: they stay.
         const drop = () => {
           setDrafts((m) => {
             const n = new Map(m);
             n.delete(id);
             return n;
           });
-          setDeckDraft(null);
+          setDeckDraft((d) => without(d, { configId: id }));
         };
         const r = await refresh((landed) => {
           drop();

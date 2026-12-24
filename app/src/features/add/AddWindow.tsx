@@ -23,7 +23,7 @@ import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { currentWindowKind, openBrowseOn } from "../../platform";
 import { commitField, leaving, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
-import { useAsync } from "../maintenance/api";
+import { type Result, useAsync } from "../maintenance/api";
 import { NoteEditor } from "../editor/NoteEditor";
 import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
@@ -38,7 +38,7 @@ const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRING
   fieldNotCloze: "fieldNotCloze",
 };
 
-/** How many cards the preview shows: one per template, or one per cloze number. */
+/** The cards the note can have: one per template, or one per cloze number. */
 export function previewOrdinals(notetype: Notetype, note: Note): number[] {
   if (notetype.config.kind !== "cloze") return notetype.templates.map((_, i) => i);
   const nums = new Set<number>();
@@ -46,9 +46,38 @@ export function previewOrdinals(notetype: Notetype, note: Note): number[] {
   return [...nums].sort((a, b) => a - b).map((n) => n - 1);
 }
 
+/**
+ * The cards adding `note` makes. Core skips a card whose front shows no filled-in field, and says so
+ * (`empty`) when it renders the note as it is; when every front is empty it still makes the first.
+ */
+async function cardsToMake(api: AddApi, note: Note, ords: number[]): Promise<Result<number[]>> {
+  const cards = await Promise.all(
+    ords.map((o) =>
+      api.renderNotePreview(note, o, { browser: false, partial: true, fillEmpty: false }),
+    ),
+  );
+  const made: number[] = [];
+  for (const [i, card] of cards.entries()) {
+    if (card.status === "error") return card;
+    if (!card.data.empty) made.push(ords[i] ?? 0);
+  }
+  return { status: "ok", data: made.length > 0 ? made : ords.slice(0, 1) };
+}
+
 function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; note: Note }) {
   const { resolved } = useAppearance();
-  const ords = previewOrdinals(notetype, note);
+  const possible = previewOrdinals(notetype, note);
+  // Several card types: core says which of them this text fills.
+  const ask = notetype.config.kind !== "cloze" && possible.length > 1;
+  const [made, , setMade, refreshMade] = useAsync(() => cardsToMake(api, note, possible), false);
+  useEffect(() => {
+    if (!ask) return;
+    void refreshMade((r) => {
+      if (r.status === "error") setMade({ state: "error", error: r.error });
+    });
+  }, [ask, note, refreshMade, setMade]);
+  const known = !ask || made.state === "ok";
+  const ords = !ask ? possible : made.state === "ok" ? made.data : [];
   const [pick, setPick] = useState(0);
   const ord = ords[Math.min(pick, ords.length - 1)] ?? 0;
   const [card, , setCard, refresh] = useAsync(
@@ -70,7 +99,11 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
   return (
     <section aria-label={STRINGS.preview} className="flex min-h-0 w-full flex-1 flex-col gap-3 p-4">
       <p className="text-ui text-label-2">
-        {ords.length === 0 ? STRINGS.previewNone : STRINGS.previewTitle(ords.length)}
+        {!known
+          ? "\u00a0"
+          : ords.length === 0
+            ? STRINGS.previewNone
+            : STRINGS.previewTitle(ords.length)}
       </p>
       {ords.length > 1 && (
         <SegmentedControl
@@ -83,8 +116,8 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
           }}
         />
       )}
-      {ords.length > 0 &&
-        (card.state === "error" ? (
+      {(ords.length > 0 || !known) &&
+        (card.state === "error" || (ask && made.state === "error") ? (
           <p role="alert" className="text-ui text-danger-text">
             {STRINGS.previewFailed}
           </p>

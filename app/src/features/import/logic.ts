@@ -4,6 +4,7 @@
  */
 import type {
   AppError,
+  CsvDupeResolution,
   CsvMetadata,
   CsvRoleColumns,
   ExportScope,
@@ -157,13 +158,26 @@ export function csvReady(meta: CsvMetadata): boolean {
 export interface ImportSummary {
   added: number;
   updated: number;
-  /** Already present (identical, or same first field). */
+  /** Already present and left alone (identical, older in the file, or the same first field). */
   duplicates: number;
   /**
-   * Not imported: older than the existing copy, missing note type, missing deck or empty first
-   * field.
+   * Not imported: the existing note has another note type, missing note type, missing deck or
+   * empty first field.
    */
   skipped: number;
+}
+
+/**
+ * A text import's log with its first-field matches where they belong. Core lists them apart, and
+ * what happened to them follows from the setting for existing notes, as in the reference
+ * (`getFirstFieldQueue`, ts/routes/import-page/lib.ts:13-36): updated, added or left alone.
+ */
+export function textLog(log: ImportLog, how: CsvDupeResolution): ImportLog {
+  const matched = log.firstFieldMatch;
+  if (how === "preserve") return log;
+  return how === "update"
+    ? { ...log, updated: [...log.updated, ...matched], firstFieldMatch: [] }
+    : { ...log, new: [...log.new, ...matched], firstFieldMatch: [] };
 }
 
 /** Collapses the detailed import log into the four result groups the sheet shows. */

@@ -54,7 +54,7 @@
     "goBack": { "title": "Back", "shortcut": "Mod+[" },
     "goForward": { "title": "Forward", "shortcut": "Mod+]" },
     "goToday": { "title": "Today", "shortcut": "Mod+Shift+H" },
-    "goDecks": { "title": "Decks", "shortcut": "Mod+Alt+D" },
+    "goDecks": { "title": "Decks", "shortcut": "Mod+Shift+J" },
     "commandPalette": { "title": "Command Palette…", "shortcut": "Mod+K" },
     "studyNow": { "title": "Study Now", "shortcut": "S" },
     "customStudy": { "title": "Custom Study…" },

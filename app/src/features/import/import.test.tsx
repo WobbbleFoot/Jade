@@ -203,6 +203,50 @@ describe("Import", () => {
     expect(screen.queryByText(/Backup made/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["update", "Updated", "Existing notes changed to match the file."],
+    ["duplicate", "Added", "New notes in your collection."],
+    ["preserve", "Duplicates", "Skipped because they already exist; left as they were."],
+  ] as const)("a text row matched by its first field, %s: %s (G25)", async (how, group, hint) => {
+    const importCsvMetadata: TransferApi["importCsvMetadata"] = async (...args) => {
+      const r = await commands.importCsvMetadata(...args);
+      return r.status === "ok" ? { ...r, data: { ...r.data, dupeResolution: how } } : r;
+    };
+    const importCsv: TransferApi["importCsv"] = async (...args) => {
+      const r = await commands.importCsv(...args);
+      if (r.status === "error") return r;
+      const output = {
+        ...r.data.output,
+        new: [],
+        updated: [],
+        duplicate: [],
+        conflicting: [],
+        firstFieldMatch: [{ id: 42, preview: "el gato" }],
+      };
+      return { ...r, data: { ...r.data, output } };
+    };
+    const onBrowse = vi.fn();
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/words.csv"
+        api={withApi({ importCsv, importCsvMetadata })}
+        files={fakeFiles()}
+        onBrowse={onBrowse}
+      />,
+    );
+    await screen.findByRole("table", { name: "Preview" });
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(await screen.findByRole("button", { name: new RegExp(group) }));
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: group })).toHaveTextContent("el gato");
+    if (how === "preserve") {
+      expect(screen.queryByRole("button", { name: "Browse Imported" })).not.toBeInTheDocument();
+      return;
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Browse Imported" }));
+    expect(onBrowse).toHaveBeenCalledExactlyOnceWith("nid:42");
+  });
+
   it("lists rows skipped for a missing deck under Skipped (IMPORT-MISSING-DECK-LABEL)", async () => {
     // The mock's result, with a log of only missing-deck rows.
     const importApkg: TransferApi["importApkg"] = async (...args) => {

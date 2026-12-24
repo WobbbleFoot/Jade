@@ -41,6 +41,7 @@ import {
   DEFAULT_APKG_OPTIONS,
   detectKind,
   type ImportKind,
+  textLog,
 } from "./logic";
 import { ImportResults } from "./ImportResults";
 import { Footer, JobProgress, Problem, StepSheet, useLoad, useStepFocus } from "./shared";
@@ -271,7 +272,10 @@ export function ImportFlow({
           start(async (jobId, into) => {
             const r = await api.importCsv(path, meta, jobId);
             return r.status === "ok"
-              ? { status: "ok", data: { kind: "log", log: r.data.output, into } }
+              ? {
+                  status: "ok",
+                  data: { kind: "log", log: textLog(r.data.output, meta.dupeResolution), into },
+                }
               : r;
           });
         }}

@@ -68,6 +68,7 @@ export const STRINGS = {
     notOpened: (profile: string) => t("profiles.backups.notOpened", { profile }),
     restoredAnyway: (d: string) => t("profiles.backups.restoredAnyway", { d }),
     restoreFailed: t("profiles.backups.restoreFailed"),
+    gone: t("profiles.backups.gone"),
     safetyFailed: t("profiles.backups.safetyFailed"),
     otherProfile: t("profiles.backups.otherProfile"),
     inUse: (profile: string) => t("profiles.backups.inUse", { profile }),
