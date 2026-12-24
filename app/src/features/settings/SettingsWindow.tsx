@@ -14,6 +14,7 @@ import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
 import { featureEnabled } from "../../platform/features";
 import type { PluginsApi } from "../plugins/api";
 import { Loading } from "../maintenance/shared";
+import { JobBar } from "../options/JobBar";
 import { PluginsSettings } from "../plugins/PluginsSettings";
 import { STRINGS as PLUGINS } from "../plugins/strings";
 import { defaultApi, type SaveStatus, type SettingsApi, useSettings } from "./api";
@@ -95,6 +96,7 @@ export function SettingsWindow({
   pluginsApi?: PluginsApi;
 }) {
   const { state, reload, status, setPrefs, setUi, recompute } = useSettings(api);
+  const updating = recompute.job.state === "running";
   /** The Plugins tab's introduction (behind the title's ⓘ) also describes the whole panel. */
   const pluginsIntroId = useId();
 
@@ -134,7 +136,7 @@ export function SettingsWindow({
       );
     }
     if (state.state !== "ok") return <Loading label={STRINGS.common.loading} textClass="text-ui" />;
-    const props = { data: state.data, setPrefs, setUi };
+    const props = { data: state.data, setPrefs, setUi, updating };
     switch (tab) {
       case "general":
         return <GeneralPanel {...props} />;
@@ -147,7 +149,7 @@ export function SettingsWindow({
       case "backups":
         return <BackupsPanel {...props} api={api} />;
       case "advanced":
-        return <AdvancedPanel {...props} recompute={recompute} />;
+        return <AdvancedPanel {...props} update={recompute.job} />;
     }
   };
 
@@ -170,6 +172,14 @@ export function SettingsWindow({
         </TabList>
         <SaveIndicator status={status} />
       </div>
+      {/* On every tab: any preference's save runs an update of the cards that is waiting. */}
+      {updating && (
+        <div className="border-b border-separator">
+          <div className={SETTINGS_COLUMN}>
+            <JobBar job={recompute.job} onCancel={() => void recompute.cancel()} />
+          </div>
+        </div>
+      )}
       {tabs.map((tab) => (
         <TabPanel
           key={tab}

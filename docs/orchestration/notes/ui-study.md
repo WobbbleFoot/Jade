@@ -275,5 +275,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## ANSWERS-UI
 
-- `useFsrsRecompute.during(save)`: saving the FSRS switch updates every card inside the command, under the shell's fixed job id. A cancelled update is no error to that command.
+- `useFsrsRecompute.during(save)`: saving the FSRS switch updates every card inside the command, under the shell's fixed job id. A cancelled update is no error to that command. Any preference, preset or deck save runs one that is waiting: wrap new ones in `during`.
+- A Stepper commits when it loses the focus: a test has to press Tab, not Enter.
 - `card-frame/mail-link.ts` holds the one question for a card's `mailto:` link; `MailLinkDialog` is mounted in `HeadlessMounts`. "Always Allow" lives in `localStorage`, never in the collection.

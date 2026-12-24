@@ -13,18 +13,26 @@ const HEADERS: ReadonlySet<string> = new Set(["to", "cc", "bcc", "subject", "bod
 /** Written as `%XX`: whatever could end an argument on the mail program's command line. */
 const UNSAFE = /[^A-Za-z0-9@.,;:+=_~%&?/*!-]/gu;
 const LINE_BREAK = /%0[ad]/i;
+/** & = / ? and quotes, as they are or as `%XX`: some programs take them for the start of a field. */
+const NOT_IN_ADDRESS = /[&=/?'"]|%(?:2[267F]|3[DF])/i;
+const LETTER = /^(?:subject|body)=/i;
 
 /**
  * The link as it is shown and opened, or null when it is not one to open: only the address and the
- * known headers, plain characters only, line breaks only in the letter's text.
+ * known headers, plain characters only, line breaks only in the letter's text. An address holds
+ * nothing that could be read as another field, and a comma only separates addresses.
  */
 export function cleanMailLink(target: URL): string | null {
   const headers = target.search
     .slice(1)
     .split("&")
-    .filter((h) => HEADERS.has((h.split("=")[0] ?? "").toLowerCase()));
+    .filter((h) => HEADERS.has((h.split("=")[0] ?? "").toLowerCase()))
+    .map((h) => (LETTER.test(h) ? h.replaceAll(",", "%2C") : h));
   const notText = headers.filter((h) => !/^body=/i.test(h));
   if ([target.pathname, ...notText].some((part) => LINE_BREAK.test(part))) return null;
+  // `to`, `cc` and `bcc` are addresses as well.
+  const addresses = headers.filter((h) => !LETTER.test(h)).map((h) => h.slice(h.indexOf("=") + 1));
+  if ([target.pathname, ...addresses].some((a) => NOT_IN_ADDRESS.test(a))) return null;
   const written = `mailto:${target.pathname}${headers.length > 0 ? "?" : ""}${headers.join("&")}`;
   const link = written.replace(UNSAFE, (c) =>
     [...new TextEncoder().encode(c)]

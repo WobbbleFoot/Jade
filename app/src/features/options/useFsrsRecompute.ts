@@ -18,10 +18,14 @@ const IDLE: RecomputeState = { state: "idle" };
 /**
  * `during(save)` runs a save that may start the update. `job` runs from its first progress event
  * (a save that updates no card shows nothing) until the last such save has answered.
+ *
+ * A Cancel stops one update. A save waiting behind it then runs the update again, as a new job that
+ * can be cancelled in its turn: it is there once a save answers, or once the count starts anew.
  */
 export function useFsrsRecompute(api: Pick<typeof commands, "jobsCancel">) {
   const [job, setJob] = useState<RecomputeState>(IDLE);
-  const now = useRef({ saves: 0, cancelled: false });
+  /** `cancelled`: the update that runs now was. `at`: how far it was at its last report. */
+  const now = useRef({ saves: 0, cancelled: false, at: 0 });
 
   useEffect(() => {
     let live = true;
@@ -35,9 +39,12 @@ export function useFsrsRecompute(api: Pick<typeof commands, "jobsCancel">) {
     events.progress
       .listen(({ payload }) => {
         // Another window's save runs the same job: that is not this one's.
-        if (payload.jobId !== FSRS_RECOMPUTE_JOB_ID || now.current.saves === 0) return;
-        const { cancelled } = now.current;
-        setJob({ state: "running", progress: payload.progress, cancelling: cancelled });
+        const s = now.current;
+        if (payload.jobId !== FSRS_RECOMPUTE_JOB_ID || s.saves === 0) return;
+        const { progress } = payload;
+        if (progress.current < s.at || progress.current === 0) s.cancelled = false;
+        s.at = progress.current;
+        setJob({ state: "running", progress, cancelling: s.cancelled });
       })
       .then(
         (unlisten) => {
@@ -56,6 +63,7 @@ export function useFsrsRecompute(api: Pick<typeof commands, "jobsCancel">) {
     const s = now.current;
     if (s.saves === 0) {
       s.cancelled = false;
+      s.at = 0;
       setJob(IDLE);
     }
     s.saves += 1;
@@ -64,6 +72,7 @@ export function useFsrsRecompute(api: Pick<typeof commands, "jobsCancel">) {
     } finally {
       s.saves -= 1;
       if (s.saves === 0) setJob(s.cancelled ? { state: "cancelled" } : IDLE);
+      else s.cancelled = false;
     }
   }, []);
 

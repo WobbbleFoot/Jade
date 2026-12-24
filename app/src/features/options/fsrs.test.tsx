@@ -184,6 +184,36 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(smartSwitch()).toBeEnabled();
   });
 
+  it("an update that a Save runs shows its bar and Cancel too (ANSWERS-UI-r1)", async () => {
+    let end: () => void = () => undefined;
+    const cancel = vi.fn(() => Promise.resolve({ status: "ok" as const, data: null }));
+    const decksConfigUpdate: OptionsApi["decksConfigUpdate"] = async (...args) => {
+      const r = await commands.decksConfigUpdate(...args);
+      await new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      return r;
+    };
+    const user = userEvent.setup();
+    renderThemed(
+      <DeckOptions
+        deckId={1}
+        api={withApi({ decksConfigUpdate, jobsCancel: cancel })}
+        today={TODAY}
+      />,
+    );
+    (await screen.findByRole("slider", { name: "How much you want to remember" })).focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await report(300);
+    expect(await screen.findByRole("progressbar", { name: /300 of 900/ })).toBeVisible();
+    expect(smartSwitch()).toHaveAttribute("aria-disabled", "true");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(cancel.mock.calls).toEqual([[FSRS_RECOMPUTE_JOB_ID]]);
+    end();
+    expect(await screen.findByText(/^Cancelled\. Smart scheduling is on/)).toBeVisible();
+  });
+
   it("an update that ends by itself leaves nothing behind (A-HOOK-FSRS)", async () => {
     const { configSetBool, end } = slowUpdate();
     const user = await openWithFsrsOff({ configSetBool });
