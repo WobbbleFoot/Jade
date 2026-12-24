@@ -1,7 +1,8 @@
-"""Presses real keys on the walk's private display (REAL-APP-WALK), through mutter's own
+"""Presses real keys and moves a real pointer on the walk's private display (REAL-APP-WALK), through mutter's own
 RemoteDesktop interface on the private session bus. session.mjs starts it.
 
-Reads one JSON object per line: {"combo": "ctrl+shift+i"} or {"text": "/a/path"}.
+Reads one JSON object per line: {"combo": "ctrl+shift+i"}, {"text": "/a/path"}, {"move": [dx, dy]}
+or {"button": true} (the left button down, false: up).
 Answers "ok" when ready and after each one, or the error.
 """
 
@@ -27,6 +28,7 @@ NAMED = {
     "Delete": 0xFFFF,
     "Down": 0xFF54,
     "Up": 0xFF52,
+    "End": 0xFF57,
     "space": 0x20,
     "F4": 0xFFC1,
     "F8": 0xFFC5,
@@ -73,12 +75,26 @@ def main():
         for symbol in reversed(symbols):
             key(symbol, False)
 
+    def move(dx, dy):
+        args = GLib.Variant("(dd)", (dx, dy))
+        call(session, f"{BUS}.Session", "NotifyPointerMotionRelative", args)
+        time.sleep(0.008)
+
+    def button(down):
+        args = GLib.Variant("(ib)", (272, down))
+        call(session, f"{BUS}.Session", "NotifyPointerButton", args)
+        time.sleep(0.05)
+
     print("ok", flush=True)
     for line in sys.stdin:
         try:
             message = json.loads(line)
             if "combo" in message:
                 press(message["combo"])
+            elif "move" in message:
+                move(*message["move"])
+            elif "button" in message:
+                button(message["button"])
             else:
                 for char in message["text"]:
                     key(ord(char), True)

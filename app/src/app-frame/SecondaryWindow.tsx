@@ -19,6 +19,7 @@ export function SecondaryWindow({ kind, children }: { kind: WindowKind; children
   useCollectionUndoFallback(kind);
   // Another profile or a restore: the screen starts again on the new collection, so nothing read
   // from the closed one can be saved into it. No question first: there is nowhere left to save to.
+  // The toast below says so if something wasn't saved (`tellOfLostEdits`).
   const epoch = useCollectionEpoch();
   return (
     <main

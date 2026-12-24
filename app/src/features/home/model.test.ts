@@ -184,6 +184,14 @@ describe("Today's deck tiles (DESIGN_SYSTEM §5.1: due top-level decks, at most 
     const deck = node(1, "Japanese", [node(2, "Kanji", [node(3, "N5")]), node(4, "Vocab")]);
     expect(subdeckNames(deck)).toEqual(["Kanji", "Vocab"]);
     expect(subdeckNames(node(5, "Solo"))).toEqual([]);
+    // One deck can have any number of subdecks, each with a long name.
+    const many = Array.from({ length: 20_000 }, (_, i) => node(i + 10, "x".repeat(950)));
+    const names = subdeckNames(node(6, "Huge", many));
+    expect(names.join(", ").length).toBeLessThan(500);
+    expect(names.at(-1)).toBe("…");
+    const some = Array.from({ length: 21 }, (_, i) => node(i + 10, "ab"));
+    expect(subdeckNames(node(7, "Some", some))).toHaveLength(21);
+    expect(subdeckNames(node(8, "Full", some.slice(1))).at(-1)).toBe("ab");
   });
 });
 

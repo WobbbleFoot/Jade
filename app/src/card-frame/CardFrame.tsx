@@ -5,7 +5,7 @@
  */
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { t } from "../i18n/ns/study";
-import type { AvTag, EmptyCard, RenderedCard } from "../ipc/bindings";
+import type { AvTag, CardId, EmptyCard, RenderedCard } from "../ipc/bindings";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
   CARD_COLOR_KEYS,
@@ -23,9 +23,12 @@ import {
   parseFrameMessage,
   sanitizeCardColors,
 } from "./protocol";
+import { detectPlatform } from "../design/theme/system";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
+import { createHostSound } from "./host-sound";
 import { createWebSpeechTts, type TtsEngine } from "./tts";
+import { inUserGesture, onceBack } from "./user-gesture";
 
 let sharedTts: TtsEngine | null = null;
 /** The app-wide Web Speech engine (one voice at a time across frames). */
@@ -116,22 +119,6 @@ export function appCardColors(root: Element = document.documentElement): CardCol
   );
 }
 
-/**
- * The question with its type-in box as the reference has it (qt/aqt/reviewer.py:742-751): centred, in
- * the field's font and size. The core writes those, escaped, on the answer's placeholder; as in
- * its comparison (template/card.rs), size 0 is 20 and no font is the card's.
- */
-function questionHtml(card: RenderedCard): string {
-  const [, font = "", size = "0"] =
-    /<code id="typeans"[^>]* data-font="([^"]*)" data-size="(\d+)">/.exec(card.answerHtml) ?? [];
-  const family = font && `font-family: '${font}'; `;
-  const style = `${family}font-size: ${size === "0" ? "20" : size}px`;
-  return card.questionHtml.replace(
-    /<input type="text" (id="typeans"[^>]*>)/g,
-    (_box, rest: string) => `<center><input type="text" style="${style}" ${rest}</center>`,
-  );
-}
-
 export function buildRenderPayload(
   card: RenderedCard,
   side: CardSide,
@@ -147,7 +134,7 @@ export function buildRenderPayload(
 ): RenderPayload {
   return {
     html:
-      (side === "question" ? questionHtml(card) : answerHtml) +
+      (side === "question" ? card.questionHtml : answerHtml) +
       (card.empty ? emptyCardHtml(card.empty) : ""),
     css: card.css,
     side,
@@ -230,6 +217,13 @@ export interface CardFrameProps {
    * engine. `null` = the caller speaks (via `onAudio`) and calls `ttsDone()` itself.
    */
   tts?: TtsEngine | null;
+  /** Off for a card the user can't see: the app then reads and plays no sound for it (`audio:host`). */
+  onStage?: boolean;
+  /**
+   * Has the native side fire `USER_GESTURE_EVENT` (TYPE-FOCUS). Only the question on stage has it;
+   * without it a refused focus stays so.
+   */
+  askUserGesture?: () => Promise<unknown>;
   ref?: Ref<CardFrameHandle>;
 }
 
@@ -254,11 +248,16 @@ export function CardFrame({
   onAudio,
   onKey,
   tts,
+  onStage = true,
+  askUserGesture,
   ref,
 }: CardFrameProps) {
   // Computed once per frame: the URL must not change under a mounted iframe.
   const [frameUrl] = useState(() => cardFrameUrl());
   const engine = tts === undefined ? defaultTts() : tts;
+  const [hostSound] = useState(() => createHostSound());
+  // Not the `platform` prop, which is only what the card is drawn for.
+  const [hostPlays] = useState(() => detectPlatform() === "linux");
   const iframe = useRef<HTMLIFrameElement>(null);
   // `booted`: the frame document is loaded and can take a `render`. Not the same as drawn.
   const [booted, setBooted] = useState(false);
@@ -300,8 +299,10 @@ export function CardFrame({
   const [taint, setTaint] = useState<{ card: RenderedCard; n: number } | null>(null);
   const tainted = taint?.card === card;
   const cardRef = useRef(card);
+  const cardIdRef = useRef(cardId);
   useEffect(() => {
     cardRef.current = card;
+    cardIdRef.current = cardId;
     taintedRef.current = tainted;
     seqRef.current = rendering.seq;
   });
@@ -310,10 +311,34 @@ export function CardFrame({
     readySeen.current = false;
     keyPort.current = null;
   }, [tainted, taint?.n]);
+  /** The app has asked for the box, and that may be tried once more in a user gesture (TYPE-FOCUS). */
+  const mayAskAgain = useRef(false);
+  /** The card that had its one try. */
+  const gestureFor = useRef<CardId | RenderedCard | null>(null);
   const [height, setHeight] = useState(0);
-  const handlers = useRef({ onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
+  const handlers = useRef({
+    onHeight,
+    onDrawn,
+    onTypeAnswer,
+    onLinkOpen,
+    onAudio,
+    onKey,
+    engine,
+    onStage,
+    askUserGesture,
+  });
   useEffect(() => {
-    handlers.current = { onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine };
+    handlers.current = {
+      onHeight,
+      onDrawn,
+      onTypeAnswer,
+      onLinkOpen,
+      onAudio,
+      onKey,
+      engine,
+      onStage,
+      askUserGesture,
+    };
   });
 
   const send = (msg: HostToFrame) => {
@@ -324,6 +349,7 @@ export function CardFrame({
   useImperativeHandle(ref, () => ({
     replayAudio: () => {
       engine?.stop();
+      hostSound.stop();
       send(
         replayQuestion && side === "answer"
           ? {
@@ -336,6 +362,7 @@ export function CardFrame({
     },
     stopAudio: () => {
       engine?.stop();
+      hostSound.stop();
       send({ v: 1, type: "audio:stop" });
     },
     ttsDone: () => {
@@ -344,6 +371,7 @@ export function CardFrame({
     focusTypeBox: () => {
       // The element first: a frame may not take the focus from its host by itself.
       iframe.current?.focus({ preventScroll: true });
+      mayAskAgain.current = true;
       send({ v: 1, type: "focus" });
     },
   }));
@@ -355,6 +383,33 @@ export function CardFrame({
     const applyHeight = (next: number) => {
       if (iframe.current) iframe.current.style.height = `${String(next)}px`;
       setHeight(next);
+    };
+    let away: { stop: () => void } | null = null;
+    // TYPE-FOCUS: a card's script can say `focusRefused` too. So it counts only after the app asked for
+    // the box, once per card, for a card that has one, and while the user is here.
+    const askAgain = (win: Window) => {
+      const id = cardIdRef.current ?? cardRef.current;
+      const { askUserGesture: ask } = handlers.current;
+      const here = () =>
+        document.hasFocus() &&
+        document.activeElement === iframe.current &&
+        iframe.current?.contentWindow === win;
+      if (!mayAskAgain.current || !ask || gestureFor.current === id) return;
+      if (!hasTypeBox(cardRef.current)) return;
+      if (!document.hasFocus()) {
+        // Once the user is back, if this question is still on stage then.
+        away?.stop();
+        away = onceBack(() => {
+          if ((cardIdRef.current ?? cardRef.current) === id) askAgain(win);
+        });
+        return;
+      }
+      if (!here()) return;
+      mayAskAgain.current = false;
+      gestureFor.current = id;
+      inUserGesture(ask, () => {
+        if (here()) win.postMessage({ v: 1, type: "focus" } satisfies HostToFrame, "*");
+      });
     };
     const onMessage = (event: MessageEvent) => {
       const win = iframe.current?.contentWindow;
@@ -373,6 +428,7 @@ export function CardFrame({
               keyPort.current.close();
             }
             keyPort.current = null;
+            hostSound.stop();
             setBooted(false);
             setDrawn(null);
             setTaint((t) => ({ card: cardRef.current, n: (t?.n ?? 0) + 1 }));
@@ -409,6 +465,9 @@ export function CardFrame({
           // T1: `submit` here is forgeable by card JS, like `key`: only the text is taken.
           h.onTypeAnswer?.(msg.value, false);
           break;
+        case "focusRefused":
+          askAgain(win);
+          break;
         case "link:open":
         case "key":
           // F4: posted on the window, these are forgeable by card JS: never acted on.
@@ -426,6 +485,28 @@ export function CardFrame({
           );
           break;
         }
+        case "audio:host": {
+          if (!h.onStage) break;
+          // Any script of the card can send this. Where the engine needs no help it does nothing:
+          // on Windows and macOS here, on a newer WebKitGTK in `render_card_sound`.
+          if (!hostPlays) break;
+          const target = win;
+          target.postMessage(
+            { v: 1, type: "audio:hostHeard", id: msg.id } satisfies HostToFrame,
+            "*",
+          );
+          hostSound.play(msg.filename, (played) => {
+            if (iframe.current?.contentWindow === target)
+              target.postMessage(
+                { v: 1, type: "audio:hostDone", id: msg.id, played } satisfies HostToFrame,
+                "*",
+              );
+          });
+          break;
+        }
+        case "audio:hostStop":
+          hostSound.stop();
+          break;
         default:
           h.onAudio?.(msg);
       }
@@ -433,10 +514,12 @@ export function CardFrame({
     window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("message", onMessage);
+      away?.stop();
       keyPort.current?.close();
       handlers.current.engine?.stop();
+      hostSound.stop();
     };
-  }, []);
+  }, [hostSound, hostPlays]);
 
   useEffect(() => {
     if (!booted) {
@@ -454,13 +537,15 @@ export function CardFrame({
       prev !== null &&
       prev[1] === s &&
       (sameRenderedCard(prev[0], c) || (id !== undefined && prev[7] === id));
-    // Nothing about its audio is new, autoplay turned on since included: what plays goes on, and what
-    // was to play once it is drawn still does (the frame knows whether it has).
-    const keepAudio =
-      sameSide && (prev[4] === true || !a) && sideAudio(prev[0], s) === sideAudio(c, s);
+    // Nothing about its audio is new: what plays goes on, and what was to play once it is drawn still
+    // does (the frame knows whether it has). Autoplay turned off (the card leaves) ends both.
+    const keepAudio = sameSide && prev[4] === a && sideAudio(prev[0], s) === sideAudio(c, s);
     lastSent.current = content;
     // A new card or side silences the previous one's speech.
-    if (!lookOnly && !keepAudio) handlers.current.engine?.stop();
+    if (!lookOnly && !keepAudio) {
+      handlers.current.engine?.stop();
+      hostSound.stop();
+    }
     const payload = buildRenderPayload(
       c,
       s,
@@ -479,10 +564,11 @@ export function CardFrame({
     if (colors) payload.colors = colors;
     if (lookOnly) payload.lookOnly = true;
     else if (keepAudio) payload.keepAudio = true;
+    if (hostPlays) payload.hostPlays = true;
     // Only a question with a box has something to keep (STUDY-WIRE).
     if (sameSide && s === "question" && hasTypeBox(c)) payload.keepTyped = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
-  }, [booted, rendering]);
+  }, [booted, rendering, hostSound, hostPlays]);
 
   // The one "this card is drawn" signal (`data-ready`): the frame acknowledged the render for
   // exactly what is being asked of it now. While it is false the previous side stays on screen

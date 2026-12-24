@@ -7,6 +7,7 @@ import { act, renderHook, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { type AppError, commands, type Deck } from "../../ipc/bindings";
+import { nextCollection } from "../../ipc/collection-epoch";
 import { installMockIpc } from "../../ipc/mock/install";
 import { type OptionsApi, UNKNOWN_TODAY, useDeckOptions } from "./api";
 import { DeckOptions } from "./DeckOptions";
@@ -297,6 +298,76 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
     });
     expect(document.querySelector("[data-error-kind]")).toBeNull();
     expect(unsaved()).toHaveLength(0);
+  });
+
+  // Its decks have the same ids: the closed one's options would give its cards new due dates.
+  describe("another collection was opened during a Save", () => {
+    const save = async (over: Partial<OptionsApi>) => {
+      const reschedule = vi.fn(commands.schedulerFsrsReschedule);
+      const deck = await firstDeck();
+      renderThemed(
+        <DeckOptions
+          deckId={deck.id}
+          today={() => Promise.resolve(400)}
+          api={withApi({ ...over, schedulerFsrsReschedule: reschedule })}
+        />,
+      );
+      await userEvent.click(
+        await screen.findByRole("switch", { name: "Update due dates to match" }),
+      );
+      const slider = await screen.findByRole("slider", { name: "How much you want to remember" });
+      slider.focus();
+      await userEvent.keyboard("{ArrowRight}");
+      await userEvent.click(screen.getByRole("radio", { name: "This deck" }));
+      await userEvent.click(screen.getByRole("switch", { name: "Override: This deck" }));
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      return reschedule;
+    };
+    const settled = () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+
+    it("does not reschedule after a write that was refused for it", async () => {
+      const error: AppError = {
+        kind: "Conflict",
+        message: "x",
+        details: { reason: "anotherCollection" },
+      };
+      const written = vi.fn(commands.decksConfigUpdate);
+      const refused = vi.fn(() => Promise.resolve({ status: "error" as const, error }));
+      const reschedule = await save({ decksConfigUpdate: written, decksUpdate: refused });
+      await waitFor(() => {
+        expect(refused).toHaveBeenCalledOnce();
+      });
+      expect(written).toHaveBeenCalledOnce();
+      await settled();
+      expect(reschedule).not.toHaveBeenCalled();
+    });
+
+    it("does not reschedule when the window hears of it just before", async () => {
+      let written = false;
+      let heard = false;
+      const reschedule = await save({
+        decksUpdate: (...args) => {
+          written = true;
+          return commands.decksUpdate(...args);
+        },
+        // The first job after the writes is the reschedule.
+        jobsNewId: () => {
+          if (written && !heard) {
+            heard = true;
+            nextCollection();
+          }
+          return commands.jobsNewId();
+        },
+      });
+      await waitFor(() => {
+        expect(heard).toBe(true);
+      });
+      await settled();
+      expect(reschedule).not.toHaveBeenCalled();
+    });
   });
 
   describe("review round 1", () => {
@@ -630,6 +701,21 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       });
       expect(descriptionOf(h.result.current.deck)).toBe("typed meanwhile");
       expect(h.result.current.dirty).toBe(true);
+    });
+
+    it("Delete keeps the deck's own unsaved limits (GAP-SCREENS G18)", async () => {
+      const { h } = await controller();
+      const own = () => (h.result.current.deck ? normalOf(h.result.current.deck) : null);
+      const before = own()?.configId;
+      await act(() => h.result.current.add("Exam"));
+      expect(h.result.current.preset?.name).toBe("Exam");
+      act(() => {
+        h.result.current.editDeck({ newLimit: 5, reviewLimit: 50 });
+      });
+      await act(() => h.result.current.remove());
+      expect(own()).toMatchObject({ newLimit: 5, reviewLimit: 50, configId: before });
+      // Still unsaved, so closing asks.
+      expect(h.result.current.unsaved).toBe(true);
     });
 
     it("Add keeps deck edits made while it ran, and selects the new preset (finding 7)", async () => {

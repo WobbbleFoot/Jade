@@ -1,5 +1,5 @@
 //! `JADE_HEAVY_CASES`: how many cases a heavy loop runs. Canonical copy of the helper; the
-//! sync crates keep ~12-line copies (docs/orchestration/plans/HEAVY-CASES.md).
+//! sync crates keep ~12-line copies.
 //!
 //! | value | count |
 //! |---|---|

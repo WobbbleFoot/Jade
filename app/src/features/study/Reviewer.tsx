@@ -26,7 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type CardPlatform, hasTypeBox } from "../../card-frame/protocol";
+import { type CardPlatform, type FrameKey, hasTypeBox } from "../../card-frame/protocol";
 import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import { openCardLink } from "../../card-frame/open-link";
@@ -42,8 +42,10 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { keepToastsClear } from "../../design/primitives/toast-room";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
+import { commands } from "../../ipc/bindings";
 import type {
   CardId,
+  MenuAction,
   NoteId,
   QueueCounts,
   QueueEntryKind,
@@ -51,6 +53,7 @@ import type {
   RenderedCard,
 } from "../../ipc/bindings";
 import { ipcReviewerActions, type ReviewerActionsApi } from "./actions";
+import { createLateKeys } from "./late-keys";
 import { CardTimer, ReviewerMenu, useReviewerActions, useReviewerTts } from "./ReviewerActions";
 import { type AutoAdvanceConfig, TWO_BUTTON_RATINGS, twoButtonRating } from "./modes";
 import {
@@ -70,6 +73,7 @@ import {
   focusIsLost,
   isButtonTarget,
   isEditableTarget,
+  isStudyKey,
   type StudyKey,
   studyKeyAction,
   trackKeyboardFocus,
@@ -295,6 +299,54 @@ type SlotRole = "active" | "next" | "outgoing";
 function roleOf(slot: SlotIndex, active: SlotIndex): SlotRole {
   if (slot === active) return "active";
   return slot === (active + 1) % 3 ? "next" : "outgoing";
+}
+
+/** A slot's frame page: `n` is its iframe's key, `card` the card it was given, if any yet. */
+interface SlotPage {
+  n: number;
+  card: CardId | null;
+}
+
+/**
+ * How long the slots stay as they are before the page of the card that left is closed and a new one
+ * loaded: after the next card's fade (100 ms), yet well before the slot's next card.
+ */
+const LEAVE_MS = 150;
+
+/** The card whose page `slot` needs; none once its card has been answered. */
+const cardIn = (slots: StudySnapshot["slots"], active: SlotIndex, slot: SlotIndex) =>
+  roleOf(slot, active) === "outgoing" ? null : (slots[slot]?.queued.card.id ?? null);
+
+/**
+ * Every card has a frame page of its own (FRAME-PER-CARD): what a card's scripts leave behind ends
+ * with their page, so no page is ever given a second card. The page of a card that left is replaced
+ * by an empty one after `LEAVE_MS`, or with the slot's next card when that comes sooner; never in
+ * the commit of an answer, which it would hold up.
+ */
+function useSlotPages({ slots, active }: StudySnapshot): readonly SlotPage[] {
+  const [pages, setPages] = useState<readonly SlotPage[]>(() =>
+    slots.map(() => ({ n: 0, card: null })),
+  );
+  const now = pages.map((page, i) => {
+    const card = cardIn(slots, active, i as SlotIndex);
+    if (card === null || page.card === card) return page;
+    return { n: page.card === null ? page.n : page.n + 1, card };
+  });
+  if (now.some((page, i) => page !== pages[i])) setPages(now);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPages((all) => {
+        const left = (page: SlotPage, i: number) =>
+          page.card !== null && cardIn(slots, active, i as SlotIndex) === null;
+        if (!all.some(left)) return all;
+        return all.map((page, i) => (left(page, i) ? { n: page.n + 1, card: null } : page));
+      });
+    }, LEAVE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [slots, active]);
+  return now;
 }
 
 // ───────────────────────────────── Counts ─────────────────────────────────
@@ -636,6 +688,9 @@ export function AnswerBar({
 const CARD_FRAME =
   "overflow-hidden rounded-xl border border-separator bg-content contrast-more:border-control-border";
 
+/** Nothing goes along with it: the native side only gives the page a turn (CCR-USER-GESTURE). */
+const askUserGesture = () => commands.windowsUserGesture();
+
 function CardStage({
   snap,
   scheme,
@@ -658,7 +713,8 @@ function CardStage({
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
-  onKey: (key: StudyKey & { shiftKey: boolean; code?: string }) => void;
+  /** `left`: pressed in a card that has gone since, before the app had taken its grade. */
+  onKey: (key: FrameKey, left: boolean) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
   /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
@@ -668,10 +724,12 @@ function CardStage({
   /** A sheet over the reviewer has the focus (its dialog may not be in the page yet). */
   sheetOpen: boolean;
 }) {
+  const pages = useSlotPages(snap);
   const [heights, setHeights] = useState<[number, number, number]>([0, 0, 0]);
-  // The card each slot's frame last reported drawn (fonts, images and size included).
+  // The card each slot's frame last reported drawn (fonts, images and size included), and the page
+  // it is on: another card that looks the same is not on screen before its own page has drawn it.
   const [drawn, setDrawn] = useState<
-    [RenderedCard | null, RenderedCard | null, RenderedCard | null]
+    readonly ({ page: number | undefined; card: RenderedCard } | null)[]
   >([null, null, null]);
   const height = heights[snap.active];
   const showAnswer = snap.phase === "answer";
@@ -694,7 +752,10 @@ function CardStage({
   const activeCard = snap.slots[snap.active]?.rendered;
   const activeDrawn = drawn[snap.active];
   const showing =
-    activeCard !== undefined && activeDrawn !== null && sameRenderedCard(activeDrawn, activeCard);
+    activeCard !== undefined &&
+    activeDrawn != null &&
+    activeDrawn.page === pages[snap.active]?.n &&
+    sameRenderedCard(activeDrawn.card, activeCard);
   // STUDY-REVEAL-JITTER: what the host's direct height write may trust. A frame's handlers are
   // refreshed in a passive effect, so a leaving frame's late `resize` can still carry the closure
   // of a render where it was active: the gate reads these refs, set at commit instead.
@@ -714,6 +775,15 @@ function CardStage({
     if (host)
       host.style.height = showing ? `${String(reported.current[snap.active] ?? height)}px` : "";
   });
+  // After a click in a card its frame has the keyboard. It must not keep it when the card leaves:
+  // keys pressed there would go nowhere (FRAME-PER-CARD). `blur` alone leaves them there in WebKit.
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (!(at instanceof HTMLIFrameElement) || !hostRef.current?.contains(at)) return;
+    // Never from the background: it could raise the window.
+    if (document.hasFocus()) window.focus();
+    at.blur();
+  }, [snap.active, hostRef]);
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
   // card, unless the user is on another control. Once a card replaces another, only a control the
   // user reached with Tab, or a text field, counts as that: the ••• menu, for one, hands the focus
@@ -771,7 +841,9 @@ function CardStage({
         )}
         {([0, 1, 2] as const).map((slot) => {
           const role = roleOf(slot, snap.active);
-          const card = snap.slots[slot];
+          const page = pages[slot]?.n;
+          // The new page of a slot whose card has left stays empty.
+          const card = pages[slot]?.card == null ? null : snap.slots[slot];
           const side =
             role === "next" || (role === "active" && !showAnswer) ? "question" : "answer";
           const motion = slotMotion(role, fade);
@@ -792,6 +864,7 @@ function CardStage({
               )}
             >
               <CardFrame
+                key={page}
                 card={card?.rendered ?? BLANK_CARD}
                 cardId={card?.queued.card.id}
                 side={side}
@@ -801,10 +874,16 @@ function CardStage({
                 autoplay={role === "active" && audio.autoplay}
                 replayQuestion={options?.skipQuestionWhenReplayingAnswer === false}
                 title={STUDY_STRINGS.card}
-                tts={tts}
-                {...(role === "active"
-                  ? { onKey, ref: frameRef, answerHtml: snap.typedAnswer?.html }
-                  : {})}
+                // One voice for the three frames: only the card on stage may use or stop it.
+                tts={role === "active" ? tts : null}
+                onStage={role === "active"}
+                {...(role === "active" && { ref: frameRef, answerHtml: snap.typedAnswer?.html })}
+                {...(role === "active" && !showAnswer && { askUserGesture })}
+                {...(role !== "next" && {
+                  onKey: (k: FrameKey) => {
+                    onKey(k, committed.current.active !== slot);
+                  },
+                })}
                 onTypeAnswer={(text, submit) => {
                   // Only the card on screen: a card's script can post this from any slot, and a
                   // leaving frame's handlers are refreshed late (see `committed`).
@@ -815,10 +894,8 @@ function CardStage({
                 }}
                 onDrawn={(c) => {
                   setDrawn((prev) => {
-                    if (prev[slot] === c) return prev;
-                    const copy: typeof prev = [...prev];
-                    copy[slot] = c;
-                    return copy;
+                    if (prev[slot]?.card === c && prev[slot].page === page) return prev;
+                    return prev.with(slot, { page, card: c });
                   });
                 }}
                 onHeight={(h, answerTop) => {
@@ -1042,6 +1119,14 @@ export const CARD_WIDTHS: Readonly<Record<CardWidth, string>> = {
   wide: "max-w-240",
 };
 
+const ANSWER_ACTIONS: ReadonlySet<MenuAction> = new Set<MenuAction>([
+  "showAnswer",
+  "answerAgain",
+  "answerHard",
+  "answerGood",
+  "answerEasy",
+]);
+
 export function Reviewer({
   session,
   deckName,
@@ -1076,14 +1161,28 @@ export function Reviewer({
   const root = useRef<HTMLElement>(null);
   const bus = useCommandBus();
   useLeechNotice(session);
+  const lateKeys = useRef<ReturnType<typeof createLateKeys>>(null);
+  /** Before anything else the user does: gives the grade that still waits (`late-keys.ts`). */
+  const flushLate = useCallback(() => lateKeys.current?.flush() === true, []);
   useAutoAdvance(session, snap, autoAdvance, true, {
     answer: (r) => {
+      if (flushLate()) return;
       session.answer(twoButton ? twoButtonRating(r) : r);
     },
     bury: () => {
+      if (flushLate()) return;
       bus.dispatch("buryCard", "program");
     },
   });
+  // Runs before any handler, those that leave Study too. The keyboard layer also offers Space and 1–4,
+  // which are this component's own keys (`onKeyDown`).
+  useEffect(
+    () =>
+      bus.subscribe(({ action, source }) => {
+        if (source !== "keyboard" || !ANSWER_ACTIONS.has(action)) flushLate();
+      }),
+    [bus, flushLate],
+  );
   const limit = useTimeLimit(snap, timeLimitMins, now);
   const fullScreen = useFullScreen();
   const tts = useReviewerTts();
@@ -1093,6 +1192,7 @@ export function Reviewer({
     undoAnswer,
   } = useReviewerActions({
     session,
+    beforeAction: flushLate,
     api: actionsApi,
     frame: frameRef,
     onEditNote,
@@ -1133,6 +1233,27 @@ export function Reviewer({
     answerGood: grade("good"),
     answerEasy: grade("easy"),
   });
+  const frameKey = (k: FrameKey, waited = false) => {
+    if (limit.open || sheetOpen || modalOpen()) return;
+    if (!handleStudyKey(session, k, twoButton, !waited)) runActionKey(k, platform, false, true);
+  };
+  const pressFrameKey = useRef(frameKey);
+  useEffect(() => {
+    pressFrameKey.current = frameKey;
+  });
+  useEffect(() => {
+    const keys = createLateKeys(session, (k, waited) => {
+      // What is typed on a card with a box is meant for the box: never a shortcut or a grade here.
+      if (!typeCardShown(session.getSnapshot())) pressFrameKey.current(k, waited);
+    });
+    lateKeys.current = keys;
+    return () => {
+      keys.dispose();
+    };
+  }, [session]);
+  useLayoutEffect(() => {
+    lateKeys.current?.shown();
+  }, [snap.shownSeq]);
   const runKey = useRef(runActionKey);
   useEffect(() => {
     runKey.current = runActionKey;
@@ -1167,11 +1288,24 @@ export function Reviewer({
         e.preventDefault();
         return;
       }
+      const inBar = e.target instanceof Element && e.target.closest("[data-answer-bar]") !== null;
+      let graded = false;
+      if (!limit.open && !sheetOpen && !modalOpen()) {
+        const age = performance.now() - e.timeStamp;
+        if (isStudyKey(e) && (inBar || !isButtonTarget(e.target)) && lateKeys.current?.isOld(age)) {
+          e.preventDefault();
+          return;
+        }
+        // The grade that waited moves the focus on: then this key is not for the button it was on.
+        graded = flushLate();
+        if (isStudyKey(e)) lateKeys.current?.early(e);
+      }
       // Space/↩ on a button the keyboard focused press it (Tab to "Undo Good", ↩ undoes). After a
       // click, or a mouse pick in the ••• menu that hands focus back to its trigger, they still
       // reveal and grade. 1–4 grade from anywhere.
       if (
         (e.key === " " || e.key === "Enter") &&
+        !(graded && inBar) &&
         isButtonTarget(e.target) &&
         focusModality.current?.hasKeyboardFocus(e.target)
       ) {
@@ -1194,7 +1328,7 @@ export function Reviewer({
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [session, platform, twoButton, limit.open, sheetOpen]);
+  }, [session, flushLate, platform, twoButton, limit.open, sheetOpen]);
 
   // New card: back to the top. Reveal: bring #answer into view once if it's below the fold.
   const scrolledFor = useRef(-1);
@@ -1353,6 +1487,7 @@ export function Reviewer({
             live={undoLive}
             last={snap.lastRating}
             onUndo={() => {
+              flushLate();
               void undoAnswer();
             }}
             focusAway={focusAway}
@@ -1461,10 +1596,13 @@ export function Reviewer({
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}
-                onKey={(k) => {
-                  if (limit.open || sheetOpen || modalOpen()) return;
-                  if (!handleStudyKey(session, k, twoButton, true))
-                    runActionKey(k, platform, false, true);
+                onKey={(k, left) => {
+                  if (left) {
+                    lateKeys.current?.add(k);
+                    return;
+                  }
+                  flushLate();
+                  frameKey(k);
                 }}
               />
               {/* The one polite region (§7): each message is a new node, so the same words said
@@ -1490,7 +1628,7 @@ export function Reviewer({
                   session.reveal();
                 }}
                 onAnswer={(rating) => {
-                  session.answer(rating);
+                  if (!flushLate()) session.answer(rating);
                 }}
                 twoButton={twoButton}
                 showIntervals={showIntervals}

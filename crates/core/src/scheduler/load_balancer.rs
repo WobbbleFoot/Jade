@@ -1,6 +1,5 @@
 //! Load balancer and Easy Days (ANALYSIS §7, §3.6 RULE). Port of Anki's
-//! `rslib/src/scheduler/states/load_balancer.rs` (facts in
-//! `docs/orchestration/notes/anki-load-balancer-source.md`): instead of a uniform pick inside
+//! `rslib/src/scheduler/states/load_balancer.rs` (in `tools/parity/anki-ref/`): instead of a uniform pick inside
 //! the fuzz range, a weighted pick (seeded like fuzz) favouring days with fewer due cards of
 //! the same preset, shorter intervals, days away from siblings (only when the preset buries
 //! review siblings), and the preset's Easy Days.

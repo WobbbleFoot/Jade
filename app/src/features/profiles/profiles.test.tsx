@@ -3,9 +3,10 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands, type AppError } from "../../ipc/bindings";
+import { commands, type AppError, type OpenProblem } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { type ProfilesApi } from "./api";
+import { LIST_EVERY_MS } from "./BackupsPanel";
 import { validateName } from "./logic";
 import { ProfilesWindow } from "./ProfilesWindow";
 
@@ -13,7 +14,7 @@ const ERR: AppError = { kind: "Db", message: "boom" };
 const fail = () => Promise.resolve({ status: "error" as const, error: ERR });
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 const withApi = (over: Partial<ProfilesApi>): ProfilesApi => ({ ...commands, ...over });
-const RESTORED = { mediaFiles: 0, rawCopyPath: null };
+const RESTORED = { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
 const profiles = [
   { name: "User 1", lastOpened: 1_790_000_000 },
   { name: "Work", lastOpened: null },
@@ -78,6 +79,175 @@ describe("Profiles", () => {
     expect(onSwitched).not.toHaveBeenCalled();
   });
 
+  // Once another profile is open the recovery screen is gone, and this is the way back.
+  describe("a profile that can't be switched to", () => {
+    const problem = (reason: OpenProblem["reason"], backups = 2): OpenProblem => ({
+      profile: "Work",
+      reason,
+      folder: "/p/Work/collection.db",
+      backups: Array.from({ length: backups }, (_, i) => ({
+        path: `/p/Work/backups/${String(i)}.colpkg`,
+        created: 1_795_000_000 - i * 86_400,
+        sizeBytes: 1000,
+      })),
+    });
+    const broken = (what: OpenProblem, over: Partial<ProfilesApi> = {}) =>
+      withApi({
+        ...base,
+        profilesOpen: () =>
+          Promise.resolve({
+            status: "error",
+            error: { kind: "Db", message: "x", details: { reason: what.reason } },
+          }),
+        profilesHealth: () => ok({ openProblem: null, switchProblem: what, backupTrouble: null }),
+        ...over,
+      });
+    const tryWork = async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "Open Work" }));
+      return screen.findByRole("alert");
+    };
+
+    it("says why, and restores one of its backups into it", async () => {
+      const importColpkg = vi.fn(() => ok(RESTORED));
+      const onSwitched = vi.fn();
+      const api = broken(problem("damaged"), { importColpkg, jobsNewId: () => ok(77) });
+      renderThemed(<ProfilesWindow api={api} onSwitched={onSwitched} />);
+      const alert = await tryWork();
+      expect(alert).toHaveTextContent("“Work” can’t be opened");
+      expect(alert).toHaveTextContent(
+        "Its collection file is damaged. You can go back to a backup.",
+      );
+      await userEvent.click(within(alert).getByRole("button", { name: "Restore Backup…" }));
+      const sheet = await screen.findByRole("dialog", { name: "Restore a backup" });
+      await userEvent.click(within(sheet).getByRole("button", { name: "Restore…" }));
+      const question = await screen.findByRole("alertdialog");
+      expect(question).toHaveTextContent("Anything you did in “Work”");
+      expect(importColpkg).not.toHaveBeenCalled();
+      await userEvent.click(within(question).getByRole("button", { name: "Restore" }));
+      await waitFor(() => {
+        expect(onSwitched).toHaveBeenCalledWith("Work");
+      });
+      expect(importColpkg).toHaveBeenCalledWith("/p/Work/backups/0.colpkg", "Work", 77);
+      expect(screen.queryByText("“Work” can’t be opened")).toBeNull();
+    });
+
+    const refusing = (details: Record<string, string>) => {
+      const error: AppError = { kind: "Conflict", message: "x", details };
+      return Promise.resolve({ status: "error" as const, error });
+    };
+    const restoreWork = async () => {
+      const alert = await tryWork();
+      await userEvent.click(within(alert).getByRole("button", { name: "Restore Backup…" }));
+      const sheet = await screen.findByRole("dialog", { name: "Restore a backup" });
+      await userEvent.click(within(sheet).getByRole("button", { name: "Restore…" }));
+      const question = await screen.findByRole("alertdialog");
+      await userEvent.click(within(question).getByRole("button", { name: "Restore" }));
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+    };
+
+    // A second Restore would replace that file, under a question that calls it damaged.
+    it.each(["Work", "User 1"])(
+      "goes when another program put a good file there meanwhile; %s is open then",
+      async (open) => {
+        let back = false;
+        const onSwitched = vi.fn();
+        const api = broken(problem("damaged"), {
+          importColpkg: () => {
+            back = true;
+            return refusing({ reason: "changedMeanwhile" });
+          },
+          profilesHealth: () =>
+            ok({
+              openProblem: null,
+              switchProblem: back ? null : problem("damaged"),
+              backupTrouble: null,
+            }),
+          profilesCurrent: () => ok<string | null>(back ? open : "User 1"),
+        });
+        renderThemed(<ProfilesWindow api={api} onSwitched={onSwitched} />);
+        await restoreWork();
+        await waitFor(() => {
+          expect(screen.queryByText("“Work” can’t be opened")).toBeNull();
+        });
+        const other = open === "Work" ? "User 1" : "Work";
+        expect(await screen.findByRole("button", { name: `Open ${other}` })).toBeEnabled();
+        expect(screen.queryByRole("button", { name: `Open ${open}` })).toBeNull();
+        expect(onSwitched.mock.calls).toEqual(open === "Work" ? [["Work"]] : []);
+        expect(screen.queryByText("“Work” still can’t be opened.")).toBeNull();
+      },
+    );
+
+    const COPY = "/p/Work/backups/unrepaired-2026-11-18.db";
+    it.each([
+      ["replacedNotOpened", COPY],
+      ["replacedNotOpened", null],
+      ["inUse", null],
+    ] as const)(
+      "says that it still doesn't open after a restore (%s, copy %s)",
+      async (why, copy) => {
+        const reveal = vi.fn(() => Promise.resolve());
+        const details = { reason: why, ...(copy && { rawCopyPath: copy }) };
+        const api = broken(problem("damaged"), { importColpkg: () => refusing(details) });
+        renderThemed(<ProfilesWindow api={api} reveal={reveal} />);
+        await restoreWork();
+        expect(await screen.findByText("“Work” still can’t be opened.")).toHaveRole("alert");
+        expect(screen.getByText("“Work” can’t be opened")).toBeInTheDocument();
+        const [told, ...more] = toast.getVisible();
+        expect(more).toEqual([]);
+        if (why === "inUse") {
+          expect(told).toBeUndefined();
+          return;
+        }
+        expect(told?.title).toBe("“Work” couldn’t be opened.");
+        expect(told?.duration).toBe(Infinity);
+        expect(told?.description).toMatch(
+          copy === null
+            ? /^The backup from .* was restored\.$/
+            : /^The backup from .* was restored\. A copy of the damaged file is in the backups folder\.$/,
+        );
+        told?.action?.onAction();
+        expect(reveal.mock.calls).toEqual(copy === null ? [] : [[copy]]);
+        // Another try starts afresh.
+        await userEvent.click(screen.getByRole("button", { name: "Restore Backup…" }));
+        expect(screen.queryByText("“Work” still can’t be opened.")).toBeNull();
+      },
+    );
+
+    it("shows its folder when there is no backup, and offers none", async () => {
+      const reveal = vi.fn(() => Promise.resolve());
+      renderThemed(<ProfilesWindow api={broken(problem("missing", 0))} reveal={reveal} />);
+      const alert = await tryWork();
+      expect(alert).toHaveTextContent("there are no backups of this profile");
+      expect(within(alert).queryByRole("button", { name: "Restore Backup…" })).toBeNull();
+      await userEvent.click(within(alert).getByRole("button", { name: "Show Folder" }));
+      expect(reveal).toHaveBeenCalledWith("/p/Work/collection.db");
+    });
+
+    it.each([
+      ["inUse", "“Work” is already open"],
+      ["newer", /“Work” needs a newer/],
+      ["unreadable", "couldn’t read its folder"],
+    ] as const)("%s: names the reason and offers no backup", async (reason, text) => {
+      renderThemed(<ProfilesWindow api={broken(problem(reason))} />);
+      const alert = await tryWork();
+      expect(alert).toHaveTextContent(text);
+      expect(within(alert).queryByRole("button", { name: "Restore Backup…" })).toBeNull();
+    });
+
+    it("goes when something else is done", async () => {
+      renderThemed(<ProfilesWindow api={broken(problem("damaged"))} />);
+      await tryWork();
+      await userEvent.click(screen.getByRole("button", { name: "New Profile…" }));
+      await userEvent.type(await screen.findByRole("textbox", { name: "Profile name" }), "Third");
+      await userEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => {
+        expect(screen.queryByText("“Work” can’t be opened")).toBeNull();
+      });
+    });
+  });
+
   it("creates a profile, rejecting duplicates", async () => {
     const create = vi.fn(() => ok(null));
     renderThemed(<ProfilesWindow api={withApi({ ...base, profilesCreate: create })} />);
@@ -91,6 +261,19 @@ describe("Profiles", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(create).toHaveBeenCalledWith("Study");
+    });
+  });
+
+  it("says that another program has the profile open when it can't be renamed", async () => {
+    const error: AppError = { kind: "Conflict", message: "x", details: { reason: "inUse" } };
+    const profilesRename = () => Promise.resolve({ status: "error" as const, error });
+    renderThemed(<ProfilesWindow api={withApi({ ...base, profilesRename })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Work" }));
+    await userEvent.type(await screen.findByRole("textbox"), "2");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(await screen.findByText(/another program is using “Work”/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("textbox")).toBeNull();
     });
   });
 
@@ -208,7 +391,7 @@ describe("Backups", () => {
   it("says where the copy of a collection is that could not be backed up", async () => {
     const reveal = vi.fn(() => Promise.resolve());
     const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
-    const api = withApi({ importColpkg: () => ok({ mediaFiles: 0, rawCopyPath }) });
+    const api = withApi({ importColpkg: () => ok({ ...RESTORED, rawCopyPath }) });
     renderThemed(
       <>
         <ProfilesWindow api={api} reveal={reveal} initialTab="backups" />
@@ -228,6 +411,26 @@ describe("Backups", () => {
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
   });
 
+  it("says what was corrected and dropped in the backup, and keeps saying it", async () => {
+    const restored = { ...RESTORED, fixedValues: 3, droppedOther: 1 };
+    const api = withApi({ importColpkg: () => ok(restored) });
+    renderThemed(
+      <>
+        <ProfilesWindow api={api} initialTab="backups" />
+        <ToastViewport label="Notifications" closeLabel="Dismiss" />
+      </>,
+    );
+    await userEvent.click(await firstRestore());
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    const toasts = screen.getByRole("region", { name: "Notifications" });
+    expect(
+      await within(toasts).findByText(
+        /^“User 1” is now as it was on .* 3 invalid values were corrected .* on 1 item/,
+      ),
+    ).toBeInTheDocument();
+    expect(toast.getVisible()[0]?.duration).toBe(Infinity);
+  });
+
   // The old cards are gone from the profile then: "left as they were" would be false.
   it("says so when the restored profile doesn't open, and where the copy is", async () => {
     const reveal = vi.fn(() => Promise.resolve());
@@ -236,7 +439,7 @@ describe("Backups", () => {
     const error: AppError = {
       kind: "Io",
       message: "x",
-      details: { reason: "replacedNotOpened", rawCopyPath },
+      details: { reason: "replacedNotOpened", rawCopyPath, fixedValues: 3, droppedOther: 1 },
     };
     const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
     renderThemed(
@@ -249,20 +452,29 @@ describe("Backups", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
     const toasts = screen.getByRole("region", { name: "Notifications" });
     expect(await within(toasts).findByText("“User 1” couldn’t be opened.")).toBeInTheDocument();
-    expect(within(toasts).getByText(/^The backup from .* was restored\. /)).toBeInTheDocument();
+    // Not what was corrected in its data: the user can't see those cards.
+    expect(
+      within(toasts).getByText(/^The backup from [^.]* was restored\. A normal backup [^.]*\.$/),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/left as they were/)).toBeNull();
     expect(onRestored).toHaveBeenCalled();
     await userEvent.click(within(toasts).getByRole("button", { name: "Show in Folder" }));
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
   });
 
-  it("blames the program that holds the collection, not the backup", async () => {
-    const error: AppError = { kind: "Db", message: "busy", details: { reason: "inUse" } };
+  it.each([
+    ["inUse", /another program is using “User 1”/],
+    [
+      "changedMeanwhile",
+      "Another program changed “User 1” in the meantime, so nothing was replaced.",
+    ],
+  ])("blames the other program, not the backup: %s", async (reason, text) => {
+    const error: AppError = { kind: "Db", message: "busy", details: { reason } };
     const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
-    expect(await screen.findByText(/another program is using “User 1”/)).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("says that nothing was restored when another profile is open by now", async () => {
@@ -288,6 +500,46 @@ describe("Backups", () => {
     expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
     // The backup may be the one that is gone.
     expect(exportListBackups).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that a backup is gone, and takes it off the list (GAP-SCREENS G4)", async () => {
+    const listed = await commands.exportListBackups();
+    if (listed.status !== "ok") throw new Error("mock");
+    let left = listed.data;
+    const api = withApi({ importColpkg: fail, exportListBackups: () => ok(left) });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    // An automatic backup thins it away before the answer.
+    left = left.filter((b) => b.path !== "/backups/backup-2026-11-18.colpkg");
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This backup no longer exists, so nothing was restored. Choose another one.",
+    );
+    expect(screen.queryByTitle("/backups/backup-2026-11-18.colpkg")).toBeNull();
+  });
+
+  it("shows an automatic backup made while the list is open (GAP-SCREENS G4)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const listed = await commands.exportListBackups();
+      if (listed.status !== "ok") throw new Error("mock");
+      let now = listed.data;
+      const api = withApi({ exportListBackups: () => ok(now) });
+      renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+      const row = await screen.findByTitle("/backups/backup-2026-11-18.colpkg");
+      // It made a new one and thinned the other old one.
+      now = [
+        { path: "/backups/automatic.colpkg", created: 1_800_000_000, sizeBytes: 10 },
+        ...now.filter((b) => b.path === "/backups/backup-2026-11-18.colpkg"),
+      ];
+      await act(() => vi.advanceTimersByTimeAsync(LIST_EVERY_MS));
+      expect(screen.getByTitle("/backups/automatic.colpkg")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Show in Folder" })).toHaveLength(2);
+      // Quietly: the row that stayed is the same element, so focus on it stays too.
+      expect(screen.getByTitle("/backups/backup-2026-11-18.colpkg")).toBe(row);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("restores under the id the core issued (T9)", async () => {

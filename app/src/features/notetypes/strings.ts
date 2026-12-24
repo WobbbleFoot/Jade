@@ -46,6 +46,8 @@ export const STRINGS = {
   remove: {
     title: (name: string) => t("notetypes.remove.title", { name }),
     body: (notes: number) => t("notetypes.remove.body", { notes }),
+    /** In a window that has no Undo of its own. */
+    bodyOwnWindow: (notes: number) => t("notetypes.remove.bodyOwnWindow", { notes }),
     confirm: t("notetypes.remove.confirm"),
     done: t("notetypes.remove.done"),
     lastOne: t("notetypes.remove.lastOne"),
@@ -142,7 +144,6 @@ export const STRINGS = {
     latex: t("notetypes.options.latex"),
     latexPre: t("notetypes.options.latexPre"),
     latexPost: t("notetypes.options.latexPost"),
-    latexSvg: t("notetypes.options.latexSvg"),
   },
   name: {
     empty: t("notetypes.name.empty"),

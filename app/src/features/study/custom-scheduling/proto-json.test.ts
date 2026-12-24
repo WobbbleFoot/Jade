@@ -156,7 +156,7 @@ describe("proto JSON adapter", () => {
         review: {
           scheduledDays: 30,
           elapsedDays: 0,
-          easeFactor: null,
+          easeFactor: 0,
           lapses: 0,
           leeched: false,
           memoryState: null,
@@ -172,5 +172,109 @@ describe("proto JSON adapter", () => {
     const current = view();
     current["current"] = { normal: { review: { scheduledDays: 99 } } };
     expect(fromProtoJson(current, q.states)).toBeNull();
+  });
+});
+
+// SCRIPT-BOUNDS: core refuses the grade for any of these, so the card keeps its own schedule.
+describe("what core cannot take", () => {
+  const U32_MAX = 4_294_967_295;
+  const memory = { stability: 2.5, difficulty: 5 };
+  const learning = {
+    remainingSteps: 1,
+    scheduledSecs: 600,
+    elapsedSecs: 5,
+    memoryState: memory,
+  };
+  const review = {
+    scheduledDays: 3,
+    elapsedDays: 1,
+    easeFactor: 2.5,
+    lapses: 1,
+    leeched: false,
+    memoryState: memory,
+  };
+  const normal = (state: object) => ({ normal: state });
+  const rescheduling = (originalState: object) => ({
+    filtered: { rescheduling: { originalState } },
+  });
+  const preview = { filtered: { preview: { scheduledSecs: 60, finished: false } } };
+  /** The states with `state` on Good, for a card in a normal or in a filtered deck. */
+  const check = (state: object, card = normal({ review }) as object) => {
+    const original = {
+      current: card,
+      again: card,
+      hard: card,
+      good: card,
+      easy: card,
+    } as SchedulingStates;
+    return validateStates({ ...original, good: state }, original);
+  };
+
+  type Field = [string, (n: number) => object, object?];
+  const whole: Field[] = [
+    ["new position", (n) => normal({ new: { position: n } })],
+    ["learning steps", (n) => normal({ learning: { ...learning, remainingSteps: n } })],
+    ["learning delay", (n) => normal({ learning: { ...learning, scheduledSecs: n } })],
+    ["learning time", (n) => normal({ learning: { ...learning, elapsedSecs: n } })],
+    ["review interval", (n) => normal({ review: { ...review, scheduledDays: n } })],
+    ["review days", (n) => normal({ review: { ...review, elapsedDays: n } })],
+    ["review lapses", (n) => normal({ review: { ...review, lapses: n } })],
+    [
+      "relearning delay",
+      (n) => normal({ relearning: { learning: { ...learning, scheduledSecs: n }, review } }),
+    ],
+    [
+      "relearning interval",
+      (n) => normal({ relearning: { learning, review: { ...review, scheduledDays: n } } }),
+    ],
+    [
+      "preview delay",
+      (n) => ({ filtered: { preview: { scheduledSecs: n, finished: false } } }),
+      preview,
+    ],
+    [
+      "rescheduled interval",
+      (n) => rescheduling({ review: { ...review, scheduledDays: n } }),
+      rescheduling({ review }),
+    ],
+  ];
+  it.each(whole)("%s: the largest u32 passes, one more does not", (_name, state, card) => {
+    expect(check(state(U32_MAX), card)?.good).toEqual(state(U32_MAX));
+    expect(check(state(U32_MAX + 1), card)).toBeNull();
+    expect(check(state(1e300), card)).toBeNull();
+  });
+
+  const F32_MAX = 3.4028234663852886e38;
+  const decimal: Field[] = [
+    ["ease", (n) => normal({ review: { ...review, easeFactor: n } })],
+    [
+      "stability",
+      (n) => normal({ review: { ...review, memoryState: { ...memory, stability: n } } }),
+    ],
+    [
+      "difficulty",
+      (n) => normal({ learning: { ...learning, memoryState: { ...memory, difficulty: n } } }),
+    ],
+  ];
+  it.each(decimal)("%s: the largest f32 passes, a larger number does not", (_name, state) => {
+    expect(check(state(F32_MAX))?.good).toEqual(state(F32_MAX));
+    expect(check(state(1e39))).toBeNull();
+    expect(check(state(-1e39))).toBeNull();
+  });
+
+  it.each(decimal)("%s: no number at all", (_name, state) => {
+    expect(check(state(null as unknown as number))).toBeNull();
+  });
+
+  it("a filtered state for a card in a normal deck, and the other way round", () => {
+    const filtered = [preview, rescheduling({ review })];
+    for (const state of filtered) {
+      expect(check(state)).toBeNull();
+      for (const card of filtered) {
+        expect(check(state, card)?.good).toEqual(state);
+        expect(check(normal({ review }), card)).toBeNull();
+      }
+    }
+    expect(check(normal({ learning }))?.good).toEqual(normal({ learning }));
   });
 });

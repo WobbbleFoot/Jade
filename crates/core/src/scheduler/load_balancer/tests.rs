@@ -1,5 +1,5 @@
 //! Load balancer and Easy Days (P04.05). ANALYSIS §7, §3.6 (RULE); formulas per
-//! `docs/orchestration/notes/anki-load-balancer-source.md`.
+//! `tools/parity/anki-ref/rslib/src/scheduler/states/load_balancer.rs`.
 
 use std::collections::HashMap;
 

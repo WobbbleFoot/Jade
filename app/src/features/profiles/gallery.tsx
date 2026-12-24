@@ -3,7 +3,8 @@ import type { GallerySection } from "../dev-gallery/layout";
 import { commands, type OpenProblem } from "../../ipc/bindings";
 import type { ProfilesApi } from "./api";
 import { ProfilesWindow } from "./ProfilesWindow";
-import { RecoveryMessage, RestoreSheet } from "./RecoveryScreen";
+import { RecoveryMessage } from "./RecoveryScreen";
+import { RestoreSheet } from "./RestoreSheet";
 
 const failing: ProfilesApi = new Proxy<ProfilesApi>(commands, {
   get: () => () => Promise.resolve({ status: "error", error: { kind: "Db", message: "gallery" } }),

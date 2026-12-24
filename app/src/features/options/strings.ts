@@ -19,6 +19,10 @@ export const STRINGS = {
     errorTitle: t("options.window.errorTitle"),
     errorBody: t("options.window.errorBody"),
     retry: t("options.window.retry"),
+    /** Shown in place of the options for a filtered deck, which has its own sheet. */
+    filteredTitle: (deck: string) => t("options.window.filteredTitle", { deck }),
+    filteredBody: t("options.window.filteredBody"),
+    showMain: t("options.window.showMain"),
     saveFailed: t("options.window.saveFailed"),
     reloadFailed: t("options.window.reloadFailed"),
     reload: t("options.window.reload"),

@@ -10,7 +10,7 @@ import type { MediaApi } from "./engine";
 import type { RecorderEnv } from "./recording/recorder";
 import { FieldEditor } from "./FieldEditor";
 import { STRINGS } from "./strings";
-import { withTypedTags } from "./tags";
+import { hasLongTag, withTypedTags } from "./tags";
 
 export interface FieldSpec {
   name: string;
@@ -111,10 +111,17 @@ export function NoteEditor({
   }
 
   const setValue = (i: number, html: string) => {
-    onValuesChange(values.map((v, j) => (j === i ? html : v)));
+    // A note can be stored with fewer fields than its note type has, or with more.
+    const length = Math.max(fields.length, values.length);
+    onValuesChange(Array.from({ length }, (_, j) => (j === i ? html : (values[j] ?? ""))));
   };
 
+  const longTag = hasLongTag(tagText);
   const addTags = (text: string) => {
+    if (hasLongTag(text)) {
+      setTagText(text); // It stays in the field, with the reason below it.
+      return;
+    }
     const next = withTypedTags(tags, text);
     if (next.length !== tags.length) onTagsChange(next);
     setTagText("");
@@ -211,6 +218,11 @@ export function NoteEditor({
             addTags(sug.value);
           }}
         />
+        {longTag && (
+          <p role="alert" className="text-ui text-danger-text">
+            {STRINGS.tags.tooLong}
+          </p>
+        )}
       </div>
     </div>
   );

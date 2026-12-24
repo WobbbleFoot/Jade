@@ -251,6 +251,8 @@
   "options.units.seconds": "s",
   "options.window.errorBody": "The deck may have been deleted, or the collection is busy.",
   "options.window.errorTitle": "Options couldn’t be loaded",
+  "options.window.filteredBody": "Its options are in the main window. Open the deck there, then choose Edit Filtered Deck.",
+  "options.window.filteredTitle": "“{deck}” is a filtered deck",
   "options.window.loading": "Loading options…",
   "options.window.reload": "Reload",
   "options.window.reloadFailed": "Saved, but the options couldn’t be reloaded.",
@@ -266,5 +268,6 @@
   "options.window.saveScriptTooLong": "Nothing was saved because the script is too long. The limit is {limit} KB. Shorten it or clear it, then save again.",
   "options.window.saveUnreadable": "A field below has text that can’t be read, so it wasn’t saved. Correct it, then save again.",
   "options.window.sections": "Option sections",
+  "options.window.showMain": "Show Main Window",
   "options.window.title": "Options for {deck}"
 }

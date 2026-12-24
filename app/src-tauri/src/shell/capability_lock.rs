@@ -358,6 +358,8 @@ pub(crate) mod tests {
         };
         assert_eq!(holders("windows_target"), ["add", "deck-options", "main"]);
         assert_eq!(holders("scheduler_today"), ["deck-options", "main"]);
+        // TYPE-FOCUS: Study is only in main.
+        assert_eq!(holders("windows_user_gesture"), ["main"]);
     }
 
     /// MENU-ZOOM: View > Zoom sets the zoom of the window's own webview, so every window (main

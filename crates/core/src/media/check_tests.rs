@@ -675,6 +675,43 @@ fn an_original_written_during_the_check_is_kept() {
     assert_every_reference_resolves(&col);
 }
 
+/// MEDIA-HASH-CHECK: the original goes only once its copy is known to hold the same bytes.
+#[test]
+fn an_original_is_kept_when_the_hash_name_holds_another_file() {
+    let (_dir, mut col, nid) = one_bad_reference("hash-name");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    let (stem, ext) = good.rsplit_once('.').unwrap();
+    let hashed = format!("{stem}-{}.{ext}", sha1_hex(b"img"));
+    std::fs::write(folder.join(good), b"first").unwrap();
+    std::fs::write(folder.join(&hashed), b"edited").unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    let [(old, new)] = &out.renamed[..] else {
+        panic!("{:?}", out.renamed);
+    };
+    assert_eq!(old, bad);
+    assert_eq!(std::fs::read(folder.join(new)).unwrap(), b"img");
+    assert_eq!(std::fs::read(folder.join(good)).unwrap(), b"first");
+    assert_eq!(std::fs::read(folder.join(&hashed)).unwrap(), b"edited");
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{new}\">"));
+}
+
+#[test]
+fn an_original_is_kept_when_its_copy_changes_during_the_check() {
+    let (_dir, mut col, _) = one_bad_reference("copy-changed");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    col.check_media_inner(&JobContext::none(), &mut |stage| {
+        if stage == CheckStage::BeforeCleanup {
+            std::fs::write(folder.join(good), b"").unwrap();
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(std::fs::read(folder.join(bad)).unwrap(), b"img");
+}
+
 /// MEDIA-CHECK-ATOMIC-r1 finding 3: an original that cannot be removed (a locked file on Windows;
 /// here a read-only folder) is left behind and shown, and the check still returns its report.
 /// A process that can write into a read-only folder (root) can't run this test: it is skipped
@@ -886,4 +923,138 @@ fn a_bad_name_that_normalises_to_a_temp_name_gets_no_hidden_copy() {
     assert!(out.unused.is_empty(), "{:?}", out.unused);
     assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad]));
     assert_every_reference_resolves(&col);
+}
+
+/// A large field is read card by card too: neither picture of its expression is unused.
+#[test]
+fn latex_pictures_of_a_large_cloze_field_are_not_unused() {
+    let words: String = (2..=17).map(|n| format!(" {{{{c{n}::word}}}}")).collect();
+    let picture = format!(
+        "<img src=\"data:image/png;base64,{}\">",
+        "A".repeat(1 << 20)
+    );
+    let long: String = (2..=420)
+        .map(|n| format!(" {{{{c{n}::{}}}}}", "w".repeat(40)))
+        .collect();
+    for rest in [format!("{picture}{words}"), long] {
+        let dir = TempDir::new("latex-large");
+        let mut col = open(&dir);
+        let ntid = add_notetype(&mut col);
+        let front = format!(r"[$]\frac{{ {{{{c1::a}}}} }}{{b}}[/$]{rest}");
+        add_note(&mut col, ntid, &front, "");
+        let name = |source: &str| format!("latex-{}.png", sha1_hex(source.as_bytes()));
+        for source in [r"$\frac{ [...] }{b}$", r"$\frac{ a }{b}$"] {
+            write(&col, &name(source), b"used");
+        }
+        let stale = name("no note has this");
+        write(&col, &stale, b"stale");
+        let out = col.check_media(&JobContext::none()).unwrap().output;
+        assert_eq!(out.unused, vec![stale]);
+        assert!(out.missing.is_empty(), "{:?}", out.missing);
+    }
+}
+
+/// When a field has more sides than are looked at, no LaTeX picture is called unused.
+#[test]
+fn latex_pictures_stay_when_a_field_has_too_many_clozes() {
+    let dir = TempDir::new("latex-many");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let mut front = String::from("[$]");
+    for n in 0..100_000 {
+        front.push_str(&format!("{{{{c{}::a}}}}", n % 65_535 + 1));
+    }
+    front.push_str("[/$]");
+    add_note(&mut col, ntid, &front, "");
+    write(&col, "latex-0123.png", b"perhaps used");
+    write(&col, "unused.jpg", b"u");
+    let start = std::time::Instant::now();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert!(start.elapsed() < std::time::Duration::from_secs(60));
+    assert_eq!(out.unused, ["unused.jpg"]);
+}
+
+/// Reading a field's LaTeX can take long, so a stop is looked for at every such note.
+#[test]
+fn check_media_stops_at_the_next_note_with_latex() {
+    use crate::error::AppErrorKind;
+    use crate::progress::CancellationToken;
+    let run = |field: &str| {
+        let dir = TempDir::new("latex-cancel");
+        let mut col = open(&dir);
+        let ntid = add_notetype(&mut col);
+        for _ in 0..3 {
+            add_note(&mut col, ntid, field, "b");
+        }
+        let token = CancellationToken::new();
+        let stop = token.clone();
+        // The user stops while the first note is read.
+        let job = JobContext::new(token, move |progress| {
+            if progress.label == "media.check.notes" {
+                stop.cancel();
+            }
+        });
+        col.check_media(&job).map_err(|err| err.kind).map(|_| ())
+    };
+    assert_eq!(run("[latex]x[/latex]"), Err(AppErrorKind::Interrupted));
+    // A short check without any is over before the next look.
+    assert_eq!(run("plain"), Ok(()));
+}
+
+/// Notes hold names in more forms than the folder does, and the card shows the picture all the
+/// same: what the media address opens is used, not unused, and nothing is missing.
+#[test]
+fn a_file_the_card_shows_under_another_spelling_is_used() {
+    let dir = TempDir::new("spelling");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let files = ["my cat.png", "\u{e9}.png", "100% sure.png", "ab.png"];
+    for name in files {
+        write(&col, name, name.as_bytes());
+    }
+    write(&col, "other.png", b"other");
+    let field = "<img src=\"my%20cat.png\"><img src=\"e\u{301}.png\">\
+                 <img src=\"100%%20sure.png\"><img src=\"a:b.png\">";
+    let note = add_note(&mut col, ntid, "front", "back");
+    // As another program or a sync could have stored it: saving a note joins the accents.
+    let raw = |col: &Collection, note: NoteId, field: &str| {
+        let db = col.storage.db();
+        let flds = format!("{field}\u{1f}back");
+        db.execute(
+            "UPDATE notes SET flds = ?1 WHERE id = ?2",
+            rusqlite::params![flds, note.0],
+        )
+        .unwrap();
+    };
+    raw(&col, note, field);
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert_eq!(out.unused, ["other.png"]);
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    assert!(out.missing_media_notes.is_empty());
+
+    // The page opens the decoded name also when a file has the coded one: both stay.
+    write(&col, "my%20cat.png", b"coded");
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert_eq!(out.unused, ["other.png"]);
+
+    // What follows a `?` or `#` is no part of the file's name, unless it is written `%23`.
+    let field = "<img src=\"my%20cat.png?v=2\"><img src=\"e\u{301}.png#top\">\
+                 <img src=\"100%%20sure.png\"><img src=\"ab.png?a#b\"><img src=\"no%231.png\">";
+    raw(&col, note, field);
+    write(&col, "no#1.png", b"number");
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert_eq!(out.unused, ["my%20cat.png", "other.png"]);
+    assert!(out.missing.is_empty(), "{:?}", out.missing);
+    raw(&col, note, "[sound:ab.png?v=2]");
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert_eq!(out.missing, ["ab.png?v=2"]);
+
+    // A sound's name is read as it is.
+    raw(&col, note, "[sound:my%20song.mp3][sound:e\u{301}.png]");
+    write(&col, "my song.mp3", b"song");
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert_eq!(out.missing, ["my%20song.mp3"]);
+    assert_eq!(out.missing_media_notes, [note]);
+    assert!(out.unused.contains(&"my song.mp3".to_owned()));
+    assert!(!out.unused.contains(&"\u{e9}.png".to_owned()));
 }

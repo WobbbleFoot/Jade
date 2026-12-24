@@ -4,10 +4,10 @@
  * so the default implementation calls them by name; swap `defaultApi` for `commands.plugins*`
  * after `just bindings`. Components take the api as a prop so tests inject fakes.
  */
-import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { t } from "../../i18n/ns/plugins";
 import type { AppError } from "../../ipc/bindings";
+import { invoke } from "../../ipc/invoke";
 import type { Permission } from "../../plugins/capabilities";
 
 export interface PluginInfo {

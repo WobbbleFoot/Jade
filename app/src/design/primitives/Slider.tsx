@@ -12,6 +12,7 @@
 import { Slider as BaseSlider } from "@base-ui/react/slider";
 import type { ReactNode } from "react";
 import { cx } from "./cx";
+import { formatLocale } from "../../i18n/numbers";
 
 export interface SliderTick {
   value: number;
@@ -91,6 +92,7 @@ export function Slider({
   const hasTickLabels = marks.some((t) => t.label !== undefined);
   return (
     <BaseSlider.Root<number>
+      locale={formatLocale()}
       value={value}
       defaultValue={defaultValue ?? (value === undefined ? min : undefined)}
       onValueChange={

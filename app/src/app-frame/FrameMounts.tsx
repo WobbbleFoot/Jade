@@ -21,8 +21,6 @@ import type { UndoLabelsApi } from "./undo-menu-store";
 import type { ImportLink } from "../platform/deeplinks";
 import { featureEnabled } from "../platform/features";
 
-export { announceRestore } from "./restore";
-
 const HeadlessLoaded = lazy(() => import("./HeadlessMounts"));
 /** Where a link from outside goes (`DeepLinkMount`). */
 export interface DeepLinkRoutes {

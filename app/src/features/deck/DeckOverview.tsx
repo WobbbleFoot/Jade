@@ -56,6 +56,7 @@ import {
 import { STRINGS } from "./strings";
 import { readCurrentDeck } from "../../app-frame/current-deck";
 import { useScreenReady } from "../../app-frame/ScreenReady";
+import { formatLocale } from "../../i18n/numbers";
 
 export interface DeckOverviewProps {
   deckId: DeckId;
@@ -287,9 +288,14 @@ export function DeckOverview({
     openAddFor(deckId, STRINGS.empty.addFailed, true);
   };
   // Deck Options (O, the menu, the palette) is this deck's too, not the one studied last.
+  // A filtered deck's options are its own sheet, the one its Edit link opens.
   useActionHandlers(
     load.state === "ok" && load.node.filtered
-      ? {}
+      ? {
+          openDeckOptions: () => {
+            setEditOpen(true);
+          },
+        }
       : { openAdd: suggestAdd, openDeckOptions: () => openWindow("deckOptions", deckId) },
   );
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.
@@ -717,7 +723,9 @@ function Completion({
 
   const nextDay = view ? new Date(view.nextDayAt * 1000) : null;
   const time = nextDay
-    ? new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(nextDay)
+    ? new Intl.DateTimeFormat(formatLocale(), { hour: "numeric", minute: "2-digit" }).format(
+        nextDay,
+      )
     : "";
   return (
     <section aria-label={STRINGS.done.title} className="mt-6 flex flex-col items-start gap-3">

@@ -10,7 +10,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::AvTag;
+use super::render::error_html;
+use super::{AvTag, TemplateError};
+use crate::limits::MAX_RENDERED_BYTES;
 use crate::text::spans::replace_spans;
 use crate::text::{decode_entities, regex, strip_html_exact};
 
@@ -54,13 +56,25 @@ fn av_tags(html: &str) -> impl Iterator<Item = (Range<usize>, Found<'_>)> {
 static TTS_LINEBREAKS: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?xsi)<\s*(?:br|/?div|/?p|/?li|/?h\d|/?tr|/?td|/?table)\b[^>]*>"));
 
-/// Replaces AV tags with play markers for `side` (`'q'` or `'a'`) and returns the playlist.
+/// Replaces AV tags with play markers for `side` (`'q'` or `'a'`) and returns the playlist. The
+/// text to speak counts towards the output limit; past it the side is the inline error.
 pub(super) fn extract_av_tags(html: &str, side: char) -> (String, Vec<AvTag>) {
     let mut tags = Vec::new();
+    let mut left = MAX_RENDERED_BYTES.checked_sub(html.len());
     let out = replace_spans(html, av_tags(html), |found, out| {
+        let Some(room) = &mut left else {
+            return;
+        };
         out.push_str(&format!("[anki:play:{side}:{}]", tags.len()));
-        tags.push(tag_from(&found));
+        match tag_from(&found, room) {
+            Some(tag) => tags.push(tag),
+            None => left = None,
+        }
     });
+    if left.is_none() {
+        let error = error_html(&TemplateError::OutputTooLarge, side == 'a');
+        return (error, Vec::new());
+    }
     (out.into_owned(), tags)
 }
 
@@ -69,12 +83,13 @@ pub(super) fn strip_av_tags(html: &str) -> Cow<'_, str> {
     replace_spans(html, av_tags(html), |_, _| {})
 }
 
-fn tag_from(found: &Found<'_>) -> AvTag {
+/// The tag, or `None` if its text to speak is longer than `room`, which it takes up.
+fn tag_from(found: &Found<'_>, room: &mut usize) -> Option<AvTag> {
     let (args, text) = match *found {
         Found::Sound(name) => {
-            return AvTag::Sound {
+            return Some(AvTag::Sound {
                 filename: decode_entities(name).into_owned(),
-            };
+            });
         }
         Found::Tts { args, text } => (args, text),
     };
@@ -93,16 +108,22 @@ fn tag_from(found: &Found<'_>) -> AvTag {
                 .collect();
         } else if let Some(value) = arg.strip_prefix("speed=") {
             speed = value.parse().unwrap_or(1.0);
-        } else if let Some(value) = arg.strip_prefix("cloze_blank=") {
+        } else if let Some(value) = arg.strip_prefix("cloze_blank=")
+            && value.chars().nth(MAX_CLOZE_BLANK_CHARS).is_none()
+        {
             blank = value;
         }
     }
-    AvTag::Tts {
-        text: tts_text(text).replace(CLOZE_BLANK, blank),
+    let text = tts_text(text);
+    let blanks = text.matches(CLOZE_BLANK).count();
+    let spoken = text.len() - blanks * CLOZE_BLANK.len() + blanks * blank.len();
+    *room = room.checked_sub(spoken)?;
+    Some(AvTag::Tts {
+        text: text.replace(CLOZE_BLANK, blank),
         lang: tts_text(lang),
         voices,
         speed,
-    }
+    })
 }
 
 /// The question-side cloze blank (`[...]`, no hint). A hint (`[hint]`) is spoken as is.
@@ -111,6 +132,9 @@ const CLOZE_BLANK: &str = "[...]";
 /// What the blank is spoken as unless the tag sets `cloze_blank=` (Anki's English
 /// `card-templates-blank`; the core has no locale, see the FIX-TTS report).
 const DEFAULT_CLOZE_BLANK: &str = "blank";
+
+/// A longer `cloze_blank=` isn't used: it is spoken once for every blank. Anki has no limit.
+const MAX_CLOZE_BLANK_CHARS: usize = 256;
 
 /// Anki's `strip_html_for_tts`: line breaks → space, then strip tags and decode entities.
 fn tts_text(html: &str) -> String {

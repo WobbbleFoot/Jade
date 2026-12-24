@@ -1727,3 +1727,23 @@ fn a_cleaned_deck_name_is_not_taken_as_an_id() {
         .unwrap();
     assert_eq!(cards, 2);
 }
+
+/// MEDIA-HASH-CHECK: an export over an older one replaces the file once the new one is complete,
+/// so a full disk leaves the old export as it was. A second link to the old file shows whether it
+/// was written into.
+#[cfg(unix)]
+#[test]
+fn an_export_never_writes_into_the_file_it_replaces() {
+    use crate::import_export::package::test_writer::TestDir;
+    let dir = TestDir::new();
+    let (path, link) = (dir.file("notes.txt"), dir.file("old.txt"));
+    std::fs::write(&path, "the old export").unwrap();
+    std::fs::hard_link(&path, &link).unwrap();
+    col()
+        .export_note_csv(&path, options(true, true), &JobContext::none())
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(&link).unwrap(), "the old export");
+    let new = std::fs::read_to_string(&path).unwrap();
+    assert!(new.starts_with("#separator:tab"), "{new}");
+    assert_eq!(dir.entries(), 2, "no other file is left");
+}

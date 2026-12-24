@@ -201,8 +201,7 @@ fn rendering_snapshot_has_frame_data_attributes() {
     assert!(a.contains("see p. 4"));
 }
 
-/// Goldens produced by running the 26.09.4 editor bundle's own `ue` (floatToDisplay) in node;
-/// evidence in docs/orchestration/reports/assets/PARITY-IO/.
+/// Goldens produced by running the 26.09.4 editor bundle's own `ue` (floatToDisplay) in node.
 #[test]
 fn float_to_display_matches_anki_bundle_goldens() {
     let cases: [(f32, &str); 14] = [
@@ -420,6 +419,24 @@ fn an_unchanged_save_leaves_the_raw_note_alone() {
         col.update_image_occlusion_note(id, read).unwrap();
         assert_eq!(col.get_note(id).unwrap().unwrap(), before);
     }
+}
+
+#[test]
+fn a_tag_added_while_the_masks_are_edited_stays() {
+    let mut col = col();
+    let id = add_raw(&mut col, ANKI_NOTES[0]);
+    let mut note = col.get_image_occlusion_note(id).unwrap();
+    let mut elsewhere = col.get_note(id).unwrap().unwrap();
+    elsewhere.tags = vec!["added".into(), "Zoo::b".into()];
+    col.update_note(&mut elsewhere).unwrap();
+    note.occlusions.pop();
+    col.update_image_occlusion_note(id, note.clone()).unwrap();
+    let after = col.get_note(id).unwrap().unwrap();
+    assert_eq!(after.tags, ["added", "Zoo::b"]);
+    assert_eq!(
+        col.get_image_occlusion_note(id).unwrap().occlusions,
+        note.occlusions
+    );
 }
 
 #[test]

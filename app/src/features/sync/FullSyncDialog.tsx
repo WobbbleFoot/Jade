@@ -10,6 +10,7 @@ import { Radio, RadioGroup } from "../../design/primitives/Radio";
 import type { FullSyncDirection, FullSyncReason } from "../../ipc/bindings";
 import type { FullSyncSummary, SideCounts } from "./api";
 import { STRINGS } from "./strings";
+import { formatLocale } from "../../i18n/numbers";
 
 const S = STRINGS.full;
 
@@ -102,7 +103,7 @@ export function FullSyncDialog({
 }
 
 function when(ms: number): string {
-  return new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return new Date(ms).toLocaleString(formatLocale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 function counts(c: SideCounts): string {

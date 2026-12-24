@@ -28,6 +28,7 @@ import { Progress as BaseProgress } from "@base-ui/react/progress";
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { ease, useReducedMotion } from "../motion";
 import { cx } from "./cx";
+import { formatLocale } from "../../i18n/numbers";
 
 export type ProgressSize = "sm" | "md" | "lg";
 
@@ -41,7 +42,7 @@ interface ProgressCommonProps {
   /** Custom aria-valuetext ("12 of 30 cards"). */
   valueText?: ((value: number | null) => string) | undefined;
   /** Locale for the default value text (a percentage). */
-  locale?: Intl.LocalesArgument | undefined;
+  locale?: string | undefined;
   className?: string | undefined;
 }
 
@@ -72,7 +73,7 @@ export function ProgressBar({
     <BaseProgress.Root
       value={value}
       max={max}
-      locale={locale}
+      locale={formatLocale(locale)}
       getAriaValueText={ariaText(valueText)}
       aria-label={label}
       className={cx("w-full", className)}
@@ -149,7 +150,7 @@ export function ProgressRing({
     <BaseProgress.Root
       value={value}
       max={max}
-      locale={locale}
+      locale={formatLocale(locale)}
       getAriaValueText={ariaText(valueText)}
       aria-label={label}
       className={cx("relative inline-flex shrink-0", PROGRESS_RING_SIZES[size], className)}
@@ -426,6 +427,7 @@ export function SessionBar({ value, last, label, className }: SessionBarProps) {
   return (
     <BaseProgress.Root
       value={Math.round(done * 100)}
+      locale={formatLocale()}
       max={100}
       aria-label={label}
       className={cx("w-full", className)}

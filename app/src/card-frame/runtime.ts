@@ -682,6 +682,7 @@ export function createFrameRuntime({
         altKey: k.altKey,
         shiftKey: k.shiftKey,
         repeat: k.repeat,
+        at: native.happenedAt(event),
       });
       return;
     }
@@ -805,6 +806,7 @@ export function createFrameRuntime({
       if (!msg) return;
       switch (msg.type) {
         case "render":
+          queue.hostPlays = msg.payload.hostPlays === true;
           render(msg.payload);
           break;
         case "audio:replay":
@@ -812,16 +814,25 @@ export function createFrameRuntime({
           break;
         case "audio:stop":
           queue.stop();
+          autoplayDue = false;
           break;
         case "audio:ttsDone":
           queue.ttsDone();
+          break;
+        case "audio:hostHeard":
+          queue.hostHeard(msg.id);
+          break;
+        case "audio:hostDone":
+          queue.hostDone(msg.id, msg.played);
           break;
         case "focus": {
           const box = typeBox();
           if (!box) break;
           heldKey = true;
           boxOwnsKeys = true;
-          box.focus({ preventScroll: true });
+          native.focusElement(box, { preventScroll: true });
+          // Without the focus the box has no input method, so no composed text and no dead keys.
+          if (native.activeElement(doc) !== box) post({ v: 1, type: "focusRefused" });
           break;
         }
       }

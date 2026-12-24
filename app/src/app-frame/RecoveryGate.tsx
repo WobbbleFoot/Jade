@@ -19,7 +19,9 @@ import {
   useState,
 } from "react";
 import { ThemeProvider } from "../design/theme";
-import { commands, events, type OpenProblem } from "../ipc/bindings";
+import type { OpenProblem } from "../ipc/bindings";
+import { nextCollection } from "../ipc/collection-epoch";
+import { followHealth } from "./collection-health";
 import { followHeading } from "./follow-heading";
 
 /** What the recovery screen gets from here. (Its own file is only imported when needed.) */
@@ -36,7 +38,11 @@ export function RecoveryGate({ children }: { children: ReactNode }) {
   const current = useRef<OpenProblem | null>(null);
 
   const settle = useCallback((next: OpenProblem | null) => {
-    if (current.current !== null && next === null) setOpened((n) => n + 1);
+    if (current.current !== null && next === null) {
+      // Nobody down there heard `profile_switched`: it is all gone while the screen is up.
+      nextCollection();
+      setOpened((n) => n + 1);
+    }
     current.current = next;
     setProblem(next);
     if (next === null) return;
@@ -50,28 +56,13 @@ export function RecoveryGate({ children }: { children: ReactNode }) {
     );
   }, []);
 
-  useEffect(() => {
-    let live = true;
-    /** The event is newer than an answer that is still on its way. */
-    let told = false;
-    void commands.profilesHealth().then(
-      (r) => {
-        if (live && !told && r.status === "ok") settle(r.data.openProblem);
-      },
-      () => undefined,
-    );
-    const listening = events.collectionHealth.listen(({ payload }) => {
-      told = true;
-      if (live) settle(payload.openProblem);
-    });
-    // Rejects outside Tauri (a plain browser): nothing changes there.
-    listening.catch(() => undefined);
-    return () => {
-      live = false;
-      // `stop` is async inside, so its result is awaited here for the catch.
-      void listening.then((stop: () => unknown) => stop()).catch(() => undefined);
-    };
-  }, [settle]);
+  useEffect(
+    () =>
+      followHealth(({ openProblem }) => {
+        settle(openProblem);
+      }),
+    [settle],
+  );
 
   // The pressed button went with the recovery screen: focus goes to the new screen's h1 (§4).
   useEffect(() => {

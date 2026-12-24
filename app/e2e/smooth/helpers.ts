@@ -113,6 +113,9 @@ export async function openSmooth(
       const prefs = { colorScheme: "light", increaseContrast: "off", reduceMotion: motion };
       localStorage.setItem("jade.appearance.v2", JSON.stringify(prefs));
       if (code) localStorage.setItem("athena.locale.v1", code);
+      // The dev server serves the app as hundreds of modules: past the default 250 resource
+      // entries the browser drops new ones, and `hoverAndDwell` would miss a screen's module.
+      performance.setResourceTimingBufferSize(100_000);
     },
     { motion: reduceMotion ? "on" : "off", code: locale ?? "" },
   );

@@ -5,7 +5,15 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
@@ -25,9 +33,14 @@ import { installMockIpc } from "../../ipc/mock/install";
 import { putEditsOnStored } from "../../ipc/mock/note-base";
 import { createQueryClient, IpcQueryProvider, useOpApplied } from "../../ipc/queries";
 import fixture from "../../ipc/op-changes.fixture.json";
+import { toast } from "../../design/primitives/toast-store";
+import { ACTIONS } from "./actions-strings";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { OwnOps } from "./own-ops";
+
+// The waits are for a slow machine; what they wait for is quick.
+configure({ asyncUtilTimeout: 5000 });
 
 const ok = <T,>(data: T) => Promise.resolve({ status: "ok" as const, data });
 
@@ -49,6 +62,12 @@ function Listening() {
   return null;
 }
 
+/** Tags as core stores them (`canonify_tags`): sorted without case, `biology` in the known spelling. */
+const asCore = (tags: readonly string[]) =>
+  tags
+    .map((t) => (t.toLowerCase() === "biology" ? "biology" : t))
+    .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
 /** Cards `ids`, each its own note "front N"; the test edits the list as another window would. */
 async function world(ids: number[]) {
   const names = await commands.notetypesNames();
@@ -58,11 +77,14 @@ async function world(ids: number[]) {
   const notetype: Notetype = got.data;
   const w = {
     ids,
+    /** Cards that exist but aren't found by the search. */
+    unlisted: [] as number[],
     text: (id: number) => `front ${String(id)}`,
     gate: Promise.resolve(),
     /** Holds `browserIndexOf`, which then answers for the ids as they are by then. */
     indexGate: Promise.resolve(),
   };
+  const exists = (id: number) => w.ids.includes(id) || w.unlisted.includes(id);
   const edits = new Map<number, Pick<Note, "fields" | "tags">>();
   const note = (id: number): Note => ({
     id,
@@ -96,7 +118,7 @@ async function world(ids: number[]) {
   const rows = vi.fn((want: number[], _m: BrowserMode, cols: BrowserColumn[]) =>
     ok(
       want
-        .filter((id) => w.ids.includes(id))
+        .filter((id) => exists(id))
         .map((id) => ({
           id,
           cells: cols.map((c) => ({
@@ -125,12 +147,12 @@ async function world(ids: number[]) {
     },
     browserRows: rows,
     searchNotes: (text) => ok(/^cid:([\d,]+)$/.exec(text)?.[1]?.split(",").map(Number) ?? []),
-    notesGet: (id) => ok(w.ids.includes(id) ? note(id) : null),
+    notesGet: (id) => ok(exists(id) ? note(id) : null),
     notetypesGet: () => ok(notetype),
     schedulerSetFlag: flag,
     notesUpdate: (sent, _names, base) => {
       const { fields, tags } = putEditsOnStored(note(sent.id), sent, base);
-      edits.set(sent.id, { fields, tags });
+      edits.set(sent.id, { fields, tags: asCore(tags) });
       return ok({ ...real("editNote"), output: null, undoStep: 9 });
     },
   };
@@ -332,6 +354,209 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
     },
   );
 
+  it.each(["add", "main"])(
+    "tags saved here, which core sorts and respells, aren't taken for another window's (from %s)",
+    async (origin) => {
+      const w = await world([1, 2, 3]);
+      const box = await mount(w, 2);
+      const save = vi.fn(w.api.notesUpdate);
+      w.api.notesUpdate = save;
+      const inspector = screen.getByRole("complementary", { name: "Inspector" });
+      const tags = within(inspector).getByRole("combobox", { name: "Tags" });
+      await userEvent.type(tags, "verb{Enter}animal{Enter}Biology{Enter}");
+      act(() => {
+        box.focus();
+      });
+      await waitFor(async () => {
+        const now = await w.api.notesGet(2);
+        expect(now.status === "ok" && now.data?.tags).toEqual(["animal", "biology", "verb"]);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+      w.ids = [1, 2, 3, 4];
+      await heard(real("addNote"), origin);
+      await waitFor(() => {
+        expect(row(4)).not.toBeNull();
+      });
+      await heard(real("editNote"), origin);
+      expect(box).toBeInTheDocument();
+      expect(box).toHaveFocus();
+      expect(box.closest("[inert]")).toBeNull();
+    },
+  );
+
+  it("the open note no longer matches the search: it stays open, twice over, until it is gone", async () => {
+    const w = await world([1, 2, 3]);
+    const box = await mount(w, 2);
+    act(() => {
+      box.focus();
+    });
+    w.unlisted = [2];
+    w.ids = [1, 3, 4];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(row(4)).not.toBeNull();
+    });
+    // No row is selected: an action can't reach it.
+    expect(row(2)).toBeNull();
+    expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
+    expect(box).toBeInTheDocument();
+    expect(box).toHaveFocus();
+    w.ids = [1, 3, 4, 5];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(row(5)).not.toBeNull();
+    });
+    expect(box).toBeInTheDocument();
+    w.unlisted = [];
+    await heard(real("deleteNote"), "add");
+    await waitFor(() => {
+      expect(box).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("No selection")).toBeInTheDocument();
+    // Another row opens as ever.
+    await userEvent.click(shown(3));
+    await editor(3);
+  });
+
+  describe("the open card left the results by an edit (review of J2)", () => {
+    /** Card 2 is open, exists, and isn't listed any more. */
+    async function detached() {
+      const w = await world([1, 2, 3]);
+      const box = await mount(w, 2);
+      w.unlisted = [2];
+      w.ids = [1, 3, 4];
+      await heard(real("addNote"), "add");
+      await waitFor(() => {
+        expect(row(4)).not.toBeNull();
+      });
+      expect(box).toBeInTheDocument();
+      grid().focus();
+      await userEvent.keyboard("{Control>}a{/Control}");
+      expect(screen.getAllByText("3 selected")).not.toEqual([]);
+      return w;
+    }
+    const nothingOpen = () => screen.findByText("No selection");
+
+    it("it doesn't decide whether the selected cards are suspended or unsuspended", async () => {
+      const w = await detached();
+      // The open card is suspended, the selected ones aren't.
+      w.api.searchCards = (text) =>
+        ok(text.startsWith("cid:2 ") && !text.includes("-is:suspended") ? [2] : []);
+      const done = () => ok({ ...real("flag"), output: 3, undoStep: 5 });
+      const suspend = vi.fn<BrowserApi["schedulerBuryOrSuspend"]>(done);
+      const unsuspend = vi.fn<BrowserApi["schedulerUnsuspend"]>(done);
+      w.api.schedulerBuryOrSuspend = suspend;
+      w.api.schedulerUnsuspend = unsuspend;
+      await userEvent.keyboard("{Control>}j{/Control}");
+      await waitFor(() => {
+        expect(suspend).toHaveBeenCalledExactlyOnceWith([1, 3, 4], "suspend");
+      });
+      expect(unsuspend).not.toHaveBeenCalled();
+    });
+
+    it("deleted along with the selected cards of its note, it closes", async () => {
+      const w = await detached();
+      w.api.notesRemove = async () => {
+        w.ids = [];
+        w.unlisted = [];
+        await tell(real("deleteNote"), "main");
+        return { status: "ok", data: { ...real("deleteNote"), output: 3, undoStep: 5 } };
+      };
+      await userEvent.keyboard("{Control>}{Backspace}{/Control}");
+      await userEvent.click(await screen.findByRole("button", { name: "Delete Notes" }));
+      expect(await nothingOpen()).toBeInTheDocument();
+    });
+
+    it("its cells could not be read: it closes, as Try Again has no row to read", async () => {
+      const w = await world([1, 2, 3]);
+      await mount(w, 2);
+      const read = w.rows.getMockImplementation();
+      w.rows.mockResolvedValue({ status: "error", error: { kind: "Db", message: "x" } } as never);
+      await flagSelected();
+      await screen.findByText("This item couldn’t be loaded.");
+      if (read) w.rows.mockImplementation(read);
+      w.unlisted = [2];
+      w.ids = [1, 3, 4];
+      await heard(real("addNote"), "add");
+      expect(await nothingOpen()).toBeInTheDocument();
+    });
+
+    it.each([
+      ["stays open", [2]],
+      ["closes if it is gone", []],
+    ])("a sort finds it isn't listed any more: it %s", async (_, unlisted) => {
+      const w = await world([1, 2, 3]);
+      const box = await mount(w, 2);
+      w.unlisted = unlisted;
+      w.ids = [1, 3];
+      await userEvent.click(screen.getByRole("button", { name: "Sort Field" }));
+      await waitFor(() => {
+        expect(row(3)).not.toBeNull();
+        expect(row(2)).toBeNull();
+      });
+      if (unlisted.length === 0) expect(await nothingOpen()).toBeInTheDocument();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
+      if (unlisted.length > 0) expect(box).toBeInTheDocument();
+    });
+  });
+
+  it("the preview is drawn again after another window changed notes, once if it was hidden", async () => {
+    const w = await world([1, 2, 3]);
+    const render = vi.fn<BrowserApi["renderCard"]>(() =>
+      ok({
+        questionHtml: "q",
+        answerHtml: w.text(2),
+        css: "",
+        questionAvTags: [],
+        answerAvTags: [],
+        notetypeKind: "normal" as const,
+        ord: 0,
+        templateName: "Card 1",
+        latexMissing: false,
+      }),
+    );
+    w.api.renderCard = render;
+    await mount(w, 2);
+    await userEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    const frame = await screen.findByTitle("Card preview");
+    expect(render).toHaveBeenCalledTimes(1);
+    const { contentWindow } = frame as HTMLIFrameElement;
+    if (!contentWindow) throw new Error("the preview has no window");
+    const sent = vi.spyOn(contentWindow, "postMessage");
+    const say = (data: object) => {
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data, source: contentWindow }));
+      });
+    };
+    say({ v: 1, type: "ready" });
+    const { payload } = sent.mock.lastCall?.[0] as { payload: { seq: number } };
+    say({ v: 1, type: "drawn", seq: payload.seq, height: 100, answerTop: null });
+    expect(frame.style.opacity).toBe("");
+    w.text = (id) => `front ${String(id)} edited`;
+    await heard(real("editNote"), "add");
+    expect(render).toHaveBeenCalledTimes(2);
+    // The new text isn't drawn yet: the old one stays, nothing blinks.
+    expect(frame).toHaveAttribute("data-ready", "false");
+    expect(frame.style.opacity).toBe("");
+    expect(render).toHaveBeenLastCalledWith(2, expect.anything());
+    expect(frame).toBeInTheDocument();
+    await heard(real("answer"), "add");
+    expect(render).toHaveBeenCalledTimes(2);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    await heard(real("editNote"), "add");
+    await heard(real("editNote"), "add");
+    expect(render).toHaveBeenCalledTimes(2);
+    visibility.mockReturnValue("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => {
+      expect(render).toHaveBeenCalledTimes(3);
+    });
+    visibility.mockRestore();
+  });
+
   it("a half-typed tag survives them too, and the text typed goes on top when it did change", async () => {
     const w = await world([1, 2, 3]);
     await mount(w, 2);
@@ -432,6 +657,9 @@ function gate() {
   });
   return {
     opened,
+    release: () => {
+      open();
+    },
     open: () =>
       act(async () => {
         open();
@@ -729,6 +957,108 @@ describe("a selection that can't be followed for sure (second review)", { timeou
     });
     await flagSelected();
     expect(flagged(w)).toEqual([range(200, 450), range(200, 450)]);
+  });
+
+  it.each([
+    ["Set Due Date", "{Control>}{Shift>}d{/Shift}{/Control}", "Set Due Date"],
+    ["Delete 251 notes?", "{Control>}{Backspace}{/Control}", "Delete Notes"],
+  ])(
+    "the selection goes behind an open dialog (%s): confirming says so and closes it",
+    async (name, keys, confirm) => {
+      act(() => {
+        toast.dismiss();
+      });
+      const w = await longRange();
+      const due = vi.spyOn(w.api, "schedulerSetDueDate");
+      const remove = vi.spyOn(w.api, "notesRemove");
+      grid().focus();
+      await userEvent.keyboard(keys);
+      const dialog = await screen.findByRole(name.startsWith("Delete") ? "alertdialog" : "dialog", {
+        name,
+      });
+      w.ids = [...w.ids, 501];
+      await heard(real("addNote"), "add");
+      await waitFor(() => {
+        expect(screen.queryAllByText(/ selected$/)).toEqual([]);
+      });
+      expect(dialog).toHaveAccessibleName(name);
+      await userEvent.click(within(dialog).getByRole("button", { name: confirm }));
+      await waitFor(() => {
+        expect(dialog).not.toBeInTheDocument();
+      });
+      expect(toast.getVisible().map((t) => t.title)).toEqual([ACTIONS.stale]);
+      expect(due).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      act(() => {
+        toast.dismiss();
+      });
+    },
+  );
+
+  it("the cursor moves during every try: it stays where the user has it, and goes on from there", async () => {
+    const w = await world(range(1, 500));
+    await mount(w, 1);
+    await scrollTo(299);
+    await userEvent.click(shown(302));
+    const positions = w.api.browserIndexOf.bind(w.api);
+    const asked = vi.fn();
+    w.api.browserIndexOf = async (...args) => {
+      asked();
+      const found = await positions(...args);
+      fireEvent.keyDown(grid(), { key: "ArrowDown" });
+      return found;
+    };
+    w.ids = [999, ...w.ids];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 501));
+    });
+    expect(asked).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(305)]);
+    w.api.browserIndexOf = positions;
+    fireEvent.keyDown(grid(), { key: "ArrowDown" });
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(306)]);
+  });
+
+  it("the cursor's card went: an arrow key goes on from the rows in view, not from the top", async () => {
+    const w = await world(range(1, 500));
+    await mount(w, 1);
+    await scrollTo(299);
+    await userEvent.click(shown(302));
+    w.ids = w.ids.filter((id) => id !== 302);
+    await heard(real("deleteNote"), "add");
+    await waitFor(() => {
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 499));
+    });
+    expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
+    fireEvent.keyDown(grid(), { key: "ArrowDown" });
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(300)]);
+    expect(grid().scrollTop).toBe(299 * ROW);
+  });
+
+  it("a click between the new results and their drawing doesn't pick the card that comes there", async () => {
+    const w = await world(range(1, 20));
+    await mount(w, 5);
+    const slow = gate();
+    w.indexGate = slow.opened;
+    w.ids = [999, ...w.ids];
+    await heard(real("addNote"), "add");
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const old = shown(9);
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      slow.release();
+      // Microtasks only: the new results are in, React draws them in a later task.
+      for (let i = 0; i < 100; i += 1) await Promise.resolve();
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 20));
+      old.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    await waitFor(() => {
+      expect(row(999)).not.toBeNull();
+    });
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(5)]);
   });
 
   it("a Shift range goes on from where it began", async () => {

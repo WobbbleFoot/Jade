@@ -406,7 +406,10 @@ export function Table<Row>({
     else if (event.key === "End") delta = Number.POSITIVE_INFINITY;
 
     if (delta !== null) {
-      const from = active < 0 ? (delta > 0 ? -1 : rowCount) : active;
+      // Without a cursor it starts at the first row in view: from the top, or as an arrow leads there.
+      const top = Math.min(Math.ceil(event.currentTarget.scrollTop / rowHeight), rowCount - 1);
+      const outside = top > 0 ? top - Math.sign(delta) : delta > 0 ? -1 : rowCount;
+      const from = active < 0 ? outside : active;
       const next = stepIndex(from, delta, rowCount);
       const result = selectAt(selected, anchor, next, { range: event.shiftKey }, getRowKey);
       setSelected(result.selected);

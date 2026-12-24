@@ -295,6 +295,31 @@ describe("opening Add again while it is open", { timeout: 30_000 }, () => {
     expect(screen.getByRole("button", { name: /\bviaje$/ })).toBeInTheDocument();
   });
 
+  it("Ctrl+Enter in a field's own dialog is the dialog's: no note is added", async () => {
+    const notesAdd = vi.spyOn(commands, "notesAdd");
+    renderAdd();
+    const front = await field("Front");
+    const editor = (front as { editor?: Editor }).editor;
+    act(() => {
+      editor?.chain().focus().insertContent("area ").run();
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "MathJax Inline" }));
+    let dialog = await screen.findByRole("dialog", { name: "MathJax" });
+    await userEvent.type(within(dialog).getByRole("textbox"), "x^2");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(front).toHaveTextContent("area \\(x^2\\)");
+    await userEvent.click(screen.getByRole("button", { name: "Record audio into Front" }));
+    dialog = await screen.findByRole("dialog", { name: "Record Audio" });
+    dialog.focus();
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    expect(dialog).toBeInTheDocument();
+    expect(notesAdd).not.toHaveBeenCalled();
+    notesAdd.mockRestore();
+  });
+
   it.each([
     ["MathJax Inline", "MathJax"],
     ["Record audio into Front", "Record Audio"],

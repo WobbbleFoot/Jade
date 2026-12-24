@@ -6,6 +6,7 @@
  */
 import { BookOpen, FileUp, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { Dialog } from "../../design/primitives/Dialog";
@@ -85,7 +86,9 @@ export function OnboardingFlow({
     setFailed(false);
     try {
       const { deckId } = await createSampleDecks(api);
-      await api.decksSetCurrent(deckId);
+      const current = await api.decksSetCurrent(deckId);
+      if (current.status === "error" && isForAnotherCollection(current.error))
+        throw new Error(current.error.message);
       await finish("sample");
       toast.show({ title: STRINGS.toast.sampleReady, kind: "success" });
       if (onSampleCreated) onSampleCreated(deckId);

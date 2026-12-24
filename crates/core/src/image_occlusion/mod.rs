@@ -105,6 +105,7 @@ impl Collection {
             let notetype = col.image_occlusion_notetype()?;
             let mut stored = col.new_note(notetype.id)?;
             fill_note(&notetype, &mut stored, &note)?;
+            stored.tags.clone_from(&note.tags);
             col.add_note_inner(&mut stored, deck_id)
         })
     }
@@ -128,7 +129,9 @@ impl Collection {
         })
     }
 
-    /// Saves edits to an IO note. A field whose value didn't change keeps its exact text.
+    /// Saves edits to an IO note. A field whose value didn't change keeps its exact text. The tags
+    /// stay as they are stored: the mask editor doesn't show them, and `note` holds them only as
+    /// they were when it opened.
     pub fn update_image_occlusion_note(
         &mut self,
         note_id: NoteId,
@@ -225,7 +228,6 @@ fn fill_note(nt: &Notetype, stored: &mut Note, note: &ImageOcclusionNote) -> Res
     });
     set(TAG_HEADER, &|_| Some(note.header.clone()));
     set(TAG_BACK_EXTRA, &|_| Some(note.back_extra.clone()));
-    stored.tags.clone_from(&note.tags);
     Ok(())
 }
 

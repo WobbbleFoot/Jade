@@ -308,6 +308,28 @@ describe("Add window", { timeout: 30_000 }, () => {
     expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
   });
 
+  // Core skips a card with an empty front ("Basic (optional reversed card)" without Add Reverse).
+  it("counts and shows only the cards core will make (GAP-SCREENS G30)", async () => {
+    // Card 2 needs Back, as core's `empty` says for a render without filled-in blanks.
+    const renderNotePreview: AddApi["renderNotePreview"] = async (note, ord, options) => {
+      const r = await commands.renderNotePreview(note, ord, options);
+      const blank = ord === 1 && note.fields[1] === "" && !options.fillEmpty;
+      return r.status === "ok" && blank ? { ...r, data: { ...r.data, empty: "emptyFront" } } : r;
+    };
+    renderAdd({ api: withApi({ renderNotePreview }) });
+    await findField("Front");
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Basic (and reversed card)" }));
+    await typeInto("Front", "hola");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    expect(await within(panel).findByText("This note will create 1 card")).toBeInTheDocument();
+    expect(within(panel).queryByRole("radio", { name: "Card 2" })).toBeNull();
+    await typeInto("Back", "hello");
+    expect(await within(panel).findByText("This note will create 2 cards")).toBeInTheDocument();
+    expect(within(panel).getByRole("radio", { name: "Card 2" })).toBeInTheDocument();
+  });
+
   // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the note has a formula.
   it("keeps one preview frame while the note is typed, and renders each change in it", async () => {
     const render = vi.fn(commands.renderNotePreview);
@@ -324,6 +346,21 @@ describe("Add window", { timeout: 30_000 }, () => {
       expect(render.mock.lastCall?.[0].fields).toEqual(["hola", "hel"]);
     });
     expect(within(panel).getByTitle("Preview of Card 1")).toBe(frame);
+  });
+
+  // G2: a template's script stays alive as long as its frame.
+  it("another note type gets a new preview frame", async () => {
+    renderAdd();
+    await typeInto("Front", "hola");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    const frame = await within(panel).findByTitle("Preview of Card 1");
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Basic (and reversed card)" }));
+    await waitFor(() => {
+      expect(frame).not.toBeInTheDocument();
+    });
+    expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
   });
 
   it("a preview that fails after one that worked shows the error, not the old card", async () => {
@@ -729,6 +766,25 @@ describe("a note type changed while adding (NOTE-ADD-LAYOUT-GUARD)", { timeout: 
     );
     await addAgain(before);
     expect(lastFields()).toEqual(["the house", "la casa"]);
+  });
+
+  // The shell refused it: the note type it would read now is another collection's.
+  it("keeps the draft as it is when another collection was opened", async () => {
+    renderAdd();
+    await typeBoth();
+    await changeFields((f) => [...f].reverse());
+    const error = { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } };
+    const add = vi
+      .spyOn(commands, "notesAdd")
+      .mockResolvedValue({ status: "error", error } as never);
+    await pressAdd();
+    expect(
+      await screen.findByText("Your last changes in this window weren’t saved"),
+    ).toBeInTheDocument();
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(LAYOUT_CHANGED)).toBeNull();
+    expect(shown()).toEqual(["la casa", "the house"]);
+    add.mockRestore();
   });
 
   it("after a rename keeps the text under the new name", async () => {

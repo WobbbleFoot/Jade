@@ -8,6 +8,7 @@ import type { JSONContent } from "@tiptap/core";
 import { history, redo, undo } from "@tiptap/pm/history";
 import { Fragment, Slice } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
+import { leaveBlock } from "./beside";
 import { type CarrierLedger, CarrierCheck } from "./carrier-check";
 import { FieldCloze } from "./cloze";
 import { FieldFormatting } from "./formatting";
@@ -17,14 +18,17 @@ import { parseFieldBlocks, parseFieldHtml } from "./parse";
 import { FieldImage, fieldSchemaExtensions } from "./schema";
 import { serializeFieldDoc } from "./serialize";
 
-/** Undo history (ProseMirror's), with the standard shortcuts. */
+/**
+ * Undo history (ProseMirror's), with the standard shortcuts. A key with nothing left to undo is taken
+ * too: the webview's own undo list is shared by all fields and would change another one (UNDO-ROUTE).
+ */
 export const FieldHistory = Extension.create({
   name: "fieldHistory",
   addProseMirrorPlugins: () => [history()],
   addKeyboardShortcuts: () => ({
-    "Mod-z": ({ editor }) => undo(editor.state, editor.view.dispatch),
-    "Mod-Shift-z": ({ editor }) => redo(editor.state, editor.view.dispatch),
-    "Mod-y": ({ editor }) => redo(editor.state, editor.view.dispatch),
+    "Mod-z": ({ editor }) => undo(editor.state, editor.view.dispatch) || true,
+    "Mod-Shift-z": ({ editor }) => redo(editor.state, editor.view.dispatch) || true,
+    "Mod-y": ({ editor }) => redo(editor.state, editor.view.dispatch) || true,
   }),
 });
 
@@ -147,6 +151,9 @@ export async function insertMediaFile(
   api: MediaApi = defaultMediaApi,
 ): ReturnType<typeof addMediaFile> {
   const result = await addMediaFile(name, data, api);
-  if (result.status === "ok") insertFieldHtml(editor, result.html);
+  if (result.status === "ok") {
+    leaveBlock(editor);
+    insertFieldHtml(editor, result.html);
+  }
   return result;
 }

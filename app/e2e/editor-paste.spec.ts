@@ -123,3 +123,81 @@ test("spreadsheet cells with a picture beside them paste as a table", async ({ p
   );
   await expect(field(page, "Front").locator("img:not(.ProseMirror-separator)")).toHaveCount(0);
 });
+
+const stored = (n: string, a: Record<string, unknown>) =>
+  `data-jade-attrs="${Buffer.from(JSON.stringify({ n, a })).toString("base64")}"`;
+const MARKED =
+  '<b data-z="1" style="position:fixed">bold</b> <a href="tel:+999" class="zz">call</a>' +
+  "<table data-k=1><tr><td style='position:fixed'>1</td><td>2</td></tr></table>" +
+  `<a ${stored("link", {
+    htmlAttrs: [
+      ["href", "javascript:evil()"],
+      ["onclick", "evil()"],
+    ],
+  })}>L</a>` +
+  `<span ${stored("rawInline", { html: "<script>evil()</script>" })}>R</span>` +
+  `<div ${stored("rawBlock", { html: "<script>evil()</script>" })}>R</div>`;
+const OPEN = Array.from({ length: 400 }, (_, i) => `<b id="${String(i)}">word<p>`).join("");
+
+/** Pastes `clip` into Back with real keys. */
+async function pasteCleaned(page: Page, clip: string, before?: () => Promise<void>) {
+  await openSection(page, "note-editor-empty", { reduceMotion: true });
+  await setHtml(page, "Front", "seed");
+  await page.evaluate((html) => {
+    window.addEventListener(
+      "copy",
+      (event) => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        event.clipboardData?.setData("text/html", html);
+        event.clipboardData?.setData("text/plain", "bold call");
+      },
+      { capture: true, once: true },
+    );
+  }, clip);
+  await field(page, "Front").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+c");
+  await field(page, "Back").click();
+  await before?.();
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(field(page, "Back")).toContainText("bold");
+  await htmlToggle(page, "Back").click();
+  const source = field(page, "Back HTML");
+  await expect(source).toContainText("bold");
+  await expect(source).not.toContainText(
+    /data-|position|tel:|class=|<form|<input|evil|<script|onclick|javascript:/,
+  );
+}
+
+// The browser never pastes by itself. jsdom has no paste of its own, so this needs a real one.
+for (const [name, clip] of [
+  ["with a form in a code block", `<pre><form><input name="childNodes">x</form></pre>${MARKED}`],
+  ["with a form in open formatting", `<form><input name="matches">x</form>${OPEN}${MARKED}`],
+  ["formatting only", MARKED],
+] as const) {
+  test(`the editor cleans every paste: ${name}`, async ({ page }) => {
+    await pasteCleaned(page, clip);
+  });
+}
+
+test("the editor cleans every paste: while an input method composes", async ({ page }) => {
+  await pasteCleaned(page, MARKED, async () => {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.imeSetComposition", { text: "ka", selectionStart: 2, selectionEnd: 2 });
+    await expect(field(page, "Back")).toContainText("ka");
+  });
+});
+
+test("Shift pastes the line breaks and formulas of a copy as plain text", async ({ page }) => {
+  const html = "Paris<br>France \\(\\pi\\)";
+  await openSection(page, "note-editor-empty", { reduceMotion: true });
+  await setHtml(page, "Front", html);
+  await field(page, "Front").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+x");
+  await field(page, "Back").click();
+  await page.keyboard.press("ControlOrMeta+Shift+v");
+  await expect(field(page, "Back")).toContainText("France");
+  await expectHtml(page, "Back", html);
+});

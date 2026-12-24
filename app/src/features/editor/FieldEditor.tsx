@@ -45,13 +45,17 @@ import { Dialog } from "../../design/primitives/Dialog";
 import { IconButton, type IconButtonProps } from "../../design/primitives/IconButton";
 import { Popover, PopoverClose } from "../../design/primitives/Popover";
 import { TextField } from "../../design/primitives/TextField";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { toast } from "../../design/primitives/toast-store";
 import {
   addMediaFile,
+  caretToEnd,
   createFieldEditor,
+  focusEnd,
   getFieldHtml,
   insertFieldHtml,
   insertMediaFile,
+  leaveBlock,
   mediaKind,
   mediaReferenceHtml,
   type MediaApi,
@@ -59,6 +63,7 @@ import {
 } from "./engine";
 import { useAppSettings } from "../settings/AppSettings";
 import { commands, type FilesDroppedEvent, MAX_MEDIA_FILE_BYTES } from "../../ipc/bindings";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import { useDroppedFiles } from "./dropped";
 import { editorMediaUrl } from "./media";
 import { pasteMode, pastesText } from "./paste";
@@ -409,6 +414,7 @@ function MathDialog({
   const source = display ? `\\[${latex}\\]` : `\\(${latex}\\)`;
   const submit = () => {
     if (latex.trim() === "") return;
+    leaveBlock(editor);
     editor
       .chain()
       .focus()
@@ -438,6 +444,12 @@ function MathDialog({
       <label className="flex flex-col gap-1 text-ui text-label-2">
         {s.latex}
         <textarea
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              submit();
+            }
+          }}
           value={latex}
           spellCheck={false}
           rows={3}
@@ -521,15 +533,20 @@ export function FieldEditor({
   // Pressed states in the format bar follow the selection.
   useEditorTick(editor);
 
+  // The value the engine shows: as it was given, or as the engine last reported it. The engine's own
+  // HTML can differ from a given one without an edit (it writes a table's <tbody>).
+  const shown = useRef(html);
   // Mount the engine once per field (rich-text fields only).
   useEffect(() => {
     if (plainText || !host.current) return;
+    shown.current = latest.current.html;
     const ed = createFieldEditor({
       element: host.current,
       html: latest.current.html,
       mediaUrl,
       otherFields: () => latest.current.otherFields?.() ?? [],
       onChange: (next) => {
+        shown.current = next;
         latest.current.html = next;
         latest.current.onChange(next);
       },
@@ -554,7 +571,7 @@ export function FieldEditor({
     ed.on("update", markEmpty);
     ed.on("transaction", markEmpty);
     setEditor(ed);
-    if (focusOnMount) ed.commands.focus("end");
+    if (focusOnMount) focusEnd(ed);
     return () => {
       ed.destroy();
       setEditor(null);
@@ -565,7 +582,9 @@ export function FieldEditor({
 
   // Controlled value: apply outside changes (e.g. sticky reset after Add, HTML view edits).
   useEffect(() => {
-    if (editor && getFieldHtml(editor) !== html) setFieldHtml(editor, html);
+    if (!editor || shown.current === html) return;
+    shown.current = html;
+    if (getFieldHtml(editor) !== html) setFieldHtml(editor, html);
   }, [editor, html]);
 
   useEffect(() => {
@@ -582,6 +601,7 @@ export function FieldEditor({
     if (!mounted.current || editor?.isDestroyed) {
       toast.show({ title: s.mediaLate, kind: "error" });
     } else if (editor) {
+      leaveBlock(editor);
       insertFieldHtml(editor, refs);
     } else {
       latest.current.html += refs;
@@ -591,7 +611,10 @@ export function FieldEditor({
   const onFiles = async (files: readonly File[]) => {
     if (!editor) return;
     setMediaError(null);
+    // The files are for the note on screen: none goes into another collection's media folder.
+    const collection = collectionEpoch();
     for (const file of files) {
+      if (collectionEpoch() !== collection) return;
       if (file.size > MAX_MEDIA_FILE_BYTES) {
         setMediaError(s.mediaTooLarge);
         continue;
@@ -600,6 +623,7 @@ export function FieldEditor({
         const r = await addMediaFile(file.name, new Uint8Array(await file.arrayBuffer()), mediaApi);
         if (r.status === "ok") insertStored(r.html);
         else failed(s.mediaFailed);
+        if (r.status === "error" && isForAnotherCollection(r.error)) return;
       } catch {
         failed(s.mediaFailed); // unreadable, or the call itself failed: go on with the rest
       }
@@ -608,7 +632,7 @@ export function FieldEditor({
   const onDrop = (e: DragEvent) => {
     if (e.dataTransfer.files.length === 0) return;
     e.preventDefault();
-    editor?.commands.focus("end");
+    if (editor) focusEnd(editor);
     void onFiles(Array.from(e.dataTransfer.files));
   };
   // In the app the shell takes the drop and stores the files; the names say which ones to ask for.
@@ -619,7 +643,7 @@ export function FieldEditor({
     const unsupported = indexes.length < names.length;
     setMediaError(unsupported ? s.mediaFailed : null);
     setSource(false);
-    editor?.commands.focus("end");
+    if (editor) focusEnd(editor);
     if (indexes.length === 0) return;
     const r = await commands
       .editorAddDroppedMedia(dropId, indexes)
@@ -703,7 +727,8 @@ export function FieldEditor({
                 const files = Array.from(e.currentTarget.files ?? []);
                 e.currentTarget.value = "";
                 // At the user's caret; a field never visited has none, so after its content.
-                editor?.commands.focus(visited.current ? null : "end");
+                if (visited.current) editor?.commands.focus();
+                else if (editor) focusEnd(editor);
                 void onFiles(files);
               }}
             />
@@ -840,6 +865,7 @@ export function FieldEditor({
           env={recorderEnv}
           onInsert={async (rec) => {
             setMediaError(null);
+            if (!visited.current) caretToEnd(editor);
             const r = await insertMediaFile(editor, rec.filename, rec.bytes, mediaApi);
             return r.status === "ok";
           }}

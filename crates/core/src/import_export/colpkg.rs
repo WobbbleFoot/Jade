@@ -9,25 +9,28 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use serde_json::json;
+use unicase::UniCase;
 
-use super::NOT_PUT_BACK;
 use super::foreign::{CollectionExtras, ImportSet};
 use super::package::PackageReader;
 use super::package::error::PackageFailure;
 use super::package::media::PackageMediaEntry;
 use super::package::tempfile::{MEDIA_TEMP_SUFFIX, TEMP_PREFIX, TempFile, is_restore_media_temp};
-use crate::backup::{has_content_beside, is_raw_copy};
+use super::{ImportFixKind, ImportLog, NOT_PUT_BACK, RestoredPackage, progress_label};
+use crate::backup::{has_content_beside, is_raw_copy, same_bytes};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::config::{BoolKey, ConfigKey};
+use crate::deckconfig::fsrs_pending::{PENDING_KEY, restored_marker};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
 use crate::limits::flatten_levels;
 use crate::media::{
-    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, sha1_digest_hex, sha1_hex,
-    validate_filename, windows_device_safe_name,
+    add_hash_suffix_to_file_stem, file_sha1, normalize_filename, nth_hashed_name, sha1_digest_hex,
+    sha1_hex, validate_filename, windows_device_safe_name,
 };
 use crate::progress::JobContext;
 use crate::storage::sidecar;
@@ -35,14 +38,42 @@ use crate::tags::TAG_LEVEL_SEPARATOR;
 use crate::text::rewrite_media_refs;
 use crate::time::{SystemClock, TimestampSecs};
 
-/// Replaces `col_path` with the collection in `colpkg`; restores its media into
-/// `media_folder`. Returns the media files restored.
+/// What is in the collection's place: length and time of the file and of what SQLite keeps rows in
+/// beside it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct OnDisk([Option<(u64, SystemTime)>; 3]);
+
+impl OnDisk {
+    pub(crate) fn of(col_path: &Path) -> std::io::Result<Self> {
+        let mut found = [None; 3];
+        for (found, sibling) in found.iter_mut().zip(["", "-wal", "-journal"]) {
+            match std::fs::metadata(sidecar(col_path, sibling)) {
+                Ok(meta) => *found = Some((meta.len(), meta.modified()?)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(Self(found))
+    }
+}
+
+/// A sync tool or the user put another file there: it is in no safety copy.
+fn changed_meanwhile() -> AppError {
+    AppError::conflict("another program changed the collection file during the restore")
+        .with_details(json!({ "reason": "changedMeanwhile" }))
+}
+
+/// Replaces `col_path` with the collection in `colpkg`, unless it isn't as `before` any more;
+/// restores its media into `media_folder`.
 pub(crate) fn restore_colpkg(
     colpkg: &Path,
     col_path: &Path,
+    before: &OnDisk,
     media_folder: &Path,
     job: &JobContext,
-) -> Result<u32> {
+) -> Result<RestoredPackage> {
+    // The safety copy is made: the screen says "Restoring…" from here on.
+    job.report(progress_label::IMPORTING_CARDS, 0, None);
     let mut reader = PackageReader::open_colpkg(colpkg)?;
     let mut set = ImportSet::read_package(&mut reader, job)?;
     // Anki restores a scheduler v1 collection as it is and won't schedule until the user runs this
@@ -61,11 +92,22 @@ pub(crate) fn restore_colpkg(
     // Becomes the live collection: 0600 on Unix, as Anki's `NamedTempFile`.
     let (temp, file) = TempFile::create_private_in(dir, NEW_COLLECTION_SUFFIX)?;
     drop(file);
-    build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
-    let restored = restore_media(&mut reader, &media.targets, media_folder, job)?;
+    let renamed_decks = build_collection(temp.path(), media_folder, &set, &media.renamed, job)?;
+    let media_files = restore_media(&mut reader, &media.targets, media_folder, job)?;
+    set.add_fix(ImportFixKind::DeckNameNormalized, renamed_decks);
+    let mut log = ImportLog::default();
+    log.add_fixes(&set.fixes);
     job.check_cancelled()?;
+    // The last look, just before anything is moved.
+    if OnDisk::of(col_path).ok().as_ref() != Some(before) {
+        return Err(changed_meanwhile());
+    }
     replace_file(temp, col_path, &|from, to| std::fs::rename(from, to))?;
-    Ok(restored)
+    Ok(RestoredPackage {
+        media_files,
+        fixed_values: log.fixed_values,
+        dropped_other: log.dropped_other,
+    })
 }
 
 /// The new collection's temporary name ends with this until it replaces the old one.
@@ -218,23 +260,26 @@ fn belongs_to_old_file(new: &Path, target: &Path) -> std::io::Result<bool> {
 /// A-FIX-IMPORT-1: `backup` must exist and be written at or after `not_before` (an older file is
 /// not a backup of the current collection). It must open as a package, or be a raw copy
 /// (`backup::keep_closed_copy`): the only safety copy a damaged collection can have. A raw copy
-/// can't be judged by its content, so it must be a regular file, and only as empty as the
-/// collection it was made of.
+/// can't be judged by its content, so it must be a regular file with the bytes of the collection.
+///
+/// Returns what the backup is of, for [`restore_colpkg`] to compare with.
 pub(crate) fn verify_fresh_backup(
     col_path: &Path,
     backup: &Path,
     not_before: TimestampSecs,
-) -> Result<()> {
+) -> Result<OnDisk> {
     let refuse = |why: String| {
         AppError::conflict(format!(
             "refusing to replace the collection: {why}; back it up first"
         ))
         .with_details(serde_json::json!({ "reason": "noVerifiedBackup" }))
     };
-    match col_path.try_exists() {
-        Ok(false) if !has_content_beside(col_path) => return Ok(()),
-        Ok(_) => {}
-        Err(e) => return Err(refuse(format!("the collection can't be read ({e})"))),
+    // Before anything else, so that a change from here on shows.
+    let before =
+        OnDisk::of(col_path).map_err(|e| refuse(format!("the collection can't be read ({e})")))?;
+    let exists = before.0[0].is_some();
+    if !exists && !has_content_beside(col_path) {
+        return Ok(before);
     }
     let written = std::fs::metadata(backup)
         .and_then(|m| m.modified())
@@ -252,29 +297,34 @@ pub(crate) fn verify_fresh_backup(
             Ok(m) => m.len() == 0,
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         };
-        return if regular && (!empty || was_empty) {
-            Ok(())
+        if !regular || (empty && !was_empty) {
+            return Err(refuse("the raw backup copy is empty or not a file".into()));
+        }
+        return if exists && !same_bytes(backup, col_path)? {
+            Err(changed_meanwhile())
         } else {
-            Err(refuse("the raw backup copy is empty or not a file".into()))
+            Ok(before)
         };
     }
     PackageReader::open_colpkg(backup)
-        .map(|_| ())
+        .map(|_| before)
         .map_err(|e| refuse(format!("the backup is unreadable ({})", e.message)))
 }
 
-/// Builds the restored collection at `path`. Notes referencing a media file the Windows device
-/// fallback renamed (`renamed`: package name → stored name) get the new name in their fields,
+/// Builds the restored collection at `path`. Notes referencing a media file the restore
+/// renamed (`renamed`: package name → stored name, see [`plan_media`]) get the new name in their fields,
 /// mtime now, usn -1 and a recomputed sort field and checksum. Deck names and tags with too many
 /// levels (`limits::MAX_NESTING`) are flattened, with mtime now and usn -1. Every other row is
-/// copied as it is.
+/// copied as it is. Returns how many decks got another name than they have in the package, which an
+/// `.apkg` import counts too.
 fn build_collection(
     path: &Path,
     media_folder: &Path,
     set: &ImportSet,
     renamed: &HashMap<String, String>,
     job: &JobContext,
-) -> Result<()> {
+) -> Result<u32> {
+    let mut renamed_decks = 0;
     let mut paths = CollectionPaths::beside(path);
     paths.media_folder = media_folder.to_path_buf();
     // Creation uses the system clock (this is the app's restore path, not scheduling).
@@ -298,7 +348,11 @@ fn build_collection(
         let mut deep_decks = Vec::new();
         for deck in &set.decks {
             let name = NativeDeckName::from_human_name(&deck.name)?;
-            match name.flattened() {
+            let flat = name.flattened();
+            if flat.is_some() || name.human_name() != deck.name {
+                renamed_decks += 1;
+            }
+            match flat {
                 Some(flat) => deep_decks.push((flat, deck)),
                 None => col.storage.put_deck(&name, deck)?,
             }
@@ -370,7 +424,8 @@ fn build_collection(
             col.transact_no_undo(|col| col.set_other_blob(kind, id, Some(blob)))?;
         }
     }
-    col.close()
+    col.close()?;
+    Ok(renamed_decks)
 }
 
 /// The flat form of a tag with too many levels (`limits::MAX_NESTING`).
@@ -391,6 +446,16 @@ fn restore_extras(col: &crate::collection::Collection, set: &ImportSet) -> Resul
     if !extras.config.is_empty() {
         tx.execute("DELETE FROM config", [])?;
         for (key, usn, mtime, value) in &extras.config {
+            let marker;
+            let value = if key == PENDING_KEY {
+                let Some(all) = restored_marker(value)? else {
+                    continue;
+                };
+                marker = all;
+                &marker
+            } else {
+                value
+            };
             tx.execute(
                 "INSERT INTO config VALUES (?1, ?2, ?3, ?4)",
                 rusqlite::params![key, usn, mtime, value],
@@ -484,9 +549,9 @@ fn rewritten_fields(fields: &[String], renamed: &HashMap<String, String>) -> Opt
 
 /// Where the package's media goes, decided before anything is written.
 struct MediaPlan<'a> {
-    /// Each media entry with the path it is written to, in `set.media` order.
+    /// Each media entry with the path it is written to; those with a clean name first.
     targets: Vec<(&'a PackageMediaEntry, PathBuf)>,
-    /// Package name → stored name, for the names the Windows device fallback changed.
+    /// Package name → stored name, for the files that got another name than their cleaned-up one.
     renamed: HashMap<String, String>,
 }
 
@@ -495,8 +560,10 @@ struct MediaPlan<'a> {
 /// 313-321`) and is normalised as Anki does (A-COLPKG-MEDIA-ANKI-NAMES; A-P08.02: fix the value
 /// rather than reject the file, as Anki does for legacy packages, `package/media.rs:81-94`). On
 /// an OS that reads the name as a device (Windows 10: `con .png`) the device fallback is used
-/// and the notes follow (see [`device_fallback_target`]). A name with nothing usable refuses
-/// the whole restore.
+/// and the notes follow (see [`device_fallback_target`]). Two entries that would be one file, the
+/// same name once cleaned up or, where the folder ignores case, but for that, are both kept: one
+/// gets another name ([`clash_target`]) and the notes that use it follow. A name with nothing
+/// usable refuses the whole restore.
 fn plan_media<'a>(
     reader: &mut PackageReader,
     set: &'a ImportSet,
@@ -515,15 +582,47 @@ fn plan_media<'a>(
     // A name is probed (which opens nothing) before any file of that name is read. Names are
     // compared case-folded: NTFS and APFS ignore case, so `CON_.png` and `con_.png` are one file.
     let mut taken: HashSet<String> = names.iter().map(|name| name.to_lowercase()).collect();
+    // The folder is asked only if the package has two names that differ in nothing but case.
+    let mut by_case: HashMap<UniCase<&str>, &str> = HashMap::new();
+    let differ_in_case = names
+        .iter()
+        .any(|name| *by_case.entry(UniCase::new(name)).or_insert(name) != name);
+    let one_case = differ_in_case && ignores_case(media_folder)?;
+    let file_key = |name: &str| match one_case {
+        true => UniCase::new(name).to_folded_case(),
+        false => name.to_owned(),
+    };
+    // The entry each file in the folder will hold, and the name it has there.
+    let mut files: HashMap<String, (&PackageMediaEntry, String)> = HashMap::new();
+    let mut entries: Vec<_> = set.media.iter().zip(names).collect();
+    // A file whose name had to be cleaned up gives way to the one that has the name.
+    entries.sort_by_key(|(entry, name)| entry.name != *name);
     let mut plan = MediaPlan {
-        targets: Vec::with_capacity(names.len()),
+        targets: Vec::with_capacity(entries.len()),
         renamed: HashMap::new(),
     };
-    for (entry, name) in set.media.iter().zip(names) {
+    for (entry, name) in entries {
         let safe = windows_device_safe_name(media_folder, &name)
             .ok_or_else(|| unsafe_media_name(&entry.zip_name))?;
+        if !reader.has_entry(&entry.zip_name) {
+            // Listed but absent: nothing is restored, so it has no name to keep from the others.
+            continue;
+        }
         let stored = if safe == name {
-            name
+            match files.get(&file_key(&name)) {
+                Some((other, theirs)) if !same_content(reader, other, entry)? => {
+                    if other.name != *theirs {
+                        // Its name was cleaned up too: the notes follow both.
+                        let from = plan.renamed.entry(other.name.clone());
+                        from.or_insert_with(|| theirs.clone());
+                    }
+                    let stored = clash_target(reader, entry, media_folder, &name, &taken)?;
+                    taken.insert(stored.to_lowercase());
+                    plan.renamed.insert(entry.name.clone(), stored.clone());
+                    stored
+                }
+                _ => name,
+            }
         } else {
             let Some(stored) = device_fallback_target(reader, entry, media_folder, safe, &taken)?
             else {
@@ -531,14 +630,50 @@ fn plan_media<'a>(
                 continue;
             };
             taken.insert(stored.to_lowercase());
-            plan.renamed.insert(name, stored.clone());
+            // The entry that has this name comes first and keeps the references to it.
+            let from = plan.renamed.entry(name);
+            from.or_insert_with(|| stored.clone());
             plan.renamed.insert(entry.name.clone(), stored.clone());
             stored
         };
+        let file = files.entry(file_key(&stored));
+        file.or_insert_with(|| (entry, stored.clone()));
         let target = media_target(media_folder, &stored, &entry.zip_name)?;
         plan.targets.push((entry, target));
     }
     Ok(plan)
+}
+
+/// Whether two names that differ only in case are one file in `folder` (NTFS, APFS). Asks the
+/// folder, or the closest one there is when it is not made yet, with a temp file.
+pub(super) fn ignores_case(folder: &Path) -> Result<bool> {
+    #[cfg(test)]
+    if let Some(fake) = fake_case::get() {
+        return Ok(fake);
+    }
+    let there = folder.ancestors().find(|dir| dir.is_dir());
+    let there = there.unwrap_or_else(|| Path::new("."));
+    let (temp, _file) = TempFile::create_in(there, MEDIA_TEMP_SUFFIX)?;
+    let name = temp.path().file_name().unwrap_or_default();
+    Ok(there.join(name.to_ascii_uppercase()).exists())
+}
+
+/// Test seam: what [`ignores_case`] answers on this thread.
+#[cfg(test)]
+pub(super) mod fake_case {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAKE: Cell<Option<bool>> = const { Cell::new(None) };
+    }
+
+    pub(in crate::import_export) fn set(ignores: Option<bool>) {
+        FAKE.set(ignores);
+    }
+
+    pub(super) fn get() -> Option<bool> {
+        FAKE.get()
+    }
 }
 
 /// The name for a media file whose own name is a device on this OS: the `fallback`
@@ -556,12 +691,8 @@ fn device_fallback_target(
     fallback: String,
     taken: &HashSet<String>,
 ) -> Result<Option<String>> {
-    let hash = match entry.sha1 {
-        Some(sha1) => sha1_digest_hex(&sha1),
-        None => match reader.read_media(entry)? {
-            Some(data) => sha1_hex(&data),
-            None => return Ok(None),
-        },
+    let Some(hash) = content_hash(reader, entry)? else {
+        return Ok(None);
     };
     let hashed = add_hash_suffix_to_file_stem(&fallback, &hash);
     for name in [fallback, hashed] {
@@ -575,6 +706,52 @@ fn device_fallback_target(
             None => return Ok(Some(name)),
             Some(existing) if existing == hash => return Ok(Some(name)),
             Some(_) => {}
+        }
+    }
+    Err(unsafe_media_name(&entry.zip_name))
+}
+
+/// The SHA-1 of an entry's file; `None` if it is listed but absent from the zip (Legacy).
+fn content_hash(reader: &mut PackageReader, entry: &PackageMediaEntry) -> Result<Option<String>> {
+    Ok(match entry.sha1 {
+        Some(sha1) => Some(sha1_digest_hex(&sha1)),
+        None => reader.read_media(entry)?.map(|data| sha1_hex(&data)),
+    })
+}
+
+/// Whether two entries may share a file: the same bytes, or one of them has none.
+fn same_content(
+    reader: &mut PackageReader,
+    a: &PackageMediaEntry,
+    b: &PackageMediaEntry,
+) -> Result<bool> {
+    Ok(match (content_hash(reader, a)?, content_hash(reader, b)?) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    })
+}
+
+/// The name for a media file whose own `name` another file of the package has: as when a file is
+/// added under a taken name (`stem-<sha1>.ext`), one that no entry and no other file in the
+/// folder has. Refuses the restore if there is none, which takes a package made for that.
+fn clash_target(
+    reader: &mut PackageReader,
+    entry: &PackageMediaEntry,
+    media_folder: &Path,
+    name: &str,
+    taken: &HashSet<String>,
+) -> Result<String> {
+    let hash = content_hash(reader, entry)?.unwrap_or_default();
+    for nth in 1..=100 {
+        let name = nth_hashed_name(name, &hash, nth);
+        if taken.contains(&name.to_lowercase())
+            || windows_device_safe_name(media_folder, &name).as_deref() != Some(name.as_str())
+        {
+            continue;
+        }
+        let existing = file_sha1(&media_folder.join(&name))?;
+        if existing.is_none_or(|existing| existing == hash) {
+            return Ok(name);
         }
     }
     Err(unsafe_media_name(&entry.zip_name))
@@ -622,7 +799,7 @@ fn restore_media(
     for (i, (entry, target)) in targets.iter().enumerate() {
         job.check_cancelled()?;
         job.report(
-            crate::import_export::progress_label::IMPORTING_MEDIA,
+            progress_label::IMPORTING_MEDIA,
             u32::try_from(i).unwrap_or(u32::MAX),
             Some(total),
         );

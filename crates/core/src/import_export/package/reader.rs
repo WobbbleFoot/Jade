@@ -134,6 +134,11 @@ impl PackageReader {
         Ok(temp)
     }
 
+    /// Whether the zip has entry `name`; a media map can list files it doesn't have.
+    pub(crate) fn has_entry(&self, name: &str) -> bool {
+        self.archive.index_for_name(name).is_some()
+    }
+
     /// Whether Jade wrote this package: its stand-in `collection.anki2` holds Jade's own table
     /// text ([`JADE_DUMMY_TABLE`]). A package Anki made has Anki's there, also when the collection
     /// in it once came from Jade. An unreadable stand-in is not Jade's.

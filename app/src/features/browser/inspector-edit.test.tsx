@@ -1,7 +1,7 @@
 /**
  * BROWSE-EDIT v2: the Browser inspector edits the active row's note with the shared NoteEditor,
  * on the reference editor's simple model: one editor, one `saveNow()`, and every mutation waits
- * for it (rules R1-R7 in docs/orchestration/notes/BROWSE-EDIT-build-brief.md, "RE-PLAN").
+ * for it (rules R1-R7, named in the tests).
  */
 import { QueryClientProvider } from "@tanstack/react-query";
 import { emit } from "@tauri-apps/api/event";
@@ -25,7 +25,12 @@ import {
 } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { putEditsOnStored } from "../../ipc/mock/note-base";
-import { applyChanges, createQueryClient, IpcQueryProvider } from "../../ipc/queries";
+import {
+  applyChanges,
+  applyProfileSwitch,
+  createQueryClient,
+  IpcQueryProvider,
+} from "../../ipc/queries";
 import { connectKeyPort } from "../../card-frame/test-key-port";
 import { commandBus } from "../../platform";
 import { fakeRendered } from "../study/test-fixtures";
@@ -306,6 +311,43 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
     expect(w.notesUpdate).toHaveBeenCalledTimes(1);
   });
 
+  // The shell refuses a save that waited while another collection opened.
+  it("keeps the text of a save refused for another collection, and says that it is gone with it", async () => {
+    const w = world();
+    const { client } = await mount(w, { client: true });
+    const error = { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } };
+    w.notesUpdate.mockResolvedValueOnce({ status: "error", error } as never);
+    typeInto(front(), "typed");
+    await tick(600);
+    await settle();
+    expect(w.notesUpdate).toHaveBeenCalledTimes(1);
+    expect(field(front()).box).toHaveTextContent("typed");
+    expect(screen.getByText(SAVE_FAILED)).toBeInTheDocument();
+    expect(w.order.filter((o) => o.startsWith("get"))).toEqual([]);
+    expect(lostToasts()).toBe(0);
+    act(() => {
+      applyProfileSwitch(client);
+    });
+    expect(toast.getVisible().map((t) => t.title)).toEqual([
+      "Your last changes in this window weren’t saved",
+    ]);
+  });
+
+  it("says so for text that was not sent yet", async () => {
+    const w = world();
+    const { client } = await mount(w, { client: true });
+    typeInto(front(), "typed");
+    await settle();
+    act(() => {
+      applyProfileSwitch(client);
+    });
+    expect(toast.getVisible().map((t) => t.title)).toEqual([
+      "Your last changes in this window weren’t saved",
+    ]);
+    await tick(2000);
+    expect(w.notesUpdate).not.toHaveBeenCalled();
+  });
+
   it("blur saves at once", async () => {
     const w = world();
     const { grid } = await mount(w);
@@ -550,8 +592,8 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     expect(renderCard).toHaveBeenCalled();
   });
 
-  // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the card has a formula.
-  it("the preview keeps its frame from row to row, and shows no old card when one fails", async () => {
+  // G2: a card's script stays alive as long as its frame, so no other card is shown in it.
+  it("the preview gives each card a new frame, and shows no old card when one fails", async () => {
     const w = world();
     const card = {
       questionHtml: "q",
@@ -574,10 +616,24 @@ describe("R3: leaving a note waits for saveNow", { timeout: 30_000 }, () => {
     const frame = inspector.querySelector("iframe");
     expect(frame).not.toBeNull();
     grid.focus();
+    let read: () => void = () => undefined;
+    renderCard.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          read = () => {
+            void ok({ ...card, answerHtml: "a2" }).then(resolve);
+          };
+        }),
+    );
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     await settle();
     expect(renderCard.mock.lastCall?.[0]).toBe(2);
+    // The new card is never drawn in the old frame, and nothing blinks while it is read.
     expect(inspector.querySelector("iframe")).toBe(frame);
+    read();
+    await settle();
+    expect(inspector.querySelector("iframe")).not.toBeNull();
+    expect(inspector.querySelector("iframe")).not.toBe(frame);
     fireEvent.keyDown(grid, { key: "ArrowDown" });
     await settle();
     expect(renderCard.mock.lastCall?.[0]).toBe(3);
@@ -678,6 +734,37 @@ describe(
       return tags;
     };
     const tagInput = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Tags" });
+
+    it("a tag that is too long stays in its field; the rest of the note is saved", async () => {
+      const w = world();
+      const { inspector, grid } = await mount(w);
+      const long = "x".repeat(1_001);
+      const tags = await typeTag(inspector, long);
+      typeInto(front(), "mine");
+      await tick(600);
+      fireEvent.keyDown(grid, { key: "ArrowDown" });
+      await settle();
+      expect(w.notes.get(1)).toMatchObject({ tags: [] });
+      expect(w.notes.get(1)?.fields[0]).toBe("mine");
+      expect(tags).toHaveValue(long);
+      expect(within(inspector).getByText(/at most 1,000 characters/)).toBeInTheDocument();
+      expect(lostToasts()).toBe(0);
+    });
+
+    it("a tag core refuses: the note keeps every edit, and is saved without that tag", async () => {
+      const w = world();
+      const { inspector } = await mount(w);
+      w.notesUpdate.mockResolvedValueOnce({
+        status: "error",
+        error: { kind: "InvalidInput", message: "x", details: { reason: "nameTooLong" } },
+      } as never);
+      await typeTag(inspector, "verb ");
+      await tick(600);
+      await settle();
+      expect(lostToasts()).toBe(0);
+      expect(within(inspector).getByText(SAVE_FAILED)).toBeInTheDocument();
+      expect(within(inspector).getByText("verb")).toBeInTheDocument();
+    });
 
     it("reveals bug: a tag still being typed never saves the note as it was before another window's change", async () => {
       const w = world();

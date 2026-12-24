@@ -16,9 +16,11 @@ import {
   events,
   type Progress,
 } from "../../ipc/bindings";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { collectionEpoch } from "../../ipc/collection-epoch";
 import { useOpApplied } from "../../ipc/queries";
 import { newJobId, type Result, useAsync } from "../maintenance/api";
+import { useFsrsRecompute } from "./useFsrsRecompute";
 import {
   limitedOn,
   moveDayLimits,
@@ -45,7 +47,6 @@ export type OptionsApi = Pick<
   | "schedulerFsrsComputeParams"
   | "schedulerFsrsEvaluate"
   | "schedulerFsrsInputs"
-  | "schedulerFsrsRecompute"
   | "schedulerFsrsReschedule"
   | "schedulerFsrsSimulate"
   | "schedulerCustomScriptGet"
@@ -236,6 +237,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   /** The edited deck settings only, so a re-read never leaves an older copy of the rest here. */
   const [deckDraft, setDeckDraft] = useState<DeckPatch | null>(null);
   const { busy, setBusy, error, report, run } = useAction<NonNullable<Busy>>();
+  /** Each write of a preset or a deck also runs an update of the cards that is waiting. */
+  const recompute = useFsrsRecompute(api);
   /**
    * A write landed but the re-read after it failed: the screen shows what was written, not what
    * the collection now holds. Until a re-read succeeds the preset list may be out of date, so
@@ -387,9 +390,10 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
 
   /**
    * Re-derives the due dates of the decks whose FSRS inputs are no longer `before` (core
-   * compares), with progress. Returns its error.
+   * compares), with progress. Returns its error. Nothing once another collection is open
+   * (`closed`): its decks have the same ids.
    */
-  const rescheduleChanged = (before: DeckFsrsInputs[]) =>
+  const rescheduleChanged = (before: DeckFsrsInputs[], closed: () => boolean) =>
     attempt(async () => {
       const id = await newJobId(api);
       if (id.status === "error") return id.error;
@@ -403,6 +407,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         // No event bridge (tests, gallery): the bar stays indeterminate.
       }
       try {
+        if (closed()) return CLOSED;
         const r = await api.schedulerFsrsReschedule(before, id.data);
         return r.status === "error" ? r.error : null;
       } finally {
@@ -555,7 +560,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           }
           for (const { config, base } of sentPresets) {
             if (closed()) return CLOSED;
-            const r = await api.decksConfigUpdate(config, base);
+            const r = await recompute.during(() => api.decksConfigUpdate(config, base));
             if (r.status === "ok") writtenPresets.push(config);
             else if (r.error.kind === "NotFound") gone.add(config.id);
             else return r.error;
@@ -568,11 +573,11 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
               sentDeck = withNormal(sentDeck, { configId });
             };
             if (gone.has(selectedId)) keepPreset();
-            let r = await api.decksUpdate(sentDeck, loaded.deck);
+            let r = await recompute.during(() => api.decksUpdate(sentDeck, loaded.deck));
             if (r.status === "error" && !gone.has(selectedId) && (await selectedGone(r.error))) {
               if (closed()) return CLOSED;
               keepPreset();
-              r = await api.decksUpdate(sentDeck, loaded.deck);
+              r = await recompute.during(() => api.decksUpdate(sentDeck, loaded.deck));
             }
             if (r.status === "error") return r.error;
             writtenDecks.push(sentDeck);
@@ -586,7 +591,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
               if (normalOf(d)?.configId === selectedId) continue;
               if (closed()) return CLOSED;
               const linked = withNormal(d, { configId: selectedId });
-              const r = await api.decksUpdate(linked, d);
+              const r = await recompute.during(() => api.decksUpdate(linked, d));
               if (r.status === "error") {
                 if (await selectedGone(r.error)) break;
                 return r.error;
@@ -618,12 +623,16 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       }),
       async () => {
         const wroteOther = writtenPresets.length > 0 || writtenDecks.length > 0;
+        // The shell refuses a write before this window hears of the other collection.
+        const refused = [out.writeError, out.scriptError].some(
+          (e) => e !== null && isForAnotherCollection(e),
+        );
         // Core picks the decks by what changed, also when a later write failed: the next Save no
         // longer sees the ones that landed as changed.
-        if (out.before !== null && (wroteOther || owing !== null) && !closed()) {
+        if (out.before !== null && (wroteOther || owing !== null) && !refused && !closed()) {
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
-          const e = await rescheduleChanged(out.before);
+          const e = await rescheduleChanged(out.before, closed);
           if (e) {
             report(e);
             out.rescheduleFailed = true;
@@ -758,7 +767,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           if (fresh.status === "error") return fresh.error;
           const base = fresh.data.find((p) => p.config.id === created.id)?.config;
           if (base) {
-            const u = await api.decksConfigUpdate({ ...base, inner: cloneFrom.inner }, base);
+            const u = await recompute.during(() =>
+              api.decksConfigUpdate({ ...base, inner: cloneFrom.inner }, base),
+            );
             if (u.status === "error") return u.error;
           }
         }
@@ -789,20 +800,21 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     return run(
       "removing",
       clearingNote(async () => {
-        const r = await api.decksConfigRemove(id);
+        const r = await recompute.during(() => api.decksConfigRemove(id));
         return r.status === "error" ? r.error : null;
       }),
       async () => {
         refreshScript();
         // The preset is gone either way, so its edits and the selection of it go too (in the
-        // same commit as the new list, so nothing flashes as unsaved).
+        // same commit as the new list, so nothing flashes as unsaved). The deck's own unsaved
+        // limits are not the preset's: they stay.
         const drop = () => {
           setDrafts((m) => {
             const n = new Map(m);
             n.delete(id);
             return n;
           });
-          setDeckDraft(null);
+          setDeckDraft((d) => without(d, { configId: id }));
         };
         const r = await refresh((landed) => {
           drop();
@@ -834,6 +846,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     savable,
     unsaved,
     setFsrs,
+    recompute,
     markUnreadable,
     generation,
     rescheduleOnSave,

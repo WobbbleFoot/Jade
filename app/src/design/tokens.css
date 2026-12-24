@@ -30,7 +30,7 @@
  *
  * Contrast-safe values: the spec's label-2/label-3 alphas and the Apple system hues used as
  * text do not reach WCAG AA on every surface, so this file adds *-text and *-fill variants and
- * raises label alphas (documented in docs/orchestration/reports/P10.01.md).
+ * raises label alphas.
  */
 
 /* ───────────────────────── Scheme-independent tokens ───────────────────────── */

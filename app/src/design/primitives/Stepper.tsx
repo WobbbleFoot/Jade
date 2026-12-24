@@ -12,7 +12,7 @@
  */
 import { NumberField } from "@base-ui/react/number-field";
 import { Minus, Plus } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { cx } from "./cx";
 import {
   INPUT_ADORNMENT,
@@ -21,6 +21,7 @@ import {
   INPUT_SIZES,
   type TextFieldSize,
 } from "./TextField";
+import { formatLocale, westernDigits } from "../../i18n/numbers";
 
 export interface StepperProps {
   value?: number | null | undefined;
@@ -72,11 +73,25 @@ function fieldChars(
   format: Intl.NumberFormatOptions | undefined,
   locale: string | undefined,
 ): number {
-  const formatter = new Intl.NumberFormat(locale, format);
+  const formatter = new Intl.NumberFormat(formatLocale(locale), format);
   const ends = [min, max ?? 99_999].filter(
     (n): n is number => n !== undefined && Number.isFinite(n),
   );
   return Math.max(...ends.map((n) => formatter.format(n).length)) + 1;
+}
+
+const hasLocalDigit = (text: string) => westernDigits(text) !== text;
+
+/**
+ * Digits typed in another script become 0-9 before the field reads its text (A-I18N-DIGITS).
+ * Base UI refuses Bengali ones at the key press, so its handler is skipped for them: the browser
+ * inserts the digit itself and the change arrives here.
+ */
+function toWesternDigits(input: HTMLInputElement): void {
+  if (!hasLocalDigit(input.value)) return;
+  const { selectionStart, selectionEnd } = input;
+  input.value = westernDigits(input.value); // same length, so the caret keeps its place
+  input.setSelectionRange(selectionStart, selectionEnd);
 }
 
 export function Stepper({
@@ -102,6 +117,11 @@ export function Stepper({
   className,
   ...aria
 }: StepperProps) {
+  /**
+   * The text while an input method composes local digits, shown untouched: rewriting it then makes
+   * the input method insert the digit twice. It is converted once, when the composition ends.
+   */
+  const [composing, setComposing] = useState<string | null>(null);
   const width = `${String(fieldChars(min, max, format, locale))}ch`;
   return (
     <NumberField.Root
@@ -126,7 +146,7 @@ export function Stepper({
       step={step}
       largeStep={largeStep}
       format={format}
-      locale={locale}
+      locale={formatLocale(locale)}
       disabled={disabled}
       readOnly={readOnly}
       required={required}
@@ -141,6 +161,37 @@ export function Stepper({
       >
         <NumberField.Input
           {...aria}
+          {...(composing !== null && { value: composing })}
+          onKeyDown={(e) => {
+            if (hasLocalDigit(e.key)) e.preventBaseUIHandler();
+          }}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData("text/plain");
+            if (!hasLocalDigit(text)) return;
+            // Base UI's own handler reads the number out of the pasted text ("25 days") next.
+            const western: Pick<DataTransfer, "getData"> = { getData: () => westernDigits(text) };
+            e.clipboardData = western as DataTransfer;
+          }}
+          onChange={(e) => {
+            const { value: text } = e.currentTarget;
+            if ((e.nativeEvent as InputEvent).isComposing && hasLocalDigit(text)) {
+              setComposing(text);
+              e.preventBaseUIHandler();
+              return;
+            }
+            setComposing(null);
+            toWesternDigits(e.currentTarget);
+          }}
+          onCompositionEnd={(e) => {
+            const input = e.currentTarget;
+            if (!hasLocalDigit(input.value)) {
+              setComposing(null);
+              return;
+            }
+            // `setRangeText` keeps the caret and, unlike `value`, lets React see the change.
+            input.setRangeText(westernDigits(input.value), 0, input.value.length, "preserve");
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+          }}
           className={cx(INPUT_CONTROL, "text-end tabular-nums")}
           style={{ width, minWidth: width }}
         />

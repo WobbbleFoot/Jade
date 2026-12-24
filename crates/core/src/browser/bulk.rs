@@ -15,7 +15,6 @@ use crate::cards::{Card, CardType};
 use crate::collection::Collection;
 use crate::config::BoolKey;
 use crate::deckconfig::DeckConfigInner;
-use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
 use crate::ids::{CardId, DeckId, NoteId};
@@ -99,11 +98,9 @@ impl Collection {
         } else {
             None
         };
-        let retention = match &deck.kind {
-            DeckKind::Normal(n) => n.desired_retention,
-            DeckKind::Filtered(_) => None,
-        }
-        .unwrap_or(config.desired_retention);
+        let retention = deck
+            .own_desired_retention()
+            .unwrap_or(config.desired_retention);
         let mut old_configs: HashMap<DeckId, DeckConfigInner> = HashMap::new();
         let mut count = 0u32;
         for id in unique(card_ids) {

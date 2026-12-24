@@ -4,7 +4,7 @@
  * (#23, through the real frame).
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AppFrame } from "../../app-frame/AppFrame";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
@@ -15,6 +15,9 @@ import type { MockStore } from "../../ipc/mock/base";
 import { type CommandBus, createCommandBus } from "../../platform";
 import { Browser } from "./Browser";
 import { BROWSER_VIEW_KEY } from "./view-prefs";
+
+// The waits are for a slow machine; what they wait for is quick.
+configure({ asyncUtilTimeout: 5000 });
 
 let store: MockStore;
 let bus: CommandBus;
@@ -80,6 +83,20 @@ describe("the menu's actions in Browse", { timeout: 30_000 }, () => {
     await screen.findByRole("heading", { level: 1, name: "Decks" });
     menu("find");
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("Ctrl+F from a row selects the search too, so typing replaces it", async () => {
+    renderThemed(
+      <CommandBusContext value={bus}>
+        <Browser storage={null} initialMode="cards" initialSearch="is:due" />
+      </CommandBusContext>,
+    );
+    const box = await screen.findByRole<HTMLInputElement>("combobox", { name: "Search cards" });
+    screen.getByRole("grid", { name: "Cards" }).focus();
+    await userEvent.keyboard("{Control>}f{/Control}");
+    expect(box).toHaveFocus();
+    await userEvent.keyboard("tag:verb");
+    expect(box).toHaveValue("tag:verb");
   });
 
   it("Card Info shows the card under the cursor, then the next one", async () => {

@@ -317,8 +317,8 @@ impl Collection {
         zip_entry(&mut zip, "collection.anki2", &dummy, stored)?;
         self.write_media(&mut zip, &set.media, legacy, job)?;
         zip.finish().map_err(zip_err)?;
-        std::fs::rename(zip_file.path(), out_path)?;
-        Ok(())
+        // Flushed first: this is the file people keep as their backup.
+        zip_file.persist(out_path, true)
     }
 
     fn write_media(
@@ -643,6 +643,10 @@ impl Collection {
         let mut names = BTreeSet::new();
         let scan = |names: &mut BTreeSet<String>, html: &str| {
             for media in crate::text::extract_media_refs(html) {
+                // The file the page opens too, which the note can spell another way.
+                if media.kind != crate::text::MediaRefKind::Sound {
+                    names.extend(crate::text::opened_name(&media.fname));
+                }
                 names.insert(media.fname);
             }
         };
@@ -785,8 +789,19 @@ pub(super) fn reset_card(card: &mut Card, position: u32) -> bool {
     last_position.is_none()
 }
 
+/// Kind and details stay: whoever made the package has to know a full disk from a damaged
+/// collection.
+fn while_writing(what: &str, mut err: AppError) -> AppError {
+    err.message = format!("writing the {what} failed: {}", err.message);
+    err
+}
+
 fn zip_err(err: zip::result::ZipError) -> AppError {
-    AppError::internal(format!("writing the package failed: {err}"))
+    let err = match err {
+        zip::result::ZipError::Io(err) => err.into(),
+        err => AppError::internal(err.to_string()),
+    };
+    while_writing("package", err)
 }
 
 fn zip_entry(
@@ -811,7 +826,7 @@ fn sha1_bytes(data: &[u8]) -> Vec<u8> {
 }
 
 fn sqlite_err(err: rusqlite::Error) -> AppError {
-    AppError::internal(format!("writing the package collection failed: {err}"))
+    while_writing("package collection", err.into())
 }
 
 fn open_new_db(path: &Path) -> Result<Connection> {

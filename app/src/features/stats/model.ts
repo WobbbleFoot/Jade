@@ -18,12 +18,39 @@ export function scopeSearch(scope: StatsScope, deckSearch = CURRENT_DECK): strin
 }
 
 /**
+ * The furthest day a chart reaches: 100 years, the longest interval a preset allows. A due day or
+ * an id can hold any number, and the charts make one entry per day, so what lies beyond is counted
+ * at the edge instead (`foldFar`).
+ */
+export const MAX_DAYS = 36_500;
+
+const within = (d: { day: number }) => Math.abs(d.day) <= MAX_DAYS;
+
+/** `days` with everything beyond `MAX_DAYS` on that side added to `edge`, the last day shown there. */
+export function foldFar<T extends { day: number }>(days: readonly T[], edge: number): readonly T[] {
+  const far = days.filter((d) => isFar(d, edge));
+  if (far.length === 0) return days;
+  const at = days.find((d) => d.day === edge);
+  const sum: Record<string, number> = { ...at };
+  for (const d of far) for (const [k, v] of Object.entries(d)) sum[k] = (sum[k] ?? 0) + v;
+  const folded = { ...sum, day: edge } as unknown as T;
+  return [...days.filter((d) => !isFar(d, edge) && d !== at), folded];
+}
+
+const isFar = (d: { day: number }, edge: number) => !within(d) && d.day > 0 === edge > 0;
+
+/** Something lies beyond the days a chart can show, on the side of `edge`. */
+export function hasFar(days: readonly { day: number }[], edge: number): boolean {
+  return days.some((d) => isFar(d, edge));
+}
+
+/**
  * The days shown for past-looking graphs: `[from, 0]`. "All" spans back to the oldest day the
  * backend reported (at least a month).
  */
 export function pastSpan(range: StatsRange, days: readonly { day: number }[]): number {
   if (range !== "all") return RANGE_DAYS[range];
-  const oldest = days.reduce((min, d) => Math.min(min, d.day), 0);
+  const oldest = days.filter(within).reduce((min, d) => Math.min(min, d.day), 0);
   return Math.max(30, 1 - oldest);
 }
 
@@ -35,7 +62,7 @@ export function pastSpan(range: StatsRange, days: readonly { day: number }[]): n
 export function reviewsFirstDay(range: StatsRange, reviews: readonly { day: number }[]): number {
   if (range === "month") return -30;
   if (range === "year") return -364;
-  return reviews.reduce((min, r) => Math.min(min, r.day), -30);
+  return reviews.filter(within).reduce((min, r) => Math.min(min, r.day), -30);
 }
 
 /**
@@ -52,7 +79,7 @@ export function retentionCutRows(range: StatsRange): readonly ("year" | "allTime
 /** The days shown for Future Due: `[0, to]`. */
 export function futureSpan(range: StatsRange, days: readonly { day: number }[]): number {
   if (range !== "all") return RANGE_DAYS[range];
-  const last = days.reduce((max, d) => Math.max(max, d.day), 0);
+  const last = days.filter(within).reduce((max, d) => Math.max(max, d.day), 0);
   return Math.max(30, last + 1);
 }
 

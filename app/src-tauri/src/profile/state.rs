@@ -4,26 +4,41 @@
 //! [`AppState::run_blocking`] / [`with_col`], which use `spawn_blocking`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use jade_core::backup::{BackupInfo, keep_closed_copy, list_backups};
 use jade_core::collection::CollectionBuilder;
 use jade_core::import_export::{NOT_PUT_BACK, undo_interrupted_restore};
 use jade_core::time::Clock;
-use jade_core::{AppError, AppErrorKind, Collection};
+use jade_core::{AppError, Collection};
 
 use super::DEFAULT_PROFILE;
 use super::lock::CollectionLock;
 use super::store::ProfileStore;
-use crate::commands::profiles::{CollectionHealth, OpenFailure, OpenProblem, ProfileInfo};
+use crate::commands::profiles::{
+    BackupCause, BackupTrouble, CollectionHealth, OpenFailure, OpenProblem, ProfileInfo,
+};
 
 /// An open profile: its collection plus the cross-process lock (dropped after the collection).
 #[derive(Debug)]
 pub struct OpenProfile {
     name: String,
+    opening: Opening,
     col: Collection,
     // Field order matters: `col` closes before the lock is released.
     _lock: CollectionLock,
+}
+
+/// Which opening of a collection this is. A restore opens another collection under the same name. One
+/// that is only closed and opened again, for its new name or after a restore that changed nothing,
+/// keeps its opening: it is still what the windows show.
+#[derive(Debug, Clone, Copy)]
+struct Opening {
+    /// From 1.
+    number: u64,
+    /// Why its last automatic backup failed.
+    backup_trouble: Option<BackupCause>,
 }
 
 /// `details.reason` when a collection was replaced and the new one doesn't open.
@@ -33,11 +48,15 @@ pub(crate) const REPLACED_NOT_OPENED: &str = "replacedNotOpened";
 /// by now.
 const OPENS_AGAIN: &str = "opensAgain";
 
+/// `details.reason` when another collection was opened while a command waited for the one it was for.
+const ANOTHER_COLLECTION: &str = "anotherCollection";
+
 /// What the lock guards.
 #[derive(Debug, Default)]
 struct Slot {
     open: Option<OpenProfile>,
-    /// The profile that could not be opened and why, until another one is.
+    /// The last profile that could not be opened and why, until one is. While another one is open,
+    /// it is what the user tried to switch to.
     failed: Option<(String, OpenFailure)>,
 }
 
@@ -50,14 +69,16 @@ impl Slot {
             .ok_or_else(|| AppError::not_found("no profile is open"))
     }
 
-    /// Notes why `name` could not be opened, unless another one is open. No reason: there is no
-    /// such profile.
+    /// Notes why `name` could not be opened. No reason: there is no such profile.
     fn note_failure(&mut self, name: &str, err: &AppError) {
-        if self.open.is_none()
-            && let Some(reason) = OpenFailure::of(err)
-        {
+        if let Some(reason) = OpenFailure::of(err) {
             self.failed = Some((name.to_owned(), reason));
         }
+    }
+
+    /// `name` is no longer a profile.
+    fn forget(&mut self, name: &str) {
+        self.failed.take_if(|(failed, _)| failed == name);
     }
 }
 
@@ -66,20 +87,27 @@ struct Inner {
     store: ProfileStore,
     clock: Arc<dyn Clock>,
     slot: Mutex<Slot>,
+    /// The number of the latest opening; 0 before the first. Only written with the slot locked, when
+    /// everything else is done: whoever read it before then finds another collection.
+    opening: AtomicU64,
 }
 
 /// Tauri-managed state: the open profile behind a `Mutex` plus the profile store. Cheap to clone.
+///
+/// A [`AppState::pinned`] one also knows the opening its command was sent to.
 #[derive(Debug, Clone)]
-pub struct AppState(Arc<Inner>);
+pub struct AppState(Arc<Inner>, Option<u64>);
 
 impl AppState {
     /// State over `store`; nothing is open yet.
     pub fn new(store: ProfileStore, clock: Arc<dyn Clock>) -> Self {
-        Self(Arc::new(Inner {
+        let inner = Inner {
             store,
             clock,
             slot: Mutex::default(),
-        }))
+            opening: AtomicU64::new(0),
+        };
+        Self(Arc::new(inner), None)
     }
 
     fn slot(&self) -> Result<MutexGuard<'_, Slot>, AppError> {
@@ -89,13 +117,50 @@ impl AppState {
             .map_err(|_| AppError::internal("collection lock poisoned by an earlier panic"))
     }
 
-    /// Runs `f` on a blocking thread with a clone of this state.
+    /// The opening that whoever asks now means.
+    fn sent_to(&self) -> u64 {
+        // `Acquire`: read before the slot is locked, never after.
+        self.1
+            .unwrap_or_else(|| self.0.opening.load(Ordering::Acquire))
+    }
+
+    /// Runs `f` on the open profile. While a command waits here, a switch or a restore can open
+    /// another collection, which may have a deck, a preset or a note with the same id: what the user
+    /// did was meant for the old one, so it is refused (`details.reason = "anotherCollection"`).
+    fn with_open<T>(
+        &self,
+        f: impl FnOnce(&mut OpenProfile) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let sent_to = self.sent_to();
+        let mut slot = self.slot()?;
+        let open = slot
+            .open
+            .as_mut()
+            .ok_or_else(|| AppError::not_found("no collection is open"))?;
+        // Before the first opening there was nothing to take this one for.
+        if sent_to != 0 && sent_to != open.opening.number {
+            return Err(
+                AppError::conflict("another collection was opened meanwhile")
+                    .with_details(serde_json::json!({ "reason": ANOTHER_COLLECTION })),
+            );
+        }
+        f(open)
+    }
+
+    /// A clone for the collection that is open now: it is refused any other from here on. For a
+    /// command of several steps, such as one that reads something of the profile first.
+    pub fn pinned(&self) -> Self {
+        Self(Arc::clone(&self.0), Some(self.sent_to()))
+    }
+
+    /// Runs `f` on a blocking thread with a [`Self::pinned`] clone, however long it waits or lets go
+    /// of the collection in between.
     pub async fn run_blocking<T, F>(&self, f: F) -> Result<T, AppError>
     where
         T: Send + 'static,
         F: FnOnce(&AppState) -> Result<T, AppError> + Send + 'static,
     {
-        let state = self.clone();
+        let state = self.pinned();
         tauri::async_runtime::spawn_blocking(move || f(&state))
             .await
             .map_err(|err| AppError::internal(format!("blocking task failed: {err}")))?
@@ -106,12 +171,7 @@ impl AppState {
         &self,
         f: impl FnOnce(&mut Collection) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        let mut slot = self.slot()?;
-        let open = slot
-            .open
-            .as_mut()
-            .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no collection is open"))?;
-        f(&mut open.col)
+        self.with_open(|open| f(&mut open.col))
     }
 
     /// Like [`Self::with_col_blocking`], also passing the open profile's name and backup folder
@@ -120,13 +180,19 @@ impl AppState {
         &self,
         f: impl FnOnce(&str, &Path, &mut Collection) -> Result<T, AppError>,
     ) -> Result<T, AppError> {
-        let mut slot = self.slot()?;
-        let open = slot
-            .open
-            .as_mut()
-            .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no collection is open"))?;
-        let backups = self.0.store.backup_dir(&open.name)?;
-        f(&open.name, &backups, &mut open.col)
+        self.with_opening_blocking(|_, name, backups, col| f(name, backups, col))
+    }
+
+    /// Like [`Self::with_profile_blocking`], also passing which opening this is, for
+    /// [`Self::note_backup`].
+    pub fn with_opening_blocking<T>(
+        &self,
+        f: impl FnOnce(u64, &str, &Path, &mut Collection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        self.with_open(|open| {
+            let backups = self.0.store.backup_dir(&open.name)?;
+            f(open.opening.number, &open.name, &backups, &mut open.col)
+        })
     }
 
     /// Profiles, last used first.
@@ -145,27 +211,57 @@ impl AppState {
         list_backups(&self.0.store.backup_dir(&name)?)
     }
 
-    /// Whether a collection is open, and if not, why.
+    /// Notes how the latest backup of the collection of `opening` ended: well, or with `trouble`.
+    /// True if that is news. Nothing if it isn't the open one any more.
+    pub fn note_backup(
+        &self,
+        opening: u64,
+        trouble: Option<BackupCause>,
+    ) -> Result<bool, AppError> {
+        let mut slot = self.slot()?;
+        let now = slot.open.as_mut().map(|open| &mut open.opening);
+        Ok(now
+            .filter(|now| now.number == opening)
+            .is_some_and(|now| std::mem::replace(&mut now.backup_trouble, trouble) != trouble))
+    }
+
+    /// Whether a collection is open, and if not, why; why the last switch was refused; and whether
+    /// automatic backups work.
     pub fn health(&self) -> Result<CollectionHealth, AppError> {
-        let Some((profile, reason)) = self.slot()?.failed.clone() else {
-            return Ok(CollectionHealth { open_problem: None });
+        let (failed, is_open, backup_trouble) = {
+            let slot = self.slot()?;
+            let trouble = slot.open.as_ref().and_then(|open| {
+                Some(BackupTrouble {
+                    profile: open.name.clone(),
+                    cause: open.opening.backup_trouble?,
+                })
+            });
+            (slot.failed.clone(), slot.open.is_some(), trouble)
         };
-        Ok(CollectionHealth {
-            open_problem: Some(OpenProblem {
+        let problem = match failed {
+            Some((profile, reason)) => Some(OpenProblem {
                 folder: self.0.store.whats_left(&profile)?.display().to_string(),
                 backups: list_backups(&self.0.store.backup_dir(&profile)?).ok(),
                 profile,
                 reason,
             }),
+            None => None,
+        };
+        let (open_problem, switch_problem) = if is_open {
+            (None, problem)
+        } else {
+            (problem, None)
+        };
+        Ok(CollectionHealth {
+            open_problem,
+            switch_problem,
+            backup_trouble,
         })
     }
 
     /// Folder of the open profile (per-profile settings such as plugin approvals live here).
     pub fn current_dir(&self) -> Result<PathBuf, AppError> {
-        let name = self
-            .current()?
-            .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "no profile is open"))?;
-        self.0.store.dir(&name)
+        self.with_open(|open| self.0.store.dir(&open.name))
     }
 
     /// Launch: creates [`DEFAULT_PROFILE`] on first run, then opens the last used profile. One
@@ -192,15 +288,14 @@ impl AppState {
         if slot.open.as_ref().is_some_and(|p| p.name == name) {
             return Ok(());
         }
-        self.open_into(&mut slot, name)
+        let next = self.open_closed(name);
+        self.take_over(&mut slot, name, next)
     }
 
-    fn open_into(&self, slot: &mut Slot, name: &str) -> Result<(), AppError> {
-        let next = self.lock_profile(name).and_then(|lock| {
-            self.0.store.tidy(name)?;
-            self.open_locked(name, lock)
-        });
-        self.take_over(slot, name, next)
+    fn open_closed(&self, name: &str) -> Result<OpenProfile, AppError> {
+        let lock = self.lock_profile(name)?;
+        self.0.store.tidy(name)?;
+        self.open_locked(name, lock)
     }
 
     /// Puts `next`, the outcome of opening `name`, into the slot and closes what was there.
@@ -211,6 +306,7 @@ impl AppState {
         next: Result<OpenProfile, AppError>,
     ) -> Result<(), AppError> {
         let next = next.inspect_err(|err| slot.note_failure(name, err))?;
+        let opening = next.opening.number;
         slot.failed = None;
         if let Some(previous) = slot.open.replace(next) {
             log_failed("close the previous profile", self.close_profile(previous));
@@ -218,6 +314,8 @@ impl AppState {
         // Only decides which profile the next launch opens.
         let marked = self.0.store.mark_opened(name, self.0.clock.now_secs().0);
         log_failed("remember the open profile", marked);
+        // Last: closing the previous one takes a backup, and its windows go on sending meanwhile.
+        self.0.opening.store(opening, Ordering::Release);
         Ok(())
     }
 
@@ -245,11 +343,20 @@ impl AppState {
     }
 
     fn open_locked(&self, name: &str, lock: CollectionLock) -> Result<OpenProfile, AppError> {
-        Ok(OpenProfile {
+        Ok(self.opened(name, self.open_collection(name)?, lock))
+    }
+
+    fn opened(&self, name: &str, col: Collection, lock: CollectionLock) -> OpenProfile {
+        OpenProfile {
             name: name.to_owned(),
-            col: self.open_collection(name)?,
+            opening: Opening {
+                // Every caller holds the slot.
+                number: self.0.opening.load(Ordering::Acquire) + 1,
+                backup_trouble: None,
+            },
+            col,
             _lock: lock,
-        })
+        }
     }
 
     /// Only under the profile's lock.
@@ -271,12 +378,7 @@ impl AppState {
             .inspect_err(|err| slot.note_failure(name, err))?;
         let err = match self.open_collection(name) {
             Ok(col) => {
-                let open = OpenProfile {
-                    name: name.to_owned(),
-                    col,
-                    _lock: lock,
-                };
-                self.take_over(slot, name, Ok(open))?;
+                self.take_over(slot, name, Ok(self.opened(name, col, lock)))?;
                 return Err(AppError::conflict("the collection can be opened again")
                     .with_details(serde_json::json!({ "profile": name, "reason": OPENS_AGAIN })));
             }
@@ -290,9 +392,12 @@ impl AppState {
         }
     }
 
-    /// Replaces the collection of `profile`: the open one, or with none open the one whose
-    /// collection is damaged or missing. `swap` does it: it gets the collection file and the safety
-    /// copy just made of it.
+    /// Replaces the collection of `profile`: the open one, or the last one that could not be opened
+    /// because its collection is damaged or missing. `swap` does it: it gets the collection file and
+    /// the safety copy just made of it.
+    ///
+    /// The second kind is the open one afterwards. Only then is another one closed that was open, as
+    /// in any switch.
     ///
     /// `profile` is the one the user agreed to replace. If they are in another by now, nothing
     /// happens (`details.reason = "otherProfile"`).
@@ -322,7 +427,7 @@ impl AppState {
         };
         match (&slot.open, &slot.failed) {
             (Some(open), _) if open.name == profile => {}
-            (None, Some((failed, reason))) if failed == profile => {
+            (_, Some((failed, reason))) if failed == profile => {
                 // Any other collection may be fine, and another program may be writing to it.
                 if !reason.needs_a_backup() {
                     return Err(refused(serde_json::json!(reason)));
@@ -333,8 +438,12 @@ impl AppState {
         }
         let file = self.0.store.collection_path(profile)?;
         let backups = self.0.store.backup_dir(profile)?;
-        let (lock, backup) = match slot.open.take() {
-            Some(open) => back_up_and_close(open, &backups),
+        let mut was = None;
+        let (lock, backup) = match slot.open.take_if(|open| open.name == profile) {
+            Some(open) => {
+                was = Some(open.opening);
+                back_up_and_close(open, &backups)
+            }
             None => (self.lock_to_replace(&mut slot, profile)?, Ok(None)),
         };
         let mut raw_copy = None;
@@ -356,7 +465,11 @@ impl AppState {
             Err(AppError::io("the collection's files are not all in place")
                 .with_details(serde_json::json!({ "reason": OpenFailure::Unreadable })))
         } else {
-            self.open_locked(profile, lock)
+            let same = was.filter(|_| !is_another_file(&replaced));
+            self.open_locked(profile, lock).map(|open| OpenProfile {
+                opening: same.unwrap_or(open.opening),
+                ..open
+            })
         };
         let opened = self.take_over(&mut slot, profile, opened);
         let mut extra = serde_json::Map::new();
@@ -415,9 +528,12 @@ impl AppState {
         self.0.store.create(name)
     }
 
-    /// The way out of a collection that can't be opened needs its files, and the backups
-    /// beside them, where they are.
+    /// With no profile open, the way out of a collection that can't be opened needs its files, and
+    /// the backups beside them, where they are.
     fn refuse_failed(slot: &Slot, name: &str) -> Result<(), AppError> {
+        if slot.open.is_some() {
+            return Ok(());
+        }
         if slot
             .failed
             .as_ref()
@@ -441,12 +557,19 @@ impl AppState {
             return Ok(());
         }
         let Some(open) = slot.open.take_if(|p| p.name == old) else {
-            return self.0.store.rename(old, new);
+            self.refuse_held(old)?;
+            self.0.store.rename(old, new)?;
+            slot.forget(old);
+            return Ok(());
         };
+        let opening = open.opening;
         log_failed("close the profile to rename", self.close_profile(open));
         let renamed = self.0.store.rename(old, new);
         let name = if renamed.is_ok() { new } else { old };
-        self.open_into(&mut slot, name)?;
+        let next = self
+            .open_closed(name)
+            .map(|open| OpenProfile { opening, ..open });
+        self.take_over(&mut slot, name, next)?;
         renamed
     }
 
@@ -462,7 +585,7 @@ impl AppState {
     }
 
     fn take_out(&self, name: &str) -> Result<PathBuf, AppError> {
-        let slot = self.slot()?;
+        let mut slot = self.slot()?;
         if slot.open.as_ref().is_some_and(|p| p.name == name) {
             return Err(
                 AppError::conflict("cannot remove the open profile; switch first")
@@ -470,12 +593,21 @@ impl AppState {
             );
         }
         Self::refuse_failed(&slot, name)?;
+        self.refuse_held(name)?;
+        let hidden = self.0.store.remove(name)?;
+        slot.forget(name);
+        Ok(hidden)
+    }
+
+    /// Another process may have the profile open. It goes on by its old name, so its media and
+    /// backups would end up in a new folder. The lock is only tried: Windows doesn't move a folder
+    /// with an open file in it.
+    fn refuse_held(&self, name: &str) -> Result<(), AppError> {
         let dir = self.0.store.dir(name)?;
-        // Another process may have it open.
         if dir.is_dir() {
             drop(CollectionLock::acquire(&dir)?);
         }
-        self.0.store.remove(name)
+        Ok(())
     }
 }
 
@@ -502,6 +634,13 @@ fn back_up_and_close(
         }
     };
     (lock, backup)
+}
+
+/// Whether another collection is in the place of the one that was open, from the backup or from
+/// another program, after a restore that ended with `restored`.
+pub(crate) fn is_another_file<T>(restored: &Result<T, AppError>) -> bool {
+    let Err(err) = restored else { return true };
+    matches!(reason(err), REPLACED_NOT_OPENED | "changedMeanwhile")
 }
 
 /// `details.reason`, or "".
@@ -534,6 +673,7 @@ where
 mod tests {
     use super::*;
     use crate::profile::store::tests::TempDir;
+    use jade_core::AppErrorKind;
     use jade_core::time::FixedClock;
 
     fn state(dir: &TempDir) -> AppState {

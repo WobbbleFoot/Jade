@@ -109,7 +109,6 @@ scenario("1-2-6 import, study, quit", (check, app) => {
       await app.card("Formula front");
       await soon("a formula", () => app.inCard("return !!document.querySelector('#qa mjx-container, #qa math, #qa svg') && !document.getElementById('qa').innerText.includes('\\\\(')"), 5000);
     },
-    { knownBug: "audit row 3" },
   );
 
   check("2 a cloze hides its word, then shows it", async () => {
@@ -134,7 +133,6 @@ scenario("1-2-6 import, study, quit", (check, app) => {
       await app.showAnswer();
       await soon("the comparison", async () => (await app.inCard("return document.getElementById('typeans').innerText"))?.includes("typed word"), 5000);
     },
-    { knownBug: "audit row 2" },
   );
 
   check("2 the session ends after the last card, with five reviews", async () => {
@@ -273,7 +271,6 @@ scenario("4 deck options", (check, app) => {
   check(
     "4 a limit can be set for today only",
     () => soon("the choice", () => app.wd.exec("return [...document.querySelectorAll('[role=radio]')].some((r) => r.innerText.trim() === 'Today only' && !r.hasAttribute('data-disabled') && r.getAttribute('aria-disabled') !== 'true')"), 3000),
-    { knownBug: "audit row 27" },
   );
 
   check(
@@ -283,7 +280,6 @@ scenario("4 deck options", (check, app) => {
       await app.wd.switchTo(app.options);
       await soon("the other deck", async () => (await title()).includes("Learn the app"), 5000);
     },
-    { knownBug: "audit row 9" },
   );
 
   check(
@@ -298,7 +294,6 @@ scenario("4 deck options", (check, app) => {
         return (await app.text()).includes("Save changes to these options?");
       }, 5000);
     },
-    { knownBug: "audit row 8" },
   );
 
   check("4 Options from Study shows the deck of the card", async () => {
@@ -320,8 +315,10 @@ scenario("4 deck options", (check, app) => {
     if (deck.endsWith("World capitals")) throw new Error("the first card is in the current deck: this proves nothing");
     app.options = await app.newWindow(() => app.s.press("o"));
     await soon("a title", async () => (await title()) !== "");
-    assert.ok((await title()).endsWith(deck), `the card is in ${deck}; the window says: ${await title()}`);
-  }, { knownBug: "audit S3" });
+    // The title writes a subdeck as "Sample › Learn the app".
+    const shown = deck.replaceAll("::", " › ");
+    assert.ok((await title()).endsWith(shown), `the card is in ${deck}; the window says: ${await title()}`);
+  });
 
   let filtered;
   check("4 a filtered deck can be built", async () => {
@@ -347,7 +344,7 @@ scenario("4 deck options", (check, app) => {
       }
       return (await app.text()).includes("Edit Filtered Deck");
     }, 5000);
-  }, { knownBug: "audit row 22" });
+  });
 });
 
 scenario("4b a window opened again", (check, app) => {

@@ -274,6 +274,16 @@ mod tests {
                 directive(&csp, "connect-src"),
                 "connect-src ipc: http://ipc.localhost"
             );
+            // Never a web source: a file that is really a playlist must have nowhere to go.
+            let media = directive(&csp, "media-src");
+            assert!(
+                [
+                    "media-src 'self' blob: jade-media:",
+                    "media-src 'self' blob: http://jade-media.frame.localhost",
+                ]
+                .contains(&media),
+                "{form:?}: {media}"
+            );
             for d in csp.split(';').map(str::trim) {
                 for tok in d.split_whitespace().skip(1) {
                     assert!(

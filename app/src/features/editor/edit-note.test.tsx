@@ -1,12 +1,12 @@
 // In-context note editing (P11.08).
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands } from "../../ipc/bindings";
+import { type AppError, commands } from "../../ipc/bindings";
 import { NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
@@ -96,6 +96,42 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     });
   });
 
+  it("Ctrl+Enter in a field's own dialog is the dialog's: the sheet stays", async () => {
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    const { onClose } = renderSheet({ api: withApi({ notesUpdate }) });
+    const front = await screen.findByRole("textbox", { name: "Front" }, { timeout: 10_000 });
+    act(() => {
+      (front as HTMLElement & { editor?: Editor }).editor?.commands.focus("end");
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "MathJax Inline" }));
+    const dialog = await screen.findByRole("dialog", { name: "MathJax" });
+    await userEvent.type(within(dialog).getByRole("textbox"), "x^2");
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "MathJax" })).toBeNull();
+    });
+    expect(front).toHaveTextContent("\\(x^2\\)");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(notesUpdate).not.toHaveBeenCalled();
+  });
+
+  it("saves text typed into a field the stored note doesn't have yet", async () => {
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    const notesGet = async (id: number) => {
+      const r = await commands.notesGet(id);
+      return r.status === "ok" && r.data
+        ? { ...r, data: { ...r.data, fields: r.data.fields.slice(0, 1) } }
+        : r;
+    };
+    renderSheet({ api: withApi({ notesUpdate, notesGet }) });
+    await typeInto("Back", "typed");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(notesUpdate).toHaveBeenCalledTimes(1);
+    });
+    expect(notesUpdate.mock.calls[0]?.[0].fields).toEqual(["犬 (いぬ)", "typed"]);
+  });
+
   it("offers no Undo when the save changed nothing in the collection (UNDO-RIGHT)", async () => {
     const notesUpdate = vi.fn(() =>
       Promise.resolve({
@@ -158,6 +194,22 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
+  });
+
+  it("doesn't blame the note type when another collection was opened", async () => {
+    const error: AppError = {
+      kind: "Conflict",
+      message: "x",
+      details: { reason: "anotherCollection" },
+    };
+    const notesUpdate = vi.fn(() => Promise.resolve({ status: "error" as const, error }));
+    renderSheet({ api: withApi({ notesUpdate }) });
+    await typeInto("Front", "mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("The note couldn’t be saved. Your changes are still here."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/This note couldn’t be saved/)).toBeNull();
   });
 
   it("keeps what another window saved while the sheet was open (NOTE-BASE)", async () => {

@@ -697,10 +697,10 @@ pub fn media_bytes() -> [Vec<u8>; 2] {
 }
 
 #[derive(Default)]
-struct Report(Mutex<Value>);
+pub(super) struct Report(Mutex<Value>);
 
 #[tauri::command]
-fn probe_done(docs: Value, app: AppHandle, state: State<'_, Arc<Report>>) {
+pub(super) fn probe_done(docs: Value, app: AppHandle, state: State<'_, Arc<Report>>) {
     *state.0.lock().unwrap_or_else(PoisonError::into_inner) = docs;
     app.exit(0);
 }
@@ -749,6 +749,25 @@ pub fn run_page(
     csp: Option<String>,
     open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
 ) -> Result<Value, String> {
+    run_page_with(
+        tauri::generate_handler![probe_done],
+        builder,
+        dir,
+        assets,
+        csp,
+        open,
+    )
+}
+
+/// [`run_page`] with more `commands` than `probe_done`, which must be one of them.
+pub fn run_page_with(
+    commands: impl Fn(tauri::ipc::Invoke<Wry>) -> bool + Send + Sync + 'static,
+    builder: Builder<Wry>,
+    dir: &Path,
+    assets: impl Assets<Wry>,
+    csp: Option<String>,
+    open: impl FnOnce(&AppHandle<Wry>) -> Result<(), String>,
+) -> Result<Value, String> {
     let mut context = tauri::test::mock_context::<Wry, _>(assets);
     context.config_mut().app.security.csp = csp.map(Csp::Policy);
     context.config_mut().identifier = "org.example.webrtc-probe".to_owned();
@@ -758,7 +777,7 @@ pub fn run_page(
     let report = Arc::new(Report::default());
     let app = builder
         .manage(Arc::clone(&report))
-        .invoke_handler(tauri::generate_handler![probe_done])
+        .invoke_handler(commands)
         .build(context)
         .map_err(|e| format!("could not build the app: {e}"))?;
     open(app.handle())?;

@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::collection::Collection;
+use crate::deckconfig::DESIRED_RETENTION_RANGE;
 use crate::edits::apply_edits;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
@@ -203,6 +204,17 @@ impl Deck {
         matches!(self.kind, DeckKind::Filtered(_))
     }
 
+    /// The deck's own desired retention, which goes before its preset's. One out of a preset's
+    /// range counts as not set (ANALYSIS §3.6; Anki uses it as it is).
+    pub(crate) fn own_desired_retention(&self) -> Option<f32> {
+        match &self.kind {
+            DeckKind::Normal(normal) => normal
+                .desired_retention
+                .filter(|own| DESIRED_RETENTION_RANGE.contains(own)),
+            DeckKind::Filtered(_) => None,
+        }
+    }
+
     /// The deck for the UI: a name past the length limit is shortened (NAME-CAP). Saving takes it
     /// back: `save_deck_edits` writes only what differs from its base, and `update_deck` and
     /// `rename_deck` look up the real name.
@@ -322,6 +334,7 @@ impl Collection {
                 && old.config_id != new.config_id
             {
                 col.keep_fsrs_recompute_of_deck(original.id, old.config_id)?;
+                col.adjust_steps_for_new_preset(&[original.id], old.config_id, new.config_id)?;
             }
             let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
             col.mark_fsrs_recompute_if_changed(before.as_slice())?;

@@ -132,6 +132,8 @@ async fn add_dropped(
     let files = dropped
         .take(window, drop_id)
         .ok_or_else(|| AppError::new(AppErrorKind::NotFound, "these dropped files are gone"))?;
+    // Each file asks for the collection anew.
+    let state = &state.pinned();
     let mut stored = Vec::with_capacity(indexes.len());
     for index in indexes {
         let path = usize::try_from(*index).ok().and_then(|i| files.get(i));
@@ -256,6 +258,55 @@ mod tests {
             .with_col_blocking(|col| {
                 assert_eq!(std::fs::read(col.media_file_path(cat)?).unwrap(), b"cat");
                 assert!(!col.media_file_path("notes.exe")?.exists());
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    /// The profile is switched while the files are being stored: none goes into the other one's
+    /// media folder.
+    #[test]
+    fn a_switch_between_two_files_ends_the_drop() {
+        use std::time::Duration;
+
+        let (home, desk) = (TempDir::new("drop-home6"), TempDir::new("drop-desk6"));
+        let state = profile(&home);
+        state.create("Other").unwrap();
+        let dropped = Arc::new(DroppedFiles::default());
+        let paths = [
+            file(&desk, "cat.png", b"cat"),
+            file(&desk, "dog.png", b"dog"),
+        ];
+        let id = dropped.offer("add", &paths, 0, 0).unwrap().drop_id;
+        // The switch waits for this backup while it closes the first profile, and the files wait
+        // for the switch.
+        let backup = state
+            .with_profile_blocking(|_, folder, col| col.start_backup(folder, true))
+            .unwrap()
+            .unwrap();
+        let switch = {
+            let state = state.clone();
+            std::thread::spawn(move || state.open("Other"))
+        };
+        while !home.path().join("profiles/Other/collection.db").exists() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let adding = {
+            let (state, dropped) = (state.clone(), dropped.clone());
+            std::thread::spawn(move || add(&state, &dropped, "add", id, &[0, 1]))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        backup
+            .run(&jade_core::progress::JobContext::none())
+            .unwrap();
+        switch.join().unwrap().unwrap();
+        let added = adding.join().unwrap().unwrap();
+        assert_eq!(added, [DroppedMedia::Failed, DroppedMedia::Failed]);
+        state
+            .with_col_blocking(|col| {
+                for name in ["cat.png", "dog.png"] {
+                    assert!(!col.media_file_path(name)?.exists(), "{name}");
+                }
                 Ok(())
             })
             .unwrap();

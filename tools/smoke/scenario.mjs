@@ -17,13 +17,13 @@ const results = [];
  * order in one app. `check(name, fn, { knownBug })`: with `knownBug` (an audit row) a red check is
  * reported as KNOWN, and a green one fails until the mark is taken off. With `step`, the later
  * checks need this one: when it fails, they fail at once. `opening` names files of this folder the app is started
- * with, as a double click in the file manager does.
+ * with, as a double click in the file manager does; `inputMethod` has ime.py read the keys.
  */
-export function scenario(title, body, { opening = [] } = {}) {
+export function scenario(title, body, { opening = [], inputMethod = false } = {}) {
   describe(title, { timeout: 240_000 }, () => {
     const app = new App({ wd: null });
     before(async () => {
-      const s = await Session.open(binary);
+      const s = await Session.open(binary, { inputMethod });
       app.s = s;
       app.wd = s.wd;
       try {
@@ -74,8 +74,8 @@ export function scenario(title, body, { opening = [] } = {}) {
 
 /** A file the app may open: copied into the session, since the sandbox hides the repo. */
 export function give(app, name, text) {
-  const to = path.join(app.s.root, "home", name);
-  if (text === undefined) cpSync(path.join(here, name), to);
+  const to = path.join(app.s.root, "home", path.basename(name));
+  if (text === undefined) cpSync(path.resolve(here, name), to);
   else writeFileSync(to, text);
   return to;
 }

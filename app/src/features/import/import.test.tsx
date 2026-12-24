@@ -203,6 +203,50 @@ describe("Import", () => {
     expect(screen.queryByText(/Backup made/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["update", "Updated", "Existing notes changed to match the file."],
+    ["duplicate", "Added", "New notes in your collection."],
+    ["preserve", "Duplicates", "Skipped because they already exist; left as they were."],
+  ] as const)("a text row matched by its first field, %s: %s (G25)", async (how, group, hint) => {
+    const importCsvMetadata: TransferApi["importCsvMetadata"] = async (...args) => {
+      const r = await commands.importCsvMetadata(...args);
+      return r.status === "ok" ? { ...r, data: { ...r.data, dupeResolution: how } } : r;
+    };
+    const importCsv: TransferApi["importCsv"] = async (...args) => {
+      const r = await commands.importCsv(...args);
+      if (r.status === "error") return r;
+      const output = {
+        ...r.data.output,
+        new: [],
+        updated: [],
+        duplicate: [],
+        conflicting: [],
+        firstFieldMatch: [{ id: 42, preview: "el gato" }],
+      };
+      return { ...r, data: { ...r.data, output } };
+    };
+    const onBrowse = vi.fn();
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/words.csv"
+        api={withApi({ importCsv, importCsvMetadata })}
+        files={fakeFiles()}
+        onBrowse={onBrowse}
+      />,
+    );
+    await screen.findByRole("table", { name: "Preview" });
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await userEvent.click(await screen.findByRole("button", { name: new RegExp(group) }));
+    expect(await screen.findByText(hint)).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: group })).toHaveTextContent("el gato");
+    if (how === "preserve") {
+      expect(screen.queryByRole("button", { name: "Browse Imported" })).not.toBeInTheDocument();
+      return;
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Browse Imported" }));
+    expect(onBrowse).toHaveBeenCalledExactlyOnceWith("nid:42");
+  });
+
   it("lists rows skipped for a missing deck under Skipped (IMPORT-MISSING-DECK-LABEL)", async () => {
     // The mock's result, with a log of only missing-deck rows.
     const importApkg: TransferApi["importApkg"] = async (...args) => {
@@ -359,7 +403,11 @@ describe("Import", () => {
   const failedToOpen = (reason: OpenFailure) => () =>
     Promise.resolve({
       status: "ok" as const,
-      data: { openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] } },
+      data: {
+        openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] },
+        switchProblem: null,
+        backupTrouble: null,
+      },
     });
 
   // It promises only what is done: there is no backup of a collection that didn't open.
@@ -414,7 +462,11 @@ describe("Import", () => {
     [
       "nothing tried yet",
       none,
-      () => Promise.resolve({ status: "ok" as const, data: { openProblem: null } }),
+      () =>
+        Promise.resolve({
+          status: "ok" as const,
+          data: { openProblem: null, switchProblem: null, backupTrouble: null },
+        }),
       "No profile is open, so there is nothing to replace.",
     ],
     [
@@ -428,6 +480,23 @@ describe("Import", () => {
     renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace Collection" })).toBeDisabled();
+  });
+
+  it("blames the program that changed the collection meanwhile, not the file", async () => {
+    const error: AppError = {
+      kind: "Conflict",
+      message: "x",
+      details: { reason: "changedMeanwhile" },
+    };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    const api = withApi({ importColpkg });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    await userEvent.click(await replaceButton());
+    expect(
+      await screen.findByText(
+        "Another program changed “User 1” in the meantime, so its collection wasn’t replaced. Some pictures and sounds may already have been replaced.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("blames the program that holds the collection, not the file", async () => {
@@ -446,7 +515,7 @@ describe("Import", () => {
     const error: AppError = {
       kind: "Io",
       message: "x",
-      details: { reason: "replacedNotOpened", rawCopyPath },
+      details: { reason: "replacedNotOpened", rawCopyPath, fixedValues: 1, droppedOther: 0 },
     };
     const importColpkg = () => Promise.resolve({ status: "error" as const, error });
     const files = fakeFiles();
@@ -457,6 +526,7 @@ describe("Import", () => {
     expect(
       await screen.findByText("“User 1” now uses this file, but it couldn’t be opened."),
     ).toBeInTheDocument();
+    expect(screen.getByText(/^1 invalid value was corrected/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show in Folder" }));
     expect(files.reveal).toHaveBeenCalledWith(rawCopyPath);
   });
@@ -475,11 +545,34 @@ describe("Import", () => {
     expect(await screen.findByText(/^Another profile is open now/)).toBeInTheDocument();
   });
 
+  it("says what was corrected and dropped in a collection package, as for a deck package", async () => {
+    const data = { mediaFiles: 0, rawCopyPath: null, fixedValues: 3, droppedOther: 1 };
+    const importColpkg = () => Promise.resolve({ status: "ok" as const, data });
+    renderThemed(
+      <ImportFlow
+        initialPath="/x/all.colpkg"
+        api={withApi({ importColpkg })}
+        files={fakeFiles()}
+      />,
+    );
+    await userEvent.click(await replaceButton());
+    expect(await screen.findByText("Collection replaced")).toBeInTheDocument();
+    expect(
+      screen.getByText("3 invalid values were corrected while reading the file."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Extra settings on 1 item were larger than 64 KB/),
+    ).toBeInTheDocument();
+  });
+
   // DAMAGED-WAY-OUT: the newest backup is then not of the collection that was replaced.
   it("shows the copy kept of a collection that could not be backed up, not a backup", async () => {
     const rawCopyPath = "/backups/unrepaired-2026-11-18.db";
     const importColpkg = () =>
-      Promise.resolve({ status: "ok" as const, data: { mediaFiles: 0, rawCopyPath } });
+      Promise.resolve({
+        status: "ok" as const,
+        data: { mediaFiles: 0, rawCopyPath, fixedValues: 0, droppedOther: 0 },
+      });
     const files = fakeFiles();
     renderThemed(
       <ImportFlow initialPath="/x/all.colpkg" api={withApi({ importColpkg })} files={files} />,

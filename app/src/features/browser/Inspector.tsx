@@ -12,7 +12,7 @@ import { useAppearance } from "../../design/theme";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Tab, TabList, TabPanel, Tabs } from "../../design/primitives/Tabs";
-import type { BrowserMode } from "../../ipc/bindings";
+import type { BrowserMode, NoteId } from "../../ipc/bindings";
 import { Loading } from "../maintenance/shared";
 import { useAsync } from "../maintenance/api";
 import type { BrowserApi } from "./api";
@@ -35,12 +35,11 @@ function Preview({
 }) {
   const { resolved } = useAppearance();
   const onKey = useFrameChords(onFind);
-  const [card, , setCard, refresh] = useAsync(
-    () => api.renderCard(cardId, { browser: true, partial: false }),
-    false,
-  );
-  // MATHJAX: one frame for every row, given each new card. A new frame per row would load MathJax
-  // again at every arrow key.
+  // With its id: `card` is still the last row's while the next one is read.
+  const [card, , setCard, refresh] = useAsync(async () => {
+    const r = await api.renderCard(cardId, { browser: true, partial: false });
+    return r.status === "ok" ? { ...r, data: { cardId, rendered: r.data } } : r;
+  }, false);
   useEffect(() => {
     void refresh((r) => {
       if (r.status === "error") setCard({ state: "error", error: r.error });
@@ -52,11 +51,16 @@ function Preview({
   if (card.state !== "ok") return <Loading label={STRINGS.inspector.preview} />;
   return (
     <CardFrame
-      card={card.data}
+      // A card's script lives as long as its frame: a new one for each card (G2), kept while its
+      // note is edited.
+      key={card.data.cardId}
+      card={card.data.rendered}
       side="answer"
       theme={resolved.scheme}
       platform={resolved.platform}
       autoplay={false}
+      // The frame is this card's: its old text stays until the new one is drawn.
+      keepPrevious
       title={STRINGS.inspector.previewTitle}
       className="min-h-64 w-full flex-1"
       onKey={onKey}
@@ -80,8 +84,10 @@ export function Inspector({
   onRetry,
   revision,
   elsewhere,
+  foreign,
   onSaved,
   onFind,
+  onEditMasks,
 }: {
   api: BrowserApi;
   mode: BrowserMode;
@@ -95,10 +101,14 @@ export function Inspector({
   revision: number;
   /** Bumped after notes changed in this window outside the Browser: the open one may have. */
   elsewhere: number;
+  /** Bumped after another window changed notes: for the preview (the editor watches its note). */
+  foreign: number;
   /** The editor saved the note. */
   onSaved: () => void;
   /** Mod+F with the card preview focused: to the search box. */
   onFind: () => void;
+  /** "Edit Masks…" on an Image Occlusion note, saved by now. */
+  onEditMasks: (noteId: NoteId) => void;
 }) {
   const s = STRINGS.inspector;
   const wanted: Target | null =
@@ -211,6 +221,7 @@ export function Inspector({
             onSaved={onSaved}
             onDirty={setDirty}
             controlRef={controlRef}
+            onEditMasks={onEditMasks}
           />
         </TabPanel>
         <TabPanel value="preview" className={PANEL}>
@@ -218,7 +229,7 @@ export function Inspector({
             <Preview
               api={api}
               cardId={shown.id}
-              revision={`${String(revision)}:${String(elsewhere)}`}
+              revision={[revision, elsewhere, foreign].join(":")}
               onFind={onFind}
             />
           ) : (

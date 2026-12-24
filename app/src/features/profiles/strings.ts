@@ -1,6 +1,7 @@
 /** Labels for the Profiles and Backups window (P12.09). English only until P15.05; keep keys stable. */
 import { t } from "../../i18n/ns/profiles";
 import { formatBytes, formatDate } from "../settings/strings";
+import type { Repairs } from "./restore";
 
 export { formatBytes, formatDate };
 
@@ -38,6 +39,7 @@ export const STRINGS = {
     deleteBlocked: t("profiles.profiles.deleteBlocked"),
     failedBlocked: t("profiles.profiles.failedBlocked"),
     switchFailed: t("profiles.profiles.switchFailed"),
+    stillFails: (profile: string) => t("profiles.profiles.stillFails", { profile }),
     actionFailed: t("profiles.profiles.actionFailed"),
     errEmpty: t("profiles.profiles.errEmpty"),
     errChars: t("profiles.profiles.errChars"),
@@ -68,12 +70,27 @@ export const STRINGS = {
     notOpened: (profile: string) => t("profiles.backups.notOpened", { profile }),
     restoredAnyway: (d: string) => t("profiles.backups.restoredAnyway", { d }),
     restoreFailed: t("profiles.backups.restoreFailed"),
+    gone: t("profiles.backups.gone"),
     safetyFailed: t("profiles.backups.safetyFailed"),
     otherProfile: t("profiles.backups.otherProfile"),
     inUse: (profile: string) => t("profiles.backups.inUse", { profile }),
+    changed: (profile: string) => t("profiles.backups.changed", { profile }),
     rawCopyKept: t("profiles.backups.rawCopyKept"),
+    /** What a restore changed in the backup's data; nothing for an intact one. */
+    repairs: ({ fixedValues, droppedOther }: Repairs): string[] => [
+      ...(fixedValues > 0 ? [t("profiles.backups.fixedValues", { n: fixedValues })] : []),
+      ...(droppedOther > 0 ? [t("profiles.backups.droppedExtra", { n: droppedOther })] : []),
+    ],
   },
   /** The screen shown when a profile can't be opened (DAMAGED-WAY-OUT D; words: the designer's). */
+  backupNotice: {
+    title: t("profiles.backupNotice.title"),
+    body: {
+      data: t("profiles.backupNotice.data"),
+      disk: t("profiles.backupNotice.disk"),
+    },
+    checkDatabase: t("profiles.backupNotice.checkDatabase"),
+  },
   recovery: {
     title: (profile: string) => t("profiles.recovery.title", { profile }),
     inUseTitle: (profile: string) => t("profiles.recovery.inUseTitle", { profile }),
@@ -101,6 +118,8 @@ export const STRINGS = {
     },
     stillFails: t("profiles.recovery.stillFails"),
     opensAgain: (profile: string) => t("profiles.recovery.opensAgain", { profile }),
+    noFileToCopy: t("profiles.recovery.noFileToCopy"),
+    copyKept: t("profiles.recovery.copyKept"),
     restoreTitle: t("profiles.recovery.restoreTitle"),
     confirmDamaged: (profile: string, d: string) =>
       t("profiles.recovery.confirmDamaged", { profile, d }),
