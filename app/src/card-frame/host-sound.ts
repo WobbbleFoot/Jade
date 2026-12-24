@@ -2,10 +2,18 @@
  * Plays a card's `[sound:]` file in the app page, for a Linux engine that can't play it in the card
  * frame (SOUND-UBUNTU): WebKitGTK before 2.54.5 gives its media player only http, https and blob
  * addresses. The page gets the bytes from the shell and plays a blob of them. The card learns only
- * whether it played: its scripts must not read sounds (ADR-0006).
+ * whether it played: its scripts must not read sounds (ADR-0006). They can ask for one at any time,
+ * so the files are read one by one with a rest between two, and of the requests that come meanwhile
+ * only the last one counts.
  */
 import { commands } from "../ipc/bindings";
 import type { Player } from "./audio-player";
+
+/**
+ * The rest after each read. Hardly any sound is shorter, so it doesn't hold up a playlist, and it
+ * is long enough that a card that never stops asking leaves the page time for everything else.
+ */
+const READ_GAP_MS = 300;
 
 export interface HostSound {
   /** Plays `filename` instead of whatever plays; `done` says whether it played, unless stopped. */
@@ -19,10 +27,22 @@ export function createHostSound(
   let run = 0;
   let player: Player | null = null;
   let url: string | null = null;
-  /** One file is read at a time: a card can ask again and again, and only the last one counts. */
-  let reading: Promise<void> = Promise.resolve();
+  let wanted: (() => Promise<void>) | null = null;
+  let busy = false;
+  const readAll = async () => {
+    if (busy) return;
+    busy = true;
+    while (wanted) {
+      const read = wanted;
+      wanted = null;
+      await read();
+      await new Promise((resolve) => setTimeout(resolve, READ_GAP_MS));
+    }
+    busy = false;
+  };
   const stop = () => {
     run += 1;
+    wanted = null;
     player?.pause();
     player = null;
     if (url !== null) URL.revokeObjectURL(url);
@@ -37,21 +57,21 @@ export function createHostSound(
         stop();
         done(played);
       };
-      reading = reading.then(async () => {
-        if (mine !== run) return;
+      wanted = async () => {
         const sound = await commands.renderCardSound(filename).catch(() => null);
         if (mine !== run) return;
         if (sound?.status !== "ok") {
           settle(false)();
           return;
         }
-        const { mime, data } = sound.data;
-        url = URL.createObjectURL(new Blob([new Uint8Array(data)], { type: mime }));
+        // No type: the engine tells the kind of sound from its bytes.
+        url = URL.createObjectURL(new Blob([sound.data]));
         player = open(url);
         player.onended = settle(true);
         player.onerror = settle(false);
         player.play().catch(settle(false));
-      });
+      };
+      void readAll();
     },
     stop,
   };

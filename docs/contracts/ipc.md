@@ -163,7 +163,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
-| `render_card_sound` | filename: String | `CardSound { mime, data }` | SOUND-UBUNTU | One sound directly in the media folder, at most 16 MiB, for the app page to play when the card's web view can't (WebKitGTK before 2.54.5). Main, Add, Browse, Note Types; never a card. |
+| `render_card_sound` | filename: String | `SoundBytes` (raw bytes, `ArrayBuffer` in the page) | SOUND-UBUNTU | One sound directly in the media folder, at most 16 MiB, for the app page to play when the web view can't play a card's sound (Linux, WebKitGTK before 2.54.5). InvalidInput on engines that play it in the card and over the limit, else NotFound. Main, Add, Browse, Note Types; never a card. |
 | `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
 | `notetypes_render_preview` | notetype: Notetype, note: Note, template_idx: u32, options: RenderOptions | `RenderedCard` | CCR-20 | Renders a card from an unsaved note type (no writes). |
 | `render_typed_answer` | answer_html: String, typed: String | `TypedAnswer` | P02.09; STUDY-WIRE (CCR-TYPED-ANSWER, replaces `render_compare_answer`); TYPED-CAP | Fills the type-in comparison into a rendered card's answer HTML (card frame only) and returns it as plain text runs too. `typed` is untrusted text. Over 2,000 characters on either side: both texts whole, not letter by letter. |

@@ -77,13 +77,18 @@ async function serveMedia(files = FILES) {
 const shippedCsp = (media: string, baseURL = "") =>
   SHIPPED.replaceAll("jade-media:", media).replaceAll("jade-card:", new URL(baseURL).origin);
 
-/** The real frame page under `csp`, showing a card with `html`; `__render(html)` shows the next. */
+/**
+ * The real frame page under `csp`, showing a card with `html`; `__render(html)` shows the next. With
+ * `hostPlays` the frame may ask the page for a sound it can't play, as on Linux; this page only
+ * notes that and never answers.
+ */
 async function openCard(
   page: Page,
   csp: string,
   media: string,
   html: string,
   css = "",
+  hostPlays = false,
 ): Promise<void> {
   // Chromium's Local Network Access check would refuse the loads before the CSP is consulted.
   if (test.info().project.name === "chromium")
@@ -105,6 +110,7 @@ async function openCard(
     avTags: [{ kind: "sound", filename: "x.wav" }],
     autoplay: false,
     mediaBase: `${media}/`,
+    hostPlays,
   };
   await page.route("**/__card-media/top.html", (route) =>
     route.fulfill({
@@ -131,10 +137,28 @@ document.body.appendChild(f);
   await page.goto("/__card-media/top.html");
 }
 
-for (const { name, allowed } of [
-  { name: "a card finds its media by relative name under the shipped CSP", allowed: true },
+const REFUSED = ["audio:start", "audio:error", "audio:end"];
+for (const { name, allowed, hostPlays, heard } of [
+  {
+    name: "a card finds its media by relative name under the shipped CSP",
+    allowed: true,
+    hostPlays: false,
+    heard: ["audio:start", "audio:end"],
+  },
   // The control: the same card, with no base allowed, finds nothing.
-  { name: "a card finds no media when the CSP refuses the base", allowed: false },
+  {
+    name: "a card finds no media when the CSP refuses the base",
+    allowed: false,
+    hostPlays: false,
+    heard: REFUSED,
+  },
+  // SOUND-UBUNTU: on Linux it asks the page then, and goes on by itself if that never answers.
+  {
+    name: "a card whose page never answers finds no media either and goes on",
+    allowed: false,
+    hostPlays: true,
+    heard: ["audio:start", "audio:host", "audio:hostStop", ...REFUSED.slice(1)],
+  },
 ])
   test(`${name} @security`, async ({ page, baseURL }) => {
     const media = await serveMedia();
@@ -145,14 +169,16 @@ for (const { name, allowed } of [
         allowed ? shipped : shipped.replace(/base-uri [^;]+/, "base-uri 'none'"),
         media.origin,
         '<link rel="stylesheet" href="_x.css"><p id="styled">Front</p><img src="x.png">[anki:play:q:0]',
+        "",
+        hostPlays,
       );
       const card = page.frameLocator("#card-under-test");
       // A real click, so no autoplay rule stands between the test and the sound.
       await card.locator(".replay-button").click();
-      const audio = expect.poll(() => page.evaluate<string[]>("window.__audio"));
-      await audio.toEqual(
-        allowed ? ["audio:start", "audio:end"] : ["audio:start", "audio:error", "audio:end"],
-      );
+      const audio = expect.poll(() => page.evaluate<string[]>("window.__audio"), {
+        timeout: 15_000,
+      });
+      await audio.toEqual(heard);
       await expect(card.locator("img")).toHaveJSProperty("complete", true);
       await expect(card.locator("img")).toHaveJSProperty("naturalWidth", allowed ? 1 : 0);
       if (allowed) await expect(card.locator("#styled")).toHaveCSS("color", "rgb(1, 2, 3)");

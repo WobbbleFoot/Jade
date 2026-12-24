@@ -10,6 +10,7 @@
 use std::borrow::Cow;
 use std::path::PathBuf;
 
+use jade_core::AppError;
 use jade_core::import_export::ImportAnkiPackageOptions;
 use jade_core::progress::JobContext;
 use jade_core::search::SearchOrder;
@@ -17,7 +18,7 @@ use jade_core::template::RenderOptions;
 use serde_json::{Value, json};
 use tauri::http::{HeaderValue, header};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
-use tauri::{Assets, Builder, Runtime, Wry};
+use tauri::{Assets, Builder, Runtime, State, Wry};
 
 use super::webrtc_harness::{self, media_bytes, run_page, run_page_with};
 use super::webrtc_proof::{open_hidden, profile_with_media};
@@ -26,6 +27,7 @@ use crate::profile::AppState;
 use crate::profile::store::tests::TempDir;
 use crate::protocols::card::{self, FRAME_ASSET, FRAME_PATH};
 use crate::protocols::csp::{CARD_SCHEME, MEDIA_SCHEME, base_url, card_frame_csp};
+use crate::protocols::media::{SoundBytes, page_plays_sounds, read_sound};
 
 /// The card says how its own loads ended; the sound is the runtime's, which tells the host.
 const CARD_HTML: &str = r#"<link rel="stylesheet" href="_probe.css"><img src="probe.gif"><script>
@@ -72,10 +74,11 @@ const MASK_PROBE: &str = r##"<script>
 
 /// The host's half of the frame protocol: answers `ready` with one render, plays the sounds the frame
 /// can't (as `app/src/card-frame/host-sound.ts` does), and reports once the card has said everything
-/// in `__WANTED__`.
+/// in `__WANTED__`. `playedBy` says who played the sounds: the card, the page or nobody.
 const TOP_PAGE: &str = r#"<!doctype html><html><body><script>
 const seen = {};
 let sent = false;
+let asked = false;
 const send = () => {
   if (sent) return;
   sent = true;
@@ -93,9 +96,10 @@ addEventListener("message", (e) => {
   }
   if (m.cardProbe) Object.assign(seen, m.cardProbe);
   if (m.type === "audio:host") {
+    asked = true;
+    frame.contentWindow.postMessage({ v: 1, type: "audio:hostHeard", id: m.id }, "*");
     window.__TAURI_INTERNALS__.invoke("render_card_sound", { filename: m.filename }).then((sound) => {
-      const blob = new Blob([new Uint8Array(sound.data)], { type: sound.mime });
-      const a = new Audio(URL.createObjectURL(blob));
+      const a = new Audio(URL.createObjectURL(new Blob([sound])));
       return new Promise((resolve, reject) => {
         a.onended = resolve;
         a.onerror = () => reject(a.error);
@@ -107,6 +111,8 @@ addEventListener("message", (e) => {
   }
   if (m.type === "audio:error") seen.sound = "error";
   if (m.type === "audio:end") seen.sound ??= "played";
+  if (seen.sound === "error") seen.playedBy = "nobody";
+  if (seen.sound === "played") seen.playedBy = asked ? "page" : "card";
   if (__WANTED__.every((name) => seen[name])) send();
 });
 setTimeout(send, 20000);
@@ -135,7 +141,9 @@ impl Built {
     fn card(html: &str, css: &str, av_tags: Value, wanted: &[&str]) -> Self {
         let payload = json!({
             "html": html, "css": css, "side": "question", "ord": 0, "theme": "light",
-            "platform": "linux", "fontScale": 1, "autoplay": true, "seq": 1,
+            "platform": if cfg!(windows) { "win" } else { "linux" },
+            // As CardFrame sends it: by the system, not by the engine's version.
+            "hostPlays": cfg!(target_os = "linux"), "fontScale": 1, "autoplay": true, "seq": 1,
             "avTags": av_tags,
             "mediaBase": base_url(MEDIA_SCHEME),
         });
@@ -203,16 +211,20 @@ fn show_with(
     .unwrap()
 }
 
-/// Whether this engine plays a media file that a card's own `<audio>` or `<video>` names.
-/// WebKitGTK does so for an app's own protocol from 2.54.5; before, it answers with an error at once
-/// and only the card's `[sound:]` files play, in the app page (SOUND-UBUNTU).
+/// Whether this engine plays a media file that a card's own `<audio>` or `<video>` names. An engine
+/// that doesn't plays only the card's `[sound:]` files, in the app page (SOUND-UBUNTU).
 fn cards_play_files_themselves() -> bool {
-    if !cfg!(target_os = "linux") {
-        return true;
+    !page_plays_sounds()
+}
+
+/// Who must have played a card's `[sound:]` files on this engine. "page" where the card can do it
+/// would hide that the card no longer does.
+fn right_player() -> &'static str {
+    if cards_play_files_themselves() {
+        "card"
+    } else {
+        "page"
     }
-    let version = tauri::webview_version().unwrap();
-    let numbers: Vec<u32> = version.split('.').map_while(|n| n.parse().ok()).collect();
-    numbers >= vec![2, 54, 5]
 }
 
 fn observe(scenario: &str, page_plays: bool, builder: Builder<Wry>) -> Value {
@@ -233,7 +245,10 @@ fn observe(scenario: &str, page_plays: bool, builder: Builder<Wry>) -> Value {
 #[ignore = "opens a real webview"]
 fn a_card_finds_its_media_by_relative_name() {
     let seen = observe("shell", true, crate::shell_builder(Builder::default()));
-    let want = json!({"ready": true, "image": "loaded", "stylesheet": "loaded", "sound": "played"});
+    let want = json!({
+        "ready": true, "image": "loaded", "stylesheet": "loaded",
+        "sound": "played", "playedBy": right_player(),
+    });
     assert_eq!(seen, want);
 }
 
@@ -256,8 +271,10 @@ fn a_card_plays_wav_mp3_and_ogg_sounds() {
     let sounds = ["tone.wav", "tone.mp3", "tone.ogg"];
     let seen = show_with(CARD_HTML, &sounds, true, builder, &dir, state);
     let (engine, sound) = (tauri::webview_version().unwrap(), &seen["sound"]);
-    println!("SUMMARY card sounds wav, mp3, ogg in webview {engine}: {sound}");
+    let by = &seen["playedBy"];
+    println!("SUMMARY card sounds wav, mp3, ogg in webview {engine}: {sound} by the {by}");
     assert_eq!(sound, "played", "{seen}");
+    assert_eq!(by, right_player(), "{seen}");
 }
 
 /// The whole way of a shared deck: Anki's package imported with its picture, its card rendered by
@@ -333,7 +350,10 @@ fn a_card_finds_no_media_when_the_csp_refuses_the_base() {
             res
         });
     let seen = observe("control, base-uri 'none'", false, builder);
-    let want = json!({"ready": true, "image": "error", "stylesheet": "error", "sound": "error"});
+    let want = json!({
+        "ready": true, "image": "error", "stylesheet": "error",
+        "sound": "error", "playedBy": "nobody",
+    });
     assert_eq!(seen, want);
 }
 
@@ -461,7 +481,10 @@ fn a_card_flooding_every_lane_does_not_exhaust_memory() {
     println!("SUMMARY a flood in every lane: peak {kib} KiB, {seen}");
     assert!(kib < 1280 * 1024, "{kib} KiB");
     if !cards_play_files_themselves() {
-        println!("SUMMARY jumps NOT MEASURED: this WebKitGTK plays no sound in a card");
+        println!(
+            "SUMMARY sounds and jumps NOT MEASURED: this WebKitGTK loads no sound in a card, so \
+             only the pictures flooded"
+        );
         return;
     }
     assert!(seen["seeks"].as_u64() > Some(5), "{seen}");
@@ -521,6 +544,119 @@ fn a_card_asking_again_and_again_for_a_huge_file_does_not_exhaust_memory() {
         seen["picture"].as_u64().is_some_and(|ms| ms < 5000),
         "a small picture waits behind the huge files: {seen}"
     );
+    if !cards_play_files_themselves() {
+        println!(
+            "SUMMARY the huge sound NOT MEASURED: this WebKitGTK loads no sound in a card, so \
+             only the pictures were asked for"
+        );
+    }
+}
+
+/// [`read_sound`] as `render_card_sound` calls it, on engines that don't need that command too.
+fn sound_of(state: &AppState, name: &str) -> Result<SoundBytes, AppError> {
+    read_sound(name, |name| {
+        state
+            .with_col_blocking(|col| col.media_file_path(name))
+            .ok()
+    })
+}
+
+#[tauri::command]
+async fn proof_sound(state: State<'_, AppState>, name: String) -> Result<SoundBytes, AppError> {
+    state
+        .run_blocking(move |state: &AppState| sound_of(state, &name))
+        .await
+}
+
+/// The same bytes as the JSON list of numbers they once were, to compare with.
+#[tauri::command]
+async fn proof_sound_json(state: State<'_, AppState>, name: String) -> Result<Vec<u8>, AppError> {
+    state
+        .run_blocking(move |state: &AppState| sound_of(state, &name).map(|sound| sound.0))
+        .await
+}
+
+/// SOUND-UBUNTU: getting a sound for a card must not hold up the app page. The page measures the
+/// longest time in which it could do nothing else: for one mp3 of 5 MB, for the same as JSON, and
+/// for ten seconds of a card that asks for the largest file again and again, at the pace of
+/// `host-sound.ts` (which its own test proves).
+#[test]
+#[ignore = "opens a real webview"]
+fn a_card_asking_for_sounds_does_not_hold_up_the_app_page() {
+    const PAGE: &str = r#"<!doctype html><html><body><script>
+      let last = performance.now();
+      let longest = 0;
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => {
+        const now = performance.now();
+        longest = Math.max(longest, now - last);
+        last = now;
+        port2.postMessage(0);
+      };
+      port2.postMessage(0);
+      const invoke = window.__TAURI_INTERNALS__.invoke;
+      const rest = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const get = async (command, name) => {
+        const sound = await invoke(command, { name });
+        URL.revokeObjectURL(URL.createObjectURL(new Blob([command === "proof_sound" ? sound : new Uint8Array(sound)])));
+        return sound.byteLength ?? sound.length;
+      };
+      const stall = async (work) => {
+        await rest(500);
+        longest = 0;
+        const result = await work();
+        await rest(100);
+        return [Math.round(longest), result];
+      };
+      (async () => {
+        const idle = await stall(() => rest(1000));
+        const raw = await stall(() => get("proof_sound", "five.mp3"));
+        const json = await stall(() => get("proof_sound_json", "five.mp3"));
+        const flood = await stall(async () => {
+          let reads = 0;
+          for (const from = performance.now(); performance.now() - from < 10000; reads += 1) {
+            await get("proof_sound", "most.wav");
+            await rest(__GAP__);
+          }
+          return reads;
+        });
+        return { idle, raw, json, flood };
+      })().catch((e) => ({ failed: String(e) })).then((docs) => invoke("probe_done", { docs }));
+    </script></body></html>"#;
+    // The pace of the shipped page, so that this test follows a change of it.
+    let gap = include_str!("../../../src/card-frame/host-sound.ts")
+        .split_once("READ_GAP_MS = ")
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .map(|(ms, _)| ms.parse::<u32>().unwrap())
+        .unwrap();
+    let dir = TempDir::new("card-sound-stall");
+    let files = [
+        ("five.mp3", vec![0xff; 5_000_000], 5_000_000),
+        ("most.wav", vec![0xff; 16 << 20], 16 << 20),
+    ];
+    let state = profile_with_large_media(&dir, &files);
+    let top = PAGE.replace("__GAP__", &gap.to_string());
+    let seen = run_page_with(
+        tauri::generate_handler![webrtc_harness::probe_done, proof_sound, proof_sound_json],
+        Builder::default().manage(state).any_thread(),
+        dir.path(),
+        Built {
+            dist: PathBuf::new(),
+            pages: vec![("/index.html", top)],
+        },
+        None,
+        |app| open_hidden(app, true),
+    )
+    .unwrap();
+    println!("SUMMARY longest stall of the page [ms, bytes or reads]: {seen}");
+    #[cfg(target_os = "linux")]
+    println!("SUMMARY peak of the app's memory: {} KiB", peak_kib());
+    let ms = |what: &str| seen[what][0].as_u64().unwrap_or_else(|| panic!("{seen}"));
+    assert_eq!(seen["raw"][1], 5_000_000, "{seen}");
+    assert_eq!(seen["json"][1], 5_000_000, "{seen}");
+    assert!(seen["flood"][1].as_u64() > Some(5), "{seen}");
+    assert!(ms("raw") * 2 < ms("json"), "{seen}");
+    assert!(ms("flood") < 250, "{seen}");
 }
 
 /// MEDIA-RESPONSE-CAP: jumping about in one large sound (92 MB) asks for nearly all of it each
