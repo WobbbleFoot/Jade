@@ -55,3 +55,21 @@ Owner answers applied: A-HOOK-FSRS, A-MAILTO-ASK, A-BUTTON-TITLE-CASE. Skills lo
 
 ## Not run
 Playwright, a real mail program on any system, the full suites, gates G0, G1 and the bundle budget. No screenshots.
+
+## Revision 1 (ANSWERS-UI-r1, from master/BATCH-342)
+1. **Dialog, second click:** Always Allow and Allow Once count only when the press began at least 500 ms after the dialog appeared: pointer, keyboard (a held key counts from its first press) and a screen reader's press. Cancel never waits.
+2. **Address:** a link is refused when its address holds & = / ? or a quote, raw or coded. `to`, `cc` and `bcc` follow the same full rule, which is more than the quotes asked for: they are addresses too, and it is one rule. A comma in `subject` and `body` is written as `%2C`. Addresses with a real `/`, `=` or `'` in them (rare, but valid) don't open.
+3. **Overlapping saves:** a Cancel belongs to one update. It is over once a save answers, or once the count starts anew, so the next update can be cancelled and no false "Cancelled…" follows. In Settings, every control that saves a preference is off while the update runs.
+4. **Settings:** the bar is under the tab band, on every tab. Only the "Cancelled…" sentence stays beside the switch.
+5. **Deck Options:** all six writes of a preset or a deck (Save, Clone, Delete) go through `during`; the bar is in the smart scheduling section. This closes the first point under "Risks noticed".
+
+**Left as it is, on request:** Cancel pressed at "N of N", while the last step is being saved, changes nothing but still ends with "Cancelled. Smart scheduling is on, but some cards may not have memory estimates yet." The time for it is short.
+**Also open:** an update that started when the app opened shows no bar until this window saves something.
+
+| Run | Result |
+|---|---|
+| Red, 4 files, old code | 38 failed, 72 passed |
+| Green, 24 files (options, settings, the two link files, the job-id guard) | 440 of 441 |
+| The one failure | My new Settings test never left the number field, so nothing was saved. Fixed; its file then passed, 5 of 5, and on the old Settings files 1 failed, as it should. The other 23 files were not run again. |
+
+**Existing tests changed:** in `mail-link.test.tsx` three tests wait half a second (a moved clock) before they allow; the example with quotes and a slash in the address is now a refusal, with its other characters kept; the "too long" example uses another character, because quotes are refused earlier.

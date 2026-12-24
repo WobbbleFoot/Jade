@@ -20,6 +20,7 @@ import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { collectionEpoch } from "../../ipc/collection-epoch";
 import { useOpApplied } from "../../ipc/queries";
 import { newJobId, type Result, useAsync } from "../maintenance/api";
+import { useFsrsRecompute } from "./useFsrsRecompute";
 import {
   limitedOn,
   moveDayLimits,
@@ -236,6 +237,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   /** The edited deck settings only, so a re-read never leaves an older copy of the rest here. */
   const [deckDraft, setDeckDraft] = useState<DeckPatch | null>(null);
   const { busy, setBusy, error, report, run } = useAction<NonNullable<Busy>>();
+  /** Each write of a preset or a deck also runs an update of the cards that is waiting. */
+  const recompute = useFsrsRecompute(api);
   /**
    * A write landed but the re-read after it failed: the screen shows what was written, not what
    * the collection now holds. Until a re-read succeeds the preset list may be out of date, so
@@ -557,7 +560,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           }
           for (const { config, base } of sentPresets) {
             if (closed()) return CLOSED;
-            const r = await api.decksConfigUpdate(config, base);
+            const r = await recompute.during(() => api.decksConfigUpdate(config, base));
             if (r.status === "ok") writtenPresets.push(config);
             else if (r.error.kind === "NotFound") gone.add(config.id);
             else return r.error;
@@ -570,11 +573,11 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
               sentDeck = withNormal(sentDeck, { configId });
             };
             if (gone.has(selectedId)) keepPreset();
-            let r = await api.decksUpdate(sentDeck, loaded.deck);
+            let r = await recompute.during(() => api.decksUpdate(sentDeck, loaded.deck));
             if (r.status === "error" && !gone.has(selectedId) && (await selectedGone(r.error))) {
               if (closed()) return CLOSED;
               keepPreset();
-              r = await api.decksUpdate(sentDeck, loaded.deck);
+              r = await recompute.during(() => api.decksUpdate(sentDeck, loaded.deck));
             }
             if (r.status === "error") return r.error;
             writtenDecks.push(sentDeck);
@@ -588,7 +591,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
               if (normalOf(d)?.configId === selectedId) continue;
               if (closed()) return CLOSED;
               const linked = withNormal(d, { configId: selectedId });
-              const r = await api.decksUpdate(linked, d);
+              const r = await recompute.during(() => api.decksUpdate(linked, d));
               if (r.status === "error") {
                 if (await selectedGone(r.error)) break;
                 return r.error;
@@ -764,7 +767,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           if (fresh.status === "error") return fresh.error;
           const base = fresh.data.find((p) => p.config.id === created.id)?.config;
           if (base) {
-            const u = await api.decksConfigUpdate({ ...base, inner: cloneFrom.inner }, base);
+            const u = await recompute.during(() =>
+              api.decksConfigUpdate({ ...base, inner: cloneFrom.inner }, base),
+            );
             if (u.status === "error") return u.error;
           }
         }
@@ -795,7 +800,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     return run(
       "removing",
       clearingNote(async () => {
-        const r = await api.decksConfigRemove(id);
+        const r = await recompute.during(() => api.decksConfigRemove(id));
         return r.status === "error" ? r.error : null;
       }),
       async () => {
@@ -841,6 +846,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     savable,
     unsaved,
     setFsrs,
+    recompute,
     markUnreadable,
     generation,
     rescheduleOnSave,

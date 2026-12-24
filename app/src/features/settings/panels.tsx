@@ -19,7 +19,7 @@ import { useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
 import { FSRS_STRINGS } from "../options/fsrsStrings";
 import { JobBar } from "../options/JobBar";
-import type { useFsrsRecompute } from "../options/useFsrsRecompute";
+import type { RecomputeState } from "../options/useFsrsRecompute";
 import { type PreferencesPatch, type SettingsData, useFollowStored } from "./api";
 import {
   type CardWidth,
@@ -35,6 +35,8 @@ export interface PanelProps {
   data: SettingsData;
   setPrefs: (patch: PreferencesPatch) => void;
   setUi: (patch: Partial<UiPrefs>) => void;
+  /** The cards are being updated: a control that saves with `setPrefs` would wait for it, so it is off. */
+  updating: boolean;
 }
 
 /** The page column every tab shares (its title sits in the same column, SettingsWindow). */
@@ -96,15 +98,21 @@ function ToggleRow({
   label,
   description,
   checked,
+  disabled,
   onChange,
 }: {
   label: string;
   description?: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (value: boolean) => void;
 }) {
   return (
-    <FormRow label={label} info={description === undefined ? undefined : about(label, description)}>
+    <FormRow
+      label={label}
+      info={description === undefined ? undefined : about(label, description)}
+      disabled={disabled}
+    >
       <Toggle checked={checked} onCheckedChange={onChange} />
     </FormRow>
   );
@@ -117,6 +125,7 @@ function NumberRow({
   min,
   max,
   unit,
+  disabled,
   onChange,
 }: {
   label: string;
@@ -125,10 +134,15 @@ function NumberRow({
   min: number;
   max: number;
   unit?: string;
+  disabled?: boolean;
   onChange: (value: number) => void;
 }) {
   return (
-    <FormRow label={label} info={description === undefined ? undefined : about(label, description)}>
+    <FormRow
+      label={label}
+      info={description === undefined ? undefined : about(label, description)}
+      disabled={disabled}
+    >
       <Stepper
         value={value}
         min={min}
@@ -182,12 +196,12 @@ export function GeneralPanel({ data, setUi }: PanelProps) {
   );
 }
 
-export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
+export function StudyPanel({ data, setPrefs, setUi, updating }: PanelProps) {
   const s = STRINGS.study;
   return (
     <PanelBody name="study">
       <FormSection headerStyle="title" header={s.sectionDay}>
-        <FormRow label={s.rollover} info={about(s.rollover, s.rolloverNote)}>
+        <FormRow label={s.rollover} info={about(s.rollover, s.rolloverNote)} disabled={updating}>
           <Select
             options={Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: s.hour(h) }))}
             value={String(data.prefs.rollover)}
@@ -199,6 +213,7 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
         <NumberRow
           label={s.learnAhead}
           description={s.learnAheadNote}
+          disabled={updating}
           value={data.prefs.learnAheadMins}
           {...LIMITS.learnAheadMins}
           unit={STRINGS.common.minutes}
@@ -209,6 +224,7 @@ export function StudyPanel({ data, setPrefs, setUi }: PanelProps) {
         <NumberRow
           label={s.timeLimit}
           description={s.timeLimitNote}
+          disabled={updating}
           value={data.prefs.timeLimitMins}
           {...LIMITS.timeLimitMins}
           unit={STRINGS.common.minutes}
@@ -374,7 +390,13 @@ function BrowsingSection({ api }: { api: ConfigBoolApi }) {
   );
 }
 
-export function EditingPanel({ data, setPrefs, setUi, api }: PanelProps & { api: ConfigBoolApi }) {
+export function EditingPanel({
+  data,
+  setPrefs,
+  setUi,
+  updating,
+  api,
+}: PanelProps & { api: ConfigBoolApi }) {
   const s = STRINGS.editing;
   return (
     <PanelBody name="editing">
@@ -400,6 +422,7 @@ export function EditingPanel({ data, setPrefs, setUi, api }: PanelProps & { api:
         <ToggleRow
           label={s.addToCurrent}
           description={s.addToCurrentNote}
+          disabled={updating}
           checked={data.prefs.addToCurrentDeck}
           onChange={(addToCurrentDeck) => {
             setPrefs({ addToCurrentDeck });
@@ -439,8 +462,9 @@ export function SyncPanel({ data, setUi }: PanelProps) {
 export function AdvancedPanel({
   data,
   setPrefs,
-  recompute,
-}: PanelProps & { recompute: Pick<ReturnType<typeof useFsrsRecompute>, "job" | "cancel"> }) {
+  updating,
+  update,
+}: PanelProps & { update: RecomputeState }) {
   const s = STRINGS.advanced;
   return (
     <PanelBody name="advanced">
@@ -448,22 +472,20 @@ export function AdvancedPanel({
         <ToggleRow
           label={s.fsrs}
           description={s.fsrsNote}
+          disabled={updating}
           checked={data.prefs.fsrs}
           onChange={(fsrs) => {
             setPrefs({ fsrs });
           }}
         />
-        {/* How a cancelled update ended says that smart scheduling is on. */}
-        {(recompute.job.state !== "cancelled" || data.prefs.fsrs) && (
-          <JobBar
-            job={recompute.job}
-            onCancel={() => void recompute.cancel()}
-            cancelled={FSRS_STRINGS.recomputeCancelled}
-          />
+        {/* It says that smart scheduling is on. The bar itself is above the tabs' content. */}
+        {update.state === "cancelled" && data.prefs.fsrs && (
+          <JobBar job={update} cancelled={FSRS_STRINGS.recomputeCancelled} />
         )}
         <ToggleRow
           label={s.loadBalancer}
           description={s.loadBalancerNote}
+          disabled={updating}
           checked={data.prefs.loadBalancer}
           onChange={(loadBalancer) => {
             setPrefs({ loadBalancer });
@@ -473,6 +495,7 @@ export function AdvancedPanel({
       <FormSection headerStyle="title" header={s.sectionLimits}>
         <ToggleRow
           label={s.ignoreReviewLimit}
+          disabled={updating}
           checked={data.prefs.newCardsIgnoreReviewLimit}
           onChange={(newCardsIgnoreReviewLimit) => {
             setPrefs({ newCardsIgnoreReviewLimit });
@@ -481,6 +504,7 @@ export function AdvancedPanel({
         <ToggleRow
           label={s.parentLimits}
           description={s.parentLimitsNote}
+          disabled={updating}
           checked={data.prefs.applyAllParentLimits}
           onChange={(applyAllParentLimits) => {
             setPrefs({ applyAllParentLimits });

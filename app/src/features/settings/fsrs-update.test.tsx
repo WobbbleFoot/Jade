@@ -79,6 +79,44 @@ describe("turning FSRS on in Settings", { timeout: 20_000 }, () => {
     expect(screen.queryByText(/^Cancelled/)).toBeNull();
   });
 
+  // Every save of a preference also runs an update that is waiting, one cancelled before for example.
+  it("shows on every tab, and what would save waits meanwhile", async () => {
+    const t = await open();
+    await t.user.click(screen.getByRole("tab", { name: "Study" }));
+    const learnAhead = await screen.findByRole("textbox", { name: "Show learning cards early by" });
+    await t.user.clear(learnAhead);
+    await t.user.type(learnAhead, "7");
+    await t.user.tab();
+    await report(300);
+    expect(await screen.findAllByRole("progressbar", { name: /300 of 900/ })).toHaveLength(1);
+    expect(learnAhead).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Session time limit" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Next day starts at" })).toHaveAttribute(
+      "data-disabled",
+    );
+    // These save without it.
+    expect(screen.getByRole("switch", { name: "Show answer timer" })).toBeEnabled();
+    await t.user.click(screen.getByRole("tab", { name: "Backups" }));
+    for (const box of await screen.findAllByRole("textbox")) expect(box).toBeDisabled();
+    await t.user.click(screen.getByRole("tab", { name: "Editing" }));
+    expect(await screen.findByRole("switch", { name: /current deck/i })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await t.user.click(screen.getByRole("tab", { name: "Advanced" }));
+    const switches = await screen.findAllByRole("switch");
+    expect(switches).toHaveLength(4);
+    for (const s of switches) expect(s).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    await t.user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(t.cancel).toHaveBeenCalledTimes(1);
+    t.end();
+    await waitFor(() => {
+      expect(screen.queryByRole("progressbar")).toBeNull();
+    });
+    for (const s of screen.getAllByRole("switch")) expect(s).toBeEnabled();
+  });
+
   it("a failed Cancel can be pressed again", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const t = await open();

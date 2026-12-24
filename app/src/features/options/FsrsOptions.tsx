@@ -32,7 +32,7 @@ import {
 } from "./fsrsLogic";
 import { JobBar } from "./JobBar";
 import { NumberOption, OptionRow, ToggleOption, useTypedText } from "./rows";
-import { useFsrsRecompute } from "./useFsrsRecompute";
+
 import { normalOf } from "./logic";
 import { westernDigits } from "../../i18n/numbers";
 
@@ -279,7 +279,7 @@ export function FsrsOptions({
   const enabled = c.loaded?.fsrs ?? null;
   /** What the switch is being set to, while its command runs. */
   const [turning, setTurning] = useState<boolean | null>(null);
-  const recompute = useFsrsRecompute(api);
+  const { recompute } = c;
   const [updateFailed, setUpdateFailed] = useState(false);
   const optimise = useJob(api);
   const [optimised, setOptimised] = useState<Optimised | null>(null);
@@ -361,7 +361,7 @@ export function FsrsOptions({
     <ToggleOption
       text={S.enable}
       checked={turning ?? enabled ?? true}
-      disabled={enabled === null || turning !== null}
+      disabled={enabled === null || turning !== null || recompute.job.state === "running"}
       onChange={(v) => {
         void toggle(v);
       }}
