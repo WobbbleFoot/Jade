@@ -33,3 +33,22 @@ export function inUserGesture(ask: () => Promise<unknown>, run: () => void): voi
   // The box then works as before: typed keys go to it, but no input method.
   ask().catch(stop);
 }
+
+/** How often `onceBack` looks: focus that lands straight in a frame sends the page no `focus`. */
+const LOOK_MS = 250;
+
+/** Runs `run` once, when the window has the focus again; `stop` calls it off. */
+export function onceBack(run: () => void): { stop: () => void } {
+  const stop = () => {
+    clearInterval(timer);
+    window.removeEventListener("focus", look);
+  };
+  const look = () => {
+    if (!document.hasFocus()) return;
+    stop();
+    run();
+  };
+  const timer = setInterval(look, LOOK_MS);
+  window.addEventListener("focus", look);
+  return { stop };
+}

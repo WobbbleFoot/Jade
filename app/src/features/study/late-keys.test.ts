@@ -13,181 +13,172 @@ const key = (k: string, at?: number): FrameKey => ({
   repeat: false,
 });
 
-/** A session as far as the keys are concerned: Space reveals, a digit grades and shows the next. */
+/** A session as far as the keys are concerned: Space reveals (or is Good), a digit grades. */
 function setup() {
-  const snap = {
-    phase: "question" as StudyPhase,
-    shownSeq: 2,
-    /** The next card has to be read first. */
-    slow: false,
-    arrive() {
-      snap.phase = "question";
-      snap.shownSeq += 1;
-    },
-  };
+  const snap = { phase: "question" as StudyPhase, shownSeq: 2 };
   let revealedAt = 0;
   const done: string[] = [];
+  const act = (k: string) => {
+    done.push(`${k} on ${String(snap.shownSeq)} ${snap.phase}`);
+    if (snap.phase === "question") {
+      snap.phase = "answer";
+      revealedAt = performance.now();
+    } else {
+      snap.phase = "question";
+      snap.shownSeq += 1;
+    }
+  };
   const late = createLateKeys(
-    { getSnapshot: () => snap, frameGradeWait: () => Math.max(0, 250 - (Date.now() - revealedAt)) },
+    {
+      getSnapshot: () => snap,
+      frameGradeWait: () => Math.max(0, 250 - (performance.now() - revealedAt)),
+    },
     (k) => {
-      done.push(`${k.key} on ${String(snap.shownSeq)}`);
-      if (snap.phase === "question") {
-        snap.phase = "answer";
-        revealedAt = Date.now();
-      } else {
-        if (snap.slow) snap.phase = "loading";
-        else snap.arrive();
-      }
+      act(k.key);
     },
   );
-  return { snap, done, late };
+  /** Pressed in a card that has left, `age` ms ago. */
+  const press = (k: string, age = 0) => {
+    late.add(key(k, Date.now() - age));
+  };
+  /** Something the user does in the app itself. */
+  const inApp = (k: string) => {
+    late.flush();
+    act(k);
+  };
+  return { snap, done, late, press, inApp };
 }
 
 describe("late keys", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    vi.advanceTimersByTime(10_000);
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("all count, in order; a grade waits until the answer has been shown for 250 ms", () => {
-    const { late, done } = setup();
-    for (const k of [" ", "3", " ", "4"]) late.add(key(k));
-    expect(done).toEqual(["  on 2"]);
+  it("count for the card on screen; a grade waits until the answer has been shown for 250 ms", () => {
+    const { press, done } = setup();
+    press(" ");
+    press("3");
+    expect(done).toEqual(["  on 2 question"]);
     vi.advanceTimersByTime(249);
     expect(done).toHaveLength(1);
     vi.advanceTimersByTime(1);
-    expect(done).toEqual(["  on 2", "3 on 2", "  on 3"]);
-    vi.advanceTimersByTime(250);
-    expect(done).toEqual(["  on 2", "3 on 2", "  on 3", "4 on 3"]);
+    expect(done).toEqual(["  on 2 question", "3 on 2 answer"]);
   });
 
-  it("a grade that waits is dropped when the user graded the card meanwhile, or left", () => {
-    const { late, done, snap } = setup();
-    late.add(key(" "));
-    late.add(key("3"));
+  it.each(["press", "inApp"] as const)(
+    "the next key (%s) first gives the grade that waits",
+    (by) => {
+      const t = setup();
+      t.press(" ");
+      t.press("1");
+      t[by](" ");
+      expect(t.done).toEqual(["  on 2 question", "1 on 2 answer", "  on 3 question"]);
+      vi.advanceTimersByTime(1000);
+      expect(t.done).toHaveLength(3);
+    },
+  );
+
+  it("a grade that waits is dropped when another card has come, or the user left", () => {
+    const { late, press, done, snap } = setup();
+    press(" ");
+    press("3");
     snap.shownSeq += 1;
+    expect(late.flush()).toBe(false);
     vi.advanceTimersByTime(1000);
-    expect(done).toEqual(["  on 2"]);
-    // Later ones count again.
+    expect(done).toEqual(["  on 2 question"]);
     snap.phase = "question";
-    late.add(key(" "));
-    late.add(key("3"));
+    press(" ");
+    press("3");
     late.dispose();
     vi.advanceTimersByTime(1000);
-    expect(done).toEqual(["  on 2", "  on 3"]);
+    expect(done).toEqual(["  on 2 question", "  on 3 question"]);
   });
 
   // A card can keep the page busy: what was pressed meanwhile arrives together, long after.
-  it("five Space presses that arrive together 3 s late do nothing", () => {
-    const { late, done } = setup();
-    const at = Date.now();
-    vi.advanceTimersByTime(3000);
-    for (let i = 0; i < 5; i++) late.add(key(" ", at + i * 200));
+  it("five Space presses that arrive together 3 s late do nothing; the next one counts", () => {
+    const { press, done } = setup();
+    for (let i = 0; i < 5; i++) press(" ", 3000 - i * 200);
     vi.advanceTimersByTime(5000);
     expect(done).toEqual([]);
-    // What is pressed from then on counts.
-    late.add(key(" ", Date.now()));
-    expect(done).toEqual(["  on 2"]);
+    press(" ");
+    expect(done).toEqual(["  on 2 question"]);
   });
 
-  it("a key that has grown older than a second while it waited does nothing", () => {
-    const { late, done, snap } = setup();
-    late.add(key(" ", Date.now() - 900));
-    late.add(key("3", Date.now() - 900));
+  it("Space, 1, Space: when the 1 is too old, the Space after it is not Good", () => {
+    const { late, press, done } = setup();
+    press(" ", 900);
+    press("1", 1001);
+    press(" ", 800);
+    expect(late.isOld(800)).toBe(true); // the same Space, had it reached the app
     vi.advanceTimersByTime(5000);
-    expect(done).toEqual(["  on 2"]);
-    expect(snap.phase).toBe("answer");
+    expect(done).toEqual(["  on 2 question"]);
   });
 
-  it("a press time that lies ahead (a clock that was set back) keeps no key longer", () => {
-    const { late, done } = setup();
-    late.add(key(" ", Date.now() + 60_000));
-    late.add(key("3", Date.now() + 60_000));
-    vi.setSystemTime(Date.now() + 3000);
+  it("a key too old takes the grade that waits with it", () => {
+    const { press, done } = setup();
+    press(" ");
+    press("1");
+    press("2", 1500);
     vi.advanceTimersByTime(5000);
-    expect(done).toEqual(["  on 2"]);
+    expect(done).toEqual(["  on 2 question"]);
+  });
+
+  it("a grade taken in time counts, however old it grows while it waits", () => {
+    const { press, done } = setup();
+    press(" ", 900);
+    press("1", 900);
+    vi.advanceTimersByTime(250);
+    expect(done).toEqual(["  on 2 question", "1 on 2 answer"]);
+  });
+
+  it.each([-600_000, 600_000])("a clock set %i ms off changes no wait and stops no key", (by) => {
+    const { late, press, done } = setup();
+    late.shown();
+    press(" ");
+    press("3");
+    vi.setSystemTime(Date.now() + by);
+    vi.advanceTimersByTime(250);
+    expect(done).toEqual(["  on 2 question", "3 on 2 answer"]);
+    expect(late.isOld(0)).toBe(false);
+    press(" ");
+    expect(done).toHaveLength(3);
   });
 
   // WebKitGTK takes the time from the desktop, whose clock need not be the browser's.
-  it("a press time days ago is another clock's: the key counts from when it arrived", () => {
-    const { late, done } = setup();
-    const at = Date.now() - 50 * 86_400_000;
-    late.add(key(" ", at));
-    late.add(key("3", at));
+  it("a press time days ago or ahead is another clock's: the key counts from its arrival", () => {
+    const { press, done } = setup();
+    press(" ", 50 * 86_400_000);
+    press("3", -60_000);
     vi.advanceTimersByTime(250);
-    expect(done).toEqual(["  on 2", "3 on 2"]);
+    expect(done).toEqual(["  on 2 question", "3 on 2 answer"]);
   });
 
-  it("a key of the app itself waits behind the ones that wait, and only then", () => {
-    const { late, done } = setup();
-    expect(late.follow(key(" "))).toBe(false);
-    late.add(key(" "));
-    expect(late.follow(key("4"))).toBe(false);
-    late.add(key("3"));
-    expect(late.follow(key("Enter"))).toBe(true);
-    expect(late.follow(key("2"))).toBe(true);
-    // Not one of the keys that show or grade.
-    expect(late.follow(key("e"))).toBe(false);
-    vi.advanceTimersByTime(500);
-    expect(done).toEqual(["  on 2", "3 on 2", "Enter on 3", "2 on 3"]);
-  });
-
-  // The app may get a key before one that was pressed earlier in the card that has just left.
-  it("just after a card with the keyboard has left, keys count in the order they were pressed", () => {
-    const { late, done } = setup();
-    late.shown(true);
-    const at = Date.now();
-    vi.advanceTimersByTime(40);
-    expect(late.follow(key("Enter", at + 30))).toBe(true);
-    late.add(key(" ", at + 10));
-    late.add(key("4", at + 20));
-    expect(late.follow(key("2", at + 40))).toBe(true);
-    expect(done).toEqual([]);
-    vi.advanceTimersByTime(800);
-    expect(done).toEqual(["  on 2", "4 on 2", "Enter on 3", "2 on 3"]);
-    // Otherwise the app acts on its own keys at once.
-    late.shown(false);
-    expect(late.follow(key(" "))).toBe(false);
-  });
-
-  it("the app's own key does nothing when it is old and was pressed before this card came", () => {
-    const { late, done } = setup();
-    const at = Date.now();
+  it("the app's own key is too old only when it was pressed before this card came", () => {
+    const { late } = setup();
+    late.shown();
+    expect(late.isOld(900)).toBe(false);
     vi.advanceTimersByTime(3000);
-    late.shown(false);
-    expect(late.follow(key("Enter", at))).toBe(true);
-    vi.advanceTimersByTime(5000);
+    expect(late.isOld(2900)).toBe(false);
+    expect(late.isOld(3100)).toBe(true);
+  });
+
+  // Space in the card, 3 in the app: the 3 is there first and finds the question.
+  it("a grade the app got too early counts once the Space from the card has shown the answer", () => {
+    const { late, press, done, snap } = setup();
+    late.early(key("3"));
     expect(done).toEqual([]);
-    // Old, but meant for the card on screen: the page was busy.
-    const later = Date.now();
-    vi.advanceTimersByTime(3000);
-    expect(late.follow(key("Enter", later))).toBe(false);
-  });
-
-  it("keys wait for a card that is still being read", () => {
-    const { late, done, snap } = setup();
-    late.add(key(" "));
-    late.add(key("3"));
-    late.add(key(" "));
-    snap.slow = true;
-    vi.advanceTimersByTime(400);
-    expect(done).toEqual(["  on 2", "3 on 2"]);
-    snap.arrive();
-    vi.advanceTimersByTime(20);
-    expect(done).toEqual(["  on 2", "3 on 2", "  on 3"]);
-  });
-
-  it("keys of one page keep their order, though their times are only good to a millisecond", () => {
-    const { late, done } = setup();
-    late.shown(true);
-    const at = Date.now();
-    late.add(key(" ", at - 1));
-    late.add(key("4", at - 2));
-    late.follow(key("Enter", at));
-    late.follow(key("2", at - 1));
-    vi.advanceTimersByTime(800);
-    expect(done).toEqual(["  on 2", "4 on 2", "Enter on 3", "2 on 3"]);
+    press(" ");
+    expect(done).toEqual(["  on 2 question", "3 on 2 answer"]);
+    press(" ");
+    expect(done).toHaveLength(3); // once
+    late.early(key("3"));
+    snap.phase = "question";
+    snap.shownSeq += 1;
+    press(" ");
+    expect(done).toHaveLength(4); // and only for its card
   });
 });

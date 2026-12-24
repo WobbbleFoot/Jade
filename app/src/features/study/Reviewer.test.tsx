@@ -165,7 +165,7 @@ describe("Reviewer", () => {
     const t = await mount();
     const key = connectKeyPort(activeFrame());
     let clock = Date.now();
-    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
     try {
       key(" ");
       // A-P11.04: a frame grade right after the reveal is ignored (card JS could forge it).
@@ -210,7 +210,7 @@ describe("Reviewer", () => {
     const t = await mount();
     const frame = activeFrame();
     const clock = Date.now();
-    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
     try {
       forgeWindowKey(frame, " ");
       forgeWindowKey(frame, "Enter");
@@ -520,7 +520,7 @@ describe("Reviewer", () => {
       const key = connectKeyPort(frameIn("active"));
       fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
       // Past the 250 ms a grade from the card's frame has to wait (A-P11.04).
-      const past = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      const past = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
       key("3");
       past.mockRestore();
       expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
@@ -535,35 +535,70 @@ describe("Reviewer", () => {
       vi.useRealTimers();
     });
 
-    it("a key the app gets while one from that card waits does not overtake it", async () => {
-      const t = await mount(4);
-      const key = connectKeyPort(frameIn("active"));
+    /** Card 2 on screen, the keyboard still in card 1, which has left; the clock is fake. */
+    const afterClickInCard = async () => {
+      const t = await mount(5);
+      const inCard = connectKeyPort(frameIn("active"));
       fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
-      const past = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
-      key("3");
+      const past = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
+      inCard("3");
       past.mockRestore();
+      await flush(); // the card after it is read
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
       vi.useFakeTimers();
-      key(" ");
-      key("4");
-      // The page has the keyboard by now, on Good.
-      expect(
-        fireEvent.keyDown(screen.getByRole("button", { name: /^Good/ }), { key: "Enter" }),
-      ).toBe(false);
-      fireEvent.keyDown(document.body, { key: "2" });
-      expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
-      await vi.advanceTimersByTimeAsync(300);
-      expect(t.session.getSnapshot()).toMatchObject({
-        phase: "answer",
-        shownSeq: 3,
-        lastRating: "easy",
-      });
-      await vi.advanceTimersByTimeAsync(300);
-      expect(t.session.getSnapshot()).toMatchObject({
-        phase: "question",
-        shownSeq: 4,
-        lastRating: "hard",
-      });
+      const state = () => {
+        const { phase, shownSeq, lastRating } = t.session.getSnapshot();
+        return [shownSeq, phase, lastRating];
+      };
+      return { ...t, inCard, state };
+    };
+    const inApp = (key: string) => fireEvent.keyDown(document.body, { key });
+    afterEach(() => {
       vi.useRealTimers();
+    });
+
+    it("the app's own keys act at once after a click in a card, as fast as they come", async () => {
+      const t = await afterClickInCard();
+      inApp(" ");
+      expect(t.state()).toEqual([2, "answer", "good"]);
+      inApp("1");
+      expect(t.state()).toEqual([3, "question", "again"]);
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      inApp(" ");
+      inApp("4");
+      expect(t.state()).toEqual([4, "question", "easy"]);
+    });
+
+    it("Space, 1 and Space: the 1 from the card counts before the Space of the app", async () => {
+      const t = await afterClickInCard();
+      t.inCard(" ");
+      t.inCard("1");
+      expect(t.state()).toEqual([2, "answer", "good"]);
+      // The page has the keyboard by now, on Good.
+      fireEvent.keyDown(screen.getByRole("button", { name: /^Good/ }), { key: " " });
+      expect(t.state()).toEqual([3, "answer", "again"]);
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(t.state()).toEqual([3, "answer", "again"]);
+    });
+
+    it("Space in the card and 3 in the app count both, whichever arrives first", async () => {
+      const t = await afterClickInCard();
+      inApp("1");
+      expect(t.state()).toEqual([2, "question", "good"]);
+      t.inCard(" ");
+      expect(t.state()).toEqual([3, "question", "again"]);
+    });
+
+    it("an old key of the app does nothing on a card that came after it", async () => {
+      const t = await afterClickInCard();
+      vi.advanceTimersByTime(3000);
+      const old = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+      Object.defineProperty(old, "timeStamp", { value: performance.now() - 4500 });
+      document.body.dispatchEvent(old);
+      expect(old.defaultPrevented).toBe(true);
+      expect(t.state()).toEqual([2, "question", "good"]);
+      inApp(" ");
+      expect(t.state()).toEqual([2, "answer", "good"]);
     });
 
     it("but is no shortcut when the next card has a type-in box: it was meant for the box", async () => {

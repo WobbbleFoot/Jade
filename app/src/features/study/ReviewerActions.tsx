@@ -37,6 +37,8 @@ import { STUDY_STRINGS } from "./strings";
 
 export interface ReviewerActionOptions {
   session: StudySession;
+  /** Called before one that acts on the card or its answer. */
+  beforeAction?: () => void;
   api: ReviewerActionsApi;
   frame: RefObject<CardFrameHandle | null>;
   onEditNote?: ((noteId: NoteId) => void) | undefined;
@@ -115,6 +117,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
   };
 
   const undo = async (which: "undo" | "redo", onlyStep: number | null = null) => {
+    o.beforeAction?.();
     if (busy.current) return;
     busy.current = true;
     try {
@@ -162,6 +165,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       });
 
   const cardAction = async (action: MenuAction) => {
+    o.beforeAction?.();
     const card = current();
     if (!card || busy.current) return;
     busy.current = true;
@@ -196,11 +200,13 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       voice.start();
     },
     editNote: () => {
+      o.beforeAction?.();
       const card = current();
       if (card && o.onEditNote) o.onEditNote(card.noteId);
       else if (card) toast.show({ title: STUDY_STRINGS.actions.notYet(STUDY_STRINGS.menu.edit) });
     },
     openCardInfo: () => {
+      o.beforeAction?.();
       const card = current();
       if (card && o.onCardInfo) o.onCardInfo(card.id);
       else if (card)
