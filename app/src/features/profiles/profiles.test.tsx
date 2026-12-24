@@ -95,6 +95,19 @@ describe("Profiles", () => {
     });
   });
 
+  it("says that another program has the profile open when it can't be renamed", async () => {
+    const error: AppError = { kind: "Conflict", message: "x", details: { reason: "inUse" } };
+    const profilesRename = () => Promise.resolve({ status: "error" as const, error });
+    renderThemed(<ProfilesWindow api={withApi({ ...base, profilesRename })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Work" }));
+    await userEvent.type(await screen.findByRole("textbox"), "2");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(await screen.findByText(/another program is using “Work”/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("textbox")).toBeNull();
+    });
+  });
+
   it("renames a profile", async () => {
     const rename = vi.fn(() => ok(null));
     renderThemed(<ProfilesWindow api={withApi({ ...base, profilesRename: rename })} />);
@@ -257,13 +270,16 @@ describe("Backups", () => {
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
   });
 
-  it("blames the program that holds the collection, not the backup", async () => {
-    const error: AppError = { kind: "Db", message: "busy", details: { reason: "inUse" } };
+  it.each([
+    ["inUse", /another program is using “User 1”/],
+    ["changedMeanwhile", "Another program changed “User 1” meanwhile, so nothing was replaced."],
+  ])("blames the other program, not the backup: %s", async (reason, text) => {
+    const error: AppError = { kind: "Db", message: "busy", details: { reason } };
     const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
-    expect(await screen.findByText(/another program is using “User 1”/)).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("says that nothing was restored when another profile is open by now", async () => {

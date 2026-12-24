@@ -12,9 +12,10 @@ use jade_core::time::{FixedClock, TimestampMillis};
 use jade_core::{AppError, AppErrorKind};
 
 use super::lock::CollectionLock;
+use super::periodic::Periodic;
 use super::store::{BACKUP_DIR, INDEX_FILE, tests::TempDir};
 use super::{AppState, DEFAULT_PROFILE, ProfileStore};
-use crate::commands::profiles::OpenFailure;
+use crate::commands::profiles::{BackupCause, OpenFailure};
 
 /// Starts the app over `dir` (nothing opened yet).
 fn launch(dir: &TempDir) -> AppState {
@@ -291,6 +292,28 @@ fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
     std::fs::write(&db, bytes).unwrap();
     let backups = files(&profile.join(BACKUP_DIR));
 
+    // The periodic one finds it on its own thread, and says so once.
+    let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
+    let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
+    st.open_on_launch().unwrap();
+    st.with_col_blocking(|col| col.add_deck("Newest").map(|_| ()))
+        .unwrap();
+    let mut periodic = Periodic::new();
+    let mut told = 0;
+    let trouble = (0..500).find_map(|_| {
+        told += u32::from(periodic.tick(&st).health_changed);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        st.health().unwrap().backup_trouble
+    });
+    let trouble = trouble.expect("nobody was told");
+    assert_eq!(
+        (trouble.profile.as_str(), trouble.cause),
+        (DEFAULT_PROFILE, BackupCause::Data)
+    );
+    assert_eq!(told, 1);
+    st.close().unwrap();
+    assert_eq!(files(&profile.join(BACKUP_DIR)), backups);
+
     let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
     let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
     st.open_on_launch().unwrap();
@@ -323,6 +346,25 @@ fn a_profile_that_cannot_be_opened_leaves_the_current_one_open() {
     // Next time the app opens the one that worked.
     st.close().unwrap();
     assert_eq!(launch(&dir).open_on_launch().unwrap(), "Second");
+}
+
+// That process goes on by the old name: pictures and backups would go to a new folder.
+#[test]
+fn a_profile_open_elsewhere_is_not_renamed() {
+    let dir = used_profile("rename-elsewhere");
+    let first = launch(&dir);
+    first.open_on_launch().unwrap();
+    let second = launch(&dir);
+    second.create("Other").unwrap();
+    second.open("Other").unwrap();
+    let err = second.rename(DEFAULT_PROFILE, "Job").unwrap_err();
+    assert_eq!(reason(&err), "inUse");
+    assert!(folder(&dir, DEFAULT_PROFILE).exists() && !folder(&dir, "Job").exists());
+    assert_eq!(first.list().unwrap().len(), 2);
+    first.close().unwrap();
+    second.rename(DEFAULT_PROFILE, "Job").unwrap();
+    first.open("Job").unwrap();
+    assert!(has_deck(&first));
 }
 
 #[test]
@@ -603,13 +645,24 @@ fn a_backups_folder_that_cannot_be_read_is_not_an_empty_one() {
     let dir = used_profile("health-no-folder");
     let profile = folder(&dir, DEFAULT_PROFILE);
     std::fs::write(profile.join("collection.db"), "Not a database.").unwrap();
-    std::fs::remove_dir_all(profile.join(BACKUP_DIR)).unwrap();
+    let elsewhere = profile.join("elsewhere");
+    std::fs::rename(profile.join(BACKUP_DIR), &elsewhere).unwrap();
     std::fs::write(profile.join(BACKUP_DIR), "in the way").unwrap();
     let st = launch(&dir);
     st.open_on_launch().unwrap_err();
-    assert_eq!(st.health().unwrap().open_problem.unwrap().backups, None);
-    // Without one there are none.
+    let problem = st.health().unwrap().open_problem.unwrap();
+    assert_eq!(problem.backups, None);
+    // Show Folder: the file beside that folder.
+    let db = profile.join("collection.db");
+    assert_eq!(problem.folder, db.display().to_string());
+    // The user puts it right and tries again.
     std::fs::remove_file(profile.join(BACKUP_DIR)).unwrap();
+    std::fs::rename(&elsewhere, profile.join(BACKUP_DIR)).unwrap();
+    st.open(DEFAULT_PROFILE).unwrap_err();
+    let problem = st.health().unwrap().open_problem.unwrap();
+    assert_eq!(problem.backups.unwrap().len(), 1);
+    // Without one there are none.
+    std::fs::remove_dir_all(profile.join(BACKUP_DIR)).unwrap();
     let problem = st.health().unwrap().open_problem.unwrap();
     assert_eq!(problem.backups, Some(Vec::new()));
 }

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
-use super::raw_copy::keep_closed_copy_hooked;
+use super::raw_copy::{keep_closed_copy_hooked, thin_raw_copies};
 use super::*;
 use crate::collection::{Collection, CollectionBuilder};
 use crate::error::{AppError, AppErrorKind};
@@ -711,5 +711,43 @@ fn data_safety_closing_without_a_checkpoint_leaves_the_files_to_copy() {
     for path in [&file, &copy] {
         let col = CollectionBuilder::new(path).clock(clock()).build().unwrap();
         assert!(col.get_deck_by_name("Still in the WAL").unwrap().is_some());
+    }
+}
+
+/// The copy to keep is the first since the last backup. If that backup can't be read just now, an
+/// older one must not pass for the last.
+#[test]
+fn nothing_is_thinned_by_a_list_with_a_backup_missing() {
+    let dir = TestDir::new();
+    let at = |day: u32, name: &str, end: &str| {
+        let file = dir.file(&format!("{name}-2026-11-{day:02}-12.00.00{end}"));
+        std::fs::write(&file, "x").unwrap();
+        file
+    };
+    let (first, second) = (at(10, "backup", ".colpkg"), at(12, "backup", ".colpkg"));
+    let old_copies = [at(11, "unrepaired", ".db"), at(13, "unrepaired", ".db")];
+    let new = at(14, "unrepaired", ".db");
+    let list = |second_can_be_read: bool| {
+        let meta = |file: &Path| Ok((file.to_path_buf(), std::fs::metadata(file)));
+        let denied = std::io::ErrorKind::PermissionDenied;
+        let entries = [
+            meta(&first),
+            if second_can_be_read {
+                meta(&second)
+            } else {
+                Ok((second.clone(), Err(denied.into())))
+            },
+        ];
+        super::complete(super::collect_backups(entries.into_iter()))
+    };
+    let now = parse_backup_name("backup-2026-11-14-12.00.00.colpkg").unwrap();
+    let folder = new.parent().unwrap();
+    for readable in [false, true] {
+        let thinned = thin_raw_copies(folder, &new, now, list(readable));
+        assert_eq!(thinned.is_ok(), readable);
+        assert!(
+            old_copies.iter().all(|copy| copy.exists()),
+            "readable: {readable}"
+        );
     }
 }

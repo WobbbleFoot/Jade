@@ -530,6 +530,13 @@ export type AvTag =
 	speed: number | null,
 } }) & { sound?: never };
 
+/**  What a failed automatic backup needs. */
+export type BackupCause = 
+/**  Something in the collection can't be read: Check Database. */
+"data" | 
+/**  The disk is full, or the folder can't be written to. */
+"disk";
+
 export type BackupInfo = {
 	path: string,
 	created: TimestampSecs,
@@ -546,6 +553,13 @@ export type BackupLimits = {
 	monthly: number,
 	/**  Minimum minutes between automatic backups. Default 30. */
 	minimumIntervalMins: number,
+};
+
+/**  Automatic backups of the open profile fail. */
+export type BackupTrouble = {
+	/**  Profile name. */
+	profile: string,
+	cause: BackupCause,
 };
 
 /**  Boolean config keys with their exact JSON key names. */
@@ -922,6 +936,8 @@ export type CloseSyncReopenedEvent = null;
 export type CollectionHealth = {
 	/**  Null while a profile is open. */
 	openProblem: OpenProblem | null,
+	/**  Null while automatic backups work, and before the first one was tried. */
+	backupTrouble: BackupTrouble | null,
 };
 
 export type ComputeParamsResponse = {

@@ -424,6 +424,10 @@ pub fn undo_interrupted_restore(col_path: &Path) -> Result<()> {
 /// open as a package unless it is a raw copy, and have been written at or after `not_before`. The
 /// existing collection is then left untouched. A `col_path` that does not exist yet, with nothing
 /// beside it, has nothing to protect and skips the check.
+///
+/// The caller's lock doesn't bind other programs. If the file at `col_path` isn't the one that was
+/// copied, or changes or appears before the new collection is in place, it is left as it is
+/// (`Conflict`, `{reason: "changedMeanwhile"}`). Media may be restored by then.
 pub fn import_colpkg(
     colpkg: &Path,
     col_path: &Path,
@@ -432,6 +436,6 @@ pub fn import_colpkg(
     not_before: crate::time::TimestampSecs,
     job: &JobContext,
 ) -> Result<u32> {
-    colpkg::verify_fresh_backup(col_path, backup, not_before)?;
-    colpkg::restore_colpkg(colpkg, col_path, media_folder, job)
+    let before = colpkg::verify_fresh_backup(col_path, backup, not_before)?;
+    colpkg::restore_colpkg(colpkg, col_path, &before, media_folder, job)
 }

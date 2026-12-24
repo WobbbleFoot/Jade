@@ -8,7 +8,7 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { toast } from "../../design/primitives/toast-store";
 import type { BackupInfo } from "../../ipc/bindings";
 import { newJobId, type ProfilesApi, type Result, type Reveal, useAsync } from "./api";
-import { isInUse, isNoCopy, isOtherProfile, restoreOutcome } from "./restore";
+import { changedMeanwhile, isInUse, isNoCopy, isOtherProfile, restoreOutcome } from "./restore";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.backups;
@@ -114,7 +114,9 @@ export function BackupsPanel({
             ? s.inUse(profile)
             : gone
               ? s.gone
-              : s.restoreFailed;
+              : changedMeanwhile(r.error)
+                ? s.changed(profile)
+                : s.restoreFailed;
       setNotice({ tone: "error", text });
       return;
     }

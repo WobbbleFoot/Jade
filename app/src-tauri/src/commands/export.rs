@@ -78,17 +78,23 @@ pub async fn export_note_csv(
 /// Forces a backup; returns its path. (core step P08.05)
 #[tauri::command]
 #[specta::specta]
-pub async fn export_backup_now(state: State<'_, AppState>) -> Result<Option<String>, AppError> {
-    state
+pub async fn export_backup_now(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, AppError> {
+    let (made, works_again) = state
         .run_blocking(|s| {
-            s.with_profile_blocking(|_, backups, col| {
+            let (profile, made) = s.with_profile_blocking(|name, backups, col| {
                 std::fs::create_dir_all(backups)?;
-                Ok(col
-                    .maybe_backup(backups, true)?
-                    .map(|p| p.to_string_lossy().into_owned()))
-            })
+                Ok((name.to_owned(), col.maybe_backup(backups, true)?))
+            })?;
+            Ok((made, s.note_backup(&profile, None)?))
         })
-        .await
+        .await?;
+    if works_again {
+        super::profiles::announce_health(&app, &state).await;
+    }
+    Ok(made.map(|path| path.to_string_lossy().into_owned()))
 }
 
 /// Backups of the open profile, or of the one that could not be opened. (core step P08.05)

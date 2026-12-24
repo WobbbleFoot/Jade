@@ -1,5 +1,6 @@
 import { axeViolations, openApp } from "./a11y/helpers";
 import { expect, type Page, test } from "./impact";
+import { japaneseTile } from "./nav/helpers";
 
 /**
  * The way out when a profile can't be opened (DAMAGED-WAY-OUT D), through the real start of the
@@ -48,4 +49,25 @@ test("another profile opens the app too", async ({ page }) => {
   await page.getByRole("button", { name: "Open Another Profile…" }).click();
   await page.getByRole("button", { name: "Open Work" }).click();
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+});
+
+test("failing backups: the message stays, keeps off the answers and leads to Check Database", async ({
+  page,
+}) => {
+  await openApp(page, { query: "backupTrouble=data&studyQueue=long" });
+  const notice = page.locator("[data-toast-id]", { hasText: "Automatic backups aren’t working" });
+  await expect(notice).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await japaneseTile(page).study.click();
+  await page.getByRole("button", { name: "Show Answer" }).click();
+  const good = page.getByRole("button", { name: /^Good\b/ });
+  await expect(good).toBeVisible();
+  const gap = async () => {
+    const [message, answer] = [await notice.boundingBox(), await good.boundingBox()];
+    return message && answer ? answer.y - (message.y + message.height) : -1;
+  };
+  await expect.poll(gap).toBeGreaterThan(0);
+  await notice.getByRole("button", { name: "Check Database" }).click();
+  await expect(page.getByRole("dialog", { name: "Maintenance" })).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });

@@ -403,7 +403,10 @@ describe("Import", () => {
   const failedToOpen = (reason: OpenFailure) => () =>
     Promise.resolve({
       status: "ok" as const,
-      data: { openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] } },
+      data: {
+        openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] },
+        backupTrouble: null,
+      },
     });
 
   // It promises only what is done: there is no backup of a collection that didn't open.
@@ -458,7 +461,11 @@ describe("Import", () => {
     [
       "nothing tried yet",
       none,
-      () => Promise.resolve({ status: "ok" as const, data: { openProblem: null } }),
+      () =>
+        Promise.resolve({
+          status: "ok" as const,
+          data: { openProblem: null, backupTrouble: null },
+        }),
       "No profile is open, so there is nothing to replace.",
     ],
     [
@@ -472,6 +479,23 @@ describe("Import", () => {
     renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
     expect(await screen.findByText(text)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace Collection" })).toBeDisabled();
+  });
+
+  it("blames the program that changed the collection meanwhile, not the file", async () => {
+    const error: AppError = {
+      kind: "Conflict",
+      message: "x",
+      details: { reason: "changedMeanwhile" },
+    };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    const api = withApi({ importColpkg });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    await userEvent.click(await replaceButton());
+    expect(
+      await screen.findByText(
+        "Another program changed “User 1” meanwhile, so its collection was not replaced. Some pictures and sounds may already have been replaced.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("blames the program that holds the collection, not the file", async () => {

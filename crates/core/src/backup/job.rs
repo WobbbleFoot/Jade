@@ -21,7 +21,7 @@ use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
-use super::{BackupLimits, backup_file_name, backups_to_delete, list_backups};
+use super::{BackupLimits, backup_file_name, backups_to_delete, list_all_backups, list_backups};
 use crate::collection::{Collection, CollectionBuilder};
 use crate::error::{AppError, Result};
 use crate::import_export::package::PackageReader;
@@ -225,7 +225,8 @@ impl Plan {
         }
         drop(build);
         if let Some(limits) = self.thin {
-            let all = list_backups(&self.folder)?;
+            // If one can't be read now, the next backup thins: this one is made all the same.
+            let all = list_all_backups(&self.folder).unwrap_or_default();
             for doomed in backups_to_delete(&all, self.now, limits) {
                 // Best effort: an undeletable old backup must not fail the new one.
                 let _ = std::fs::remove_file(&doomed.path);

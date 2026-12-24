@@ -62,6 +62,35 @@ pub struct OpenProblem {
     pub backups: Option<Vec<jade_core::backup::BackupInfo>>,
 }
 
+/// What a failed automatic backup needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum BackupCause {
+    /// Something in the collection can't be read: Check Database.
+    Data,
+    /// The disk is full, or the folder can't be written to.
+    Disk,
+}
+
+impl BackupCause {
+    pub(crate) fn of(err: &AppError) -> Self {
+        let detail = |key| err.details.as_ref()?.get(key)?.as_str();
+        let disk = err.kind == jade_core::AppErrorKind::Io
+            || matches!(detail("cause"), Some("diskFull" | "notWritable"))
+            || detail("reason") == Some("unreadable");
+        if disk { Self::Disk } else { Self::Data }
+    }
+}
+
+/// Automatic backups of the open profile fail.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupTrouble {
+    /// Profile name.
+    pub profile: String,
+    pub cause: BackupCause,
+}
+
 /// What keeps the user from their collection (DAMAGED-WAY-OUT, CCR-COLLECTION-HEALTH). Sent as the
 /// `collection_health` event whenever a command may have changed it.
 #[derive(
@@ -79,6 +108,8 @@ pub struct OpenProblem {
 pub struct CollectionHealth {
     /// Null while a profile is open.
     pub open_problem: Option<OpenProblem>,
+    /// Null while automatic backups work, and before the first one was tried.
+    pub backup_trouble: Option<BackupTrouble>,
 }
 
 /// Whether a collection is open, and if not, why. (CCR-COLLECTION-HEALTH)
