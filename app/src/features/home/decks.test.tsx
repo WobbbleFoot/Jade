@@ -515,9 +515,9 @@ describe("Decks page", () => {
     const { user } = setup({ api: { ...commands, decksGet } });
     await tree();
     await user.click(screen.getByRole("button", { name: "New Deck" }));
-    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Spanish{Enter}");
-    expect((await screen.findAllByText("Created “Spanish+”")).length).toBeGreaterThan(0);
-    expect(screen.queryByText("Created “Spanish”")).toBeNull();
+    await user.type(await screen.findByRole("textbox", { name: "Name" }), "Italian{Enter}");
+    expect((await screen.findAllByText("Created “Italian+”")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Created “Italian”")).toBeNull();
   });
 
   it("creates a deck from ⌘⇧N (newDeck) and nests with ::", async () => {

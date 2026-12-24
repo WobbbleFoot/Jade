@@ -357,7 +357,10 @@ export function useRowCache(
 
   // A new result set or column set fills the window the table is showing. Results that quietly
   // replaced others keep their cells until these are read again; a row that was gone may be back.
-  const loadRef = useRef({ loadRange, renew: () => undefined as void });
+  const loadRef = useRef<{ loadRange: typeof loadRange; renew: () => void }>({
+    loadRange,
+    renew: () => undefined,
+  });
   const filled = useRef({ key, pages });
   useEffect(() => {
     latest.current = { key, rows, failed, gone };

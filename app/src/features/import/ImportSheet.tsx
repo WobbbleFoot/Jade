@@ -62,7 +62,10 @@ export type ImportOutcome =
       log: ImportLog;
       /** The collection it went into (`collectionEpoch`). */ into: number;
     }
-  | { kind: "replaced"; /** Cards in the collection now; null when it could not be asked. */ cards: number | null };
+  | {
+      kind: "replaced";
+      /** Cards in the collection now; null when it could not be asked. */ cards: number | null;
+    };
 
 /** Every card of the open collection. A restore answers with the number of media files instead. */
 async function cardCount(api: TransferApi): Promise<number | null> {

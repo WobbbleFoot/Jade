@@ -353,6 +353,11 @@ export function Browser({
       ]);
       if (!alive()) return;
       // Only trust the order if it is the one the pages have (the collection did not move).
+      const place = all.status === "ok" && cursorId !== null ? all.data.indexOf(cursorId) : -1;
+      // The cursor's row shows first: its page is asked for anyway, so it can contradict too.
+      if (place >= 0 && place < (next.total ?? 0))
+        await next.loadRows({ start: place, end: place + 1 });
+      if (!alive()) return;
       const trusted = all.status === "ok" && next.adopt(all.data);
       const order = trusted ? all.data : [];
       if (trusted && kept.length > 0) {
@@ -404,7 +409,9 @@ export function Browser({
     const old = at.pages?.generation === now ? at.pages : null;
     // Null: it reaches past the loaded pages (Select All), or a sort is still looking it up.
     const kept =
-      at.picked.generation !== now ? null : (at.picked.held ?? old?.knownIds(indicesOf(at.picked)) ?? null);
+      at.picked.generation !== now
+        ? null
+        : (at.picked.held ?? old?.knownIds(indicesOf(at.picked)) ?? null);
     const idAt = (row: { generation: number; index: number | null }) =>
       row.generation !== now || row.index === null || row.index < 0
         ? "none"
@@ -425,7 +432,8 @@ export function Browser({
         ? null
         : await api.browserIndexOf(q.text, q.mode, q.column, q.reverse, wanted).catch(() => null);
     const places = new Map<number, number | null>();
-    if (found?.status === "ok") wanted.forEach((id, i) => places.set(id, found.data.positions[i] ?? null));
+    if (found?.status === "ok")
+      wanted.forEach((id, i) => places.set(id, found.data.positions[i] ?? null));
     // The first that is still there and went with the others: one that was sorted elsewhere alone
     // (its text was edited) must not take the view with it.
     const shifts = inView.flatMap((a) => {

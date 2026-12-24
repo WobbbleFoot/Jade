@@ -64,6 +64,7 @@ beforeAll(async () => {
   const empty = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] });
   Range.prototype.getClientRects = empty;
   Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+  Element.prototype.setPointerCapture = () => undefined;
   await import("../editor/occlusion/OcclusionNoteEditor");
 });
 beforeEach(() => {

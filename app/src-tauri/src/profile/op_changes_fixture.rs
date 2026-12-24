@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use jade_core::cards::Flag;
 use jade_core::collection::{Collection, CollectionBuilder};
-use jade_core::deckconfig::DeckConfigId;
+use jade_core::ids::DeckConfigId;
 use jade_core::import_export::{ExportAnkiPackageOptions, ExportScope, ImportAnkiPackageOptions};
 use jade_core::notes::Note;
 use jade_core::progress::JobContext;

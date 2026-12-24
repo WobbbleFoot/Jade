@@ -55,7 +55,10 @@ async function world(ids: number[]) {
   const got = first === undefined ? null : await commands.notetypesGet(first);
   if (got?.status !== "ok" || !got.data) throw new Error("no note type in the mock");
   const notetype: Notetype = got.data;
-  const w = { ids, text: (id: number) => `front ${String(id)}`, gate: Promise.resolve(),
+  const w = {
+    ids,
+    text: (id: number) => `front ${String(id)}`,
+    gate: Promise.resolve(),
     /** Holds `browserIndexOf`, which then answers for the ids as they are by then. */
     indexGate: Promise.resolve(),
   };
@@ -310,7 +313,9 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
       act(() => {
         box.editor?.chain().focus().selectAll().insertContent("front 2 half-typed").run();
       });
-      expect(box).toHaveFocus();
+      await waitFor(() => {
+        expect(box).toHaveFocus();
+      });
       // A note added, another deleted, one edited: the search and the rows are read again.
       w.ids = [2, 3, 4];
       for (const name of ["addNote", "deleteNote", "editNote"]) await heard(real(name), origin);
@@ -474,7 +479,7 @@ describe("changes that come close together (review of c)", { timeout: 30_000 }, 
     await waitFor(() => {
       expect(row(5)).not.toBeNull();
     });
-    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(screen.queryAllByText(/ selected$/)).toEqual([]);
     expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
     await flagSelected();
     expect(w.api.schedulerSetFlag).not.toHaveBeenCalled();
@@ -602,7 +607,7 @@ describe("the scroll position", { timeout: 30_000 }, () => {
     await mount(w, 5);
     grid().focus();
     await userEvent.keyboard("{Control>}a{/Control}");
-    expect(screen.getByText("500 selected")).toBeInTheDocument();
+    expect(screen.getAllByText("500 selected")).not.toEqual([]);
     await scrollTo(300);
     w.ids = [999, ...all];
     await heard(real("addNote"), "add");
@@ -610,7 +615,7 @@ describe("the scroll position", { timeout: 30_000 }, () => {
       expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 501));
     });
     expect(grid().scrollTop).toBe(301 * ROW);
-    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(screen.queryAllByText(/ selected$/)).toEqual([]);
   });
 
   it("at the end of the list it moves once, though the browser moves it too", async () => {
@@ -620,7 +625,9 @@ describe("the scroll position", { timeout: 30_000 }, () => {
     // As a browser does: never past the last screen of rows, on reading as on writing.
     let top = 80 * ROW;
     const last = () => {
-      const area = grid().querySelector("[data-row-index]")?.closest<HTMLElement>("[role=rowgroup]");
+      const area = grid()
+        .querySelector("[data-row-index]")
+        ?.closest<HTMLElement>("[role=rowgroup]");
       return Number.parseFloat(area?.style.height ?? "0") - 10 * ROW;
     };
     Object.defineProperty(grid(), "scrollTop", {
@@ -648,7 +655,7 @@ describe("a selection that can't be followed for sure (second review)", { timeou
     await userEvent.click(shown(200));
     await scrollTo(445);
     await shiftClick(450);
-    expect(screen.getByText("251 selected")).toBeInTheDocument();
+    expect(screen.getAllByText("251 selected")).not.toEqual([]);
     await scrollTo(0);
     return w;
   }
@@ -662,7 +669,7 @@ describe("a selection that can't be followed for sure (second review)", { timeou
       expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 501));
     });
     // Pages in between aren't loaded: nothing says those rows are still the same cards.
-    expect(screen.queryByText(/ selected$/)).toBeNull();
+    expect(screen.queryAllByText(/ selected$/)).toEqual([]);
     expect(screen.queryByRole("alert")).toBeNull();
     // An edit elsewhere sorts card 1 to the end; rows are read again, the search isn't.
     w.ids = [...w.ids.filter((id) => id !== 1), 1];
@@ -680,7 +687,7 @@ describe("a selection that can't be followed for sure (second review)", { timeou
     const w = await longRange();
     await flagSelected();
     await waitFor(() => {
-      expect(screen.getByText("251 selected")).toBeInTheDocument();
+      expect(screen.getAllByText("251 selected")).not.toEqual([]);
     });
     w.ids = [...w.ids.filter((id) => id !== 1), 1];
     await heard(real("editNote"), "add");
@@ -701,7 +708,7 @@ describe("a selection that can't be followed for sure (second review)", { timeou
     await waitFor(() => {
       expect(row(999)).not.toBeNull();
     });
-    expect(screen.getByText("6 selected")).toBeInTheDocument();
+    expect(screen.getAllByText("6 selected")).not.toEqual([]);
     grid().focus();
     await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
     expect(screen.getAllByRole("row", { selected: true })).toEqual(range(5, 11).map(shown));

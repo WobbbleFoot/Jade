@@ -116,7 +116,7 @@ function useNoteOf(api: BrowserApi, mode: BrowserMode, id: number) {
  * invalidation: `op_changes` from another window, or a menu Undo here (`applyChanges`). No query
  * client (tests, the gallery): nothing.
  */
-function useNoteWatch(api: BrowserApi, loaded: Note, onChange: () => void) {
+function useNoteWatch(api: BrowserApi, loaded: Note, onChange: (now: Note | null) => void) {
   const id = loaded.id;
   const [seed] = useState(loaded);
   const client = useContext(QueryClientContext);
@@ -145,7 +145,7 @@ function useNoteWatch(api: BrowserApi, loaded: Note, onChange: () => void) {
     return observer.subscribe((result) => {
       if (result.status !== "success" || result.isFetching || updates() === seen) return;
       seen = updates();
-      callback.current();
+      callback.current(result.data);
     });
   }, [client, api, id, seed]);
 }
@@ -283,6 +283,8 @@ function Form({
   const latest = useRef<Content>({ fields, tags });
   /** What core has: the note as loaded, then each landed save. */
   const saved = useRef(signature(initial.note));
+  /** Every text of the note that core had from here: a read can be from before the last save. */
+  const own = useRef(new Set([signature(initial.note)]));
   /** What a save on its way is writing: core may have it before its answer is here. */
   const sending = useRef<string | null>(null);
   /** The edit was given up: a reload that starts the form again is on its way. */
@@ -361,6 +363,7 @@ function Form({
       return "failed";
     }
     saved.current = sig;
+    own.current.add(sig);
     setStatus(signature(latest.current) === sig ? "saved" : "pending");
     host.current.onSaved();
     return "saved";
@@ -392,16 +395,16 @@ function Form({
   });
 
   useEffect(() => {
-    const own = {
+    const control = {
       saveNow: autosave.saveNow,
       // Leaving after a failed save: the edit is dropped and the form reads the note again.
       discard: () => {
         giveUpRef.current();
       },
     };
-    controlRef.current = own;
+    controlRef.current = control;
     return () => {
-      if (controlRef.current === own) controlRef.current = null;
+      if (controlRef.current === control) controlRef.current = null;
     };
   }, [controlRef, autosave]);
   const dirty = status === "pending" || status === "saving" || status === "failed";
@@ -457,14 +460,23 @@ function Form({
     reloadRef.current = saveThenReload;
   });
   /** Whether core still has this note as the form does, and its note type as it was loaded. */
-  const unchanged = async (): Promise<boolean> => {
+  const unchanged = async (read?: Note | null): Promise<boolean> => {
+    // What the watch has just read; a text of ours from before the last save is read again.
+    const text = read ? signature(read) : null;
+    const old = text !== null && text !== saved.current && own.current.has(text);
+    let known = old ? undefined : read;
     for (;;) {
       const before = saved.current;
-      const now = await api.notesGet(initial.note.id).catch(() => null);
-      if (now?.status !== "ok" || !now.data) return false;
-      const has = signature(now.data);
+      if (known === undefined) {
+        const r = await api.notesGet(initial.note.id).catch(() => null);
+        known = r?.status === "ok" ? r.data : null;
+      }
+      const now = known;
+      known = undefined;
+      if (!now) return false;
+      const has = signature(now);
       if (has === saved.current || has === sending.current) {
-        if (now.data.notetypeId !== initial.notetype.id) return false;
+        if (now.notetypeId !== initial.notetype.id) return false;
         const nt = await api.notetypesGet(initial.notetype.id).catch(() => null);
         return nt?.status === "ok" && JSON.stringify(nt.data) === JSON.stringify(initial.notetype);
       }
@@ -473,9 +485,9 @@ function Form({
     }
   };
   /** After a change made elsewhere: most don't concern this note, and then nothing happens. */
-  const reloadIfChanged = () => {
+  const reloadIfChanged = (read?: Note | null) => {
     if (gaveUp.current) return;
-    void unchanged().then((same) => {
+    void unchanged(read).then((same) => {
       if (!same && mounted.current) reloadRef.current();
     });
   };

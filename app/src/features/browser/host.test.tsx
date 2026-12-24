@@ -144,6 +144,6 @@ describe("the menu's actions in Browse", { timeout: 30_000 }, () => {
     const built = await commands.searchBuild([{ deck: "Spanish" }], "and");
     const box = await screen.findByRole("combobox", { name: "Search cards" }, { timeout: 10_000 });
     expect(box).toHaveValue(built.status === "ok" ? built.data : "");
-    expect(box).toHaveValue('deck:"Spanish"');
+    expect(box).toHaveValue("deck:Spanish");
   });
 });

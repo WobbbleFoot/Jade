@@ -66,8 +66,7 @@ export class ResultPages {
   async loadRows({ start, end }: RowRange): Promise<void> {
     const last = Math.min(this.pageCount() - 1, Math.floor((end - 1) / PAGE_SIZE));
     const wanted: Promise<unknown>[] = [];
-    for (let p = Math.floor(start / PAGE_SIZE); p <= last; p++)
-      wanted.push(this.loadPage(p));
+    for (let p = Math.floor(start / PAGE_SIZE); p <= last; p++) wanted.push(this.loadPage(p));
     await Promise.all(wanted);
   }
 

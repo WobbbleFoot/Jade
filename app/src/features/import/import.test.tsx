@@ -79,7 +79,8 @@ describe("Import", () => {
     expect(files.reveal).toHaveBeenCalledWith("/backups/backup-2026-11-18.colpkg");
     await userEvent.click(screen.getByRole("button", { name: "Browse Imported" }));
     // Exactly the notes the log lists as added or updated, as a search Browse can run.
-    const log = await importApkg.mock.results[0]?.value;
+    const first = importApkg.mock.results[0];
+    const log = first?.type === "return" ? await first.value : undefined;
     if (log?.status !== "ok") throw new Error("mock");
     const { new: added, updated } = log.data.output;
     expect(added.length + updated.length).toBeGreaterThan(0);
