@@ -130,7 +130,8 @@ describe("StudyEnd scenarios", () => {
     expect(items.map((i) => i.textContent)).toEqual([
       "6 minStudying",
       "6 of 7answers remembered",
-      "TomorrowNext cards due",
+      // Only when the next study day starts: core doesn't say that a card is due then (G32).
+      "TomorrowNext study day",
     ]);
     // A Tile at the tall radius, with a section-title numeral over a ui label.
     expect(items[0]).toHaveAttribute("data-tile");
@@ -254,7 +255,7 @@ describe("StudyEnd data", () => {
         throw { kind: "Internal", message: "no" } as unknown as Error;
       },
     });
-    expect(screen.queryByText("Next cards due")).toBeNull();
+    expect(screen.queryByText("Next study day")).toBeNull();
     expect(screen.getByText("6 of 7")).toBeInTheDocument();
   });
 

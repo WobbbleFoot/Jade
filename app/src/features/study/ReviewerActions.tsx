@@ -14,7 +14,8 @@ import { IconButton } from "../../design/primitives/IconButton";
 import { Menu, MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
 import { toast } from "../../design/primitives/toast-store";
 import type { Platform } from "../../design/theme";
-import type { CardId, MenuAction, NoteId } from "../../ipc/bindings";
+import { errorSentence } from "../../i18n/errors";
+import type { AppError, CardId, MenuAction, NoteId } from "../../ipc/bindings";
 import { actionShortcut } from "../../platform/catalogue";
 import { shortcutToString } from "../../platform/shortcuts";
 import {
@@ -90,6 +91,15 @@ export function useReviewerActions(o: ReviewerActionOptions) {
     toast.show({ id: "reviewer-action", title: message, kind: "error" });
   };
 
+  /** The list is empty: nothing failed, so it isn't said as an error. */
+  const nothingTo = (which: "undo" | "redo") => {
+    const { nothingToUndo, nothingToRedo } = STUDY_STRINGS.actions;
+    toast.show({
+      id: "reviewer-action",
+      title: which === "undo" ? nothingToUndo : nothingToRedo,
+    });
+  };
+
   const undo = async (which: "undo" | "redo", onlyStep: number | null = null) => {
     if (busy.current) return;
     busy.current = true;
@@ -112,8 +122,11 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       settle(outcome);
       o.onReverted?.();
     } catch (e) {
-      if (e instanceof Error && showUndoRefused(e.cause, "reviewer-action")) return;
-      fail(which === "undo" ? STUDY_STRINGS.actions.nothingToUndo : undefined);
+      const cause = e instanceof Error ? (e.cause as Partial<AppError> | undefined) : undefined;
+      if (showUndoRefused(cause, "reviewer-action")) return;
+      // Core's answer to an empty list; any other failure is told as what it is.
+      if (cause?.kind === "InvalidInput") nothingTo(which);
+      else fail(errorSentence(cause?.kind ?? "Internal"));
     } finally {
       busy.current = false;
     }
@@ -125,7 +138,7 @@ export function useReviewerActions(o: ReviewerActionOptions) {
       // The answer may still be on its way to the backend, which numbers it.
       await o.session.idle();
       const step = o.session.lastAnswerStep();
-      if (step === null) fail(STUDY_STRINGS.actions.nothingToUndo);
+      if (step === null) nothingTo("undo");
       else await undo("undo", step);
     });
 

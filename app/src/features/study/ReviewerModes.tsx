@@ -64,27 +64,37 @@ export function useAutoAdvance(
 
 /**
  * The session time limit (preferences `timeLimitMins`): once reached, the sheet shows before the
- * next card. Continue starts a new period; End leaves the reviewer.
+ * next card. Continue starts a new period; End leaves the reviewer. The sheet names what this
+ * period really had: its cards (one answered twice is one card) and the minutes that passed, which
+ * can be more than the limit, as a card is never interrupted.
  */
 export function useTimeLimit(snap: StudySnapshot, limitMins: number, now: () => number) {
   const [periodStart, setPeriodStart] = useState(now);
   const [open, setOpen] = useState(false);
-  const [studied, setStudied] = useState(0);
+  const [had, setHad] = useState({ cards: 0, minutes: 0 });
   const { shownSeq, history } = snap;
+  // How many of the session's answers are from before this period. An Undo can take some away.
+  const [before, setBefore] = useState(0);
+  if (before > history.length) setBefore(history.length);
   // Checked when a new card shows (never interrupts a card mid-answer).
   const [seenSeq, setSeenSeq] = useState(shownSeq);
   if (seenSeq !== shownSeq) {
     setSeenSeq(shownSeq);
-    if (!open && timeLimitReached(periodStart, now(), limitMins)) {
-      setStudied(history.length);
+    const at = now();
+    if (!open && timeLimitReached(periodStart, at, limitMins)) {
+      setHad({
+        cards: new Set(history.slice(before).map((q) => q.card.id)).size,
+        minutes: Math.floor((at - periodStart) / 60_000),
+      });
       setOpen(true);
     }
   }
   return {
     open,
-    studied,
-    minutes: limitMins,
+    studied: had.cards,
+    minutes: had.minutes,
     resume: () => {
+      setBefore(history.length);
       setPeriodStart(now());
       setOpen(false);
     },

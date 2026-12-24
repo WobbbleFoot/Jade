@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
-/** How often a waiting call looks for the focus (see `useOnceFocused`). */
+/** How often a waiting call looks whether it may run (see `useOnceReady`). */
 const LOOK_MS = 250;
+
+const focused = () => document.hasFocus();
 
 /**
  * `run`, held back while the window has no focus, then called once however often it was asked for.
@@ -9,6 +11,11 @@ const LOOK_MS = 250;
  * comes back to it, not at each save behind their back (the reference reviewer waits the same way).
  */
 export function useOnceFocused(run: () => void): () => void {
+  return useOnceReady(run, focused);
+}
+
+/** `run`, held back until `ready` (a stable function) says yes, then called once. */
+export function useOnceReady(run: () => void, ready: () => boolean): () => void {
   const latest = useRef(run);
   useEffect(() => {
     latest.current = run;
@@ -17,7 +24,7 @@ export function useOnceFocused(run: () => void): () => void {
   useEffect(() => {
     if (!waiting) return;
     const look = () => {
-      if (!document.hasFocus()) return;
+      if (!ready()) return;
       setWaiting(false);
       latest.current();
     };
@@ -28,9 +35,9 @@ export function useOnceFocused(run: () => void): () => void {
       window.removeEventListener("focus", look);
       clearInterval(timer);
     };
-  }, [waiting]);
+  }, [waiting, ready]);
   return () => {
-    if (document.hasFocus()) latest.current();
+    if (ready()) latest.current();
     else setWaiting(true);
   };
 }
