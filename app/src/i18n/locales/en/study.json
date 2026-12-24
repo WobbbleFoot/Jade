@@ -46,6 +46,7 @@
   "study.end": "End",
   "study.error.retry": "Try Again",
   "study.error.title": "Couldn’t load the next card",
+  "study.error.unsaved": "{count, plural, one{Your last answer wasn’t saved} other{Your last # answers weren’t saved}}",
   "study.flags.blue": "Blue",
   "study.flags.green": "Green",
   "study.flags.none": "No Flag",

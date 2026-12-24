@@ -91,15 +91,11 @@ pub async fn export_backup_now(state: State<'_, AppState>) -> Result<Option<Stri
         .await
 }
 
-/// Backups of the open profile. (core step P08.05)
+/// Backups of the open profile, or of the one that could not be opened. (core step P08.05)
 #[tauri::command]
 #[specta::specta]
 pub async fn export_list_backups(
     state: State<'_, AppState>,
 ) -> Result<Vec<jade_core::backup::BackupInfo>, AppError> {
-    state
-        .run_blocking(|s| {
-            s.with_profile_blocking(|_, backups, _| jade_core::backup::list_backups(backups))
-        })
-        .await
+    state.run_blocking(|s| s.list_backups()).await
 }

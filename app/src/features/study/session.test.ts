@@ -2,7 +2,7 @@
 // with the next card prefetched while the user reads.
 import { errorSentence } from "../../i18n/errors";
 import { CommandError } from "../../ipc/queries";
-import { StudySession } from "./session";
+import { type StudyApi, StudySession } from "./session";
 import { fakeApi, fakeCard } from "./test-fixtures";
 
 /** Let every pending promise chain settle. */
@@ -492,8 +492,105 @@ describe("StudySession", () => {
     await settle();
     expect(t.snap().phase).toBe("error");
     // Not "Something you entered isn't valid": there is nothing to correct.
-    expect(t.snap().error).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.unsaved).toBe(2); // the grade before the restart, and this one
     expect(t.calls.queuedCards).toBe(fetches);
+  });
+
+  // PASS-C2: the restart after a first refusal is silent, so an error screen that comes later must
+  // still tell of the answers lost before it.
+  describe("answers lost before a silent restart", () => {
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    });
+    const begin = async () => {
+      const t = setup(5);
+      await t.session.start();
+      await settle();
+      const good = () => {
+        t.session.reveal();
+        t.session.answer("good");
+      };
+      return { ...t, good, save: t.api.answer.bind(t.api) };
+    };
+    const broken = () => Promise.reject(new Error("disk gone"));
+
+    it.each(["queuedCards", "render"] as const)(
+      "are told when the restart's own %s fails",
+      async (read) => {
+        const t = await begin();
+        t.api.answer = refuse;
+        t.api[read] = broken;
+        t.good();
+        await settle();
+        expect(t.snap().phase).toBe("error");
+        expect(t.snap().error?.raw.message).toBe("disk gone");
+        expect(t.snap().error?.unsaved).toBe(1);
+      },
+    );
+
+    it("add to those of the second refusal: 2, then 1, makes 3", async () => {
+      const t = await begin();
+      t.api.answer = refuse;
+      t.good();
+      t.good(); // queued behind it, never sent
+      await settle();
+      expect(t.snap().phase).toBe("question");
+      t.good();
+      await settle();
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(3);
+    });
+
+    it("are over once an answer is saved, even when its refresh fails", async () => {
+      const t = await begin();
+      t.api.answer = refuse;
+      t.good();
+      await settle();
+      t.api.answer = t.save;
+      t.api.fail.queue = true;
+      t.good();
+      await settle();
+      expect(t.answers).toHaveLength(1);
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(0);
+    });
+
+    it("are over once the user starts again", async () => {
+      const t = await begin();
+      t.api.answer = refuse;
+      t.good();
+      await settle();
+      t.good();
+      await settle();
+      expect(t.snap().error?.unsaved).toBe(2);
+      t.api.fail.queue = true;
+      await t.session.start(); // Try Again
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(0);
+    });
+
+    it("stay when an answer from before the user's start is saved late", async () => {
+      const t = await begin();
+      let land: (v: { leeched: boolean }) => void = () => undefined;
+      t.api.answer = () =>
+        new Promise((res) => {
+          land = res;
+        });
+      t.good(); // in flight across the start below
+      await settle();
+      await t.session.start();
+      await settle();
+      t.api.answer = refuse;
+      t.good(); // the silent restart
+      await settle();
+      land({ leeched: false });
+      await settle();
+      t.good();
+      await settle();
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(2);
+    });
   });
 
   it("a successful answer, or a retry, re-arms the restart", async () => {
@@ -617,6 +714,7 @@ describe("StudySession", () => {
     t.session.answer("easy"); // card 3, queued behind it, never sent
     await settle();
     expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(2);
     expect(t.snap().lastRating).toBeNull();
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
   });
@@ -631,6 +729,7 @@ describe("StudySession", () => {
     await settle();
     expect(t.answers).toHaveLength(1);
     expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(0); // it was saved: the screen must not say otherwise
     expect(t.snap().lastRating).toBe("hard");
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
   });
@@ -655,6 +754,7 @@ describe("StudySession", () => {
     await settle();
     expect(t.answers.map((a) => a.cardId)).toEqual([1]);
     expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(1); // card 2's, not the saved one
     expect(t.snap().history.map((q) => q.card.id)).toEqual([1]);
     expect(t.snap().lastRating).toBe("hard");
   });
@@ -668,7 +768,8 @@ describe("StudySession", () => {
     t.session.answer("good");
     await settle();
     expect(t.snap().phase).toBe("error");
-    expect(t.snap().error).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.unsaved).toBe(1);
     t.api.fail.answer = false;
     await t.session.start();
     await settle();
@@ -691,7 +792,9 @@ describe("StudySession", () => {
     t.api.queuedCards = () => Promise.reject(raw);
     await t.session.start();
     expect(t.snap().phase).toBe("error");
-    expect(t.snap().error).toBe(errorSentence("Db"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Db"));
+    expect(t.snap().error?.raw).toEqual(raw.appError);
+    expect(t.snap().error?.unsaved).toBe(0);
     expect(warn).toHaveBeenCalledWith(expect.any(String), raw);
   });
 
@@ -700,7 +803,58 @@ describe("StudySession", () => {
     const t = setup(3);
     t.api.fail.queue = true;
     await t.session.start();
-    expect(t.snap().error).toBe(errorSentence("Internal"));
+    expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
+  });
+
+  // PASS-C: Details shows these words, so they are never "[object Object]" or empty.
+  it.each([
+    ["a plain error", new Error("queue failed"), "queue failed"],
+    ["an error without words", new TypeError(), "TypeError"],
+    ["a string", "command not found", "command not found"],
+    ["an object with a message", { message: "no such table" }, "no such table"],
+    ["any other object", { code: 13 }, '{"code":13}'],
+    ["an empty object", {}, "Unknown error"],
+    ["nothing", undefined, "Unknown error"],
+  ])("keeps the words of %s for Details", async (_, thrown, message) => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    t.api.queuedCards = vi.fn<StudyApi["queuedCards"]>().mockRejectedValue(thrown);
+    await t.session.start();
+    expect(t.snap().error?.raw).toEqual({ kind: "Internal", message });
+  });
+
+  it("a refused answer whose card can't be read again was not saved, and the read's error is shown", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.api.answer = () =>
+      Promise.reject(new CommandError({ kind: "Conflict", message: "card 1 was modified" }));
+    t.api.queuedCards = () =>
+      Promise.reject(new CommandError({ kind: "Db", message: "disk I/O error" }));
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap().error).toEqual({
+      sentence: errorSentence("Db"),
+      raw: { kind: "Db", message: "disk I/O error" },
+      unsaved: 1,
+    });
+  });
+
+  it("a refresh that fails with no answer on its way claims no lost answer", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.api.fail.queue = true;
+    await t.session.refreshQueue();
+    expect(t.snap().phase).toBe("error");
+    expect(t.snap().error?.unsaved).toBe(0);
+    expect(t.snap().history).toHaveLength(1);
   });
 
   it("notifies subscribers and calls the answer hook", async () => {
@@ -736,6 +890,21 @@ describe("StudySession", () => {
     expect(t.snap().phase).toBe("answer");
     expect(t.snap().current?.rendered.answerHtml).not.toContain("EDITED");
     expect(t.snap().current?.queued.card.id).toBe(1);
+  });
+
+  it("refreshCurrent changes nothing for a card that renders the same (no flash, no audio)", async () => {
+    const t = setup();
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    const before = t.snap();
+    await t.session.refreshCurrent();
+    expect(t.snap()).toBe(before);
+    // Only the next card's note changed: the one on show keeps its very object.
+    t.edited.set(2, "EDITED");
+    await t.session.refreshCurrent();
+    expect(t.snap().current).toBe(before.current);
+    expect(t.snap().next?.rendered.answerHtml).toContain("EDITED");
   });
 });
 

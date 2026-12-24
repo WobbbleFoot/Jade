@@ -440,6 +440,8 @@ function OptionsView({
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       commitField();
+      // The FSRS parameters' field is built anew when they change: focus must stay in the page.
+      if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
       const now = latest.current;
       // A script over the cap is not blocked here: Save says why it wrote nothing.
       if (now.savable && now.busy === null) void now.save();

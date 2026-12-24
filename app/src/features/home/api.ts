@@ -10,6 +10,7 @@ export type HomeApi = Pick<
   | "statsGraphs"
   | "statsStudyStreak"
   | "decksAdd"
+  | "decksGet"
   | "decksRename"
   | "decksReparent"
   | "decksRemove"

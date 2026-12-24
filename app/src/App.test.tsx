@@ -138,7 +138,7 @@ describe("each window's screen only calls commands its capability allows", () =>
 describe("static: commands used by each window's feature folders are allowed", () => {
   const FOLDERS: Readonly<Record<keyof typeof SCREENS, string[]>> = {
     add: ["add", "editor"],
-    browse: ["browser"],
+    browse: ["browser", "card-info"],
     noteTypes: ["notetypes"],
     settings: ["settings"],
     cardInfo: ["card-info"],

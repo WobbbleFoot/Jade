@@ -190,6 +190,8 @@ export function createFrameRuntime({
   let lastHeight = -1;
   /** The render whose content has settled but whose `drawn` is not sent yet (no width). */
   let awaiting: RenderPayload | null = null;
+  /** The playlist is to play when the card is drawn: a redraw that comes before that inherits it. */
+  let autoplayDue = false;
   /** The render that waits for MathJax to load; what was on screen stays there meanwhile. */
   let waiting: RenderPayload | null = null;
   /** The box just took focus: a key still held from the previous card must not type into it. */
@@ -282,7 +284,8 @@ export function createFrameRuntime({
       lastHeight = size.height;
       post({ v: 1, type: "drawn", seq: p.seq, ...size });
       releaseFade?.(size.height);
-      if (p.autoplay && !p.lookOnly && p.avTags.length > 0) queue.play(p.avTags);
+      if (autoplayDue && p.avTags.length > 0) queue.play(p.avTags);
+      autoplayDue = false;
       if (p.mathAhead) void math?.load();
       return;
     }
@@ -426,13 +429,17 @@ export function createFrameRuntime({
 
   function render(next: RenderPayload): void {
     let p = next;
+    // STUDY-CARD-THEME: a redraw of the same card keeps the playlist (sound and the TTS handshake).
+    if (!next.lookOnly && !next.keepAudio) {
+      queue.stop();
+      autoplayDue = next.autoplay;
+    }
     if (waiting) {
       // It replaces a render that was never drawn, so it is a new card or side if that one was.
       p = {
         ...next,
         lookOnly: (next.lookOnly ?? false) && (waiting.lookOnly ?? false),
         keepTyped: (next.keepTyped ?? false) && (waiting.keepTyped ?? false),
-        autoplay: next.lookOnly ? waiting.autoplay : next.autoplay,
       };
       waiting = null;
     }
@@ -440,7 +447,6 @@ export function createFrameRuntime({
       draw(p);
       return;
     }
-    if (!p.lookOnly) queue.stop();
     awaiting = null;
     waiting = p;
     void math.load().then(() => {
@@ -460,8 +466,6 @@ export function createFrameRuntime({
       end: oldBox.selectionEnd,
       focused: doc.activeElement === oldBox,
     };
-    // STUDY-CARD-THEME: a look-only render keeps the playlist (sound and the TTS handshake).
-    if (!p.lookOnly) queue.stop();
     endFade?.();
     const reveal = current?.side === "question" && p.side === "answer";
     current = p;

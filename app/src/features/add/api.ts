@@ -19,6 +19,7 @@ import {
 } from "../../ipc/bindings";
 import { toast } from "../../design/primitives/toast-store";
 import { onWindowTarget } from "../../platform/windows";
+import { withTypedTags } from "../editor/tags";
 import { type Result, useAsync } from "../maintenance/api";
 import { STRINGS } from "./strings";
 
@@ -528,14 +529,15 @@ export function useAddNote(api: AddApi) {
 
   /**
    * Starts a note of `notetypeId` with its remembered pins, keeping tags and deck of `keep`, and
-   * its text too when it is of another note type. After an add `keep` is the note that was sent:
-   * what was typed since goes along. Nothing changes if `drop` says so once it has loaded, or when
-   * it can't be read: then the error is returned.
+   * its text too when it is of another note type; `typedTag` joins the tags. After an add `keep` is
+   * the note that was sent: what was typed since goes along. Nothing changes if `drop` says so once
+   * it has loaded, or when it can't be read: then the error is returned.
    */
   const start = async (
     notetypeId: NotetypeId,
     keep?: Draft,
     drop?: () => boolean,
+    typedTag = "",
   ): Promise<AppError | null> => {
     if (base.state !== "ok") return null;
     const run = ++startRun.current;
@@ -579,7 +581,10 @@ export function useAddNote(api: AddApi) {
         ? toOtherType(from, own)
         : { fields: values, sticky: own.map((f) => f.sticky), started: values };
     // A blank note that starts again keeps its tags too: often they are for a whole sitting.
-    const tags = (latestDraft.current ?? keep)?.note.tags ?? note.data.tags;
+    const tags = withTypedTags(
+      (latestDraft.current ?? keep)?.note.tags ?? note.data.tags,
+      typedTag,
+    );
     const next: Draft = {
       notetype: nt.data,
       note: { ...note.data, fields, tags },
@@ -719,18 +724,20 @@ export function useAddNote(api: AddApi) {
   };
 
   /**
-   * Adds the note; on success starts the next one (sticky fields kept) and returns its output. When
-   * core refuses it because the note type's fields changed (Conflict), nothing was added and the
-   * draft is now on the new fields: `"layoutChanged"`, for the user to check and add again.
+   * Adds the note, `typedTag` (the tag still being typed) included; on success starts the next one
+   * (sticky fields and tags kept) and returns its output. When core refuses it because the note
+   * type's fields changed (Conflict), nothing was added and the draft is now on the new fields:
+   * `"layoutChanged"`, for the user to check and add again.
    */
-  const add = async (): Promise<Result<OpOutput<NoteId>> | "layoutChanged" | null> => {
+  const add = async (typedTag = ""): Promise<Result<OpOutput<NoteId>> | "layoutChanged" | null> => {
     if (draft?.deckId == null || adding) return null;
     setAdding(true);
     sending.current = true;
     startRun.current++;
     try {
       const names = draft.notetype.fields.map((f) => f.name);
-      const r = await api.notesAdd(draft.note, draft.deckId, names).catch(thrown);
+      const tags = withTypedTags(draft.note.tags, typedTag);
+      const r = await api.notesAdd({ ...draft.note, tags }, draft.deckId, names).catch(thrown);
       if (r.status === "error") {
         sending.current = false;
         const moved = r.error.kind === "Conflict" && (await reloadLayout(draft.notetype.id));
@@ -743,13 +750,14 @@ export function useAddNote(api: AddApi) {
       // Core's notes_add records the type's last deck and the deck's last note type.
       remember(draft);
       // Stored: when the next note can't load, the window says so and this add still succeeded.
-      const error = await start(draft.notetype.id, draft);
+      const error = await start(draft.notetype.id, draft, undefined, typedTag);
       if (error) {
         // Only what was typed since is still to be added: that stays, on the fields it is in.
         const now = latestDraft.current;
         const blank = blankAfter(draft);
         const next = now && withTypedSince(blank, draft, now);
-        if (next && typed(next)) setDraft({ ...next, note: { ...next.note, tags: now.note.tags } });
+        const tags = withTypedTags(now?.note.tags ?? [], typedTag);
+        if (next && typed(next)) setDraft({ ...next, note: { ...next.note, tags } });
         else showDraftError(error);
       }
       return r;

@@ -54,6 +54,11 @@ export interface RenderPayload {
    */
   lookOnly?: boolean;
   /**
+   * The same card, side and playlist drawn again (zoom, an edited note): its audio goes on, as with
+   * `lookOnly`, and `autoplay` doesn't count.
+   */
+  keepAudio?: boolean;
+  /**
    * The same card and side are drawn again (theme, zoom): the type-in box keeps what was typed,
    * its caret and its focus (STUDY-WIRE). Otherwise a box starts empty.
    */
@@ -278,10 +283,11 @@ export function parseHostMessage(data: unknown): HostToFrame | null {
     case "render": {
       if (!isRenderPayload(data.payload)) return null;
       // A bad colour or flag is dropped, never the render (STUDY-CARD-THEME).
-      const { colors, lookOnly, keepTyped, mathAhead, ...rest } = data.payload;
+      const { colors, lookOnly, keepAudio, keepTyped, mathAhead, ...rest } = data.payload;
       const safe = sanitizeCardColors(colors);
       const payload: RenderPayload = safe ? { ...rest, colors: safe } : rest;
       if (typeof lookOnly === "boolean") payload.lookOnly = lookOnly;
+      if (typeof keepAudio === "boolean") payload.keepAudio = keepAudio;
       if (typeof keepTyped === "boolean") payload.keepTyped = keepTyped;
       if (typeof mathAhead === "boolean") payload.mathAhead = mathAhead;
       return { v: 1, type: "render", payload };

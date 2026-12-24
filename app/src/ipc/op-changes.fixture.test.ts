@@ -37,6 +37,7 @@ const SHOWS: Record<string, Read[]> = {
   undoDeleteNote: [...COUNTS, "note", "browseRows"],
   import: [...COUNTS, "note", "browseRows"],
   undoImport: [...COUNTS, "note", "browseRows"],
+  answerLeech: [...COUNTS, "browseRows"],
 };
 
 const stale = (name: string) => {

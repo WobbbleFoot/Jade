@@ -15,7 +15,10 @@ pub async fn decks_get(
     state: State<'_, AppState>,
     id: jade_core::ids::DeckId,
 ) -> Result<Option<jade_core::decks::Deck>, AppError> {
-    with_col(&state, move |col| col.get_deck(id)).await
+    with_col(&state, move |col| {
+        Ok(col.get_deck(id)?.map(jade_core::decks::Deck::shown))
+    })
+    .await
 }
 
 /// All decks. (core step P01.04)
@@ -24,7 +27,11 @@ pub async fn decks_get(
 pub async fn decks_get_all(
     state: State<'_, AppState>,
 ) -> Result<Vec<jade_core::decks::Deck>, AppError> {
-    with_col(&state, move |col| col.get_all_decks()).await
+    with_col(&state, move |col| {
+        let decks = col.get_all_decks()?;
+        Ok(decks.into_iter().map(|deck| deck.listed()).collect())
+    })
+    .await
 }
 
 /// Hierarchy without counts (pickers). (core step P01.04)
@@ -134,7 +141,14 @@ pub async fn decks_set_collapsed(
 pub async fn decks_config_all(
     state: State<'_, AppState>,
 ) -> Result<Vec<jade_core::deckconfig::DeckConfigWithUse>, AppError> {
-    with_col(&state, move |col| col.get_deck_configs()).await
+    with_col(&state, move |col| {
+        let mut presets = col.get_deck_configs()?;
+        for preset in &mut presets {
+            preset.config = preset.config.clone().shown();
+        }
+        Ok(presets)
+    })
+    .await
 }
 
 /// The preset governing a deck. (core step P01.05)
@@ -144,7 +158,7 @@ pub async fn decks_config_for_deck(
     state: State<'_, AppState>,
     deck_id: jade_core::ids::DeckId,
 ) -> Result<jade_core::deckconfig::DeckConfig, AppError> {
-    with_col(&state, move |col| col.config_for_deck(deck_id)).await
+    with_col(&state, move |col| Ok(col.config_for_deck(deck_id)?.shown())).await
 }
 
 /// Adds a preset with defaults. (core step P01.05)
@@ -239,6 +253,47 @@ mod tests {
         }
         let after = block(with_col(&st, |col| col.get_all_decks())).expect("all");
         assert_eq!(before, after, "undo restored the collection");
+    }
+
+    /// NAME-CAP: the commands that list decks and presets hand out a name past the limit shortened,
+    /// and saving what they handed out keeps the real one.
+    #[test]
+    fn the_deck_and_preset_lists_shorten_a_name_past_the_limit() {
+        use tauri::Manager;
+        let dir = TempDir::new("cmd-long-names");
+        let app = tauri::test::mock_app();
+        app.manage(open_state(&dir));
+        let state = || app.state::<AppState>();
+        let real = "n".repeat(5_000);
+        let long = real.clone();
+        // As a sync or an older import could have stored it.
+        let id = block(with_col(&state(), move |col| {
+            col.transact(jade_core::ops::Op::AddDeck, |col| {
+                col.get_or_create_normal_deck(&long)
+            })
+        }))
+        .expect("add")
+        .output;
+
+        let shown = block(decks_get(state(), id)).expect("get").expect("deck");
+        assert!(shown.name.starts_with("nnn") && shown.name.chars().count() <= 1_000);
+        let all = block(decks_get_all(state())).expect("all");
+        assert_eq!(all.len(), 2);
+        assert!(all.contains(&shown));
+        let edited = shown.clone();
+        block(with_col(&state(), move |col| {
+            col.save_deck_edits(edited, &shown)
+        }))
+        .expect("save");
+        let stored = block(with_col(&state(), move |col| col.get_deck(id))).expect("stored");
+        assert_eq!(stored.map(|d| d.name), Some(real));
+
+        // Names within the limit are handed out as they are.
+        let presets = block(decks_config_all(state())).expect("presets");
+        let stored = block(with_col(&state(), |col| col.get_deck_configs())).expect("stored");
+        assert_eq!(presets, stored);
+        let of_deck = block(decks_config_for_deck(state(), id)).expect("preset");
+        assert_eq!(of_deck, stored[0].config);
     }
 
     #[test]

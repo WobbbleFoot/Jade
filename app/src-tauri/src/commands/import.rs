@@ -15,7 +15,8 @@ use tauri_specta::Event;
 use crate::events::ProgressEvent;
 use crate::profile::jobs::{emit_progress, job_context};
 use crate::profile::ops::op_changes_event;
-use crate::profile::store::COLLECTION_FILE;
+use crate::profile::state::REPLACED_NOT_OPENED;
+use crate::profile::store::{PINNED_PREFIX, PINNING_PREFIX, unpin};
 use crate::profile::{AppState, JobRegistry, with_col};
 
 /// Media folder name inside a profile folder (see `profile::store` layout).
@@ -242,11 +243,21 @@ pub async fn import_csv(
     Ok(out)
 }
 
-/// Replaces the collection (platform closes/reopens it). (core step P08.05)
-// Order: validate the package, forced safety backup of the current collection, close, restore
-// (core builds the new collection beside the old one and swaps it in only when complete, so a
-// failure or cancel leaves the old collection untouched), then reopen. The profile is reopened
-// on failure too. Returns the media files restored.
+/// What a restore did (CCR-COLPKG-RESULT).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResult {
+    /// Media files restored.
+    pub media_files: u32,
+    /// The copy kept of the old collection file when no normal backup of it could be made.
+    pub raw_copy_path: Option<String>,
+}
+
+/// Replaces the collection of `profile`: the open one, or the one that could not be opened when
+/// none is. It is the profile the user was asked about; any other is refused. (core step P08.05)
+// Order: validate the package, then `AppState::replace_collection` (safety copy, close, restore,
+// reopen). Core builds the new collection beside the old one and swaps it in only when complete,
+// so a failure or cancel leaves the old collection untouched.
 #[tauri::command]
 #[specta::specta]
 pub async fn import_colpkg(
@@ -254,8 +265,9 @@ pub async fn import_colpkg(
     state: State<'_, AppState>,
     jobs: State<'_, JobRegistry>,
     path: String,
+    profile: String,
     job_id: u32,
-) -> Result<u32, AppError> {
+) -> Result<RestoreResult, AppError> {
     let guard = jobs.start(job_id)?;
     let app = window.app_handle().clone();
     let job = crate::profile::jobs::job_context(&guard, move |p| {
@@ -267,70 +279,154 @@ pub async fn import_colpkg(
             eprintln!("progress emit failed: {err}");
         }
     });
-    let restored = state
+    let name = profile.clone();
+    let (restored, stale) = state
         .run_blocking(move |s| {
             let _guard = guard; // unregisters when the job ends
-            restore_colpkg(s, std::path::Path::new(&path), &job)
+            restore_and_tell(s, &name, std::path::Path::new(&path), &job)
         })
         .await?;
-    // The collection was replaced: every window drops its cached queries (CCR-15).
-    if let Some(profile) = state.current()? {
+    super::profiles::announce_health(&app, &state).await;
+    // Every window drops its cached queries (CCR-15).
+    if stale {
         super::profiles::announce_switched(&app, profile);
+    }
+    if restored.is_ok() {
         // The restored collection may carry a pending FSRS recompute (FSRS-RESUME-ON-OPEN).
         super::config::resume_pending_fsrs_on_open(&app);
     }
-    Ok(restored)
+    restored
+}
+
+/// [`restore_colpkg`], and whether the windows show a collection that is gone: another one is in its
+/// place, also when that doesn't open, or it is closed and doesn't open again.
+fn restore_and_tell(
+    state: &AppState,
+    profile: &str,
+    colpkg: &Path,
+    job: &JobContext,
+) -> Result<(Result<RestoreResult, AppError>, bool), AppError> {
+    let was_open = state.current()?.as_deref() == Some(profile);
+    let restored = restore_colpkg(state, profile, colpkg, job);
+    let stale = was_replaced(&restored) || (was_open && state.current()?.is_none());
+    Ok((restored, stale))
+}
+
+fn was_replaced<T>(restored: &Result<T, AppError>) -> bool {
+    match restored {
+        Ok(_) => true,
+        Err(err) => err
+            .details
+            .as_ref()
+            .is_some_and(|details| details["reason"] == REPLACED_NOT_OPENED),
+    }
 }
 
 fn restore_colpkg(
     state: &AppState,
-    colpkg: &std::path::Path,
-    job: &jade_core::progress::JobContext,
-) -> Result<u32, AppError> {
+    profile: &str,
+    colpkg: &Path,
+    job: &JobContext,
+) -> Result<RestoreResult, AppError> {
+    // Before anything waits for a running backup, which may thin this file away when it is done.
+    let source = Pinned::new(colpkg);
     // Reject a bad package before touching anything.
-    jade_core::Collection::inspect_package(colpkg)?;
-    let name = state
-        .current()?
-        .ok_or_else(|| AppError::not_found("no profile is open"))?;
-    let dir = state.current_dir()?;
-    // Forced safety backup, then close (which backs up again only if due).
-    // A-FIX-IMPORT-1: the restore may only replace the collection once this very backup is verified.
+    Collection::inspect_package(source.path())?;
+    // A-FIX-IMPORT-1: the restore may only replace the collection once the safety copy made from
+    // here on is verified. Files are stamped with the system's time, whatever clock core has.
     let not_before = {
         use jade_core::time::Clock;
         jade_core::time::SystemClock.now_secs()
     };
-    let backup = state.with_profile_blocking(|_, backups, col| {
-        Ok(col
-            .maybe_backup(backups, true)
-            .map_err(backup_failed)?
-            .unwrap_or_else(|| backups.join("no-backup-was-written")))
+    let (media_files, raw_copy) = state.replace_collection(profile, |file, safety| {
+        jade_core::import_export::import_colpkg(
+            source.path(),
+            file,
+            &file.with_file_name(MEDIA_FOLDER),
+            safety,
+            not_before,
+            job,
+        )
     })?;
-    if let Err(err) = state.close() {
-        // Closed all the same, and nothing is replaced yet: open it again.
-        if let Err(reopen) = state.open(&name) {
-            eprintln!("could not open the profile again: {}", reopen.message);
+    Ok(RestoreResult {
+        media_files,
+        raw_copy_path: raw_copy.map(|path| path.to_string_lossy().into_owned()),
+    })
+}
+
+/// The file the user picked, safe from thinning while a restore needs it: a backup gets a second,
+/// hidden name. If its own name is gone afterwards, it gets that back.
+struct Pinned {
+    picked: PathBuf,
+    second: Option<PathBuf>,
+}
+
+impl Pinned {
+    fn new(picked: &Path) -> Self {
+        Self {
+            picked: picked.to_path_buf(),
+            second: pin(picked),
         }
-        return Err(err);
     }
-    let restored = jade_core::import_export::import_colpkg(
-        colpkg,
-        &dir.join(COLLECTION_FILE),
-        &dir.join(MEDIA_FOLDER),
-        &backup,
-        not_before,
-        job,
-    );
-    // Reopen what is on disk: the restored collection, or the old one if the restore failed.
-    let reopened = state.open(&name);
-    let restored = restored?;
-    reopened?;
-    Ok(restored)
+
+    fn path(&self) -> &Path {
+        let second = self.second.as_deref();
+        // Opening the profile meanwhile may have tidied it away; the picked file was there then.
+        second.filter(|path| path.exists()).unwrap_or(&self.picked)
+    }
+}
+
+impl Drop for Pinned {
+    fn drop(&mut self) {
+        if let Some(second) = &self.second {
+            unpin(second, &self.picked);
+        }
+    }
+}
+
+/// `None` for a file that is no backup of ours (nothing deletes it), or if it can't be done.
+fn pin(picked: &Path) -> Option<PathBuf> {
+    let listed = jade_core::backup::list_backups(picked.parent()?).ok()?;
+    if !listed.iter().any(|b| Path::new(&b.path) == picked) {
+        return None;
+    }
+    let name = picked.file_name()?.to_string_lossy();
+    let second = picked.with_file_name(format!("{PINNED_PREFIX}{name}"));
+    let _ = std::fs::remove_file(&second);
+    // Not every file system has hard links.
+    std::fs::hard_link(picked, &second)
+        .or_else(|_| {
+            let half = picked.with_file_name(format!("{PINNING_PREFIX}{name}"));
+            copy_whole(picked, &half, &second)
+        })
+        .ok()?;
+    Some(second)
+}
+
+/// Copies `from` to `to` by way of `half`: `to` only ever is a whole copy, and `half` is gone
+/// afterwards.
+fn copy_whole(from: &Path, half: &Path, to: &Path) -> std::io::Result<()> {
+    // Left by a run that was killed. Of a link this removes the link, not what it points to.
+    let _ = std::fs::remove_file(half);
+    let copy = || {
+        let mut source = std::fs::File::open(from)?;
+        // `create_new`: never writes through a link somebody put there meanwhile.
+        let mut file = std::fs::File::create_new(half)?;
+        std::io::copy(&mut source, &mut file)?;
+        file.sync_all()
+    };
+    let copied = copy().and_then(|()| std::fs::rename(half, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(half);
+    }
+    copied
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profile::{ProfileStore, store::tests::TempDir};
+    use crate::commands::profiles::OpenFailure;
+    use crate::profile::{ProfileStore, store::COLLECTION_FILE, store::tests::TempDir};
     use jade_core::backup::list_backups;
     use jade_core::import_export::{ExportAnkiPackageOptions, ExportScope};
     use jade_core::search::SearchOrder;
@@ -480,8 +576,9 @@ mod tests {
         let reason = Some(serde_json::json!({ "reason": "backupFailed" }));
         assert_eq!(err.details, reason, "not the file's fault");
         assert_eq!(notes(&st), 0);
-        let err = restore_colpkg(&st, &package, &JobContext::none()).unwrap_err();
-        assert_eq!(err.details, reason, "a .colpkg restore says the same");
+        let err = restore(&st, &package).unwrap_err();
+        // No raw copy either. The import sheet has the same words for both reasons.
+        assert_eq!(err.details.expect("details")["reason"], "noCopy");
     }
 
     #[test]
@@ -574,7 +671,7 @@ mod tests {
         let file = csv(&dir, "b.txt", "three\t3\n");
         let restorer = st.clone();
         let (send, handle) = during_backup(move || {
-            restore_colpkg(&restorer, &empty, &JobContext::none()).unwrap();
+            restore(&restorer, &empty).unwrap();
         });
         let out = import_csv_file(&st, &JobRegistry::new(), &file, send).unwrap();
         join(&handle);
@@ -676,15 +773,20 @@ mod tests {
         assert_eq!(notes(&st), 1);
     }
 
-    // Another process reading the collection (a long `jade-cli sql`) stops the final checkpoint.
-    #[test]
-    fn a_restore_that_cannot_close_the_collection_leaves_it_open() {
-        let dir = TempDir::new("restore-busy");
-        let st = open_state(&dir);
-        let package = st
-            .with_profile_blocking(|_, folder, col| col.maybe_backup(folder, true))
-            .unwrap()
-            .unwrap();
+    /// Restores into the profile the user is in.
+    fn restore(st: &AppState, colpkg: &Path) -> Result<RestoreResult, AppError> {
+        // Every test here has the one profile.
+        restore_colpkg(
+            st,
+            crate::profile::DEFAULT_PROFILE,
+            colpkg,
+            &JobContext::none(),
+        )
+    }
+
+    /// Another process reads the collection as it is now, and for as long as the test runs: no
+    /// checkpoint of a newer state can finish. Adds "Deck 0" and on.
+    fn hold_an_old_state(dir: &TempDir, st: &AppState) {
         let file = st.current_dir().unwrap().join(COLLECTION_FILE);
         // Never ends; the test's process does.
         std::thread::spawn(move || {
@@ -696,7 +798,6 @@ mod tests {
                 None,
             )
         });
-        // A backup can't checkpoint once the reader holds an older state than the newest one.
         let scratch = dir.path().join("scratch");
         let pinned = (0..200).any(|i| {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -707,14 +808,496 @@ mod tests {
             .unwrap()
         });
         assert!(pinned, "the reader never started");
+    }
 
-        restore_colpkg(&st, &package, &JobContext::none()).unwrap_err();
+    // Another process reading the collection (a long `jade-cli sql`) stops the final checkpoint.
+    #[test]
+    fn a_restore_that_cannot_close_the_collection_leaves_it_open() {
+        let dir = TempDir::new("restore-busy");
+        let st = open_state(&dir);
+        let package = st
+            .with_profile_blocking(|_, folder, col| col.maybe_backup(folder, true))
+            .unwrap()
+            .unwrap();
+        hold_an_old_state(&dir, &st);
+
+        let err = restore(&st, &package).unwrap_err();
+        // Neither file is to blame.
+        assert_eq!(err.details.unwrap()["reason"], "inUse");
         assert_eq!(
             st.current().unwrap().as_deref(),
             Some(crate::profile::DEFAULT_PROFILE)
         );
         let kept = st.with_col_blocking(|col| Ok(col.get_deck_by_name("Deck 0")?.is_some()));
         assert!(kept.unwrap());
+    }
+
+    /// Everything beside the collection file that is part of the collection, by its ending.
+    fn collection_files(db: &Path) -> Vec<(&'static str, Vec<u8>)> {
+        ["", "-wal", "-journal"]
+            .into_iter()
+            .filter_map(|end| {
+                let bytes = std::fs::read(format!("{}{end}", db.display())).ok()?;
+                (end.is_empty() || !bytes.is_empty()).then_some((end, bytes))
+            })
+            .collect()
+    }
+
+    /// A closed profile with two notes, and a backup of it made before a third.
+    fn used_profile(tag: &str) -> (TempDir, PathBuf) {
+        let dir = TempDir::new(tag);
+        let st = open_state(&dir);
+        seed(&st, &csv(&dir, "a.txt", "one\t1\ntwo\t2\n"));
+        let backup = st
+            .with_profile_blocking(|_, folder, col| col.maybe_backup(folder, true))
+            .unwrap()
+            .unwrap();
+        seed(&st, &csv(&dir, "b.txt", "three\tthe third answer\n"));
+        st.close().unwrap();
+        (dir, backup)
+    }
+
+    fn launch(dir: &TempDir) -> AppState {
+        let clock = Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000)));
+        AppState::new(ProfileStore::new(dir.path()).unwrap(), clock)
+    }
+
+    fn collection_file(dir: &TempDir) -> PathBuf {
+        let profiles = dir.path().join("profiles");
+        profiles
+            .join(crate::profile::DEFAULT_PROFILE)
+            .join(COLLECTION_FILE)
+    }
+
+    // DAMAGED-WAY-OUT B: a profile that doesn't open is restored too, and its file is kept.
+    #[test]
+    fn a_profile_that_did_not_open_is_restored_and_its_file_is_kept() {
+        type Damage = (&'static str, fn(&Path));
+        /// Fills the page that holds `text` with `byte` from its offset `from` on.
+        fn overwrite_page(db: &Path, text: &[u8], from: usize, len: usize, byte: u8) {
+            let mut bytes = std::fs::read(db).unwrap();
+            let at = bytes.windows(text.len()).position(|w| w == text).unwrap();
+            let start = at / 4096 * 4096 + from;
+            bytes[start..start + len].fill(byte);
+            std::fs::write(db, bytes).unwrap();
+        }
+        /// The five empty JSON columns of the `col` row, one after the other.
+        const COL_ROW: &[u8] = b"{}{}{}{}{}";
+        let cases: [Damage; 9] = [
+            ("schema page", |db| {
+                overwrite_page(db, b"SQLite format 3", 100, 3996, 0xA5);
+            }),
+            ("col page", |db| overwrite_page(db, COL_ROW, 0, 4096, 0xA5)),
+            // The page's count of rows.
+            ("lost col row", |db| overwrite_page(db, COL_ROW, 3, 2, 0)),
+            ("missing", |db| std::fs::remove_file(db).unwrap()),
+            ("0 bytes", |db| std::fs::write(db, "").unwrap()),
+            ("0 bytes with a -wal", |db| {
+                std::fs::write(db, "").unwrap();
+                std::fs::write(db.with_file_name("collection.db-wal"), "rows").unwrap();
+            }),
+            ("zeroed header", |db| {
+                let mut bytes = std::fs::read(db).unwrap();
+                bytes[..100].fill(0);
+                std::fs::write(db, bytes).unwrap();
+            }),
+            ("truncated", |db| {
+                let bytes = std::fs::read(db).unwrap();
+                std::fs::write(db, &bytes[..bytes.len() / 2]).unwrap();
+            }),
+            ("text file", |db| {
+                std::fs::write(db, "Not a database.").unwrap()
+            }),
+        ];
+        for (name, damage) in cases {
+            let (dir, backup) = used_profile("restore-damaged");
+            let db = collection_file(&dir);
+            damage(&db);
+            let before = collection_files(&db);
+            let st = launch(&dir);
+            st.open_on_launch().expect_err(name);
+
+            let out = restore(&st, &backup).expect(name);
+            assert_eq!(notes(&st), 2, "{name}");
+            let copy = out.raw_copy_path.map(PathBuf::from);
+            assert_eq!(copy.is_none(), before.is_empty(), "{name}");
+            if let Some(copy) = copy {
+                assert_eq!(collection_files(&copy), before, "{name}");
+                assert!(!backups(&st).contains(&copy), "{name}: listed as a backup");
+            }
+            // It is the profile of the next launch, and no longer the one to blame.
+            st.close().unwrap();
+            launch(&dir).open_on_launch().expect(name);
+        }
+    }
+
+    /// As [`used_profile`], and a crash left its newest deck only in the `-wal`.
+    fn crashed_profile(tag: &str) -> (TempDir, PathBuf) {
+        let (dir, backup) = used_profile(tag);
+        let db = collection_file(&dir);
+        let wal = db.with_file_name("collection.db-wal");
+        let st = open_state(&dir);
+        st.with_col_blocking(|col| col.add_deck("Newest").map(|_| ()))
+            .unwrap();
+        let (main, rows) = (std::fs::read(&db).unwrap(), std::fs::read(&wal).unwrap());
+        st.close().unwrap();
+        std::fs::write(&db, main).unwrap();
+        std::fs::write(&wal, rows).unwrap();
+        (dir, backup)
+    }
+
+    /// The files as core's `replace_file` has them just before the new collection gets its name.
+    /// The power fails there.
+    fn cut_off_a_restore(db: &Path) {
+        let new = db.with_file_name(".athena-import-0123456789abcdef.restore.anki2");
+        let aside = format!("{}.old-wal", new.display());
+        std::fs::rename(db.with_file_name("collection.db-wal"), aside).unwrap();
+        std::fs::write(new, "The new collection.").unwrap();
+    }
+
+    #[test]
+    fn a_restore_cut_off_by_a_crash_costs_no_rows() {
+        let (dir, _) = crashed_profile("restore-cut-off");
+        cut_off_a_restore(&collection_file(&dir));
+        let st = launch(&dir);
+        st.open_on_launch().unwrap();
+        let newest = st.with_col_blocking(|col| Ok(col.get_deck_by_name("Newest")?.is_some()));
+        assert!(newest.unwrap(), "the rows moved aside are gone");
+    }
+
+    // Nothing opens the file between the lock and the copy of it.
+    #[test]
+    fn a_restore_after_one_that_was_cut_off_copies_its_rows_too() {
+        let (dir, backup) = crashed_profile("restore-cut-off-twice");
+        let db = collection_file(&dir);
+        std::fs::write(&db, &std::fs::read(&db).unwrap()[..4096]).unwrap();
+        let before = collection_files(&db);
+        let st = launch(&dir);
+        st.open_on_launch().unwrap_err();
+        cut_off_a_restore(&db);
+        let out = restore(&st, &backup).unwrap();
+        let copy = PathBuf::from(out.raw_copy_path.expect("a copy"));
+        assert!(collection_files(&copy) == before, "without its -wal");
+    }
+
+    // The main file is cut short as well.
+    #[test]
+    fn rows_that_were_only_in_the_wal_are_in_the_copy() {
+        let (dir, backup) = crashed_profile("restore-wal-rows");
+        let db = collection_file(&dir);
+        let main = std::fs::read(&db).unwrap();
+        std::fs::write(&db, &main[..4096]).unwrap();
+        let before = collection_files(&db);
+
+        let st = launch(&dir);
+        st.open_on_launch().unwrap_err();
+        let out = restore(&st, &backup).unwrap();
+        assert_eq!(notes(&st), 2);
+        let copy = PathBuf::from(out.raw_copy_path.expect("a copy"));
+        assert_eq!(collection_files(&copy), before);
+        // With the rest of the main file the row is there: it can be got back by hand.
+        std::fs::write(&copy, &main).unwrap();
+        let clock = Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000)));
+        let kept = Collection::open(&copy, clock).unwrap();
+        assert!(kept.get_deck_by_name("Newest").unwrap().is_some());
+    }
+
+    // The backup fails before it touches the collection. Nothing may be written into a file that
+    // may be damaged, least of all its own `-wal`.
+    #[test]
+    fn closing_for_a_copy_writes_nothing_into_the_collection() {
+        let dir = TempDir::new("restore-untouched");
+        let st = open_state(&dir);
+        let package = dir.path().join("picked.colpkg");
+        st.with_col_blocking(|col| col.export_colpkg(&package, false, false, &JobContext::none()))
+            .unwrap();
+        let db = collection_file(&dir);
+        // A file where the backup folder belongs: no copy either, so the restore ends right there.
+        let folder = db.with_file_name("backups");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::write(&folder, "in the way").unwrap();
+        let wal = db.with_file_name("collection.db-wal");
+
+        let began = std::time::Instant::now();
+        st.with_col_blocking(|col| col.add_deck("Newest").map(|_| ()))
+            .unwrap();
+        let (main, rows) = (std::fs::read(&db).unwrap(), std::fs::read(&wal).unwrap());
+        let err = restore(&st, &package).unwrap_err();
+        assert_eq!(err.details.unwrap()["reason"], "noCopy");
+        assert!(std::fs::read(&wal).unwrap() == rows, "the -wal changed");
+        // The background checkpointer may write to an open collection that was quiet for 2 s.
+        let main_now = std::fs::read(&db).unwrap();
+        if began.elapsed() < Duration::from_millis(1500) {
+            assert!(main_now == main, "the main file changed");
+        }
+    }
+
+    // Neither a normal backup nor a checkpoint can be made, and a copy of the file still can.
+    #[test]
+    fn a_reader_elsewhere_does_not_stop_the_raw_copy() {
+        let (dir, backup) = used_profile("restore-reader");
+        let st = open_with_a_broken_page(&dir);
+        hold_an_old_state(&dir, &st);
+        let out = restore(&st, &backup);
+        let copies = std::fs::read_dir(backup.parent().unwrap()).unwrap();
+        let copies = copies.filter(|entry| {
+            let name = entry.as_ref().unwrap().file_name();
+            name.to_string_lossy().starts_with("unrepaired-")
+        });
+        assert!(copies.count() > 0);
+        if cfg!(windows) {
+            // No file is replaced there while another program has it open.
+            out.unwrap_err();
+        } else {
+            assert!(out.unwrap().raw_copy_path.is_some());
+            assert_eq!(notes(&st), 2);
+        }
+    }
+
+    #[test]
+    fn a_collection_that_was_replaced_and_does_not_open_says_so() {
+        let (dir, _) = used_profile("restore-not-opened");
+        let db = collection_file(&dir);
+        std::fs::write(&db, "Not a database.").unwrap();
+        let st = launch(&dir);
+        st.open_on_launch().unwrap_err();
+        let err = st
+            .replace_collection(crate::profile::DEFAULT_PROFILE, |file, _| {
+                std::fs::write(file, "Not one either.").unwrap();
+                Ok(())
+            })
+            .unwrap_err();
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], "replacedNotOpened");
+        let copy = PathBuf::from(details["rawCopyPath"].as_str().unwrap());
+        assert_eq!(std::fs::read(copy).unwrap(), b"Not a database.");
+        assert_eq!(st.current().unwrap(), None);
+        assert!(was_replaced(&Err::<(), _>(
+            AppError::internal("").with_details(details)
+        )));
+        assert!(!was_replaced(&Err::<(), _>(AppError::interrupted())));
+    }
+
+    // An open collection goes on working from memory for a while after its file was damaged. A
+    // restore closes it, and a restore that is cancelled then can't open it again.
+    #[test]
+    fn a_stopped_restore_that_leaves_nothing_open_is_told() {
+        let (dir, backup) = used_profile("restore-stopped-damaged");
+        let st = open_state(&dir);
+        std::fs::write(collection_file(&dir), "Not a database.").unwrap();
+        let token = jade_core::progress::CancellationToken::new();
+        token.cancel();
+        let profile = crate::profile::DEFAULT_PROFILE;
+        let (restored, stale) =
+            restore_and_tell(&st, profile, &backup, &JobContext::new(token, |_| ())).unwrap();
+        assert_eq!(restored.unwrap_err().kind, AppErrorKind::Interrupted);
+        assert_eq!(st.current().unwrap(), None);
+        assert!(stale, "the windows go on showing a closed profile");
+        assert!(st.health().unwrap().open_problem.is_some());
+
+        // One that stays open is not announced.
+        let (dir, backup) = used_profile("restore-stopped");
+        let st = open_state(&dir);
+        let token = jade_core::progress::CancellationToken::new();
+        token.cancel();
+        let (_, stale) =
+            restore_and_tell(&st, profile, &backup, &JobContext::new(token, |_| ())).unwrap();
+        assert!(!stale && st.current().unwrap().is_some());
+    }
+
+    // Core could not put the old `-wal` back: opened now, the collection would lack its rows.
+    #[test]
+    fn a_collection_without_its_rows_is_not_opened() {
+        let (dir, _) = crashed_profile("restore-not-put-back");
+        let db = collection_file(&dir);
+        let main = std::fs::read(&db).unwrap();
+        std::fs::write(&db, "Not a database.").unwrap();
+        let st = launch(&dir);
+        st.open_on_launch().unwrap_err();
+        std::fs::write(&db, main).unwrap();
+        let profile = crate::profile::DEFAULT_PROFILE;
+        let err = st
+            .replace_collection(profile, |file, _| {
+                cut_off_a_restore(file);
+                let reason = serde_json::json!({ "reason": "notPutBack" });
+                Err::<(), _>(AppError::io("in use").with_details(reason))
+            })
+            .unwrap_err();
+        assert_eq!(st.current().unwrap(), None, "opened without its rows");
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], "notPutBack");
+        assert!(Path::new(details["rawCopyPath"].as_str().unwrap()).exists());
+        // Try Again on the recovery screen.
+        let problem = st.health().unwrap().open_problem.unwrap();
+        assert_eq!(problem.reason, OpenFailure::Unreadable);
+        st.open(profile).unwrap();
+        let newest = st.with_col_blocking(|col| Ok(col.get_deck_by_name("Newest")?.is_some()));
+        assert!(newest.unwrap());
+    }
+
+    #[test]
+    fn a_copy_that_stands_in_for_a_hard_link_is_whole_or_not_there() {
+        let dir = TempDir::new("pin-copy");
+        let path = |name: &str| dir.path().join(name);
+        std::fs::write(path("backup"), "all of it").unwrap();
+        copy_whole(&path("backup"), &path("half"), &path("second")).unwrap();
+        assert_eq!(std::fs::read(path("second")).unwrap(), b"all of it");
+        assert!(!path("half").exists());
+        // A link with the temporary's name is not written through.
+        #[cfg(unix)]
+        {
+            std::fs::write(path("elsewhere"), "mine").unwrap();
+            std::os::unix::fs::symlink(path("elsewhere"), path("half")).unwrap();
+            copy_whole(&path("backup"), &path("half"), &path("second")).unwrap();
+            assert_eq!(std::fs::read(path("elsewhere")).unwrap(), b"mine");
+            assert!(path("second").symlink_metadata().unwrap().is_file());
+        }
+        // A folder is in the way of the last step.
+        std::fs::create_dir(path("blocked")).unwrap();
+        copy_whole(&path("backup"), &path("half"), &path("blocked")).unwrap_err();
+        assert!(!path("half").exists());
+    }
+
+    /// Opens, but a page with notes can't be read.
+    fn open_with_a_broken_page(dir: &TempDir) -> AppState {
+        let db = collection_file(dir);
+        let mut bytes = std::fs::read(&db).unwrap();
+        let text = b"the third answer";
+        let at = bytes.windows(text.len()).position(|w| w == text).unwrap();
+        let page = at / 4096 * 4096;
+        bytes[page..page + 4096].fill(0xA5);
+        std::fs::write(&db, bytes).unwrap();
+        let st = launch(dir);
+        st.open_on_launch().unwrap();
+        st
+    }
+
+    #[test]
+    fn an_open_collection_that_cannot_be_backed_up_is_copied_as_it_is() {
+        let (dir, backup) = used_profile("restore-broken-page");
+        let st = open_with_a_broken_page(&dir);
+        // A change that is only in the `-wal` yet.
+        st.with_col_blocking(|col| col.add_deck("Newest").map(|_| ()))
+            .unwrap();
+        let made = backups(&st);
+
+        let out = restore(&st, &backup).unwrap();
+        assert_eq!(notes(&st), 2);
+        let copy = PathBuf::from(out.raw_copy_path.expect("a copy"));
+        assert_eq!(backups(&st), made, "a raw copy is not a backup");
+        // The copy opens like the file did, with the change.
+        let clock = Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000)));
+        let kept = Collection::open(&copy, clock).unwrap();
+        assert!(kept.get_deck_by_name("Newest").unwrap().is_some());
+    }
+
+    #[test]
+    fn a_healthy_restore_makes_a_normal_backup_and_no_raw_copy() {
+        let (dir, backup) = used_profile("restore-healthy");
+        let st = open_state(&dir);
+        let out = restore(&st, &backup).unwrap();
+        assert_eq!(out.raw_copy_path, None);
+        let newest = backups(&st).remove(0);
+        assert_eq!(notes_in(&dir, &newest), 3);
+        assert_eq!(notes(&st), 2);
+    }
+
+    #[test]
+    fn without_a_safety_copy_nothing_is_replaced() {
+        for opens in [true, false] {
+            let (dir, backup) = used_profile("restore-no-copy");
+            let picked = dir.path().join("picked.colpkg");
+            std::fs::rename(&backup, &picked).unwrap();
+            let db = collection_file(&dir);
+            let st = if opens {
+                open_with_a_broken_page(&dir)
+            } else {
+                std::fs::write(&db, "Not a database.").unwrap();
+                let st = launch(&dir);
+                st.open_on_launch().unwrap_err();
+                st
+            };
+            // A file where the backup folder belongs.
+            let folder = db.with_file_name("backups");
+            std::fs::remove_dir_all(&folder).unwrap();
+            std::fs::write(&folder, "in the way").unwrap();
+            let before = std::fs::read(&db).unwrap();
+
+            let err = restore(&st, &picked).unwrap_err();
+            assert_eq!(err.details.unwrap()["reason"], "noCopy", "opens: {opens}");
+            assert_eq!(std::fs::read(&db).unwrap(), before, "opens: {opens}");
+            assert_eq!(st.current().unwrap().is_some(), opens);
+            assert!(picked.exists());
+        }
+    }
+
+    #[test]
+    fn a_failed_restore_leaves_everything_as_it_was() {
+        let (dir, backup) = used_profile("restore-fails");
+        // Readable as a package, but not to the end.
+        let bytes = std::fs::read(&backup).unwrap();
+        let bad = dir.path().join("bad.colpkg");
+        std::fs::write(&bad, &bytes[..bytes.len() / 2]).unwrap();
+        let st = open_state(&dir);
+        restore(&st, &bad).unwrap_err();
+        assert_eq!(notes(&st), 3);
+        // Cancelled after the old collection was closed.
+        let cancelled = st.replace_collection(crate::profile::DEFAULT_PROFILE, |_, safety| {
+            assert!(safety.exists());
+            Err::<(), _>(AppError::interrupted())
+        });
+        assert_eq!(cancelled.unwrap_err().kind, AppErrorKind::Interrupted);
+        assert_eq!(notes(&st), 3);
+
+        // Nothing open and nothing to blame: there is nothing to replace.
+        st.close().unwrap();
+        let err = restore(&st, &backup).unwrap_err();
+        assert_eq!(err.kind, AppErrorKind::NotFound);
+    }
+
+    /// BACKUP-SETTINGS round 2: an automatic backup that is still running thins the folder when it
+    /// is done, and a restore's own backup waits for it.
+    #[test]
+    fn a_running_backup_does_not_thin_the_file_being_restored() {
+        let (dir, backup) = used_profile("restore-thinned");
+        let old = backup.with_file_name("backup-2020-01-02-03.04.05.colpkg");
+        std::fs::rename(&backup, &old).unwrap();
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).unwrap(),
+            Arc::new(jade_core::time::SystemClock),
+        );
+        st.open_on_launch().unwrap();
+        let running = st
+            .with_col_blocking(|col| {
+                let mut prefs = col.get_preferences()?;
+                prefs.backups.daily = 0;
+                prefs.backups.weekly = 0;
+                prefs.backups.monthly = 0;
+                col.set_preferences(prefs).map(|_| ())
+            })
+            .and_then(|()| {
+                st.with_profile_blocking(|_, folder, col| col.start_backup(folder, false))
+            })
+            .unwrap()
+            .expect("an automatic backup is due");
+        let restore = {
+            let (st, old) = (st.clone(), old.clone());
+            std::thread::spawn(move || restore(&st, &old))
+        };
+        // Until the restore holds the file. Its own backup then waits for the running one.
+        let pinned = old.with_file_name(".restoring-backup-2020-01-02-03.04.05.colpkg");
+        for _ in 0..500 {
+            if pinned.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        running.run(&JobContext::none()).unwrap();
+        restore.join().unwrap().unwrap();
+        assert_eq!(notes(&st), 2);
+        assert!(old.exists(), "the picked backup is still there");
+        assert!(!pinned.exists());
     }
 
     /// BACKUP-SETTINGS r1: with every count at 0, restoring an old backup works and leaves it, and
@@ -758,7 +1341,7 @@ mod tests {
 
         st.with_profile_blocking(|_, backups, col| col.maybe_backup(backups, true).map(|_| ()))
             .unwrap();
-        restore_colpkg(&st, &old, &jade_core::progress::JobContext::none()).unwrap();
+        restore(&st, &old).unwrap();
 
         assert_eq!(decks(&st), before, "the old collection is back");
         assert!(old.exists() && older.exists() && made.exists());

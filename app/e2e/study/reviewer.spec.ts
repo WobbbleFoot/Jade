@@ -4,7 +4,7 @@
  * frequency", §5.3): the card tile is anchored at its top edge, so the reveal does not move the
  * question and the next card comes in the same place; the next card only fades in (100 ms, no
  * movement); fast answers are all counted; the undo chip comes and goes without moving anything in
- * the bar; and answer → next card stays under 50 ms.
+ * the bar; answer → next card stays under 50 ms; and a message never lies on the answer bar.
  *
  * Chromium: layout-shift entries are Chromium-only. Like the timing probes in e2e/smooth/, this
  * spec imports Playwright's own `test`, not `../impact`: the impact recorder's coverage slows the
@@ -68,6 +68,11 @@ const countsGroup = (page: Page) => page.getByRole("group", { name: "Cards left"
 /** Opens Japanese's Study from Today, with the layout-shift recorder installed, and waits for the first card drawn. */
 async function openStudy(page: Page, options?: SmoothOptions) {
   await openSmooth(page, options);
+  await startStudy(page);
+}
+
+/** From Today: opens Japanese's Study and waits for the first card drawn. */
+async function startStudy(page: Page) {
   await expect(japaneseTile(page).study).toBeVisible();
   await japaneseTile(page).study.click();
   await expect(showAnswer(page)).toBeEnabled();
@@ -525,3 +530,77 @@ test("rule 5: answer → next card under 50 ms", async ({ page }) => {
   expect(median, "median answer → next card (ms)").toBeLessThan(NEXT_CARD_BUDGET_MS);
   expect(maxMiddle, "max of the middle answers (ms)").toBeLessThan(NEXT_CARD_BUDGET_MS);
 });
+
+/** The gap between a message and the answer bar (the toast viewport's own padding, 16 px). */
+const MESSAGE_GAP_PX = 16;
+
+/** The message's box and the answer bar's (the whole footer), in the viewport. */
+function messageAndBar(page: Page) {
+  return page.evaluate(() => {
+    const message = document.querySelector("[data-toast-id]");
+    const bar = document.querySelector("[data-answer-bar]")?.closest("footer");
+    if (!message || !bar) throw new Error("no message or no answer bar");
+    const { top, bottom } = message.getBoundingClientRect();
+    const of = bar.getBoundingClientRect();
+    return { message: { top, bottom }, bar: { top: of.top, bottom: of.bottom } };
+  });
+}
+
+/** `openStudy` at the largest text size, saved on the device (`openSmooth` has no text size), with Reduce Motion. */
+async function openLargest(page: Page) {
+  await page.addInitScript(() => {
+    const prefs = { colorScheme: "light", reduceMotion: "on", textSize: "xlarge" };
+    localStorage.setItem("jade.appearance.v2", JSON.stringify(prefs));
+  });
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-text-size", "xlarge");
+  await startStudy(page);
+}
+
+// The bar is taller at the largest text size, and the message must follow it.
+for (const { name, open } of [
+  { name: "default text size", open: openStudy },
+  { name: "largest text size", open: openLargest },
+]) {
+  test(`rule 6: after Undo the message leaves the answer bar free (${name})`, async ({ page }) => {
+    await open(page);
+    await reveal(page);
+    await answerGood(page);
+    await page.keyboard.press("z");
+    const message = page.locator("[data-toast-id]").filter({ hasText: "Undid Answer" });
+    // The pointer on the message holds its 4 s timer, so a slow runner can't lose it.
+    await message.hover();
+    await expect(showAnswer(page)).toBeEnabled();
+    await waitForCardFrames(page);
+    await waitUntilSettled(page);
+
+    const question = await messageAndBar(page);
+    const box = await showAnswer(page).boundingBox();
+    if (!box) throw new Error("Show Answer has no box");
+    const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const hit = await page.evaluate(({ x, y }) => {
+      const at = document.elementFromPoint(x, y);
+      return at?.closest("button")?.hasAttribute("data-show-answer") === true
+        ? "Show Answer"
+        : (at?.closest("[data-toast-id]")?.textContent ?? at?.tagName ?? "nothing");
+    }, centre);
+    expect(hit, "what a click at the centre of Show Answer lands on").toBe("Show Answer");
+
+    // A plain click at that point, not on the locator: it goes to whatever is there.
+    await page.mouse.click(centre.x, centre.y);
+    await expect(goodButton(page)).toBeVisible();
+    await message.hover();
+    await waitForCardFrames(page);
+    await waitUntilSettled(page);
+    const answer = await messageAndBar(page);
+    note("message and bar", { question, answer });
+
+    for (const [side, { message: m, bar }] of Object.entries({ question, answer })) {
+      expect.soft(m.bottom, `${side}: the message ends above the bar`).toBeLessThanOrEqual(bar.top);
+      expect
+        .soft(Math.abs(bar.top - m.bottom - MESSAGE_GAP_PX), `${side}: 16 px above the bar`)
+        .toBeLessThan(1);
+    }
+    expect.soft(answer.bar, "the bar has one height in both phases").toEqual(question.bar);
+  });
+}

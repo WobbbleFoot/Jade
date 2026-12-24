@@ -13,6 +13,7 @@ import { Combobox } from "../../design/primitives/Combobox";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { Menu, MenuItem } from "../../design/primitives/Menu";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
+import { keepToastsClear } from "../../design/primitives/toast-room";
 import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
 import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
@@ -152,6 +153,7 @@ export function AddWindow({
   const [preview, setPreview] = useState(false);
   const [focusField, setFocusField] = useState<number | undefined>(0);
   const [generation, setGeneration] = useState(0);
+  const [tagText, setTagText] = useState("");
 
   const [occlusionEdited, setOcclusionEdited] = useState(false);
   const [occlusionSaving, setOcclusionSaving] = useState(false);
@@ -230,7 +232,7 @@ export function AddWindow({
   const add = async () => {
     if (occlusion) return;
     const sticky = a.draft?.sticky ?? [];
-    const r = await a.add();
+    const r = await a.add(tagText);
     if (!r) return;
     if (r === "layoutChanged") {
       toast.show({ title: STRINGS.layoutChanged, kind: "error" });
@@ -240,6 +242,8 @@ export function AddWindow({
       toast.show({ title: STRINGS.addFailed, kind: "error" });
       return;
     }
+    // It is one of the next note's tags now, unless the user typed on.
+    setTagText((now) => (now === tagText ? "" : now));
     if (onEdit) {
       const id = r.data.output;
       toast.show({
@@ -442,6 +446,8 @@ export function AddWindow({
                 onValuesChange={a.setFields}
                 tags={d.note.tags}
                 onTagsChange={a.setTags}
+                tagText={tagText}
+                onTagTextChange={setTagText}
                 allTags={base.tags}
                 sticky={d.sticky}
                 onStickyChange={a.setSticky}
@@ -474,7 +480,10 @@ export function AddWindow({
           </div>
         </div>
         {!occlusion && (
-          <div className="flex items-center justify-end gap-2 border-t border-separator px-4 py-3">
+          <div
+            ref={keepToastsClear}
+            className="flex items-center justify-end gap-2 border-t border-separator px-4 py-3"
+          >
             <Button
               variant="primary"
               loading={a.adding}

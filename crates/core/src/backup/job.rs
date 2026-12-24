@@ -210,7 +210,7 @@ impl Plan {
     fn finish(self, mut build: Scratch, job: &JobContext, hook: &mut StageHook) -> Result<PathBuf> {
         job.check_cancelled()?;
         sync_file(&build.path)?;
-        PackageReader::open(&build.path).map_err(|e| {
+        PackageReader::open_colpkg(&build.path).map_err(|e| {
             AppError::internal(format!("the new backup is unreadable: {}", e.message))
         })?;
         if hook(Stage::BeforePublish) == Hook::Crash {

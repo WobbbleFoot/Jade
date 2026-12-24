@@ -29,6 +29,8 @@ export const commands = {
 	profilesList: (options?: InvokeOptions) => typedError<ProfileInfo[], AppError>(__TAURI_INVOKE("profiles_list", undefined, options)),
 	/**  Name of the open profile. (core step P09.01) */
 	profilesCurrent: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("profiles_current", undefined, options)),
+	/**  Whether a collection is open, and if not, why. (CCR-COLLECTION-HEALTH) */
+	profilesHealth: (options?: InvokeOptions) => typedError<CollectionHealth, AppError>(__TAURI_INVOKE("profiles_health", undefined, options)),
 	/**  Closes the current collection (with backup) and opens this profile. (core step P09.01) */
 	profilesOpen: (name: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("profiles_open", { name }, options)),
 	/**  Creates an empty profile. (core step P09.01) */
@@ -359,8 +361,11 @@ export const commands = {
 	importCsvMetadata: (path: string, delimiter: CsvDelimiter | null, notetypeId: NotetypeId | null, columns: CsvRoleColumns | null, options?: InvokeOptions) => typedError<CsvMetadata, AppError>(__TAURI_INVOKE("import_csv_metadata", { path, delimiter, notetypeId, columns }, options)),
 	/**  Imports a CSV. (core step P08.06) */
 	importCsv: (path: string, metadata: CsvMetadata, jobId: number, options?: InvokeOptions) => typedError<OpOutput<ImportLog>, AppError>(__TAURI_INVOKE("import_csv", { path, metadata, jobId }, options)),
-	/**  Replaces the collection (platform closes/reopens it). (core step P08.05) */
-	importColpkg: (path: string, jobId: number, options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("import_colpkg", { path, jobId }, options)),
+	/**
+	 *  Replaces the collection of `profile`: the open one, or the one that could not be opened when
+	 *  none is. It is the profile the user was asked about; any other is refused. (core step P08.05)
+	 */
+	importColpkg: (path: string, profile: string, jobId: number, options?: InvokeOptions) => typedError<RestoreResult, AppError>(__TAURI_INVOKE("import_colpkg", { path, profile, jobId }, options)),
 	/**  Exports an .apkg. (core step P08.04) */
 	exportApkg: (outPath: string, options: ExportAnkiPackageOptions, jobId: number, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_apkg", { outPath, options, jobId }, _options)),
 	/**  Exports a .colpkg; returns the media files left out for their names. (core step P08.05) */
@@ -369,7 +374,7 @@ export const commands = {
 	exportNoteCsv: (outPath: string, options: ExportNoteCsvOptions, jobId: number | null, _options?: InvokeOptions) => typedError<number, AppError>(__TAURI_INVOKE("export_note_csv", { outPath, options, jobId }, _options)),
 	/**  Forces a backup; returns its path. (core step P08.05) */
 	exportBackupNow: (options?: InvokeOptions) => typedError<string | null, AppError>(__TAURI_INVOKE("export_backup_now", undefined, options)),
-	/**  Backups of the open profile. (core step P08.05) */
+	/**  Backups of the open profile, or of the one that could not be opened. (core step P08.05) */
 	exportListBackups: (options?: InvokeOptions) => typedError<BackupInfo[], AppError>(__TAURI_INVOKE("export_list_backups", undefined, options)),
 	/**  Logs in; tokens go to the OS keychain. (core step P13.06) */
 	syncLogin: (endpoint: string, username: string, password: string, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("sync_login", { endpoint, username, password }, options)),
@@ -418,6 +423,7 @@ export const commands = {
 /** Events */
 export const events = {
 	closeSyncReopened: makeEvent<CloseSyncReopenedEvent, CloseSyncReopenedEvent>("close_sync_reopened"),
+	collectionHealth: makeEvent<CollectionHealth, CollectionHealth>("collection_health"),
 	dayRolledOver: makeEvent<DayRolledOverEvent, DayRolledOverEvent>("day_rolled_over"),
 	deepLink: makeEvent<DeepLinkEvent, DeepLinkEvent>("deep_link"),
 	filesDropped: makeEvent<FilesDroppedEvent, FilesDroppedEvent>("files_dropped"),
@@ -895,6 +901,15 @@ export type CheckDatabaseOutput = {
  *  page keeps the window and lets the sync finish in it.
  */
 export type CloseSyncReopenedEvent = null;
+
+/**
+ *  What keeps the user from their collection (DAMAGED-WAY-OUT, CCR-COLLECTION-HEALTH). Sent as the
+ *  `collection_health` event whenever a command may have changed it.
+ */
+export type CollectionHealth = {
+	/**  Null while a profile is open. */
+	openProblem: OpenProblem | null,
+};
 
 export type ComputeParamsResponse = {
 	/**  Trained parameters (defaults when there is not enough data). */
@@ -1930,6 +1945,30 @@ export type OpOutput<T> = {
 	undoStep: number | null,
 };
 
+/**  Why a profile's collection can't be opened (`details.reason` of the error). */
+export type OpenFailure = 
+/**  The collection file or the whole folder is gone, or the file is empty. */
+"missing" | 
+/**  It is there and can't be read as a collection. */
+"damaged" | 
+/**  Another process or program is using it. */
+"inUse" | 
+/**  A newer version of the app wrote it. */
+"newer" | 
+/**  The disk or the folder can't be used now. */
+"unreadable";
+
+/**  The profile that could not be opened, while no other one is open. */
+export type OpenProblem = {
+	/**  Profile name. */
+	profile: string,
+	reason: OpenFailure,
+	/**  What to point the file manager at: the collection file, or what is left of its folder. */
+	folder: string,
+	/**  Its backups, newest first. */
+	backups: BackupInfo[],
+};
+
 /**  `.apkg` package versions (ANALYSIS §20.1). */
 export type PackageVersion = 
 /**  `collection.anki2`, schema 11, JSON media map. */
@@ -2116,6 +2155,14 @@ export type RepositionOptions = {
 /**  Filtered deck with rescheduling: wraps the normal state (early-review aware). */
 export type ReschedulingFilterState = {
 	originalState: NormalState,
+};
+
+/**  What a restore did (CCR-COLPKG-RESULT). */
+export type RestoreResult = {
+	/**  Media files restored. */
+	mediaFiles: number,
+	/**  The copy kept of the old collection file when no normal backup of it could be made. */
+	rawCopyPath: string | null,
 };
 
 export type RetentionCell = {
@@ -2536,6 +2583,7 @@ export type MockCommandHandlers = {
     menuSetUndoLabels: (args: { undo: string; redo: string }) => null | Promise<null>,
     profilesList: () => ProfileInfo[] | Promise<ProfileInfo[]>,
     profilesCurrent: () => string | null | Promise<string | null>,
+    profilesHealth: () => CollectionHealth | Promise<CollectionHealth>,
     profilesOpen: (args: { name: string }) => null | Promise<null>,
     profilesCreate: (args: { name: string }) => null | Promise<null>,
     profilesRename: (args: { oldName: string; newName: string }) => null | Promise<null>,
@@ -2680,7 +2728,7 @@ export type MockCommandHandlers = {
     importApkg: (args: { path: string; options: ImportAnkiPackageOptions; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
     importCsvMetadata: (args: { path: string; delimiter: CsvDelimiter | null; notetypeId: NotetypeId | null; columns: CsvRoleColumns | null }) => CsvMetadata | Promise<CsvMetadata>,
     importCsv: (args: { path: string; metadata: CsvMetadata; jobId: number }) => OpOutput<ImportLog> | Promise<OpOutput<ImportLog>>,
-    importColpkg: (args: { path: string; jobId: number }) => number | Promise<number>,
+    importColpkg: (args: { path: string; profile: string; jobId: number }) => RestoreResult | Promise<RestoreResult>,
     exportApkg: (args: { outPath: string; options: ExportAnkiPackageOptions; jobId: number }) => number | Promise<number>,
     exportColpkg: (args: { outPath: string; includeMedia: boolean; legacy: boolean; jobId: number }) => string[] | Promise<string[]>,
     exportNoteCsv: (args: { outPath: string; options: ExportNoteCsvOptions; jobId: number | null }) => number | Promise<number>,
@@ -2731,6 +2779,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "menu_set_undo_labels": return mockCommandHandler(mockHandlers.menuSetUndoLabels, "menu_set_undo_labels", args);
             case "profiles_list": return mockCommandHandler(mockHandlers.profilesList, "profiles_list", args);
             case "profiles_current": return mockCommandHandler(mockHandlers.profilesCurrent, "profiles_current", args);
+            case "profiles_health": return mockCommandHandler(mockHandlers.profilesHealth, "profiles_health", args);
             case "profiles_open": return mockCommandHandler(mockHandlers.profilesOpen, "profiles_open", args);
             case "profiles_create": return mockCommandHandler(mockHandlers.profilesCreate, "profiles_create", args);
             case "profiles_rename": return mockCommandHandler(mockHandlers.profilesRename, "profiles_rename", args);

@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
+  type ComponentProps,
   type ComponentType,
   createElement,
   lazy,
@@ -128,6 +129,7 @@ interface FeatureProps {
     onBack?: () => void;
     backTo?: "today" | "decks" | "back";
     onOpenStats?: (id: number) => void;
+    onBrowse?: (search: string) => void;
   };
   notetypes: Record<string, never>;
   settings: Record<string, never>;
@@ -339,7 +341,7 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
     ),
   }),
   ...(Deck && {
-    deck: ({ param, onStudy, onExit, from, onOpenStats }: ScreenContext) => {
+    deck: ({ param, onStudy, onExit, from, onOpenStats, onBrowse }: ScreenContext) => {
       const { back, backTo } = deckBack(from);
       return (
         <Deck
@@ -347,6 +349,7 @@ export const DEFAULT_SCREENS: ScreenRegistry = {
           onStudy={onStudy}
           backTo={backTo}
           onOpenStats={onOpenStats}
+          onBrowse={onBrowse}
           {...(back && { onBack: onExit })}
         />
       );
@@ -435,7 +438,10 @@ export type OverlayId =
   "import" | "export" | "cardInfo" | "newFilteredDeck" | "filteredDeckOptions" | "customStudy";
 export type OverlayRegistry = Partial<Record<OverlayId, ComponentType<OverlayProps>>>;
 
-const ImportSheet = feature<OverlayProps>("../features/import/ImportSheet.tsx", "ImportSheet");
+// Typed by the sheet itself, so a prop the frame gives it another meaning doesn't compile.
+const ImportSheet = feature<
+  ComponentProps<typeof import("../features/import/ImportSheet").ImportSheet>
+>("../features/import/ImportSheet.tsx", "ImportSheet");
 const ExportSheet = feature<OverlayProps>("../features/import/ExportSheet.tsx", "ExportSheet");
 // The sheet chrome (Base UI dialog) loads with Card Info, not with the frame.
 const CardInfo = feature<{ cardId: number | null }>(

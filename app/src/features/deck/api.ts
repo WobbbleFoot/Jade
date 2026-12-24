@@ -11,6 +11,7 @@ export type DeckApi = Pick<
   | "schedulerUnburyDeck"
   | "collectionUndo"
   | "decksRename"
+  | "searchBuild"
 >;
 
 export const defaultApi: DeckApi = commands;

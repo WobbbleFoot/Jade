@@ -6,7 +6,7 @@ use unicase::UniCase;
 
 use super::{DECK_NAME_SEPARATOR, Deck, DeckTreeNode, NATIVE_DECK_NAME_SEPARATOR, NativeDeckName};
 use crate::ids::DeckId;
-use crate::limits::MAX_NESTING;
+use crate::limits::{MAX_NESTING, is_long_name, shown_name as shown};
 
 /// Builds the tree from all decks sorted by native name (unicase), which is tree order because
 /// `\x1f` sorts before every other allowed character.
@@ -72,15 +72,21 @@ pub(super) fn build_deck_tree(decks: Vec<(NativeDeckName, Deck)>) -> DeckTreeNod
 /// is how the UI and Insights find and search for a deck (Anki shows only the last level).
 ///
 /// In a chain of thousands of levels those names would be hundreds of MB. Past another
-/// [`MAX_NESTING`] levels the id stands for all but the last, so no deck looks like another one.
+/// [`MAX_NESTING`] levels, or [`MAX_NAME_CHARS`](crate::limits::MAX_NAME_CHARS) characters, the id
+/// stands for all but the last, so no deck looks like another one. A single level that is too long
+/// is shortened (NAME-CAP).
 fn shown_name(name: &NativeDeckName, id: DeckId) -> String {
     let below = name
         .0
         .splitn(MAX_NESTING, NATIVE_DECK_NAME_SEPARATOR)
         .last();
     let below = below.unwrap_or(&name.0);
-    if below.split(NATIVE_DECK_NAME_SEPARATOR).count() > MAX_NESTING {
-        return format!("…{id}{DECK_NAME_SEPARATOR}{}", name.leaf());
+    let levels = below.split(NATIVE_DECK_NAME_SEPARATOR).count();
+    if levels == 1 {
+        return shown(below).into_owned();
+    }
+    if levels > MAX_NESTING || is_long_name(below) {
+        return format!("…{id}{DECK_NAME_SEPARATOR}{}", shown(name.leaf()));
     }
     below.replace(NATIVE_DECK_NAME_SEPARATOR, DECK_NAME_SEPARATOR)
 }

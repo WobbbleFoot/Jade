@@ -2,7 +2,7 @@
  * Browser inspector (Editor | Preview). The editor tab edits the active row's note, saved as you
  * type (`InspectorEditor`, BROWSE-EDIT); Preview renders the card through core inside the
  * sandboxed card frame (ADR-0006). Leaving a note (another row, several rows, Preview) waits for
- * the editor's `saveNow()`: until it lands the note stays on screen, and when it fails the user
+ * the editor's `saveAll()`: until it lands the note stays on screen, and when it fails the user
  * stays on the note with its alert. Leaving again gives the edit up, with one toast.
  */
 import { useEffect, useRef, useState } from "react";
@@ -29,7 +29,8 @@ function Preview({
 }: {
   api: BrowserApi;
   cardId: number;
-  revision: number;
+  /** Another value: the note may have changed, so the card is rendered again. */
+  revision: string;
   onFind: () => void;
 }) {
   const { resolved } = useAppearance();
@@ -80,6 +81,7 @@ export function Inspector({
   failed = false,
   onRetry,
   revision,
+  elsewhere,
   onSaved,
   onFind,
 }: {
@@ -93,6 +95,8 @@ export function Inspector({
   onRetry?: () => void;
   /** Bumped after an op in this window: the editor reads its note again. */
   revision: number;
+  /** Bumped after notes changed in this window outside the Browser: the open one may have. */
+  elsewhere: number;
   /** The editor saved the note. */
   onSaved: () => void;
   /** Mod+F with the card preview focused: to the search box. */
@@ -129,7 +133,7 @@ export function Inspector({
     }
     if (!dirty) return;
     let live = true;
-    void (controlRef.current?.saveNow() ?? Promise.resolve("none")).then((r) => {
+    void (controlRef.current?.saveAll() ?? Promise.resolve("none")).then((r) => {
       // A save that landed clears `dirty`, which lets the note go.
       if (!live || r !== "failed") return;
       if (!refused.current) {
@@ -187,7 +191,7 @@ export function Inspector({
             return;
           }
           // The preview shows the card as saved: the edit is saved first.
-          void (controlRef.current?.saveNow() ?? Promise.resolve("none")).then((r) => {
+          void (controlRef.current?.saveAll() ?? Promise.resolve("none")).then((r) => {
             if (r !== "failed") setTab(next);
           });
         }}
@@ -205,6 +209,7 @@ export function Inspector({
             mode={shown.mode}
             id={shown.id}
             revision={revision}
+            elsewhere={elsewhere}
             onSaved={onSaved}
             onDirty={setDirty}
             controlRef={controlRef}
@@ -212,7 +217,12 @@ export function Inspector({
         </TabPanel>
         <TabPanel value="preview" className={PANEL}>
           {shown.mode === "cards" ? (
-            <Preview api={api} cardId={shown.id} revision={revision} onFind={onFind} />
+            <Preview
+              api={api}
+              cardId={shown.id}
+              revision={`${String(revision)}:${String(elsewhere)}`}
+              onFind={onFind}
+            />
           ) : (
             <EmptyState size="inline" title={s.previewNotes} />
           )}

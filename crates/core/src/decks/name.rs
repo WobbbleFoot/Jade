@@ -4,7 +4,7 @@ use unicase::UniCase;
 
 use super::{DECK_NAME_SEPARATOR, NATIVE_DECK_NAME_SEPARATOR, NativeDeckName};
 use crate::error::{AppError, Result};
-use crate::limits::flatten_levels;
+use crate::limits::{check_name_length, cut_name, flatten_levels};
 use crate::text::normalize_to_nfc;
 
 /// [`NATIVE_DECK_NAME_SEPARATOR`] as text.
@@ -53,6 +53,22 @@ impl NativeDeckName {
     /// The flattened name if this one has too many levels.
     pub(crate) fn flattened(&self) -> Option<Self> {
         flatten_levels(&self.0, NATIVE_SEPARATOR).map(Self)
+    }
+
+    /// This name for an import: shortened if it is too long, then within the level limit. Always
+    /// the same for the same name.
+    pub(crate) fn for_import(self) -> Result<Self> {
+        let name = match cut_name(&self.human_name()) {
+            Some(cut) => native_from_human(&cut)?,
+            None => self,
+        };
+        Ok(name.limit_levels())
+    }
+
+    /// Refuses this name if it is too long to replace `current` (`limits::check_name_length`).
+    pub(crate) fn check_length(&self, current: Option<&NativeDeckName>) -> Result<()> {
+        let current = current.map(Self::human_name);
+        check_name_length(&self.human_name(), current.as_deref())
     }
 
     /// True if `self` names the same deck as `other` (unicase).

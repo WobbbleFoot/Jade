@@ -178,7 +178,7 @@ describe("the Browse inspector", { timeout: 30_000 }, () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     // Nothing is unsaved any more: the next close goes through.
     await waitFor(() => {
-      expect(win.listeners).toBe(0);
+      expect(wouldLose()).toBe(false);
     });
     await closeWindow();
     expect(win.closed).toBe(true);

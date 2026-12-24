@@ -4,8 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::import_colpkg;
+use super::colpkg::{NEW_COLLECTION_SUFFIX, move_aside, replace_file};
+use super::package::tempfile::TempFile;
 use super::package::test_writer::TestDir;
+use super::{import_colpkg, undo_interrupted_restore};
 use crate::backup::keep_closed_copy;
 use crate::collection::CollectionBuilder;
 use crate::error::AppErrorKind;
@@ -238,4 +240,169 @@ fn a_failed_replacement_puts_the_old_siblings_back() {
     }
     assert!(target.join("x").exists());
     assert_eq!(dir.entries(), entries, "no temporary left");
+}
+
+/// An old collection with rows only in its `-wal`, and the new file that is to replace it.
+fn about_to_replace(dir: &TestDir) -> (PathBuf, TempFile) {
+    let target = dir.file("col.anki2");
+    std::fs::write(&target, "old").unwrap();
+    std::fs::write(sidecar(&target, "-wal"), "old rows").unwrap();
+    let (new, file) =
+        TempFile::create_private_in(target.parent().unwrap(), NEW_COLLECTION_SUFFIX).unwrap();
+    drop(file);
+    (target, new)
+}
+
+/// Windows refuses both renames while another program looks at the files. The rows must neither be
+/// forgotten nor swept: the next lock of the profile puts them back.
+#[test]
+fn old_rows_that_cannot_be_put_back_are_not_forgotten() {
+    let dir = TestDir::new();
+    let (target, new) = about_to_replace(&dir);
+    let err = replace_file(new, &target, &|_, _| Err(std::io::Error::other("in use"))).unwrap_err();
+    assert!(!sidecar(&target, "-wal").exists());
+    undo_interrupted_restore(&target).unwrap();
+    let wal = std::fs::read(sidecar(&target, "-wal")).unwrap_or_default();
+    assert_eq!(wal, b"old rows");
+    assert_eq!(err.kind, AppErrorKind::Io);
+    assert_eq!(err.details.unwrap()["reason"], "notPutBack");
+}
+
+#[test]
+fn putting_the_old_rows_back_is_tried_again() {
+    let dir = TestDir::new();
+    let (target, new) = about_to_replace(&dir);
+    let left = std::cell::Cell::new(2);
+    let err = replace_file(new, &target, &|from, to| {
+        if left.get() == 0 {
+            return std::fs::rename(from, to);
+        }
+        left.set(left.get() - 1);
+        Err(std::io::Error::other("in use"))
+    })
+    .unwrap_err();
+    let wal = std::fs::read(sidecar(&target, "-wal")).unwrap_or_default();
+    assert_eq!(wal, b"old rows");
+    assert_eq!(err.details, None, "nothing is left to do");
+    assert_eq!(dir.entries(), 2, "no temporary left");
+}
+
+/// The collection `col.anki2` as a power failure leaves it when it hits a restore just before the
+/// final rename: the new file under its temporary name (returned), the old siblings moved aside.
+fn cut_off_restore(target: &Path) -> PathBuf {
+    let (temp, file) =
+        TempFile::create_private_in(target.parent().unwrap(), NEW_COLLECTION_SUFFIX).unwrap();
+    drop(file);
+    let new = temp.path().to_path_buf();
+    move_aside(&new, target, &mut Vec::new()).unwrap();
+    // A crash runs no destructor.
+    std::mem::forget(temp);
+    assert!(!sidecar(target, "-wal").exists());
+    new
+}
+
+/// RESTORE-FIX: at the next start the old collection has all its rows again.
+#[test]
+fn a_restore_cut_off_before_the_rename_is_undone() {
+    let dir = TestDir::new();
+    let target = dir.file("col.anki2");
+    let mut col = CollectionBuilder::new(&target).build().unwrap();
+    col.add_deck("Only in the WAL").unwrap();
+    col.close_without_checkpoint().unwrap();
+    let wal = std::fs::read(sidecar(&target, "-wal")).unwrap();
+    cut_off_restore(&target);
+
+    undo_interrupted_restore(&target).unwrap();
+    assert_eq!(std::fs::read(sidecar(&target, "-wal")).unwrap(), wal);
+    // Once more changes nothing.
+    undo_interrupted_restore(&target).unwrap();
+    let col = CollectionBuilder::new(&target).build().unwrap();
+    assert!(col.get_deck_by_name("Only in the WAL").unwrap().is_some());
+}
+
+/// Every sibling comes back, also when only some had been moved, and beside a file that was
+/// already missing.
+#[test]
+fn an_undone_restore_brings_back_every_sibling() {
+    for main in [Some("old"), None] {
+        let dir = TestDir::new();
+        let target = dir.file("col.anki2");
+        if let Some(main) = main {
+            std::fs::write(&target, main).unwrap();
+        }
+        for sibling in ["-wal", "-shm"] {
+            std::fs::write(sidecar(&target, sibling), sibling).unwrap();
+        }
+        cut_off_restore(&target);
+        std::fs::write(sidecar(&target, "-journal"), "-journal").unwrap();
+        undo_interrupted_restore(&target).unwrap();
+        for sibling in ["-wal", "-shm", "-journal"] {
+            let file = sidecar(&target, sibling);
+            assert_eq!(std::fs::read_to_string(file).unwrap(), sibling);
+        }
+        assert_eq!(target.exists(), main.is_some());
+    }
+}
+
+/// Old rows must not meet a file they don't belong to: SQLite would write old pages over it.
+#[test]
+fn siblings_stay_aside_when_the_file_is_not_the_one_they_belong_to() {
+    let old = |dir: &TestDir| {
+        let target = dir.file("col.anki2");
+        std::fs::write(&target, "old").unwrap();
+        std::fs::write(sidecar(&target, "-wal"), "old rows").unwrap();
+        target
+    };
+    // The rename had happened.
+    let dir = TestDir::new();
+    let target = old(&dir);
+    let new = cut_off_restore(&target);
+    std::fs::rename(&new, &target).unwrap();
+    undo_interrupted_restore(&target).unwrap();
+    assert!(!sidecar(&target, "-wal").exists());
+
+    // Another program changed the old file since.
+    let dir = TestDir::new();
+    let target = old(&dir);
+    let new = cut_off_restore(&target);
+    set_mtime(&new, STARTED);
+    set_mtime(&target, STARTED + 1);
+    undo_interrupted_restore(&target).unwrap();
+    assert!(!sidecar(&target, "-wal").exists());
+
+    // Or left rows of its own beside it.
+    let dir = TestDir::new();
+    let target = old(&dir);
+    cut_off_restore(&target);
+    std::fs::write(sidecar(&target, "-wal"), "new rows").unwrap();
+    undo_interrupted_restore(&target).unwrap();
+    let wal = std::fs::read(sidecar(&target, "-wal")).unwrap();
+    assert_eq!(wal, b"new rows");
+}
+
+#[test]
+fn a_restore_that_cannot_be_undone_is_an_error_and_loses_nothing() {
+    let dir = TestDir::new();
+    let target = dir.file("col.anki2");
+    std::fs::write(&target, "old").unwrap();
+    std::fs::write(sidecar(&target, "-wal"), "old rows").unwrap();
+    let new = cut_off_restore(&target);
+    // A folder with something in it is in the way.
+    std::fs::create_dir_all(sidecar(&target, "-wal").join("x")).unwrap();
+    let err = undo_interrupted_restore(&target).unwrap_err();
+    assert_eq!(err.details.unwrap()["reason"], "unreadable");
+    let aside = std::fs::read(sidecar(&new, ".old-wal")).unwrap();
+    assert_eq!(aside, b"old rows");
+}
+
+/// Nothing to do for a new profile, whose folder may not be there yet.
+#[test]
+fn undoing_without_a_restore_does_nothing() {
+    let dir = TestDir::new();
+    let (target, before) = existing_collection(&dir);
+    let entries = dir.entries();
+    undo_interrupted_restore(&target).unwrap();
+    undo_interrupted_restore(&dir.file("none/col.anki2")).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), before);
+    assert_eq!(dir.entries(), entries);
 }

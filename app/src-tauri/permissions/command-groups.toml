@@ -10,7 +10,7 @@ permissions = ["allow-app-info", "allow-app-legal", "allow-config-get-json", "al
 [[set]]
 identifier = "cmds-main-shell"
 description = "Main window shell: deep links, profile management and the Undo menu labels."
-permissions = ["allow-app-take-deep-links", "allow-menu-set-undo-labels", "allow-profiles-create", "allow-profiles-current", "allow-profiles-list", "allow-profiles-open", "allow-profiles-remove", "allow-profiles-rename"]
+permissions = ["allow-app-take-deep-links", "allow-menu-set-undo-labels", "allow-profiles-create", "allow-profiles-current", "allow-profiles-health", "allow-profiles-list", "allow-profiles-open", "allow-profiles-remove", "allow-profiles-rename"]
 
 [[set]]
 identifier = "cmds-quit"
@@ -54,7 +54,7 @@ permissions = ["allow-media-add-file", "allow-notes-add", "allow-notes-add-image
 
 [[set]]
 identifier = "cmds-latex"
-description = "The windows that save notes (main, Add, Browse): run the LaTeX toolchain after an add or save (ANKI_ANALYSIS §14). Not Note Types, other windows or frames (SEC-CARD-NET, audit F5: least privilege, it starts external programs)."
+description = "Run the LaTeX toolchain after an add or save (ANKI_ANALYSIS §14). Main only until a screen asks for it; not other windows or frames (SEC-CARD-NET, audit F5: least privilege, it starts external programs)."
 permissions = ["allow-notes-generate-latex"]
 
 [[set]]

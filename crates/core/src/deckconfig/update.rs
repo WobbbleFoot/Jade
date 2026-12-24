@@ -8,6 +8,7 @@ use crate::collection::Collection;
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, Usn};
+use crate::limits::{check_cut_mark, check_name_length, shown_name};
 use crate::ops::OpChanges;
 use crate::time::TimestampSecs;
 
@@ -23,12 +24,20 @@ pub(super) fn preset_changes(study_queues: bool) -> OpChanges {
     }
 }
 
-/// The trimmed preset name, or `InvalidInput` if empty.
-pub(super) fn validated_name(name: &str) -> Result<String> {
+/// The trimmed preset name, or `InvalidInput` if empty or too long to replace `current`.
+/// The shortened form of `current` (`DeckConfig::shown`) stands for it.
+pub(super) fn validated_name(name: &str, current: Option<&str>) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err(AppError::invalid_input("a preset name can't be empty"));
     }
+    if let Some(current) = current.filter(|current| shown_name(current) == name) {
+        return Ok(current.to_owned());
+    }
+    if let Some(current) = current {
+        check_cut_mark(name, current)?;
+    }
+    check_name_length(name, current)?;
     Ok(name.to_owned())
 }
 

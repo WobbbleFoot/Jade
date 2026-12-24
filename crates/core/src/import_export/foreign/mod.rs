@@ -147,6 +147,7 @@ impl ImportSet {
                 ));
             }
         };
+        set.cut_long_names();
         set.make_names_unique();
         // Both schemas can hold NaN or infinity, which our JSON preset rows can't (they would
         // become unreadable, and with them every deck's counts).
@@ -161,6 +162,7 @@ impl ImportSet {
         set.cards = read_cards(db)?;
         set.revlog = read_revlog(db)?;
         set.extras = extras::read(db, ver)?;
+        set.cut_long_tags();
         set.read_timing_config();
         validate::check_ranges(&set)?;
         validate::count_fixes(db, ver, &mut set)?;

@@ -10,11 +10,10 @@ use crate::cards::{Card, CardQueue, CardType};
 use crate::decks::{DeckKind, NativeDeckName};
 use crate::ids::{DeckConfigId, DeckId, Usn};
 use crate::import_export::ImportFixKind;
+use crate::limits::{MAX_NAME_MARKS as MAX_MARKS, cut_name};
+use crate::notetype::Notetype;
 use crate::revlog::RevlogReviewKind;
-
-/// Clashes on one name that get another mark, as Anki; later ones get a number, so a file full of
-/// one name can't make the names grow with every clash.
-const MAX_MARKS: usize = 20;
+use crate::template::ParsedTemplate;
 
 /// Names taken so far, compared as the database does (unicase).
 #[derive(Default)]
@@ -53,7 +52,106 @@ fn make_unique<'a>(names: impl Iterator<Item = &'a mut String>, mark: &str) {
     }
 }
 
+/// Shortens `name` if it is too long. True if it was.
+fn cut(name: &mut String) -> bool {
+    let cut = cut_name(name);
+    let changed = cut.is_some();
+    if let Some(cut) = cut {
+        *name = cut;
+    }
+    changed
+}
+
+/// Shortens the note type's name, its fields' and its templates', and the fields' in the templates
+/// too, so the cards still render. Returns how many names that were.
+fn cut_notetype_names(nt: &mut Notetype) -> u32 {
+    let mut count = u32::from(cut(&mut nt.name));
+    for template in &mut nt.templates {
+        count += u32::from(cut(&mut template.name));
+    }
+    let mut fields = HashMap::new();
+    for field in &mut nt.fields {
+        if let Some(short) = cut_name(&field.name) {
+            fields.insert(
+                std::mem::replace(&mut field.name, short.clone()),
+                Some(short),
+            );
+            count += 1;
+        }
+    }
+    if !fields.is_empty() {
+        for template in &mut nt.templates {
+            let config = &mut template.config;
+            for text in [
+                &mut config.q_format,
+                &mut config.a_format,
+                &mut config.q_format_browser,
+                &mut config.a_format_browser,
+            ] {
+                // A side that doesn't parse shows its error, as before.
+                if let Ok(mut parsed) = ParsedTemplate::from_text(text) {
+                    parsed.rename_and_remove_fields(&fields);
+                    *text = parsed.template_to_string();
+                }
+            }
+        }
+    }
+    count
+}
+
 impl ImportSet {
+    /// Shortens every name past `limits::MAX_NAME_CHARS` (NAME-CAP), before names are made unique.
+    /// A shortened row is a local change; its mtime stays the package's, which decides what an
+    /// import updates.
+    pub(super) fn cut_long_names(&mut self) {
+        let mut count = 0u32;
+        for nt in &mut self.notetypes {
+            let cut = cut_notetype_names(nt);
+            if cut > 0 {
+                nt.usn = Usn::PENDING;
+                count = count.saturating_add(cut);
+            }
+        }
+        for deck in &mut self.decks {
+            if cut(&mut deck.name) {
+                // Its levels are limited here too, or the import would count it twice.
+                if let Ok(name) = NativeDeckName::from_human_name(&deck.name) {
+                    deck.name = name.limit_levels().human_name();
+                }
+                deck.usn = Usn::PENDING;
+                count = count.saturating_add(1);
+            }
+        }
+        for preset in &mut self.presets {
+            if cut(&mut preset.name) {
+                preset.usn = Usn::PENDING;
+                count = count.saturating_add(1);
+            }
+        }
+        self.add_fix(ImportFixKind::NameShortened, count);
+    }
+
+    /// [`Self::cut_long_names`] for the tags of the notes and the tag list. Each is counted once.
+    pub(super) fn cut_long_tags(&mut self) {
+        let mut seen = HashSet::new();
+        for note in &mut self.notes {
+            for tag in &mut note.tags {
+                if cut(tag) {
+                    note.usn = Usn::PENDING;
+                    seen.insert(tag.clone());
+                }
+            }
+        }
+        for (tag, usn, ..) in &mut self.extras.tags {
+            if cut(tag) {
+                *usn = i64::from(Usn::PENDING.0);
+                seen.insert(tag.clone());
+            }
+        }
+        let count = u32::try_from(seen.len()).unwrap_or(u32::MAX);
+        self.add_fix(ImportFixKind::NameShortened, count);
+    }
+
     /// Makes names unique as Anki's schema 15 upgrade does: templates and fields of a note type
     /// with `+` (`notetype/mod.rs:271-297`), note types with `_` (`storage/notetype/mod.rs:
     /// 358-367`), decks with `_`, a deck without a name being "blank" (`storage/deck/mod.rs:
