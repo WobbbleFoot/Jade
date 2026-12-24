@@ -200,6 +200,10 @@ describe("Today screen", () => {
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     const hero = document.querySelector('[data-enter="1"]');
     expect(hero?.querySelector("[data-long-view] .h-28")).not.toBeNull();
+    // The sentence is there unseen, so it takes as many lines as it will and Study All stays put.
+    const lead = hero?.querySelector("p.text-lead");
+    expect(lead).toHaveAttribute("aria-hidden", "true");
+    expect(lead?.querySelector(".invisible")).toHaveTextContent(/^14 cards .*minutes?\.$/);
     await act(async () => {
       answer();
       await Promise.resolve();
