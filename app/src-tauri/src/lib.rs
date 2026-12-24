@@ -190,6 +190,8 @@ pub fn run() {
             if let Err(err) = state.open_on_launch() {
                 eprintln!("could not open the last profile: {}", err.message);
             }
+            let ahead = state.clone();
+            tauri::async_runtime::spawn_blocking(move || ahead.read_ahead());
             app.manage(state);
             // Installers register the scheme from tauri.conf.json; this also covers dev runs and
             // the AppImage.

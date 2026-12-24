@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SCROLL_RESTORED } from "../app-frame/scroll-memory";
-import { REVEAL_DONE_AT, revealBelowFold, settleReveals } from "./reveal";
+import { REVEAL_DONE_AT, revealBelowFold, settleReveals, stillBelowFold } from "./reveal";
 
 /** Scroller from 0 to 500 px; each tile 250 px tall. */
 const FOLD = 500;
@@ -55,6 +55,17 @@ function screenWithTile(top: number, { rise = 0, scrollerHeight = FOLD } = {}) {
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
+});
+
+describe("stillBelowFold: which charts don't grow (PERF-START)", () => {
+  it.each([
+    ["wholly below the fold", FOLD, true],
+    ["cut by the fold", FOLD - 1, false],
+  ])("a tile %s", (_, top, marked) => {
+    const tile = screenWithTile(top);
+    stillBelowFold(tile);
+    expect(tile.hasAttribute("data-below-fold")).toBe(marked);
+  });
 });
 
 describe("revealBelowFold: which tiles take the reveal", () => {

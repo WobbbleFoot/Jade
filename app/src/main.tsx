@@ -4,11 +4,13 @@ import App from "./App";
 import "./design/global.css";
 import { ThemeProvider } from "./design/theme";
 import { AppSettingsProvider } from "./features/settings/AppSettings";
+import { readDecksAhead } from "./ipc/first-read";
 import { IpcQueryProvider } from "./ipc/queries";
 import { RecoveryGate } from "./app-frame/RecoveryGate";
 import { preloadScreen } from "./app-frame/screens";
 import { markStartup } from "./app-frame/startup-marks";
-import { afterPaint } from "./design/primitives/lazy-popup";
+import { afterPaint, preload } from "./design/primitives/lazy-popup";
+import { menuPopup } from "./design/primitives/Menu";
 import { announceUnavailable } from "./app-frame/unavailable";
 import { commandBus, currentWindowKind, installCommandBus } from "./platform";
 
@@ -19,14 +21,19 @@ const MAIN_WINDOW = currentWindowKind() === "main";
 // renders (and shows the error state, with Try Again, if that fails too).
 if (MAIN_WINDOW) void preloadScreen("today");
 
-/** How long after first paint the Study screen's code is fetched, so "Study All" opens at once. */
-const STUDY_PRELOAD_DELAY_MS = 1500;
+/**
+ * How long after first paint the other main screens' code is fetched, one after the other, so that
+ * "Study All" and the first visit to each opens at once (PERF-START).
+ */
+const PRELOAD_DELAY_MS = 1500;
+const PRELOADED = ["study", "decks", "browse", "stats"] as const;
 
 async function start() {
   if (import.meta.env.VITE_IPC === "mock") {
     const { installMockIpc } = await import("./ipc/mock/install");
     installMockIpc();
   }
+  if (MAIN_WINDOW) readDecksAhead();
   installCommandBus(commandBus, { onUnavailable: announceUnavailable });
   const rootElement = document.getElementById("root");
   if (!rootElement) {
@@ -47,8 +54,16 @@ async function start() {
   if (MAIN_WINDOW) {
     afterPaint(() => {
       setTimeout(() => {
-        void preloadScreen("study");
-      }, STUDY_PRELOAD_DELAY_MS);
+        // Rows drawn before it has loaded are drawn twice.
+        preload(menuPopup);
+        void (async () => {
+          for (const screen of PRELOADED) {
+            await preloadScreen(screen);
+            // A pause for whatever the user does meanwhile.
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+        })();
+      }, PRELOAD_DELAY_MS);
     });
   }
 }

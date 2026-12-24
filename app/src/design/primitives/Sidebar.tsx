@@ -17,7 +17,8 @@
  * to the first child, ← collapses or moves to the parent (mirrored in RTL), Home/End, Enter/Space
  * select (sections toggle), F2 renames, typing jumps to the next matching label. Drag & drop is
  * pointer-based (works in every webview); the keyboard path for moving is a "Move to…" command in
- * the caller's context menu. Rows are a flat list (`flattenVisible`), the virtualisation seam.
+ * the caller's context menu. Rows are a flat list (`flattenVisible`); of a long `size="list"` tree
+ * only those in view are drawn (`tree-window.ts`).
  */
 import { ChevronRight } from "lucide-react";
 import {
@@ -27,6 +28,7 @@ import {
   type PointerEvent,
   type ReactNode,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -40,6 +42,7 @@ import {
   type TreeMove,
   type TreeNode,
 } from "./tree";
+import { useRowWindow, WINDOW_FROM } from "./tree-window";
 import { useControllableState } from "./useControllableState";
 
 export type { DropPosition, TreeMove, TreeNode } from "./tree";
@@ -242,10 +245,21 @@ export function Sidebar({
     (selected !== null && byId.has(selected) && selected) ||
     rows[0]?.node.id;
 
+  const range = useRowWindow(treeRef, rows.length, size === "list" && rows.length > WINDOW_FROM);
+
+  /** A row to focus that wasn't drawn: it is once it is the tab stop. */
+  const awaited = useRef<string | null>(null);
   const focusRow = (id: string) => {
     setFocusedId(id);
-    rowRefs.current.get(id)?.focus();
+    const row = rowRefs.current.get(id);
+    awaited.current = row ? null : id;
+    row?.focus();
   };
+  useLayoutEffect(() => {
+    const id = awaited.current;
+    awaited.current = null;
+    if (id !== null) rowRefs.current.get(id)?.focus();
+  }, [focusedId]);
   const select = (row: FlatTreeNode) => {
     if (row.node.section || row.node.disabled) return;
     if (row.node.id !== selected) setSelected(row.node.id);
@@ -444,7 +458,7 @@ export function Sidebar({
     if (row.level === 1) underSection = row.node.section === true;
     depths.push(row.level - 1 - (underSection && row.level > 1 ? 1 : 0));
   }
-  const rendered = rows.map((row, rowIndex) => {
+  const drawRow = (row: FlatTreeNode, rowIndex: number) => {
     const { node, level } = row;
     const depth = depths[rowIndex] ?? 0;
     const style = treeIndent(depth);
@@ -543,7 +557,35 @@ export function Sidebar({
         {node.badge !== undefined && <span className="ms-auto shrink-0">{node.badge}</span>}
       </div>
     );
+  };
+  /** Also drawn out of view: what has the focus, a field or a menu open, or is being dragged. */
+  const held = new Set([tabStop, renaming, contextId, drag?.id]);
+  const rendered: ReactNode[] = [];
+  let left = 0;
+  const closeGap = (before: string) => {
+    if (left > 0)
+      rendered.push(
+        <div
+          key={`gap ${before}`}
+          aria-hidden
+          data-tree-gap=""
+          className="shrink-0"
+          style={{ height: `calc(var(--row-list) * ${String(left)})` }}
+        />,
+      );
+    left = 0;
+  };
+  rows.forEach((row, index) => {
+    const shown =
+      range === null || (index >= range.start && index < range.end) || held.has(row.node.id);
+    if (!shown) {
+      left += 1;
+      return;
+    }
+    closeGap(row.node.id);
+    rendered.push(drawRow(row, index));
   });
+  closeGap("end");
 
   const tree = (
     <div

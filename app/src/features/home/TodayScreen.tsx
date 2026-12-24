@@ -6,11 +6,12 @@
  * whole tree is managed (§5.1a).
  *
  * Counts, estimates and the streak come from the backend (`study_deck_tree`, `stats_graphs`,
- * `stats_study_streak`); React only displays them. They load together, so nothing moves in after
- * the screen appears. ⌘⇧N (`newDeck`) opens the New Deck dialog while this screen is mounted.
+ * `stats_study_streak`); React only displays them. The decks show as soon as they are read; the
+ * ring, the sentence and the map, which take longer on a big collection, fill the places held for
+ * them (PERF-START), so nothing moves. ⌘⇧N (`newDeck`) opens the New Deck dialog while this screen is mounted.
  */
 import { Plus } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { markStartup } from "../../app-frame/startup-marks";
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { HeatmapCalendar } from "../../design/charts/HeatmapCalendar";
@@ -54,7 +55,10 @@ export interface TodayScreenProps {
 }
 
 type Load =
-  { state: "loading" } | { state: "error"; error: AppError } | ({ state: "ok" } & TodayData);
+  | { state: "loading" }
+  | { state: "error"; error: AppError }
+  /** `partial`: today's stats are still being read, so `graphs` says nothing yet. */
+  | ({ state: "ok"; partial?: boolean } & TodayData);
 
 const HEATMAP_WEEKS = 12;
 
@@ -80,14 +84,28 @@ export function TodayScreen({
    * once on a return visit and refreshes behind it (SCREEN-DATA-WARM).
    */
   const key = todayKey(api);
-  const query = useWarmQuery(key, () => loadToday(api));
+  /** The decks, while the stats behind them are still being read for the first time. */
+  const [decksOnly, setDecksOnly] = useState<Omit<TodayData, "graphs"> | null>(null);
+  const reading = useRef(0);
+  const query = useWarmQuery(key, () => {
+    const mine = ++reading.current;
+    // Never another profile's: a read that starts over forgets what the last one brought.
+    setDecksOnly(null);
+    return loadToday(api, (decks) => {
+      if (mine === reading.current) setDecksOnly(decks);
+    });
+  });
+  if (query.data !== undefined && decksOnly !== null) setDecksOnly(null);
   // A failed refresh keeps what it has: the error view is only for a screen with nothing.
   const load: Load =
     query.data !== undefined
       ? { state: "ok", ...query.data }
       : query.error
         ? { state: "error", error: query.error.appError }
-        : { state: "loading" };
+        : decksOnly !== null
+          ? { state: "ok", partial: true, ...decksOnly, graphs: null }
+          : { state: "loading" };
+  const waiting = load.state === "loading" || (load.state === "ok" && load.partial === true);
   const { refetch, client } = query;
   const refresh = useCallback(async () => {
     await refetch();
@@ -115,7 +133,7 @@ export function TodayScreen({
   });
 
   const greeting = STRINGS.greeting[timeOfDay(now().getHours())];
-  const showSkeleton = useDelayedFlag(load.state === "loading");
+  const showSkeleton = useDelayedFlag(waiting);
   // The screen change waits for this (within its hold) before showing the screen (AW-MOTION).
   useScreenReady(load.state !== "loading");
   // Loading and the full screen carry the greeting inside the hero; error and empty have no hero.
@@ -177,21 +195,33 @@ export function TodayScreen({
     </Button>
   );
 
+  // The places of what comes from today's stats: the ring, the sentence and the map.
+  // A fixed size: the skeleton's own wrapper has no width inside this slot.
+  const ringPlace = showSkeleton ? <Skeleton shape="circle" className="size-20" /> : null;
+  const leadPlace = showSkeleton ? (
+    <Skeleton className="inline-block h-[0.8em] w-64 max-w-full align-middle" />
+  ) : (
+    " "
+  );
+  const mapPlace = (
+    <div className="flex flex-col gap-2">
+      <div className="flex h-[1lh] items-center text-ui">
+        {showSkeleton && <Skeleton className="h-[0.8em] w-24" />}
+      </div>
+      <div className="h-28">{showSkeleton && <Skeleton className="h-28 w-48" />}</div>
+    </div>
+  );
+
   let body;
   if (load.state === "loading") {
     // Shaped like the screen: the hero's slots, then two deck tiles (shown after 150 ms).
     body = (
       <>
         {hero({
-          // A fixed size: the skeleton's own wrapper has no width inside this slot.
-          ring: showSkeleton ? <Skeleton shape="circle" className="size-20" /> : null,
+          ring: ringPlace,
           lead: (
             <p className="text-lead" role="status" aria-busy="true" aria-label={STRINGS.loading}>
-              {showSkeleton ? (
-                <Skeleton className="inline-block h-[0.8em] w-64 max-w-full align-middle" />
-              ) : (
-                " "
-              )}
+              {leadPlace}
             </p>
           ),
           action: null,
@@ -202,12 +232,7 @@ export function TodayScreen({
               <div className="flex h-[1lh] items-center text-display">
                 {showSkeleton && <Skeleton className="h-[0.8em] w-32" />}
               </div>
-              <div className="flex flex-col gap-2">
-                <div className="flex h-[1lh] items-center text-ui">
-                  {showSkeleton && <Skeleton className="h-[0.8em] w-24" />}
-                </div>
-                <div className="h-28">{showSkeleton && <Skeleton className="h-28 w-48" />}</div>
-              </div>
+              {mapPlace}
             </div>
           ),
         })}
@@ -294,12 +319,19 @@ export function TodayScreen({
     const lead = leadOf({ due: dueCount(load.tree), doneToday: known ? progress.done : null });
     const about = STRINGS.lead.about(estimateOf(summary.estimatedMinutes));
     const decks = todayTiles(load.tree);
-    const longView = load.streak > 0 || load.graphs !== null;
+    const partial = load.partial === true;
+    const longView = partial || load.streak > 0 || load.graphs !== null;
     body = (
       <>
         {hero({
-          ring: known && <TodayRing done={progress.done} max={progress.max} />,
-          lead: (
+          ring: partial
+            ? ringPlace
+            : known && <TodayRing done={progress.done} max={progress.max} />,
+          lead: partial ? (
+            <p aria-hidden="true" className="text-lead">
+              {leadPlace}
+            </p>
+          ) : (
             <p className="text-lead text-label-2">
               {"cards" in lead ? (
                 <>
@@ -341,6 +373,7 @@ export function TodayScreen({
                   {"\u00a0"}
                 </p>
               )}
+              {partial && <div aria-hidden="true">{mapPlace}</div>}
               {load.graphs && (
                 <HeatmapCalendar
                   title={STRINGS.heatmap.title}
