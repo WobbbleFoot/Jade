@@ -19,8 +19,8 @@ use tauri::http::{HeaderValue, header};
 use tauri::utils::assets::{AssetKey, AssetsIter, CspHash};
 use tauri::{Assets, Builder, Runtime, Wry};
 
-use super::webrtc_harness::run_page;
-use super::webrtc_proof::{media_bytes, open_hidden, profile_with_media};
+use super::webrtc_harness::{media_bytes, run_page};
+use super::webrtc_proof::{open_hidden, profile_with_media};
 use crate::profile::AppState;
 use crate::profile::store::tests::TempDir;
 use crate::protocols::card::{self, FRAME_ASSET, FRAME_PATH};

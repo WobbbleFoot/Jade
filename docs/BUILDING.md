@@ -55,6 +55,8 @@ sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu
 
 ### macOS
 
+The app needs macOS 14 or newer.
+
 ```sh
 xcode-select --install       # Xcode Command Line Tools (full Xcode is not needed)
 ```

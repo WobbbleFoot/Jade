@@ -62,7 +62,10 @@ pub fn export_bindings(path: &Path) -> Result<(), String> {
 /// The app's compiled context (config, capabilities, command ACL). One expansion, shared by
 /// `run()` and the tests that drive Tauri's access control through the mock runtime.
 fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
-    tauri::generate_context!()
+    let mut context = tauri::generate_context!();
+    let proxy = shell::webrtc::dead_proxy();
+    shell::webrtc::proxy_config_windows(context.config_mut(), proxy.as_ref());
+    context
 }
 
 /// What every build of the shell registers on the Tauri builder: the navigation guard (SEC-S01a;

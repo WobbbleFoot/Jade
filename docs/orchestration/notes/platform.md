@@ -172,3 +172,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - WebKitGTK sends the first media request without a Range and takes that answer's length for the whole file, so a short 206 cuts a sound or video there.
 - Run a hostile-memory proof with a watchdog on MemAvailable: `systemd-run --user --scope` failed in one of the lane runs.
 - Don't run `pnpm exec` inside `slot.sh rust`: the lane mount makes pnpm reinstall `node_modules` from the network.
+## MAC-PROXY (2026-12-23)
+- wry ignores `proxy_url` on macOS in silence without Tauri's feature `macos-proxy`. `shell::webrtc::dead_proxy` is the one switch; main (from the config) gets it in `app_context`, all others in `windows::chrome`.
+- `webrtc_probe --dead-proxy` also runs on Linux, headless: use it to try a harness change before the macOS CI run. `--dns-port` only where the system's resolver points there (a private network namespace on Linux, `/etc/resolver` on macOS).
+- `webrtc::NO_CONSTRUCTORS` is a macOS-only plugin script for all frames. `webrtc_probe --no-constructors` measures it without the plugin's Linux setting, so it can be tried on Linux.
+- The quick gate's G1 can run Vitest: inside `slot.sh rust` that makes pnpm reinstall `node_modules`. Use `--only G0,G8` there and run the tests on their own.
