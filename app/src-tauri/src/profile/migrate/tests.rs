@@ -1997,9 +1997,12 @@ fn t19_what_the_user_must_hear_is_said_once() {
     let world = World::new();
     world.seed_old();
     start_ok(&world).unwrap();
-    let later = SystemTime::UNIX_EPOCH + Duration::from_secs(MOVED_AT as u64 + 60);
+    let after = |ms| SystemTime::UNIX_EPOCH + Duration::from_millis(MOVED_AT as u64 * 1000 + ms);
     let wal = world.old_data().join("profiles/User 1/collection.db-wal");
-    set_modified(&wal, later).unwrap();
+    // Closed just before the move: the marker has whole seconds.
+    set_modified(&wal, after(900)).unwrap();
+    assert!(matches!(news(&world), Some(News::Moved(_))));
+    set_modified(&wal, after(1100)).unwrap();
     let left = News::LeftAlone(world.roots()[0].clone());
     assert_eq!(news(&world), Some(left.clone()));
     settle(&left).unwrap();
@@ -2159,7 +2162,10 @@ fn t20_the_old_copy_comes_in_again_only_when_the_user_takes_the_new_folder_away(
     let report = start_ok(&world).unwrap();
     migrated(&report, RootKind::Data);
     assert_eq!(report.roots[0].set_aside, None);
-    assert_eq!(news(Os::Linux, &world.base, NEW_ID), None);
+    let said =
+        news(Os::Linux, &world.base, NEW_ID).expect("nobody says that these are the older ones");
+    settle(&said).unwrap();
+    assert_eq!(news(Os::Linux, &world.base, NEW_ID), None, "said again");
     assert_eq!(
         fs::read(renamed.join("profiles/User 1/collection.db")).unwrap(),
         b"newer work"
@@ -2431,4 +2437,142 @@ fn t22_a_media_file_is_copied_whatever_its_name_is() {
         assert!(copied.join(name).is_file(), "{name}");
     }
     assert!(new.join("web/plain.txt-shm").is_file());
+}
+
+// ---------------------------------------------------------------------------------------------
+// 23. A move that would bring no cards is no move
+// ---------------------------------------------------------------------------------------------
+
+/// Takes the old data (or a part of it) away, as when its disk is not mounted: the folder is there,
+/// empty. Gives what brings it back, with its file times.
+fn unmounted(world: &World, part: PathBuf) -> impl FnOnce() + use<> {
+    let disk = world.tmp.path().join("disk");
+    fs::rename(&part, &disk).unwrap();
+    fs::create_dir(&part).unwrap();
+    move || {
+        fs::remove_dir(&part).unwrap();
+        fs::rename(&disk, &part).unwrap();
+    }
+}
+
+fn no_change<T>(world: &World, act: impl FnOnce() -> T) -> T {
+    let before = snapshot(world.tmp.path());
+    let result = act();
+    assert_eq!(snapshot(world.tmp.path()), before);
+    result
+}
+
+/// The whole old folder is an unmounted disk at the first start. Nothing is taken for a finished
+/// move, so the cards come in when the disk is there.
+#[test]
+fn t23_an_empty_old_folder_is_moved_when_its_disk_is_back() {
+    let world = World::new();
+    world.seed_old();
+    let mount = unmounted(&world, world.old_data());
+    for _ in 0..2 {
+        let report = no_change(&world, || start_ok(&world));
+        assert_eq!(report.unwrap(), Report::default());
+    }
+    mount();
+    let old = snapshot(world.tmp.path());
+    migrated(&start_ok(&world).unwrap(), RootKind::Data);
+    assert_moved(&world, &old);
+
+    // The app has made a profile meanwhile: both stay, and nobody says that the old ones are a
+    // copy that can be deleted.
+    let world = World::new();
+    world.seed_old();
+    let mount = unmounted(&world, world.old_data());
+    start_ok(&world).unwrap();
+    put(
+        &world.new_data().join("profiles/User 1/collection.db"),
+        b"new and empty",
+    );
+    mount();
+    start_ok(&world).unwrap();
+    assert_eq!(
+        news(Os::Linux, &world.base, NEW_ID),
+        Some(News::LeftAlone(world.roots()[0].clone()))
+    );
+}
+
+/// The list names a used profile, and no collection is there: the disk of the profiles, or of the
+/// only one, is away. The start says so and leaves everything for the next one.
+#[test]
+fn t23_used_profiles_without_any_collection_stop_the_start_until_they_are_back() {
+    for part in ["profiles", "profiles/User 1"] {
+        for new_exists in [false, true] {
+            let world = World::new();
+            world.seed_old();
+            fs::remove_dir_all(world.old_data().join("profiles/Bob")).unwrap();
+            let index = r#"{"lastUsed":"User 1","lastOpened":{"User 1":7}}"#;
+            put(&world.old_data().join("profiles.json"), index.as_bytes());
+            if new_exists {
+                fs::create_dir(world.new_data()).unwrap();
+            }
+            let mount = unmounted(&world, world.old_data().join(part));
+            for _ in 0..2 {
+                let err = no_change(&world, || start_ok(&world)).unwrap_err();
+                let details = err.details.unwrap();
+                assert_eq!(details["reason"], "noCards", "{part}");
+                let profiles = world.old_data().join("profiles");
+                assert_eq!(details["path"], profiles.display().to_string());
+                assert_eq!(details["olderPath"], world.old_data().display().to_string());
+                assert_eq!(details["oldPath"], serde_json::Value::Null);
+            }
+            mount();
+            let old = snapshot(world.tmp.path());
+            migrated(&start_ok(&world).unwrap(), RootKind::Data);
+            assert_moved(&world, &old);
+        }
+    }
+}
+
+/// Something of a profile is there, but no cards, and the list says nothing.
+#[test]
+fn t23_a_profile_without_a_collection_is_not_moved_alone() {
+    let world = World::new();
+    put(
+        &world
+            .old_data()
+            .join("profiles/Ann/backups/backup-1.colpkg"),
+        b"x",
+    );
+    put(&world.old_data().join("profiles/Ann/collection.db"), b"");
+    let err = no_change(&world, || start_ok(&world)).unwrap_err();
+    assert_eq!(err.details.unwrap()["reason"], "noCards");
+}
+
+/// An old folder without a profile is nothing to move, whatever else is in it.
+#[test]
+fn t23_an_old_folder_without_a_profile_is_left_as_it_is() {
+    let world = World::new();
+    put(&world.old_data().join("localstorage/x"), b"prefs");
+    put(
+        &world.old_data().join("profiles/.directory"),
+        b"a file manager's",
+    );
+    fs::create_dir(world.old_data().join("profiles/empty")).unwrap();
+    let report = no_change(&world, || start_ok(&world));
+    assert_eq!(report.unwrap(), Report::default());
+}
+
+/// The user deleted the old folder, as the dialog allows. A disk mounted on the new one is away:
+/// the app must not start empty in the bare folder.
+#[test]
+fn t23_an_empty_new_folder_is_noticed_without_an_old_one() {
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    fs::remove_dir_all(world.old_data()).unwrap();
+    let mount = unmounted(&world, world.new_data());
+    let details = no_change(&world, || start_ok(&world))
+        .unwrap_err()
+        .details
+        .unwrap();
+    assert_eq!(details["reason"], reason::EMPTIED);
+    assert_eq!(details["path"], world.new_data().display().to_string());
+    assert_eq!(details["olderPath"], serde_json::Value::Null);
+    mount();
+    assert_eq!(start_ok(&world).unwrap(), Report::default());
 }
