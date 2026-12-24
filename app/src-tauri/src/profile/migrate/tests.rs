@@ -1126,3 +1126,125 @@ fn scan_of_a_missing_or_file_root_is_an_error_not_an_empty_tree() {
         AppErrorKind::InvalidInput
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// 13. BRAND-JADE-b2: what the first review of the engine found
+// ---------------------------------------------------------------------------------------------
+
+/// (a) The guard is a real check, not a debug assertion.
+#[test]
+fn t13_only_a_staging_folder_can_be_removed() {
+    let world = World::new();
+    world.seed_old();
+    let old = world.old_data();
+    let before = snapshot(world.tmp.path());
+    let refused = std::panic::catch_unwind(|| remove_path(&old));
+    assert!(matches!(refused, Ok(Err(_))), "{refused:?}");
+    assert_eq!(snapshot(world.tmp.path()), before);
+}
+
+/// (b) Media on another disk: the pictures are there after the move, through the same link, and
+/// the other disk is untouched.
+#[cfg(unix)]
+#[test]
+fn t13_a_linked_media_folder_stays_a_link_to_the_same_place() {
+    let world = World::new();
+    world.seed_old();
+    let disk = world.tmp.path().join("disk/media");
+    put(&disk.join("cat.jpg"), b"a cat");
+    let bob = Path::new("profiles/Bob/collection.media");
+    fs::remove_dir(world.old_data().join(bob)).unwrap();
+    std::os::unix::fs::symlink(&disk, world.old_data().join(bob)).unwrap();
+
+    migrate_ok(&world);
+
+    let new = world.new_data().join(bob);
+    assert_eq!(fs::read(new.join("cat.jpg")).unwrap(), b"a cat");
+    assert_eq!(fs::read_link(&new).unwrap(), disk);
+}
+
+/// (b) A linked profile folder: the new version must not write in the old one's collection, so the
+/// profile becomes a folder of its own with everything in it.
+#[cfg(unix)]
+#[test]
+fn t13_a_linked_profile_is_copied_with_everything_in_it() {
+    let world = World::new();
+    world.seed_old();
+    let disk = world.tmp.path().join("disk/Ann");
+    put(&disk.join("collection.db"), &sqlite_bytes(5000, 4));
+    put(&disk.join("collection.media/dog.jpg"), b"a dog");
+    std::os::unix::fs::symlink(&disk, world.old_data().join("profiles/Ann")).unwrap();
+
+    migrate_ok(&world);
+
+    let ann = world.new_data().join("profiles/Ann");
+    assert!(fs::symlink_metadata(&ann).unwrap().is_dir(), "not a link");
+    assert_eq!(
+        relative_tree(&ann, &[]),
+        relative_tree(&disk, &[]),
+        "the profile is complete"
+    );
+}
+
+/// (c) A new folder without a profile never stands in the way of the old one's profiles.
+#[test]
+fn t13_a_new_folder_without_a_profile_does_not_stop_the_move() {
+    for files in [&[][..], &["localstorage/x", "profiles/User 1/collection.lock"]] {
+        let world = World::new();
+        world.seed_old();
+        fs::create_dir_all(world.new_data().join("profiles")).unwrap();
+        for file in files {
+            put(&world.new_data().join(file), b"");
+        }
+        let hooks = Hooks::core();
+        let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
+        let report = migrate_roots(&world.roots(), &clock, &hooks).unwrap();
+        migrated(&report, RootKind::Data);
+        assert!(world.new_data().join("profiles/Bob/collection.db").is_file());
+    }
+}
+
+/// (d) Nobody else can enter a folder of the copy, whatever the old one allowed.
+#[cfg(unix)]
+#[test]
+fn t13_every_folder_of_the_copy_is_private() {
+    let world = World::new();
+    world.seed_old();
+    migrate_ok(&world);
+    for root in [world.new_data(), world.new_config()] {
+        let dirs = snapshot(&root)
+            .into_iter()
+            .filter(|(_, (what, _))| what == b"<dir>")
+            .map(|(path, (_, mode))| (path, mode))
+            .chain([(root.clone(), mode_of(&fs::metadata(&root).unwrap()))]);
+        for (dir, mode) in dirs {
+            assert_eq!(mode & 0o777, 0o700, "{}", dir.display());
+        }
+    }
+}
+
+/// (e) The profiles are in place: a window size that can't follow is no reason to stop.
+#[test]
+fn t13_a_best_effort_root_that_fails_at_the_last_step_is_only_reported() {
+    let world = World::new();
+    world.seed_old();
+    let integrity = |_: &Path| Ok(true);
+    // Something creates the new config folder in the middle of the move.
+    let commit = || {
+        put(&world.new_config().join("other"), b"x");
+        Ok(())
+    };
+    let report = world
+        .run(&Hooks {
+            integrity: &integrity,
+            before_commit: &commit,
+        })
+        .unwrap();
+    migrated(&report, RootKind::Data);
+    assert!(matches!(
+        outcome(&report, RootKind::Config),
+        Outcome::Failed(_)
+    ));
+    assert_eq!(fs::read(world.new_config().join("other")).unwrap(), b"x");
+    assert!(leftover_staging(world.tmp.path()).is_empty());
+}
