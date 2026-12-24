@@ -551,10 +551,18 @@ describe("Reviewer", () => {
       ).toBe(false);
       fireEvent.keyDown(document.body, { key: "2" });
       expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
-      vi.advanceTimersByTime(500);
-      expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 4 });
-      const { history } = t.session.getSnapshot();
-      expect(history.map((h) => h.rating).sort()).toEqual(["easy", "good", "hard"]);
+      vi.advanceTimersByTime(250);
+      expect(t.session.getSnapshot()).toMatchObject({
+        phase: "answer",
+        shownSeq: 3,
+        lastRating: "easy",
+      });
+      vi.advanceTimersByTime(250);
+      expect(t.session.getSnapshot()).toMatchObject({
+        phase: "question",
+        shownSeq: 4,
+        lastRating: "hard",
+      });
       vi.useRealTimers();
     });
 
