@@ -54,3 +54,49 @@ The app's own real-webview tests, one binary, run on both engines:
 - Not run: 24.04, Fedora, Debian, a real installed .deb, the AppImage, Windows, macOS, Playwright. Full run: GitHub.
 
 Skills loaded: diagnosing-bugs.
+
+# Revision 1 (SOUND-UBUNTU-r1, on BATCH-300)
+Where this differs from the text above, this part counts.
+
+## Answers to the review
+1. **A hostile card and `audio:host`: fixed, in three places.**
+   - *Who is obeyed.* The page ignores `audio:host` unless the app runs on Linux (`detectPlatform()`, not the `platform` prop). `render_card_sound` itself reads nothing unless this is Linux with a WebKitGTK before 2.54.5 (`page_plays_sounds`). The engine's version decides: a card's own "it failed" can be faked, and a missing file gives the same error as a refused scheme. A distribution that patches the fix into an older version keeps the fallback, which then is asked only when the frame fails.
+   - *How the bytes travel.* Raw (`SoundBytes`, an `ArrayBuffer` in the page), no longer a JSON list of numbers. The MIME type is gone: WebKitGTK tells wav, mp3 and ogg from the bytes.
+   - *How often.* One read at a time, then 300 ms of rest; of the requests that come meanwhile only the last one counts.
+2. **Who played: fixed.** The real-webview tests record `playedBy` (card, page or nobody) and require "card" on engines that can play. The payload has the real platform. Since the command refuses there, the page can't cover for a broken frame.
+3. **Long names: fixed.** One limit (4096) for both sides, and a test that holds them together.
+4. **Note Types: fixed.** The page tells the frame that it may ask (`hostPlays` in the render), by the system the app runs on. `platform` no longer decides, so the fixed "linux" in `CardsTab.tsx` has no effect here; I left it.
+5. **Flood tests:** both print `NOT MEASURED` for their sound half on an engine that loads no sound in a card.
+6. **BATCH-300's red test** (`card-media.security.spec.ts`, "finds no media when the CSP refuses the base"): green again with its old expectation, because that page doesn't offer to play. A new case offers and never answers: the card still gets nothing (`requested` empty) and goes on.
+   - The page now says at once that it has a request (`audio:hostHeard`). Without that for 5 s, the frame counts the sound as failed. A page that has heard may take as long as the sound does.
+
+`keepAudio` is as before, now with a test for a sound the page plays: the same card drawn again leaves it playing, another card stops it.
+
+## Measured
+Longest time in which the page could do nothing else, in ms (`a_card_asking_for_sounds_does_not_hold_up_the_app_page`; debug build, on this machine):
+
+| | 2.54.5 here (two runs) | 2.52.6, Ubuntu 26.04 |
+|---|---|---|
+| nothing going on | 1, 2 | 7 |
+| one 5 MB mp3, as JSON (before) | 337, 374 | 281 |
+| one 5 MB mp3, raw (now) | 9, 10 | 25 |
+| 10 s of asking for a 16 MiB file | 41, 44 (24, 22 reads) | 62 (24 reads) |
+
+The app's memory peaked at 276 MiB or less in that test. It copies the pace of `host-sound.ts` (it reads the number from the file); that the real module keeps it is shown by a test with a fake clock: 350 requests in 3.5 s led to 71 reads before, 11 now, never two at once.
+
+## Red, then green
+- Page: 10 of the new or changed tests failed on BATCH-300's code, 4 more before the "never answers" change. One of the 10 was partly my test's own mistake (it took a card with the same text for another card), so it is no evidence of a fault: `keepAudio` worked before. Green: 646 of 646 (`card-frame`, `ipc`, Note Types, Reviewer).
+- Finding 1 of the review: with a frame built to ask for a wrong file name, both sound tests are red on 2.54.5 (`playedBy: nobody`); with the real one green (`card`).
+- Real webviews: 2.54.5 all 9 `card_media_proof` tests and 2 script-sandbox tests pass. 2.52.6: 8 run, 8 pass, both sound tests `played` by the `page`.
+- Rust 120 of 120 (protocols, capability lock, frame access, features, bindings), clippy clean; tsc and eslint clean with the regenerated bindings.
+- Playwright, Chromium and WebKit: `card-media.security` and `card-frame.security` 18 of 18. With the 5 s limit switched off the new case is red in both browsers (stuck after `audio:host`), as BATCH-300 was.
+
+## For the master
+1. **Run `just bindings`** (left out of the commit): `renderCardSound` now gives `ArrayBuffer`, `CardSound` is gone. Until then tsc and the bindings test fail.
+2. Contract row: `render_card_sound` | `filename: String` | raw bytes (`SoundBytes`, `ArrayBuffer` in the page) | InvalidInput on every engine that plays sounds in the card, and over 16 MiB; NotFound otherwise. The line in `public-api.txt` changes to `Result<SoundBytes, AppError>`. Frame messages: new `audio:hostHeard {id}` (page to frame), new optional `hostPlays` in the render.
+3. Any new page that shows the card frame and sets `hostPlays` must answer `audio:hostHeard`.
+
+## Still open
+- A `[sound:]` file over 16 MiB (95 s of CD-quality WAV) stays silent on the older engines, with no message to the user. Raw bytes would allow a higher limit; I didn't change it.
+- The other open points above stay.
+- Not run: Windows, macOS, a real installed .deb, the whole suite. Full run: GitHub.

@@ -181,3 +181,5 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## SOUND-UBUNTU (card sounds on older WebKitGTK)
 - WebKitGTK before 2.54.5 plays no `<audio>`/`<video>` from a custom scheme (GStreamer gets http, https and blob only). Every current Ubuntu is older. `[sound:]` files then play in the app page (`card-frame/host-sound.ts`, `render_card_sound`); the frame learns only whether they played.
 - Quick check of another distribution: podman with its WebKitGTK, xvfb and the app's test binary (`--exact --ignored shell::card_media_proof::…`), `app/dist` mounted at the path the binary was built with. `GST_DEBUG='webkit*:5'` names the refusal.
+- r1: bytes for the page go out raw (`SoundBytes`: `IpcResponse` + a `specta::Type` that says `ArrayBuffer`); as a `Vec<u8>` in JSON, 5 MB stops the page for 0.3 s. A card's script can send any frame message, so the shell decides (`page_plays_sounds`), not the message. The frame asks only if the render has `hostPlays`, and gives up after 5 s without `audio:hostHeard`.
+- Proofs with a fallback must record who did the work (`playedBy`), or the fallback hides a broken first way.

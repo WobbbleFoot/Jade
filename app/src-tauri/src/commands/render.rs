@@ -6,7 +6,7 @@ use jade_core::AppError;
 use tauri::State;
 
 use crate::profile::{AppState, with_col};
-use crate::protocols::media::{CardSound, read_sound};
+use crate::protocols::media::{SoundBytes, page_plays_sounds, read_sound};
 
 /// Renders a card for the card frame. (core step P02.09)
 #[tauri::command]
@@ -21,14 +21,18 @@ pub async fn render_card(
 }
 
 /// A sound of the card on screen, for the app page to play itself where the engine can't play it
-/// in the card (SOUND-UBUNTU, `app/src/card-frame/host-sound.ts`). Never passed on to the card.
+/// in the card (SOUND-UBUNTU, `app/src/card-frame/host-sound.ts`). Never passed on to the card. A
+/// card's script can make the page ask, so every other engine reads nothing.
 #[tauri::command]
 #[specta::specta]
 pub async fn render_card_sound(
     state: State<'_, AppState>,
 
     filename: String,
-) -> Result<CardSound, AppError> {
+) -> Result<SoundBytes, AppError> {
+    if !page_plays_sounds() {
+        return Err(AppError::invalid_input("cards play their own sounds here"));
+    }
     let read = move |state: &AppState| {
         read_sound(&filename, |name| {
             state
