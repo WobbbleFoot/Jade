@@ -367,7 +367,8 @@ impl Collection {
         for name in list_files(&trash)? {
             let src = trash.join(&name);
             let data = fs::read(&src)?;
-            files::add_data_to_folder_uniquely(&folder, &name, &data)?;
+            let stored = files::add_data_to_folder_uniquely(&folder, &name, &data)?;
+            files::flush(&folder.join(stored))?;
             fs::remove_file(&src)?;
             restored = restored.saturating_add(1);
         }

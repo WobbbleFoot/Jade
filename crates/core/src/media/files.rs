@@ -198,6 +198,37 @@ pub(crate) fn add_data_to_folder_uniquely(
     Ok(target)
 }
 
+/// Waits until the bytes of `path` are on the disk, for a file whose other copy is about to go.
+pub(super) fn flush(path: &Path) -> Result<()> {
+    #[cfg(test)]
+    if fail_next_flush::take() {
+        return Err(std::io::Error::other("injected flush failure").into());
+    }
+    // Windows flushes only a file open for writing.
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(cfg!(windows));
+    options.open(path)?.sync_all()?;
+    Ok(())
+}
+
+/// Test seam: the next [`flush`] on this thread fails, as a full or removed disk would.
+#[cfg(test)]
+pub(super) mod fail_next_flush {
+    use std::cell::Cell;
+
+    thread_local! {
+        static FAIL: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(in crate::media) fn set() {
+        FAIL.set(true);
+    }
+
+    pub(super) fn take() -> bool {
+        FAIL.take()
+    }
+}
+
 fn write_atomically(path: &Path, data: &[u8]) -> Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".athena-tmp");
