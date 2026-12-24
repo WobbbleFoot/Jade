@@ -36,7 +36,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use jade_core::AppError;
@@ -47,7 +47,7 @@ use super::lock::LOCK_FILE;
 use super::store::{COLLECTION_FILE, create_private_dir};
 
 pub mod start;
-pub use start::{at_start, left_alone, settle};
+pub use start::{News, at_start, news, settle};
 
 /// The app id this version replaces (private: the only place that knows it).
 const PREVIOUS_APP_ID: &str = "io.github.wobbblefoot.athena";
@@ -567,6 +567,7 @@ fn commit(
         bytes,
         skipped: skipped.clone(),
         warnings: done.warnings.clone(),
+        told: false,
     };
     at(Step::Marker)
         .and_then(|()| write_marker(&done.staging, &marker))
@@ -641,6 +642,8 @@ struct Marker {
     bytes: u64,
     skipped: Vec<Skipped>,
     warnings: Vec<String>,
+    /// Whether the user knows that the old folder is still there ([`news`]).
+    told: bool,
 }
 
 fn write_marker(staging: &Path, marker: &Marker) -> Result<(), AppError> {
@@ -933,19 +936,38 @@ fn make_link(target: &Path, link: &Path, dir: bool) -> std::io::Result<()> {
     }
 }
 
+/// Files flushed at a time. One by one, 20,000 pictures took over a minute; together, they share
+/// the disk's writes.
+const FLUSHERS: usize = 32;
+
 /// Puts the whole copy on the disk: files first, then the folders that name them, deepest first.
-/// In one go at the end, which is much faster than after every file.
 fn flush_tree(staging: &Path, tree: &Tree) -> Result<(), AppError> {
-    for (rel, node) in tree.entries.iter().rev() {
-        let path = staging.join(rel);
-        match node {
-            Node::File(_) => OpenOptions::new()
+    let files = tree.entries.iter();
+    let files: Vec<PathBuf> = files
+        .filter(|(_, node)| matches!(node, Node::File(_)))
+        .map(|(rel, _)| staging.join(rel))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let flush = || {
+        while let Some(path) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+            OpenOptions::new()
                 .write(true)
-                .open(&path)
+                .open(path)
                 .and_then(|file| file.sync_all())
-                .map_err(|e| io_err("could not flush", &path, e))?,
-            Node::Dir => sync_dir(&path),
-            Node::Link { .. } => {}
+                .map_err(|e| io_err("could not flush", path, e))?;
+        }
+        Ok(())
+    };
+    std::thread::scope(|scope| {
+        let count = files.len().min(FLUSHERS);
+        let threads: Vec<_> = (0..count).map(|_| scope.spawn(flush)).collect();
+        let lost = |_| Err(AppError::internal("a flush ended early"));
+        let mut results = threads.into_iter().map(|t| t.join().unwrap_or_else(lost));
+        results.find(Result::is_err).unwrap_or(Ok(()))
+    })?;
+    for (rel, node) in tree.entries.iter().rev() {
+        if *node == Node::Dir {
+            sync_dir(&staging.join(rel));
         }
     }
     sync_dir(staging);

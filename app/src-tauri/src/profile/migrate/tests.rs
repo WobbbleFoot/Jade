@@ -328,6 +328,7 @@ fn t02_marker_records_origin_counts_skips_and_warnings() {
     assert_eq!(marker["bytes"], *bytes);
     assert_eq!(marker["skipped"].as_array().unwrap().len(), 2);
     assert_eq!(marker["warnings"].as_array().unwrap().len(), 0);
+    assert_eq!(marker["told"], false);
 }
 
 #[test]
@@ -1904,30 +1905,48 @@ fn t18_the_next_start_finishes_what_a_killed_one_began() {
     }
 }
 
-/// Both versions have profiles, and the new ones are not copies: the user hears of it, once.
+/// The user hears once where the old data still is: after a move, and when both versions have
+/// profiles and the new ones are not copies.
 #[test]
-fn t19_older_profiles_that_stay_behind_are_mentioned_once() {
-    let mentioned = |world: &World| left_alone(Os::Linux, &world.base, NEW_ID);
+fn t19_what_the_user_must_hear_is_said_once() {
+    let news = |world: &World| news(Os::Linux, &world.base, NEW_ID);
     let world = World::new();
-    assert!(mentioned(&world).is_none(), "a fresh install");
+    assert_eq!(news(&world), None, "a fresh install");
     world.seed_old();
     start_ok(&world).unwrap();
-    assert!(mentioned(&world).is_none(), "they were moved");
+    let [data, _] = &world.roots()[..] else {
+        panic!("two roots");
+    };
+    // Every start says it until the user has seen it.
+    for _ in 0..2 {
+        assert_eq!(news(&world), Some(News::Moved(data.clone())));
+        assert_eq!(start_ok(&world).unwrap(), Report::default());
+    }
+    let before = snapshot(world.tmp.path());
+    settle(&News::Moved(data.clone())).unwrap();
+    assert_eq!(news(&world), None, "said again");
+    let marker = world.new_data().join(MARKER_FILE);
+    let after = snapshot(world.tmp.path());
+    assert_nothing_deleted(&before, &after, std::slice::from_ref(&marker));
+    let marker: serde_json::Value = serde_json::from_slice(&fs::read(marker).unwrap()).unwrap();
+    assert_eq!(marker["fromId"], OLD_ID, "the rest of the marker stays");
+
+    // The user deleted the old folder first: nothing to say.
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    fs::remove_dir_all(world.old_data()).unwrap();
+    assert_eq!(news(&world), None);
 
     let world = World::new();
     world.seed_old();
-    put(
-        &world.new_data().join("profiles/User 1/collection.db"),
-        b"empty",
-    );
+    let own = world.new_data().join("profiles/User 1/collection.db");
+    put(&own, b"empty");
     let before = snapshot(world.tmp.path());
     assert_eq!(start_ok(&world).unwrap(), Report::default());
-    let data = mentioned(&world).expect("nobody told the user");
-    assert_eq!(
-        (&data.old, &data.new),
-        (&world.old_data(), &world.new_data())
-    );
+    let left = News::LeftAlone(world.roots()[0].clone());
+    assert_eq!(news(&world), Some(left.clone()));
     assert_eq!(snapshot(world.tmp.path()), before);
-    settle(&data).unwrap();
-    assert!(mentioned(&world).is_none(), "said again");
+    settle(&left).unwrap();
+    assert_eq!(news(&world), None, "said again");
 }

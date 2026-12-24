@@ -36,6 +36,12 @@ function tree(root, { times = true } = {}) {
   return out;
 }
 
+/** What the move wrote in the new folder, or null. */
+function readMarker(app) {
+  const file = path.join(now(app), ".migrated-from.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+}
+
 const invoke = (app, command, args = {}) =>
   app.wd.execAsync(
     `const [command, args, done] = arguments;
@@ -50,31 +56,27 @@ async function quit(app) {
   await app.wd.stop();
 }
 
-/** Starts the app without a page and gives the process and what it printed. */
-function start(app, mounts) {
-  const child = app.s.run([], mounts);
-  child.printed = () => child.tail.join("");
-  return child;
-}
+const printed = (child) => child.tail.join("");
+
+/** Closes the dialog that has the keyboard, when `closed` says so. The first key only gives it the keyboard. */
+const dismiss = (app, key, closed) =>
+  soon("the dialog to close", async () => {
+    await app.s.press("shift", key);
+    await sleep(300);
+    return closed();
+  });
 
 /** A start that must fail: its dialog waits for the user, then the app ends, and nothing moved. */
-async function refused(app, reason, mounts) {
+async function refused(app, reason, mounts = []) {
   const before = [names(app), tree(old(app))];
-  const child = start(app, mounts);
-  await soon("the reason", () => child.printed().includes("could not move the data"));
-  assert.ok(child.printed().includes(reason), child.printed());
-  let ended = null;
-  child.ended.then((code) => (ended = code));
+  const child = app.s.startWith(mounts, app.s.binary);
+  await soon("the reason", () => printed(child).includes("could not move the data"));
+  assert.ok(printed(child).includes(reason), printed(child));
   await sleep(1500);
-  assert.equal(ended, null, `it did not wait for the user:\n${child.printed()}`);
+  assert.equal(child.exitCode, null, `it did not wait for the user:\n${printed(child)}`);
   assert.deepEqual([names(app), tree(old(app))], before);
-  // The dialog's only button. The first key only gives it the keyboard.
-  await soon("the dialog to close", async () => {
-    await app.s.press("shift", "Return");
-    await sleep(300);
-    return ended !== null;
-  });
-  assert.equal(ended, 1);
+  await dismiss(app, "Return", () => child.exitCode !== null);
+  assert.equal(child.exitCode, 1);
   assert.deepEqual([names(app), tree(old(app))], before);
 }
 
@@ -138,18 +140,11 @@ scenario("move the data of the previous version", (check, app) => {
     const from = path.join(app.s.root, "home/old-data");
     cpSync(old(app), from, { recursive: true, verbatimSymlinks: true });
     const script = `cp -a "$1" "$2" && "$3"; echo "code $? holds: $(ls "$(dirname "$2")")"`;
-    const child = app.s.run([], ["--size", String(8 << 20), "--tmpfs", data, "/bin/sh", "-c", script, "sh", from, old(app)]);
-    const printed = () => child.tail.join("");
-    await soon("the reason", () => printed().includes("could not move the data"));
-    assert.match(printed(), /noSpace/);
-    let ended = null;
-    child.ended.then((code) => (ended = code));
-    await soon("the dialog to close", async () => {
-      await app.s.press("shift", "Return");
-      await sleep(300);
-      return ended !== null;
-    });
-    assert.match(printed(), new RegExp(`code 1 holds: ${PREVIOUS_APP_ID}\\n`));
+    const child = app.s.startWith(["--size", String(8 << 20), "--tmpfs", data], "/bin/sh", "-c", script, "sh", from, old(app), app.s.binary);
+    await soon("the reason", () => printed(child).includes("could not move the data"));
+    assert.match(printed(child), /noSpace/);
+    await dismiss(app, "Return", () => child.exitCode !== null);
+    assert.match(printed(child), new RegExp(`code 1 holds: ${PREVIOUS_APP_ID}\\n`));
     rmSync(from, { recursive: true });
   }, { step: true });
 
@@ -160,11 +155,19 @@ scenario("move the data of the previous version", (check, app) => {
     assert.deepEqual((await invoke(app, "profiles_list")).ok.map((p) => p.name).sort(), ["Bob", app.one].sort());
     assert.equal(await app.wd.exec("return localStorage.getItem('jade.walk')"), "kept");
     assert.equal(await app.wd.exec("return JSON.parse(localStorage.getItem(arguments[0])).theme", [THEME.key]), THEME.mode);
-    marker = readFileSync(path.join(now(app), ".migrated-from.json"), "utf8");
-    assert.equal(JSON.parse(marker).fromId, PREVIOUS_APP_ID);
-    assert.deepEqual(JSON.parse(marker).warnings, []);
+    const found = readMarker(app);
+    assert.equal(found.fromId, PREVIOUS_APP_ID);
+    assert.deepEqual(found.warnings, []);
     assert.equal(lstatSync(now(app)).mode & 0o777, 0o700);
     assert.deepEqual(names(app), [PREVIOUS_APP_ID, APP_ID].sort());
+  }, { step: true });
+
+  check("the user hears that the old folder is still there", async () => {
+    // The dialog has the keyboard, not the page.
+    await soon("the dialog", async () => !(await app.wd.exec("return document.hasFocus()")));
+    assert.equal(readMarker(app).told, false);
+    await dismiss(app, "Escape", () => readMarker(app).told);
+    marker = readMarker(app);
   }, { step: true });
 
   check("the pictures on the other disk are there", async () => {
@@ -186,22 +189,23 @@ scenario("move the data of the previous version", (check, app) => {
     assert.equal(app.count("notes"), 5);
     assert.equal(first, 2, "the profiles and the window sizes");
     assert.equal(copies(), first, "copied again");
-    assert.equal(readFileSync(path.join(now(app), ".migrated-from.json"), "utf8"), marker);
+    assert.deepEqual(readMarker(app), marker);
+    // Said once: this time the page has the keyboard.
+    await soon("the page to have the keyboard", () => app.wd.exec("return document.hasFocus()"));
     assert.deepEqual(["data", "config"].map((base) => tree(old(app, base))), before);
   }, { step: true });
 
   check("two starts at once: one app, one move", async () => {
     await quit(app);
     for (const base of ["data", "config"]) rmSync(now(app, base), { recursive: true });
-    const starts = [start(app), start(app)];
-    const codes = starts.map(() => null);
-    starts.forEach((child, n) => child.ended.then((code) => (codes[n] = code)));
+    const starts = [app.s.startAgain(), app.s.startAgain()];
+    const codes = () => starts.map((child) => child.exitCode);
     // The second one hands over to the first and ends.
-    await soon("one of them to end", () => codes.some((code) => code !== null), 30_000);
+    await soon("one of them to end", () => codes().some((code) => code !== null), 30_000);
     await soon("the collection to be open", () => app.s.collection());
     await sleep(1000);
-    assert.deepEqual(codes.filter((code) => code !== null), [0], starts.map((c) => c.printed()).join("\n---\n"));
-    const copied = starts.map((c) => c.printed().match(/copied \d+ files .* to .*\/data\//g)?.length ?? 0);
+    assert.deepEqual(codes().filter((code) => code !== null), [0], starts.map(printed).join("\n---\n"));
+    const copied = starts.map((c) => printed(c).match(/copied \d+ files .* to .*\/data\//g)?.length ?? 0);
     assert.deepEqual(copied.sort(), [0, 1]);
     assert.deepEqual(names(app), [PREVIOUS_APP_ID, APP_ID].sort());
     assert.deepEqual(["data", "config"].map((base) => tree(old(app, base))), before);
@@ -216,29 +220,23 @@ scenario("profiles in both folders", (check, app) => {
     cpSync(now(app), old(app), { recursive: true });
     writeFileSync(path.join(old(app), "profiles.json"), "{}");
     const before = tree(old(app));
-    const marker = path.join(now(app), ".migrated-from.json");
     await app.launch();
     // Its dialog takes the keyboard from the page.
     await soon("the dialog", async () => !(await app.wd.exec("return document.hasFocus()")));
-    assert.ok(!existsSync(marker));
-    await soon("the dialog to close", async () => {
-      await app.s.press("shift", "Return");
-      return existsSync(marker);
-    });
-    assert.deepEqual(JSON.parse(readFileSync(marker, "utf8")), { version: 1, leftAlone: old(app) });
+    assert.equal(readMarker(app), null);
+    await dismiss(app, "Return", () => readMarker(app));
+    assert.deepEqual(readMarker(app), { version: 1, leftAlone: old(app), told: true });
     assert.deepEqual(tree(old(app)), before);
   });
 });
 
 scenario("the notice of a long move", (check, app) => {
   check("it ends with the app that shows it", async () => {
-    const child = app.s.run(["--moving-data-notice"]);
-    let ended = null;
-    child.ended.then((code) => (ended = code));
+    const child = app.s.startAgain("--moving-data-notice");
     await sleep(2000);
-    assert.equal(ended, null, child.tail.join(""));
+    assert.equal(child.exitCode, null, printed(child));
     child.stdin.end();
-    await soon("the notice to end", () => ended !== null);
-    assert.equal(ended, 0);
+    await soon("the notice to end", () => child.exitCode !== null);
+    assert.equal(child.exitCode, 0);
   });
 });

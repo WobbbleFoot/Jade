@@ -10,8 +10,9 @@
 //!   only run once in a process.
 //! - A move that failed: why, where the data still is, and what to do. Then the app ends. It never
 //!   starts on an empty folder.
-//! - Older profiles that were left alone, because this version already has its own: once, over the
-//!   running app.
+//! - Where the old data still is: once, over the running app ([`tell`]). Either it was moved and is
+//!   a copy now, which only the user deletes, or it was left alone because this version already has
+//!   profiles of its own.
 //!
 //! Like the menu's titles, the words are the English catalogue.
 
@@ -26,9 +27,10 @@ use jade_core::brand::{APP_ID, APP_NAME};
 use jade_core::time::SystemClock;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::profile::migrate::{
-    BaseDirs, Hooks, Os, Outcome, Report, Root, at_start, left_alone, reason, settle,
+    BaseDirs, Hooks, News, Os, Outcome, Report, at_start, news, reason, settle,
 };
 
 /// Makes this program show the notice and nothing else.
@@ -37,8 +39,8 @@ const NOTICE_ARG: &str = "--moving-data-notice";
 const PATIENCE: Duration = Duration::from_secs(1);
 
 /// The first thing the app does: moves the data of the previous version, once. Doesn't return
-/// when that failed. Returns the older profiles that were left alone, for [`tell_left_alone`].
-pub fn move_data() -> Option<Root> {
+/// when that failed. Returns what the user has to hear when the app runs ([`tell`]).
+pub fn move_data() -> Option<News> {
     if std::env::args_os().nth(1).is_some_and(|a| a == NOTICE_ARG) {
         show_notice();
     }
@@ -60,7 +62,7 @@ pub fn move_data() -> Option<Root> {
             show_and_exit(why_not(&err), MessageDialogKind::Error, 1);
         }
     }
-    left_alone(os, &base, APP_ID)
+    news(os, &base, APP_ID)
 }
 
 /// No logger yet; stderr as everywhere in the shell.
@@ -81,17 +83,30 @@ fn log(report: &Report) {
     }
 }
 
-/// Over the running app: there are older profiles, and they are not the ones shown here.
-pub fn tell_left_alone<R: Runtime>(app: &AppHandle<R>, data: Root) {
-    let words = left_alone_words(&data);
+/// Over the running app: where the old data still is.
+pub fn tell<R: Runtime>(app: &AppHandle<R>, news: News) {
+    let words = news_words(&news);
+    let ok = "OK".to_owned();
+    let buttons = match news {
+        // Closing the dialog counts as the second one.
+        News::Moved(_) => MessageDialogButtons::OkCancelCustom("Show in Folder".into(), ok),
+        News::LeftAlone(_) => MessageDialogButtons::OkCustom(ok),
+    };
+    let handle = app.clone();
     app.dialog()
         .message(words.body)
         .title(words.title)
         .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCustom("OK".into()))
-        .show(move |_| {
-            if let Err(err) = settle(&data) {
+        .buttons(buttons)
+        .show(move |first| {
+            if let Err(err) = settle(&news) {
                 eprintln!("the older data will be mentioned again: {}", err.message);
+            }
+            if first
+                && let News::Moved(data) = &news
+                && let Err(err) = handle.opener().reveal_item_in_dir(&data.old)
+            {
+                eprintln!("could not show {}: {err}", data.old.display());
             }
         });
 }
@@ -116,16 +131,27 @@ fn moving_words() -> Words {
     }
 }
 
-fn left_alone_words(data: &Root) -> Words {
-    Words {
-        title: format!("{APP_NAME} found older data"),
-        body: format!(
-            "There are cards from an older version in:\n{}\n\nThey were left as they are, because \
-             {APP_NAME} already has cards in:\n{}\n\nTo use the older ones instead, close \
-             {APP_NAME}, rename the second folder, and open {APP_NAME} again.",
-            data.old.display(),
-            data.new.display(),
-        ),
+fn news_words(news: &News) -> Words {
+    match news {
+        News::Moved(data) => Words {
+            title: "Your data has moved".into(),
+            body: format!(
+                "{APP_NAME} now keeps your cards in a new folder. The old folder is still there, \
+                 as a copy:\n{}\n\n{APP_NAME} doesn't use it any more. When you have seen that \
+                 all your cards are here, you can delete it.",
+                data.old.display(),
+            ),
+        },
+        News::LeftAlone(data) => Words {
+            title: format!("{APP_NAME} found older data"),
+            body: format!(
+                "There are cards from an older version in:\n{}\n\nThey were left as they are, \
+                 because {APP_NAME} already has cards in:\n{}\n\nTo use the older ones instead, \
+                 close {APP_NAME}, rename the second folder, and open {APP_NAME} again.",
+                data.old.display(),
+                data.new.display(),
+            ),
+        },
     }
 }
 
@@ -288,7 +314,7 @@ impl Drop for Notice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::profile::migrate::RootKind;
+    use crate::profile::migrate::{Root, RootKind};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -357,8 +383,12 @@ mod tests {
     }
 
     #[test]
-    fn older_cards_that_stay_are_named_with_both_folders() {
-        let words = left_alone_words(&data());
+    fn the_news_names_the_folders_and_what_the_user_can_do() {
+        let words = news_words(&News::Moved(data()));
+        for needle in ["/home/me/old.id", "as a copy", "you can delete it"] {
+            assert!(words.body.contains(needle), "{}", words.body);
+        }
+        let words = news_words(&News::LeftAlone(data()));
         for needle in ["/home/me/old.id", "/home/me/new.id", "rename"] {
             assert!(words.body.contains(needle), "{}", words.body);
         }

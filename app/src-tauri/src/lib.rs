@@ -113,7 +113,7 @@ pub fn run() {
     // First, before anything here can create a folder that has the app id in its name
     // (BRAND-JADE-b2): Tauri, its plugins and the web view all do.
     #[cfg(desktop)]
-    let left_alone = shell::moving::move_data();
+    let news = shell::moving::move_data();
     let builder = specta_builder();
     #[allow(unused_mut)]
     let mut app = tauri::Builder::default()
@@ -196,8 +196,8 @@ pub fn run() {
             // Day rollover + automatic backups (P09.07).
             profile::periodic::spawn(app.handle().clone());
             #[cfg(desktop)]
-            if let Some(older) = left_alone {
-                shell::moving::tell_left_alone(app.handle(), older);
+            if let Some(news) = news {
+                shell::moving::tell(app.handle(), news);
             }
             // Last: from here on another launch may open or focus a window.
             shell::open::setup_finished(app.handle());
@@ -329,7 +329,7 @@ mod tests {
             .lines()
             .map(str::trim)
             .find(|line| !line.starts_with("//") && !line.starts_with("#["));
-        assert_eq!(first, Some("let left_alone = shell::moving::move_data();"));
+        assert_eq!(first, Some("let news = shell::moving::move_data();"));
     }
 
     /// The macOS microphone prompt names the product; no other name may appear in it.

@@ -343,7 +343,11 @@ export class Session {
    * once. It may end by itself. Gives the process (`exitCode`, `tail`).
    */
   startAgain(...args) {
-    const child = this.#spawn("second", this.binary, args);
+    return this.startWith([], this.binary, ...args);
+  }
+  /** The same with more arguments for bubblewrap (another disk, say), and for any program. */
+  startWith(mounts, program, ...args) {
+    const child = this.#spawn("second", program, args, mounts);
     child.mayEnd = true;
     return child;
   }
@@ -365,21 +369,6 @@ export class Session {
       this.#kill("SIGKILL");
       throw new Error(`${err.message}\n${log}`, { cause: err });
     }
-  }
-
-  /**
-   * Starts the app without the driver: for a start that shows no page, or ends by itself. `mounts`
-   * are more arguments for bubblewrap. `ended` of the process it returns gives its exit code.
-   */
-  run(args = [], mounts = []) {
-    const child = this.#spawn("start", this.binary, args, mounts);
-    child.ended = new Promise((resolve) => {
-      child.once("close", (code) => {
-        this.#children.splice(this.#children.indexOf(child), 1);
-        resolve(code);
-      });
-    });
-    return child;
   }
 
   /** Every process of this session: started by us, or carrying our root in its environment. */

@@ -6,6 +6,7 @@
 //! with the profiles.
 
 use std::fs::{self, File, OpenOptions};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use jade_core::AppError;
@@ -61,24 +62,51 @@ fn lock_path(new: &Path) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// The previous version's profiles, when this one has profiles of its own that did not come from
-/// them: they were left alone, and the user must hear of it once ([`settle`]).
-pub fn left_alone(os: Os, base: &BaseDirs, new_id: &str) -> Option<Root> {
-    let data = roots(os, base, new_id)
-        .into_iter()
-        .find(|root| root.kind == RootKind::Data)?;
-    let both = present(&data.old)
-        && !present(&data.new.join(MARKER_FILE))
-        && holds_profiles(&data.new).unwrap_or(false)
-        && holds_profiles(&data.old).unwrap_or(false);
-    both.then_some(data)
+/// What the user hears once, over the running app ([`settle`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum News {
+    /// The profiles were moved. The old folder is still there, and nothing here ever deletes it.
+    Moved(Root),
+    /// This version has profiles of its own that did not come from the old ones, so those were
+    /// left alone.
+    LeftAlone(Root),
 }
 
-/// The user knows about the old profiles that were left alone: don't say it again.
-pub fn settle(data: &Root) -> Result<(), AppError> {
-    let path = data.new.join(MARKER_FILE);
-    let note = serde_json::json!({ "version": 1, "leftAlone": data.old.display().to_string() });
-    fs::write(&path, serde_json::to_vec_pretty(&note)?)
+/// What the user has not heard yet. Kept in the marker, so a start that is cut off says it again.
+pub fn news(os: Os, base: &BaseDirs, new_id: &str) -> Option<News> {
+    let mut roots = roots(os, base, new_id).into_iter();
+    let data = roots.find(|root| root.kind == RootKind::Data)?;
+    if !present(&data.old) {
+        return None;
+    }
+    match read_marker(&data.new) {
+        Ok(marker) => (marker["told"] == false).then_some(News::Moved(data)),
+        Err(err) if err.kind() == ErrorKind::NotFound => {
+            let both = holds_profiles(&data.new).unwrap_or(false)
+                && holds_profiles(&data.old).unwrap_or(false);
+            both.then_some(News::LeftAlone(data))
+        }
+        // Better silent than wrong.
+        Err(_) => None,
+    }
+}
+
+fn read_marker(new: &Path) -> std::io::Result<serde_json::Value> {
+    Ok(serde_json::from_slice(&fs::read(new.join(MARKER_FILE))?)?)
+}
+
+/// The user has heard it: don't say it again.
+pub fn settle(news: &News) -> Result<(), AppError> {
+    let (new, mut marker) = match news {
+        News::Moved(data) => (&data.new, read_marker(&data.new)?),
+        News::LeftAlone(data) => (
+            &data.new,
+            serde_json::json!({ "version": 1, "leftAlone": data.old.display().to_string() }),
+        ),
+    };
+    marker["told"] = true.into();
+    let path = new.join(MARKER_FILE);
+    fs::write(&path, serde_json::to_vec_pretty(&marker)?)
         .map_err(|e| io_err("could not write", &path, e))
 }
 
