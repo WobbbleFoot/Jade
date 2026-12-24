@@ -4,7 +4,9 @@
 //! empty profile. For each *root* (data, config, the web view's store...) this copies the old
 //! folder to the new one, proves the copy, and only then makes it visible:
 //!
-//! 1. What to do ([`plan`]). Old absent: nothing. New present: never touch either
+//! 1. What to do ([`plan`]). Old absent or without a profile: nothing, and nothing is written, so a
+//!    later start can still move. Used profiles without a single collection: the start says so and
+//!    ends, because a copy without cards would pass for the finished move. New present: never touch either
 //!    ([`Outcome::BothExist`]), except a new data folder that was never in use while the old one has
 //!    profiles: the user must not get an empty app, so it moves aside (step 7). One that was in use
 //!    and has no profile now is not replaced: its disk may be away, so the start says so and ends.
@@ -87,8 +89,11 @@ pub mod reason {
     pub const NEW_IS_LINK: &str = "newIsLink";
     /// A link where the move needs a file of its own.
     pub const STRAY_LINK: &str = "strayLink";
-    /// The new folder held profiles and has none now. `details.olderPath` is the old folder.
+    /// The new folder held profiles and has none now. `details.olderPath` is the old folder, if it
+    /// has some.
     pub const EMPTIED: &str = "emptied";
+    /// The old profiles have no collection now. `details.olderPath` is the old folder.
+    pub const NO_CARDS: &str = "noCards";
 }
 
 /// The OS family, so root derivation is testable for all three on one machine.
@@ -210,7 +215,7 @@ pub struct Skipped {
 /// What happened to one root.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    /// No old folder: nothing to migrate.
+    /// No old folder, or a data folder without a profile: nothing to migrate.
     Absent,
     /// Both folders exist, or the new one is in use: neither was touched.
     BothExist,
@@ -326,21 +331,28 @@ pub(crate) fn plan(root: &Root) -> Result<Move, AppError> {
         return Ok(Move::No(Outcome::BothExist));
     }
     let look = |e| with_context(e, root, "look");
+    if there && present(&used_path(new))? {
+        // Also without an old folder: the app must not start empty where a disk was mounted.
+        let older = holds_profiles(old)
+            .unwrap_or(false)
+            .then_some(old.as_path());
+        let what = "held profiles and is empty now";
+        return Err(no_cards(reason::EMPTIED, new, what, older));
+    }
     if !present(old).map_err(look)? {
         return Ok(Move::No(Outcome::Absent));
     }
-    if !there {
-        return Ok(Move::Yes { replaces: false });
-    }
-    if !holds_profiles(old).map_err(|e| look(read_err(old, e)))? {
-        return Ok(Move::No(Outcome::BothExist));
-    }
-    if present(&used_path(new))? {
-        let mut err = refused(reason::EMPTIED, new, "held profiles and is empty now");
-        if let Some(details) = &mut err.details {
-            details["olderPath"] = old.display().to_string().into();
-        }
-        return Err(err);
+    // Not a finished move: when the old folder's disk is back, the next start does it.
+    let holds = match holds_profiles(old) {
+        // Not a folder at all: the scan says so.
+        Err(e) if e.kind() == ErrorKind::NotADirectory => true,
+        holds => holds.map_err(|e| look(read_err(old, e)))?,
+    };
+    match (there, holds || !used_profiles(old).is_empty()) {
+        (false, false) => return Ok(Move::No(Outcome::Absent)),
+        (true, false) => return Ok(Move::No(Outcome::BothExist)),
+        (false, true) => return Ok(Move::Yes { replaces: false }),
+        (true, true) => {}
     }
     if fs::symlink_metadata(new).is_ok_and(|meta| meta.is_symlink()) {
         let what = "is a link that leads to no profile";
@@ -352,13 +364,15 @@ pub(crate) fn plan(root: &Root) -> Result<Move, AppError> {
 /// Whether this version has worked with this data folder. One that can't be read counts: the app
 /// reports it, as at any start.
 pub(crate) fn in_use(new: &Path) -> bool {
-    present(&new.join(MARKER_FILE)).unwrap_or(true)
-        || !used_profiles(new).is_empty()
-        || holds_profiles(new).unwrap_or(true)
+    present(new).unwrap_or(true)
+        && (present(&new.join(MARKER_FILE)).unwrap_or(true)
+            || !used_profiles(new).is_empty()
+            || holds_profiles(new).unwrap_or(true))
 }
 
-/// Whether a data folder holds anything of a profile: any file or link, but for lock files. The
-/// folder of the profiles counts too when it is a link: what it leads to may be away.
+/// Whether a data folder holds anything of a profile: a link among the profiles, or any file in
+/// their folders but for lock files. The folder of the profiles counts too when it is a link: what
+/// it leads to may be away.
 pub(crate) fn holds_profiles(data: &Path) -> std::io::Result<bool> {
     fn any(dir: &Path) -> std::io::Result<bool> {
         for entry in fs::read_dir(dir)? {
@@ -381,7 +395,17 @@ pub(crate) fn holds_profiles(data: &Path) -> std::io::Result<bool> {
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
         Ok(meta) if meta.is_symlink() => Ok(true),
-        Ok(_) => any(&profiles),
+        Ok(_) => {
+            for entry in fs::read_dir(&profiles)? {
+                let entry = entry?;
+                let kind = entry.file_type()?;
+                // A file here is nobody's profile (a file manager's own, say).
+                if kind.is_symlink() || kind.is_dir() && any(&entry.path())? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
     }
 }
 
@@ -496,6 +520,12 @@ fn stage_root<'r>(
 ) -> Result<Staged<'r>, AppError> {
     let context = |step: &'static str| move |e| with_context(e, root, step);
     let tree = scan_to_move(root).map_err(context("scan"))?;
+    if root.kind == RootKind::Data && tree.collections().next().is_none() {
+        // A copy without cards would pass for the finished move, and the cards would never follow.
+        let what = "has no collection now";
+        let profiles = root.old.join(PROFILES_DIR);
+        return Err(no_cards(reason::NO_CARDS, &profiles, what, Some(&root.old)));
+    }
     let staging = staging_path(&root.new).map_err(context("scan"))?;
     remove_path(&staging).map_err(context("clean-staging"))?;
     let locks = take_locks(&root.old, &tree.locks).map_err(context("lock"))?;
@@ -614,8 +644,9 @@ fn commit(
         bytes,
         skipped: skipped.clone(),
         warnings: done.warnings.clone(),
-        // Moved before: the user took the new folder away by hand and knows where the old one is.
-        told: present(&used_path(new)).unwrap_or(false),
+        told: false,
+        collections: done.tree.collections().count(),
+        again: present(&used_path(new)).unwrap_or(false),
         not_found: done.not_found.clone(),
         shares_folders: done.tree.shares_a_folder(new),
     };
@@ -694,6 +725,10 @@ struct Marker {
     warnings: Vec<String>,
     /// Whether the user knows that the old folder is still there ([`news`]).
     told: bool,
+    /// How many collections came along. Never none.
+    collections: usize,
+    /// The new folder had been in use and was gone: these are older cards than the user had.
+    again: bool,
     /// For what they are told: used profiles that were not in the old folder...
     not_found: Vec<String>,
     /// ...and whether a folder in it is a link, so that it is no full copy.
@@ -772,19 +807,21 @@ impl Tree {
         all + largest
     }
 
+    /// The names of the profiles that have a collection here. An empty file is none.
+    fn collections(&self) -> impl Iterator<Item = String> {
+        self.entries.iter().filter_map(|(rel, node)| {
+            let is_one = matches!(node, Node::File(len) if *len > 0)
+                && rel.starts_with(PROFILES_DIR)
+                && rel.file_name().is_some_and(|name| name == COLLECTION_FILE);
+            let profile = rel.parent()?.file_name()?;
+            is_one.then(|| profile.to_string_lossy().into_owned())
+        })
+    }
+
     /// The `names` of profiles that have no collection here.
     fn without_collection(&self, names: &[String]) -> Vec<String> {
-        let mut found = BTreeSet::new();
-        for (rel, node) in &self.entries {
-            let profile = rel.parent().and_then(Path::file_name);
-            if let (Node::File(_), Some(profile)) = (node, profile)
-                && rel.starts_with(PROFILES_DIR)
-                && rel.file_name().is_some_and(|name| name == COLLECTION_FILE)
-            {
-                // A rename that was cut off can have left another case in the list.
-                found.insert(profile.to_string_lossy().to_lowercase());
-            }
-        }
+        // A rename that was cut off can have left another case in the list.
+        let found: BTreeSet<_> = self.collections().map(|name| name.to_lowercase()).collect();
         let missing = |name: &&String| !found.contains(&name.to_lowercase());
         names.iter().filter(missing).cloned().collect()
     }
@@ -1391,6 +1428,15 @@ fn refused(reason: &str, path: &Path, what: &str) -> AppError {
         "reason": reason,
         "path": path.display().to_string(),
     }))
+}
+
+/// The cards were at `path` and are not there now. `older` is an old folder to speak of.
+fn no_cards(reason: &str, path: &Path, what: &str, older: Option<&Path>) -> AppError {
+    let mut err = refused(reason, path, what);
+    if let (Some(details), Some(older)) = (&mut err.details, older) {
+        details["olderPath"] = older.display().to_string().into();
+    }
+    err
 }
 
 /// Whether the disk that holds `dir` has room for `needed` more bytes. Unknown counts as yes: a

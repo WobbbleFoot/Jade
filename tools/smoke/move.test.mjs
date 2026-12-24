@@ -130,6 +130,16 @@ scenario("move the data of the previous version", (check, app) => {
     }
   }, { step: true });
 
+  check("a start while the disk of the profiles is away says so, and takes nothing for a finished move", async () => {
+    const profiles = path.join(old(app), "profiles");
+    const disk = path.join(app.s.root, "home/profiles-disk");
+    renameSync(profiles, disk);
+    mkdirSync(profiles);
+    await refused(app, "noCards");
+    rmSync(profiles, { recursive: true });
+    renameSync(disk, profiles);
+  }, { step: true });
+
   check("a read-only disk", async () => {
     const data = path.join(app.s.root, "data");
     await refused(app, "noAccess", ["--ro-bind", data, data]);

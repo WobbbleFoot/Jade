@@ -2162,8 +2162,8 @@ fn t20_the_old_copy_comes_in_again_only_when_the_user_takes_the_new_folder_away(
     let report = start_ok(&world).unwrap();
     migrated(&report, RootKind::Data);
     assert_eq!(report.roots[0].set_aside, None);
-    let said =
-        news(Os::Linux, &world.base, NEW_ID).expect("nobody says that these are the older ones");
+    let said = News::BroughtBack(world.roots()[0].clone());
+    assert_eq!(news(Os::Linux, &world.base, NEW_ID), Some(said.clone()));
     settle(&said).unwrap();
     assert_eq!(news(Os::Linux, &world.base, NEW_ID), None, "said again");
     assert_eq!(
@@ -2514,7 +2514,7 @@ fn t23_used_profiles_without_any_collection_stop_the_start_until_they_are_back()
             for _ in 0..2 {
                 let err = no_change(&world, || start_ok(&world)).unwrap_err();
                 let details = err.details.unwrap();
-                assert_eq!(details["reason"], "noCards", "{part}");
+                assert_eq!(details["reason"], reason::NO_CARDS, "{part}");
                 let profiles = world.old_data().join("profiles");
                 assert_eq!(details["path"], profiles.display().to_string());
                 assert_eq!(details["olderPath"], world.old_data().display().to_string());
@@ -2540,7 +2540,7 @@ fn t23_a_profile_without_a_collection_is_not_moved_alone() {
     );
     put(&world.old_data().join("profiles/Ann/collection.db"), b"");
     let err = no_change(&world, || start_ok(&world)).unwrap_err();
-    assert_eq!(err.details.unwrap()["reason"], "noCards");
+    assert_eq!(err.details.unwrap()["reason"], reason::NO_CARDS);
 }
 
 /// An old folder without a profile is nothing to move, whatever else is in it.
@@ -2575,4 +2575,29 @@ fn t23_an_empty_new_folder_is_noticed_without_an_old_one() {
     assert_eq!(details["olderPath"], serde_json::Value::Null);
     mount();
     assert_eq!(start_ok(&world).unwrap(), Report::default());
+}
+
+/// A marker that says nothing of a collection (an earlier build could write one for an empty old
+/// folder) proves no copy: nobody may say that the old folder can be deleted.
+#[test]
+fn t23_a_marker_without_a_collection_never_calls_the_old_folder_a_copy() {
+    for collections in [serde_json::Value::Null, 0.into()] {
+        let world = World::new();
+        world.seed_old();
+        put(
+            &world.new_data().join("profiles/User 1/collection.db"),
+            b"new",
+        );
+        let marker = serde_json::json!({
+            "migratedAt": MOVED_AT, "told": false, "files": 0, "collections": collections,
+        });
+        put(
+            &world.new_data().join(MARKER_FILE),
+            marker.to_string().as_bytes(),
+        );
+        assert_eq!(
+            news(Os::Linux, &world.base, NEW_ID),
+            Some(News::LeftAlone(world.roots()[0].clone()))
+        );
+    }
 }
