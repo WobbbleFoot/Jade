@@ -2,6 +2,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadToday } from "../features/home/warm";
 import { commands } from "./bindings";
+import { nextCollection } from "./collection-epoch";
 import { FRESH_MS, readDecksAhead, takeDecksAhead } from "./first-read";
 import { installMockIpc } from "./mock/install";
 
@@ -30,6 +31,13 @@ it("an old answer is not used", async () => {
   readDecksAhead();
   const now = performance.now();
   vi.spyOn(performance, "now").mockReturnValue(now + FRESH_MS);
+  expect(takeDecksAhead()).toBeNull();
+  await loadToday(commands);
+});
+
+it("an answer from before another collection opened is not used", async () => {
+  readDecksAhead();
+  nextCollection();
   expect(takeDecksAhead()).toBeNull();
   await loadToday(commands);
 });
