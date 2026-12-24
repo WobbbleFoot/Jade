@@ -493,8 +493,104 @@ describe("StudySession", () => {
     expect(t.snap().phase).toBe("error");
     // Not "Something you entered isn't valid": there is nothing to correct.
     expect(t.snap().error?.sentence).toBe(errorSentence("Internal"));
-    expect(t.snap().error?.unsaved).toBe(1);
+    expect(t.snap().error?.unsaved).toBe(2); // the grade before the restart, and this one
     expect(t.calls.queuedCards).toBe(fetches);
+  });
+
+  // PASS-C2: the restart after a first refusal is silent, so an error screen that comes later must
+  // still tell of the answers lost before it.
+  describe("answers lost before a silent restart", () => {
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    });
+    const begin = async () => {
+      const t = setup(5);
+      await t.session.start();
+      await settle();
+      const good = () => {
+        t.session.reveal();
+        t.session.answer("good");
+      };
+      return { ...t, good, save: t.api.answer.bind(t.api) };
+    };
+    const broken = () => Promise.reject(new Error("disk gone"));
+
+    it.each(["queuedCards", "render"] as const)(
+      "are told when the restart's own %s fails",
+      async (read) => {
+        const t = await begin();
+        t.api.answer = refuse;
+        t.api[read] = broken;
+        t.good();
+        await settle();
+        expect(t.snap().phase).toBe("error");
+        expect(t.snap().error?.raw.message).toBe("disk gone");
+        expect(t.snap().error?.unsaved).toBe(1);
+      },
+    );
+
+    it("add to those of the second refusal: 2, then 1, makes 3", async () => {
+      const t = await begin();
+      t.api.answer = refuse;
+      t.good();
+      t.good(); // queued behind it, never sent
+      await settle();
+      expect(t.snap().phase).toBe("question");
+      t.good();
+      await settle();
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(3);
+    });
+
+    it("are over once an answer is saved, even when its refresh fails", async () => {
+      const t = await begin();
+      t.api.answer = refuse;
+      t.good();
+      await settle();
+      t.api.answer = t.save;
+      t.api.fail.queue = true;
+      t.good();
+      await settle();
+      expect(t.answers).toHaveLength(1);
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(0);
+    });
+
+    it("are over once the user starts again", async () => {
+      const t = await begin();
+      t.api.answer = refuse;
+      t.good();
+      await settle();
+      t.good();
+      await settle();
+      expect(t.snap().error?.unsaved).toBe(2);
+      t.api.fail.queue = true;
+      await t.session.start(); // Try Again
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(0);
+    });
+
+    it("stay when an answer from before the user's start is saved late", async () => {
+      const t = await begin();
+      let land: (v: { leeched: boolean }) => void = () => undefined;
+      t.api.answer = () =>
+        new Promise((res) => {
+          land = res;
+        });
+      t.good(); // in flight across the start below
+      await settle();
+      await t.session.start();
+      await settle();
+      t.api.answer = refuse;
+      t.good(); // the silent restart
+      await settle();
+      land({ leeched: false });
+      await settle();
+      t.good();
+      await settle();
+      expect(t.snap().phase).toBe("error");
+      expect(t.snap().error?.unsaved).toBe(2);
+    });
   });
 
   it("a successful answer, or a retry, re-arms the restart", async () => {
