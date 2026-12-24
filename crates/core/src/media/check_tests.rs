@@ -924,3 +924,52 @@ fn a_bad_name_that_normalises_to_a_temp_name_gets_no_hidden_copy() {
     assert_eq!(list_files(&folder).unwrap(), with_deck_assets(&[bad]));
     assert_every_reference_resolves(&col);
 }
+
+/// A large field is read card by card too: neither picture of its expression is unused.
+#[test]
+fn latex_pictures_of_a_large_cloze_field_are_not_unused() {
+    let words: String = (2..=17).map(|n| format!(" {{{{c{n}::word}}}}")).collect();
+    let picture = format!(
+        "<img src=\"data:image/png;base64,{}\">",
+        "A".repeat(1 << 20)
+    );
+    let long: String = (2..=420)
+        .map(|n| format!(" {{{{c{n}::{}}}}}", "w".repeat(40)))
+        .collect();
+    for rest in [format!("{picture}{words}"), long] {
+        let dir = TempDir::new("latex-large");
+        let mut col = open(&dir);
+        let ntid = add_notetype(&mut col);
+        let front = format!(r"[$]\frac{{ {{{{c1::a}}}} }}{{b}}[/$]{rest}");
+        add_note(&mut col, ntid, &front, "");
+        let name = |source: &str| format!("latex-{}.png", sha1_hex(source.as_bytes()));
+        for source in [r"$\frac{ [...] }{b}$", r"$\frac{ a }{b}$"] {
+            write(&col, &name(source), b"used");
+        }
+        let stale = name("no note has this");
+        write(&col, &stale, b"stale");
+        let out = col.check_media(&JobContext::none()).unwrap().output;
+        assert_eq!(out.unused, vec![stale]);
+        assert!(out.missing.is_empty(), "{:?}", out.missing);
+    }
+}
+
+/// When a field has more sides than are looked at, no LaTeX picture is called unused.
+#[test]
+fn latex_pictures_stay_when_a_field_has_too_many_clozes() {
+    let dir = TempDir::new("latex-many");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    let mut front = String::from("[$]");
+    for n in 0..100_000 {
+        front.push_str(&format!("{{{{c{}::a}}}}", n % 65_535 + 1));
+    }
+    front.push_str("[/$]");
+    add_note(&mut col, ntid, &front, "");
+    write(&col, "latex-0123.png", b"perhaps used");
+    write(&col, "unused.jpg", b"u");
+    let start = std::time::Instant::now();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert!(start.elapsed() < std::time::Duration::from_secs(60));
+    assert_eq!(out.unused, ["unused.jpg"]);
+}

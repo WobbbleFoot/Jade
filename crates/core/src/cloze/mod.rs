@@ -21,12 +21,12 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
 use crate::error::Result;
-use crate::latex::contains_latex;
 use crate::limits::MAX_RENDERED_BYTES;
 use crate::text::{encode_attribute, regex, strip_html_preserving_entities};
 
@@ -308,6 +308,12 @@ fn ordinals_str(ordinals: &[u16]) -> String {
     out
 }
 
+fn open_cloze_span(class: &str, ordinals: &[u16], buf: &mut String) {
+    let ordinals = ordinals_str(ordinals);
+    // Writing to a String cannot fail.
+    let _ = write!(buf, r#"<span class="{class}" data-ordinal="{ordinals}">"#);
+}
+
 /// The hidden content is escaped once more on every level of nesting, so the output has a limit:
 /// past [`MAX_RENDERED_BYTES`] nothing more is built, and the template renderer refuses `buf`.
 fn reveal_cloze(
@@ -332,8 +338,6 @@ fn reveal_cloze(
         ));
         return;
     }
-    let ordinals = ordinals_str(&cloze.ordinals);
-    // Writing to a String cannot fail, so the `write!` results below are ignored.
     if question && active {
         // All inner content is elided; it is kept (escaped) in `data-cloze`.
         let mut content = String::new();
@@ -349,16 +353,18 @@ fn reveal_cloze(
             buf.push_str(&content);
             return;
         }
+        // Writing to a String cannot fail.
         let _ = write!(
             buf,
-            r#"<span class="cloze" data-cloze="{}" data-ordinal="{ordinals}">[{}]</span>"#,
+            r#"<span class="cloze" data-cloze="{}" data-ordinal="{}">[{}]</span>"#,
             encode_attribute(&content),
+            ordinals_str(&cloze.ordinals),
             cloze.hint(),
         );
         return;
     }
     let class = if active { "cloze" } else { "cloze-inactive" };
-    let _ = write!(buf, r#"<span class="{class}" data-ordinal="{ordinals}">"#);
+    open_cloze_span(class, &cloze.ordinals, buf);
     for node in &cloze.nodes {
         match node {
             TextOrCloze::Text(text) => buf.push_str(text),
@@ -373,21 +379,99 @@ fn reveal_cloze(
 /// Anki's `reveal_cloze_text`: the field with cloze `cloze_ord` hidden (question) or shown
 /// (answer); empty if the text has no such cloze.
 pub(crate) fn reveal_cloze_text(text: &str, cloze_ord: u16, question: bool) -> String {
-    let mut buf = String::new();
-    let mut active_found = false;
-    for node in &parse_text_with_clozes(text) {
-        match node {
-            TextOrCloze::Text(text) => buf.push_str(text),
-            TextOrCloze::Cloze(cloze) => {
-                reveal_cloze(cloze, cloze_ord, question, &mut active_found, &mut buf);
-            }
+    ClozeField::new(text).side(cloze_ord, question)
+}
+
+/// A field whose clozes are read once, to look at several of its card sides.
+pub(crate) struct ClozeField<'t> {
+    nodes: Vec<TextOrCloze<'t>>,
+}
+
+/// A cloze in [`ClozeField::shown`].
+pub(crate) struct ClozePlace<'f> {
+    /// The cloze with its markup and everything in it.
+    pub(crate) range: Range<usize>,
+    pub(crate) ordinals: &'f [u16],
+    /// What its question side shows between `[` and `]`.
+    pub(crate) hint: &'f str,
+    /// An image occlusion, which looks the same on both sides but for its class.
+    pub(crate) image: bool,
+}
+
+impl<'t> ClozeField<'t> {
+    pub(crate) fn new(text: &'t str) -> Self {
+        Self {
+            nodes: parse_text_with_clozes(text),
         }
     }
-    // Past the limit the rest wasn't looked at, so the caller has to see the size.
-    if active_found || buf.len() > MAX_RENDERED_BYTES {
-        buf
-    } else {
-        String::new()
+
+    /// The cloze numbers above 0.
+    pub(crate) fn ordinals(&self) -> BTreeSet<u16> {
+        let mut set = BTreeSet::new();
+        add_ordinals(&self.nodes, &mut set);
+        set
+    }
+
+    /// See [`reveal_cloze_text`].
+    pub(crate) fn side(&self, cloze_ord: u16, question: bool) -> String {
+        let mut buf = String::new();
+        let mut active_found = false;
+        for node in &self.nodes {
+            match node {
+                TextOrCloze::Text(text) => buf.push_str(text),
+                TextOrCloze::Cloze(cloze) => {
+                    reveal_cloze(cloze, cloze_ord, question, &mut active_found, &mut buf);
+                }
+            }
+        }
+        // Past the limit the rest wasn't looked at, so the caller has to see the size.
+        if active_found || buf.len() > MAX_RENDERED_BYTES {
+            buf
+        } else {
+            String::new()
+        }
+    }
+
+    /// The field with every cloze shown and none active, and where each one is, an outer cloze
+    /// before those in it.
+    pub(crate) fn shown(&self) -> (String, Vec<ClozePlace<'_>>) {
+        fn show<'f>(
+            nodes: &'f [TextOrCloze<'_>],
+            buf: &mut String,
+            places: &mut Vec<ClozePlace<'f>>,
+        ) {
+            for node in nodes {
+                let cloze = match node {
+                    TextOrCloze::Text(text) => {
+                        buf.push_str(text);
+                        continue;
+                    }
+                    TextOrCloze::Cloze(cloze) => cloze,
+                };
+                let shape = cloze.image_occlusion();
+                let (start, place) = (buf.len(), places.len());
+                places.push(ClozePlace {
+                    range: start..start,
+                    ordinals: &cloze.ordinals,
+                    hint: cloze.hint(),
+                    image: shape.is_some(),
+                });
+                if let Some(shape) = shape {
+                    let ordinals = &cloze.ordinals;
+                    buf.push_str(&image::render_image_occlusion(
+                        shape, false, false, ordinals,
+                    ));
+                } else {
+                    open_cloze_span("cloze-inactive", &cloze.ordinals, buf);
+                    show(&cloze.nodes, buf, places);
+                    buf.push_str("</span>");
+                }
+                places[place].range.end = buf.len();
+            }
+        }
+        let (mut buf, mut places) = (String::new(), Vec::new());
+        show(&self.nodes, &mut buf, &mut places);
+        (buf, places)
     }
 }
 
@@ -447,15 +531,12 @@ pub(crate) fn contains_cloze(text: &str) -> bool {
 }
 
 /// Anki's `expand_clozes_to_reveal_latex` (`rslib/src/cloze.rs:434-446`): the question side,
-/// then the answer side, of every cloze number, so each LaTeX picture a card shows is found.
-/// Empty if `text` has no LaTeX.
-///
-/// **Deviation:** Anki also returns an empty string for a text with `{{c` but no numbered cloze
-/// (`[latex]\frac{{c}}{d}[/latex]`), so its Check Media calls that picture unused. Jade returns
-/// the text itself. So it does past [`MAX_RENDERED_BYTES`], which the two sides of thousands of
-/// numbers reach: the field as written has the same expressions, except those with a cloze inside.
+/// then the answer side, of every cloze number, joined. Empty if `text` has no LaTeX; the text
+/// itself if it has `{{c` but no numbered cloze. `latex::latex_of_field` reads the sides one at a
+/// time instead; the tests compare the two.
+#[cfg(test)]
 pub(crate) fn expand_clozes_to_reveal_latex(text: &str) -> String {
-    if !contains_latex(text) {
+    if !crate::latex::contains_latex(text) {
         return String::new();
     }
     let ordinals = cloze_ordinals(text);
@@ -464,12 +545,8 @@ pub(crate) fn expand_clozes_to_reveal_latex(text: &str) -> String {
     }
     let mut buf = String::new();
     for ord in ordinals {
-        for question in [true, false] {
-            buf.push_str(&reveal_cloze_text(text, ord, question));
-            if buf.len() > MAX_RENDERED_BYTES {
-                return text.to_owned();
-            }
-        }
+        buf.push_str(&reveal_cloze_text(text, ord, true));
+        buf.push_str(&reveal_cloze_text(text, ord, false));
     }
     buf
 }
