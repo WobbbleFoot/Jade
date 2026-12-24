@@ -33,10 +33,10 @@ export function MailLinkDialog() {
       initialFocus={cancel}
       footer={
         <>
-          <Button ref={cancel} onClick={dismissMailLink}>
-            {t("study.mailLink.cancel")}
-          </Button>
+          {/* The biggest permission stands apart, so it isn't pressed for the other two. */}
           <Button
+            variant="plain"
+            className="me-auto"
             onClick={() => {
               setMailLinksAllowed(true);
               open();
@@ -44,7 +44,12 @@ export function MailLinkDialog() {
           >
             {t("study.mailLink.always")}
           </Button>
-          <Button onClick={open}>{t("study.mailLink.once")}</Button>
+          <Button ref={cancel} onClick={dismissMailLink}>
+            {t("study.mailLink.cancel")}
+          </Button>
+          <Button variant="primary" onClick={open}>
+            {t("study.mailLink.once")}
+          </Button>
         </>
       }
     >
