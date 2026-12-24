@@ -19,6 +19,7 @@ import { leaving } from "../../platform/leave";
 import { onWindowTarget } from "../../platform/windows";
 import { type Result, useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
+import { fullDeckPath } from "../study/deck-path";
 import type { TodaySource } from "./api";
 import { DeckOptions } from "./DeckOptions";
 import { STRINGS } from "./strings";
@@ -68,11 +69,29 @@ const schedulerToday: TodaySource = async () => {
   return r.data;
 };
 
+/** In place of the options: where a filtered deck's own options are, and the way there. */
+export function FilteredDeck({ name }: { name: string }) {
+  const w = STRINGS.window;
+  const bus = useCommandBus();
+  return (
+    <div className="flex h-full w-full flex-1 flex-col justify-center bg-window">
+      <EmptyState
+        title={<span className="wrap-anywhere">{w.filteredTitle(fullDeckPath(name))}</span>}
+        description={w.filteredBody}
+        action={
+          <Button variant="primary" onClick={() => bus.dispatch("openMain", "program")}>
+            {w.showMain}
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
 export function DeckOptionsWindow() {
   const [deck, reload] = useAsync(deckToShow, false);
   const [reopened, setReopened] = useState(0);
   const w = STRINGS.window;
-  const bus = useCommandBus();
   // Already here. The current deck needn't be the one on show, so this window keeps its deck.
   useActionHandlers({ openDeckOptions: () => undefined });
   const shown = useRef(deck);
@@ -136,20 +155,6 @@ export function DeckOptionsWindow() {
     );
   }
   const { id, filtered } = deck.data;
-  if (filtered !== null) {
-    return (
-      <div className="flex h-full w-full flex-1 flex-col justify-center bg-window">
-        <EmptyState
-          title={<span className="wrap-anywhere">{w.filteredTitle(filtered)}</span>}
-          description={w.filteredBody}
-          action={
-            <Button variant="primary" onClick={() => bus.dispatch("openMain", "program")}>
-              {w.showMain}
-            </Button>
-          }
-        />
-      </div>
-    );
-  }
+  if (filtered !== null) return <FilteredDeck name={filtered} />;
   return <DeckOptions key={id} deckId={id} today={schedulerToday} reopened={reopened} />;
 }

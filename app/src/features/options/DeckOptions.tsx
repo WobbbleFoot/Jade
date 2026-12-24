@@ -15,6 +15,7 @@ import { TextField } from "../../design/primitives/TextField";
 import type { DeckId } from "../../ipc/bindings";
 import { commitField, useLeaveGuard } from "../../platform/leave";
 import { Loading } from "../maintenance/shared";
+import { fullDeckPath } from "../study/deck-path";
 import {
   defaultApi,
   type DeckOptionsController,
@@ -482,7 +483,7 @@ function OptionsView({
           {/* The window's only title (the native title bar names the window kind, not the
               deck), at the size of Settings' tab titles (§5.6, §5.9). */}
           <h1 ref={title} tabIndex={-1} className="text-section-title text-label">
-            {w.title(c.deck.name)}
+            {w.title(fullDeckPath(c.deck.name))}
           </h1>
           {/* Remount sections when the preset changes, or the edits are dropped, so the text
               fields start again. */}

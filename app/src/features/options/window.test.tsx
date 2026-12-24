@@ -770,6 +770,26 @@ describe(
       },
     );
 
+    // The collection's "::" is never shown (DESIGN_SYSTEM §5.3), here as in Study's bar.
+    it("a deck inside another is named by its path, filtered or not", async () => {
+      const id = await cram();
+      for (const [deck, name] of [
+        [id, "Languages::Spanish::Cram"],
+        [B, "Science::Biology"],
+      ] as const) {
+        const found = store.decks.find((d) => d.id === deck);
+        if (!found) throw new Error("no deck");
+        found.name = name;
+      }
+      store.currentDeckId = id;
+      renderThemed(<DeckOptionsWindow />);
+      await screen.findByRole("heading", {
+        name: "“Languages › Spanish › Cram” is a filtered deck",
+      });
+      await openFor(B);
+      await heading("Science › Biology");
+    });
+
     it("opened again for a normal deck, it shows that deck's options", async () => {
       store.currentDeckId = await cram();
       renderThemed(<DeckOptionsWindow />);

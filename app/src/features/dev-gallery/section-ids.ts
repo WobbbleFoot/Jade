@@ -155,6 +155,8 @@ export const FEATURE_GALLERIES = [
       "deck-options-script-sample",
       "deck-options-script-worst",
       "deck-options-script-load-failed",
+      "deck-options-filtered",
+      "deck-options-filtered-worst",
       "deck-options-loading",
       "deck-options-error",
       "deck-description-editor",
