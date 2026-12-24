@@ -7,6 +7,7 @@ the mock IPC.
 | Test | What it does |
 |---|---|
 | **walk** (`walk.test.mjs`, `undo.test.mjs`, `flows.test.mjs`, `keys.test.mjs`) | Uses the packaged build as a person does: file dialogs, real keys, study, quit and restart, and compares the result with the collection file |
+| **move** (`move.test.mjs`, part of the walk) | The first start with the app's new id: an install of the previous version is moved once and stays as it was; an old version that still runs, a read-only disk and a full disk each stop the start with a dialog; two starts at once |
 | **smoke** (`smoke.test.mjs`) | Two quick checks (R23, R27), also against the Vite dev server |
 
 ## Run the walk
@@ -59,7 +60,8 @@ dependencies, no `tauri-driver`, no display.
    process, the private environment, no open file in those folders, no socket to a process outside
    the run, and `collection.db` open inside the new folder. Otherwise all of them are killed.
 4. **Your files.** Names, sizes and times (never contents) of the files in your own Jade folders are
-   compared before and after.
+   compared before and after. Folders with the app's previous id are not listed, only their own time
+   is compared: nothing writes in them any more.
 
 Links the app opens go to a fake `xdg-open` that only writes them down. Only processes of the run are
 killed. `guard.test.mjs` and `session.test.mjs` test all this without the app; they come first

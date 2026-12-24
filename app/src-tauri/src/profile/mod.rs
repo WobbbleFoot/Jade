@@ -1,6 +1,8 @@
 //! Profiles and the open-collection lifecycle (P09.01, ADR-0007/0008).
 //!
 //! - [`store`]: profile folders under the app-data dir plus `profiles.json` (last used).
+//! - [`migrate`]: moves everything here from the folders of the previous app id, once, before the
+//!   app starts (BRAND-JADE-b).
 //! - [`lock`]: an OS file lock so two processes never open one collection.
 //! - [`state`]: [`AppState`], the Tauri-managed open profile behind a `Mutex`, and
 //!   [`with_col`] which runs core calls on `spawn_blocking`.
@@ -10,8 +12,6 @@
 mod data_safety;
 pub mod jobs;
 pub mod lock;
-// BRAND-JADE-b1: the engine is complete and tested but nothing calls it until b2 wires startup.
-#[allow(dead_code)]
 pub mod migrate;
 #[cfg(test)]
 mod op_changes_fixture;

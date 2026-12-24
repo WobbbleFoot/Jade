@@ -110,6 +110,10 @@ pub(crate) fn window_memory<R: tauri::Runtime>(builder: tauri::Builder<R>) -> ta
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First, before anything here can create a folder that has the app id in its name
+    // (BRAND-JADE-b2): Tauri, its plugins and the web view all do.
+    #[cfg(desktop)]
+    let news = shell::moving::move_data();
     let builder = specta_builder();
     #[allow(unused_mut)]
     let mut app = tauri::Builder::default()
@@ -191,6 +195,10 @@ pub fn run() {
             commands::config::resume_pending_fsrs_on_open(app.handle());
             // Day rollover + automatic backups (P09.07).
             profile::periodic::spawn(app.handle().clone());
+            #[cfg(desktop)]
+            if let Some(news) = news {
+                shell::moving::tell(app.handle(), news);
+            }
             // Last: from here on another launch may open or focus a window.
             shell::open::setup_finished(app.handle());
             Ok(())
@@ -308,6 +316,20 @@ mod tests {
         );
         // What takes its place there: files opened while the app runs.
         assert!(run.contains("tauri::RunEvent::Opened { urls }"));
+    }
+
+    /// BRAND-JADE-b2. A source check, because running it would start the app: the old data moves
+    /// before anything else runs. A web view, a plugin or the config of Tauri could otherwise
+    /// create the new folders first, empty.
+    #[test]
+    fn the_data_moves_before_anything_else_runs() {
+        let lib = include_str!("lib.rs");
+        let run = lib.split("\npub fn run() {\n").nth(1).unwrap_or_default();
+        let first = run
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.starts_with("//") && !line.starts_with("#["));
+        assert_eq!(first, Some("let news = shell::moving::move_data();"));
     }
 
     /// The macOS microphone prompt names the product; no other name may appear in it.

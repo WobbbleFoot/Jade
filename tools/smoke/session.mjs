@@ -31,15 +31,17 @@ import { WebDriver, sleep } from "./webdriver.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** `jade_core::brand::APP_ID`: the name of the app's folders. */
-export const APP_ID = "io.github.wobbblefoot.athena";
+export const APP_ID = "io.github.wobbblefoot.jade";
+/** The id before that. The first start of the app copies its folders (`profile/migrate.rs`). */
+export const PREVIOUS_APP_ID = "io.github.wobbblefoot.athena";
 const DISPLAY_NAME = "jade-walk";
 const MARK = "JADE_WALK_ROOT";
 /** From the password file, not `$HOME`: a wrong `$HOME` must not decide what counts as the owner's. */
 const OWNER_HOME = userInfo().homedir;
 
-/** The folders the owner's own Jade uses. */
-export const ownerFolders = () =>
-  [".local/share", ".config", ".cache", ".local/state"].map((d) => path.join(OWNER_HOME, d, APP_ID));
+const foldersOf = (id) => [".local/share", ".config", ".cache", ".local/state"].map((d) => path.join(OWNER_HOME, d, id));
+/** The folders the owner's own Jade uses, and the ones it used before. */
+export const ownerFolders = () => [...foldersOf(APP_ID), ...foldersOf(PREVIOUS_APP_ID)];
 
 const inside = (file, dir) => file === dir || file.startsWith(dir + path.sep);
 
@@ -184,9 +186,16 @@ export async function expectKnown(bug, check) {
   throw new Error(`${bug} looks fixed: this check is green now. Remove its knownBug mark.`);
 }
 
-/** Name, size and time of every file in the owner's app folders. Never opens one. */
+/**
+ * Name, size and time of every file in the owner's app folders. Never opens one. The folders of the
+ * previous id are not even listed: nothing writes in them any more, so their own time is enough.
+ */
 function ownerSnapshot() {
   const seen = {};
+  for (const dir of foldersOf(PREVIOUS_APP_ID)) {
+    const s = lstatSync(dir, { throwIfNoEntry: false });
+    if (s) seen[dir] = `${s.size} ${s.mtimeMs}`;
+  }
   const walk = (dir) => {
     for (const entry of existsSync(dir) ? readdirSync(dir, { withFileTypes: true }) : []) {
       const file = path.join(dir, entry.name);
@@ -195,7 +204,7 @@ function ownerSnapshot() {
       if (entry.isDirectory()) walk(file);
     }
   };
-  ownerFolders().forEach(walk);
+  foldersOf(APP_ID).forEach(walk);
   return seen;
 }
 
@@ -334,7 +343,11 @@ export class Session {
    * once. It may end by itself. Gives the process (`exitCode`, `tail`).
    */
   startAgain(...args) {
-    const child = this.#spawn("second", this.binary, args);
+    return this.startWith([], this.binary, ...args);
+  }
+  /** The same with more arguments for bubblewrap (another disk, say), and for any program. */
+  startWith(mounts, program, ...args) {
+    const child = this.#spawn("second", program, args, mounts);
     child.mayEnd = true;
     return child;
   }
@@ -443,9 +456,9 @@ export class Session {
     return this.#children.filter((c) => !label || c.label === label).map((c) => `--- ${c.label}\n${c.tail.join("")}`).join("\n");
   }
 
-  #spawn(label, cmd, args) {
+  #spawn(label, cmd, args, mounts = []) {
     // `/usr/bin` paths and the sandbox: no lookup through the caller's PATH.
-    const child = spawn("/usr/bin/bwrap", [...sandboxArgs(this.root, this.binary), ...this.#extra(label), cmd, ...args], {
+    const child = spawn("/usr/bin/bwrap", [...sandboxArgs(this.root, this.binary), ...this.#extra(label), ...mounts, cmd, ...args], {
       env: this.env,
       cwd: this.root,
       detached: true,

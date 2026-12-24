@@ -129,6 +129,7 @@ fn with_ok_hooks<R>(body: impl FnOnce(&Hooks<'_>) -> R) -> R {
     body(&Hooks {
         integrity: &integrity,
         before_commit: &commit,
+        ..Hooks::core()
     })
 }
 
@@ -327,6 +328,7 @@ fn t02_marker_records_origin_counts_skips_and_warnings() {
     assert_eq!(marker["bytes"], *bytes);
     assert_eq!(marker["skipped"].as_array().unwrap().len(), 2);
     assert_eq!(marker["warnings"].as_array().unwrap().len(), 0);
+    assert_eq!(marker["told"], false);
 }
 
 #[test]
@@ -371,24 +373,62 @@ fn t03_new_present_means_neither_side_is_touched() {
     migrated(&report, RootKind::Config);
 }
 
+/// Nothing is merged: an empty new folder goes, one that holds something is kept under another
+/// name, and the old folder's copy takes the place.
 #[test]
-fn t03_an_empty_new_folder_still_counts_as_present() {
-    // Never start by merging into, or replacing, anything at the new path (A-NAME-JADE).
+fn t03_a_new_folder_without_a_profile_goes_aside_with_all_it_has() {
     let world = World::new();
     world.seed_old();
-    fs::create_dir_all(world.new_data()).unwrap();
-    let report = migrate_ok(&world);
-    assert_eq!(outcome(&report, RootKind::Data), &Outcome::BothExist);
-    assert!(relative_tree(&world.new_data(), &[]).is_empty());
+    put(&world.new_data().join("localstorage/x"), b"prefs");
+    put(&world.new_data().join("profiles/A/collection.lock"), b"1");
+    let aside = world.base.data.join(format!("{NEW_ID}{ASIDE_SUFFIX}"));
+    put(&aside.join("earlier"), b"one more");
+    let before_new = relative_tree(&world.new_data(), &[]);
+
+    let new = [world.new_data()];
+    let report = with_ok_hooks(|hooks| world.run_roots(&world.roots(), hooks, &new)).unwrap();
+
+    migrated(&report, RootKind::Data);
+    assert!(!world.new_data().join("localstorage/x").exists());
+    let second = world.base.data.join(format!("{NEW_ID}{ASIDE_SUFFIX}-1"));
+    assert_eq!(report.roots[0].set_aside.as_ref(), Some(&second));
+    assert_eq!(relative_tree(&second, &[]), before_new);
+    assert_eq!(fs::read(aside.join("earlier")).unwrap(), b"one more");
 }
 
+/// Only profiles are worth it: without one in the old folder, neither side is touched.
+#[test]
+fn t03_a_new_folder_stays_when_the_old_one_has_no_profile_either() {
+    let world = World::new();
+    put(&world.old_data().join("localstorage/x"), b"old prefs");
+    put(&world.new_data().join("localstorage/x"), b"new prefs");
+    let report = migrate_ok(&world);
+    assert_eq!(outcome(&report, RootKind::Data), &Outcome::BothExist);
+}
+
+/// A link at the new path was made by someone, for a reason: say so instead of replacing it.
 #[cfg(unix)]
 #[test]
-fn t03_a_dangling_symlink_at_the_new_path_counts_as_present() {
+fn t03_a_link_at_the_new_path_that_leads_to_no_profile_stops_the_start() {
+    let elsewhere = |world: &World| world.tmp.path().join("elsewhere");
+    for exists in [false, true] {
+        let world = World::new();
+        world.seed_old();
+        if exists {
+            fs::create_dir_all(elsewhere(&world)).unwrap();
+        }
+        std::os::unix::fs::symlink(elsewhere(&world), world.new_data()).unwrap();
+        let err = with_ok_hooks(|hooks| world.run(hooks)).unwrap_err();
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], reason::NEW_IS_LINK);
+        assert_eq!(details["path"], world.new_data().display().to_string());
+        assert_eq!(details["oldPath"], world.old_data().display().to_string());
+    }
+    // One that leads to profiles is the user's own arrangement.
     let world = World::new();
     world.seed_old();
-    fs::create_dir_all(&world.base.data).unwrap();
-    std::os::unix::fs::symlink(world.tmp.path().join("nowhere"), world.new_data()).unwrap();
+    put(&elsewhere(&world).join("profiles/A/collection.db"), b"x");
+    std::os::unix::fs::symlink(elsewhere(&world), world.new_data()).unwrap();
     let report = migrate_ok(&world);
     assert_eq!(outcome(&report, RootKind::Data), &Outcome::BothExist);
 }
@@ -440,7 +480,7 @@ fn t05_lock_and_shm_files_are_not_copied_but_the_wal_is() {
 
 #[cfg(unix)]
 #[test]
-fn t05_symlinks_and_special_files_are_skipped_and_never_followed() {
+fn t05_links_stay_links_and_special_files_are_skipped() {
     use std::os::unix::net::UnixListener;
     let world = World::new();
     world.seed_old();
@@ -488,16 +528,17 @@ fn t05_symlinks_and_special_files_are_skipped_and_never_followed() {
             .reason
             .clone()
     };
-    assert_eq!(reason_of("link-to-dir"), "symlink");
-    assert_eq!(reason_of("link-to-file"), "symlink");
     assert_eq!(reason_of("a.sock"), "special file");
     let new = world.new_data();
-    for name in ["link-to-dir", "link-to-file", "a.sock", "secret.txt"] {
+    for name in ["a.sock", "secret.txt"] {
         assert!(
             fs::symlink_metadata(new.join(name)).is_err(),
             "{name} copied"
         );
     }
+    let target = |name: &str| fs::read_link(new.join(name)).unwrap();
+    assert_eq!(target("link-to-dir"), outside);
+    assert_eq!(target("link-to-file"), outside.join("secret.txt"));
     assert_eq!(fs::read(outside.join("secret.txt")).unwrap(), b"not ours");
 }
 
@@ -567,6 +608,7 @@ fn verified_pair() -> (World, PathBuf, PathBuf, Tree) {
             Node::File(_) => {
                 put(&staging.join(rel), &fs::read(old.join(rel)).unwrap());
             }
+            Node::Link { .. } => unreachable!("there is none"),
         }
     }
     (world, old, staging, tree)
@@ -685,6 +727,7 @@ fn t08_integrity_is_checked_on_the_staged_collection_only() {
         .run(&Hooks {
             integrity: &integrity,
             before_commit: &commit,
+            ..Hooks::core()
         })
         .unwrap();
     let seen = seen.into_inner();
@@ -706,6 +749,7 @@ fn t08_a_failed_integrity_check_on_an_identical_copy_is_a_warning_in_the_marker(
         .run(&Hooks {
             integrity: &integrity,
             before_commit: &commit,
+            ..Hooks::core()
         })
         .unwrap();
 
@@ -735,6 +779,7 @@ fn t08_an_integrity_check_that_errors_is_also_a_warning() {
         .run(&Hooks {
             integrity: &integrity,
             before_commit: &commit,
+            ..Hooks::core()
         })
         .unwrap();
     let (_, _, _, warnings) = migrated(&report, RootKind::Data);
@@ -757,6 +802,7 @@ fn t09_a_failing_before_commit_hook_removes_staging_and_commits_nothing() {
         .run(&Hooks {
             integrity: &integrity,
             before_commit: &commit,
+            ..Hooks::core()
         })
         .unwrap_err();
 
@@ -786,6 +832,7 @@ fn t09_before_commit_runs_once_after_every_root_is_staged_and_before_any_commit(
         .run(&Hooks {
             integrity: &integrity,
             before_commit: &commit,
+            ..Hooks::core()
         })
         .unwrap();
     assert_eq!(*calls.borrow(), 1);
@@ -800,6 +847,7 @@ fn t09_the_hook_is_not_called_when_nothing_migrates() {
         .run(&Hooks {
             integrity: &integrity,
             before_commit: &commit,
+            ..Hooks::core()
         })
         .unwrap();
 }
@@ -814,6 +862,7 @@ fn t09_the_error_names_the_old_path_and_the_step() {
         .run(&Hooks {
             integrity: &integrity,
             before_commit: &commit,
+            ..Hooks::core()
         })
         .unwrap_err();
     let details = err.details.unwrap();
@@ -1125,4 +1174,779 @@ fn scan_of_a_missing_or_file_root_is_an_error_not_an_empty_tree() {
         scan(&tmp.path().join("f")).unwrap_err().kind,
         AppErrorKind::InvalidInput
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// 13. BRAND-JADE-b2: what the first review of the engine found
+// ---------------------------------------------------------------------------------------------
+
+/// (a) The guard is a real check, not a debug assertion.
+#[test]
+fn t13_only_a_staging_folder_can_be_removed() {
+    let world = World::new();
+    world.seed_old();
+    let old = world.old_data();
+    let before = snapshot(world.tmp.path());
+    let refused = std::panic::catch_unwind(|| remove_path(&old));
+    assert!(matches!(refused, Ok(Err(_))), "{refused:?}");
+    assert_eq!(snapshot(world.tmp.path()), before);
+}
+
+/// (b) Media on another disk: the pictures are there after the move, through the same link, and
+/// the other disk is untouched.
+#[cfg(unix)]
+#[test]
+fn t13_a_linked_media_folder_stays_a_link_to_the_same_place() {
+    let world = World::new();
+    world.seed_old();
+    let disk = world.tmp.path().join("disk/media");
+    put(&disk.join("cat.jpg"), b"a cat");
+    let bob = Path::new("profiles/Bob/collection.media");
+    fs::remove_dir(world.old_data().join(bob)).unwrap();
+    std::os::unix::fs::symlink(&disk, world.old_data().join(bob)).unwrap();
+
+    migrate_ok(&world);
+
+    let new = world.new_data().join(bob);
+    assert_eq!(fs::read(new.join("cat.jpg")).unwrap(), b"a cat");
+    assert_eq!(fs::read_link(&new).unwrap(), disk);
+}
+
+/// (b) A linked profile folder: the new version must not write in the old one's collection, so the
+/// profile becomes a folder of its own with everything in it.
+#[cfg(unix)]
+#[test]
+fn t13_a_linked_profile_is_copied_with_everything_in_it() {
+    let world = World::new();
+    world.seed_old();
+    let disk = world.tmp.path().join("disk/Ann");
+    put(&disk.join("collection.db"), &sqlite_bytes(5000, 4));
+    put(&disk.join("collection.media/dog.jpg"), b"a dog");
+    std::os::unix::fs::symlink(&disk, world.old_data().join("profiles/Ann")).unwrap();
+
+    migrate_ok(&world);
+
+    let ann = world.new_data().join("profiles/Ann");
+    assert!(fs::symlink_metadata(&ann).unwrap().is_dir(), "not a link");
+    assert_eq!(
+        relative_tree(&ann, &[]),
+        relative_tree(&disk, &[]),
+        "the profile is complete"
+    );
+}
+
+/// (c) A new folder without a profile never stands in the way of the old one's profiles.
+#[test]
+fn t13_a_new_folder_without_a_profile_does_not_stop_the_move() {
+    for files in [
+        &[][..],
+        &["localstorage/x", "profiles/User 1/collection.lock"],
+    ] {
+        let world = World::new();
+        world.seed_old();
+        fs::create_dir_all(world.new_data().join("profiles")).unwrap();
+        for file in files {
+            put(&world.new_data().join(file), b"");
+        }
+        let new = [world.new_data()];
+        let report = with_ok_hooks(|hooks| world.run_roots(&world.roots(), hooks, &new)).unwrap();
+        migrated(&report, RootKind::Data);
+        assert!(
+            world
+                .new_data()
+                .join("profiles/Bob/collection.db")
+                .is_file()
+        );
+    }
+}
+
+/// (d) Nobody else can enter a folder of the copy, whatever the old one allowed.
+#[cfg(unix)]
+#[test]
+fn t13_every_folder_of_the_copy_is_private() {
+    let world = World::new();
+    world.seed_old();
+    migrate_ok(&world);
+    for root in [world.new_data(), world.new_config()] {
+        let dirs = snapshot(&root)
+            .into_iter()
+            .filter(|(_, (what, _))| what == b"<dir>")
+            .map(|(path, (_, mode))| (path, mode))
+            .chain([(root.clone(), mode_of(&fs::metadata(&root).unwrap()))]);
+        for (dir, mode) in dirs {
+            assert_eq!(mode & 0o777, 0o700, "{}", dir.display());
+        }
+    }
+}
+
+/// (e) The profiles are in place: a window size that can't follow is no reason to stop.
+#[test]
+fn t13_a_best_effort_root_that_fails_at_the_last_step_is_only_reported() {
+    let world = World::new();
+    world.seed_old();
+    let integrity = |_: &Path| Ok(true);
+    // Something creates the new config folder in the middle of the move.
+    let commit = || {
+        put(&world.new_config().join("other"), b"x");
+        Ok(())
+    };
+    let report = world
+        .run(&Hooks {
+            integrity: &integrity,
+            before_commit: &commit,
+            ..Hooks::core()
+        })
+        .unwrap();
+    migrated(&report, RootKind::Data);
+    assert!(matches!(
+        outcome(&report, RootKind::Config),
+        Outcome::Failed(_)
+    ));
+    assert_eq!(fs::read(world.new_config().join("other")).unwrap(), b"x");
+    assert!(leftover_staging(world.tmp.path()).is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// 14. Links, by where they are and where they lead
+// ---------------------------------------------------------------------------------------------
+
+#[cfg(unix)]
+fn link(target: impl AsRef<Path>, at: &Path) {
+    fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(target, at).unwrap();
+}
+
+#[test]
+fn t14_only_links_to_a_collection_are_followed() {
+    for (path, want) in [
+        ("profiles", Through::Follow),
+        ("profiles/Ann", Through::Follow),
+        ("profiles/Ann/collection.db", Through::Refuse),
+        ("profiles/Ann/collection.db-wal", Through::Refuse),
+        ("profiles/Ann/collection.media", Through::Keep),
+        ("profiles/Ann/collection.media/cat.jpg", Through::Keep),
+        ("profiles/Ann/backups", Through::Keep),
+        ("localstorage", Through::Keep),
+    ] {
+        assert_eq!(through_link(Path::new(path)), want, "{path}");
+    }
+}
+
+/// The new version must not need the old folder: what a link leads to inside it, the copy has too.
+#[cfg(unix)]
+#[test]
+fn t14_a_link_into_the_old_folder_leads_to_the_copy_and_any_other_to_the_same_place() {
+    let world = World::new();
+    world.seed_old();
+    let old = world.old_data();
+    let disk = world.tmp.path().join("disk");
+    put(&disk.join("a.png"), b"on a disk");
+    let media = old.join("profiles/Bob/collection.media");
+    let shared = old.join("profiles/User 1/collection.media");
+    let name = old.file_name().unwrap();
+    link(shared.join("a.jpg"), &media.join("absolute.jpg"));
+    link("../../User 1/collection.media/a.jpg", &media.join("up.jpg"));
+    let by_name = Path::new("../../../..").join(name);
+    let by_name = by_name.join("profiles/User 1/collection.media/a.jpg");
+    link(by_name, &media.join("by-name.jpg"));
+    // home/.local/share/<id>/profiles/Bob/collection.media: seven folders down.
+    link("../../../../../../../disk/a.png", &media.join("out.png"));
+    link(disk.join("a.png"), &media.join("out-absolute.png"));
+    link("/not/connected/b.png", &media.join("away.png"));
+    link("gone.png", &media.join("gone.png.lnk"));
+
+    migrate_ok(&world);
+
+    let new = world.new_data().join("profiles/Bob/collection.media");
+    let copied = world
+        .new_data()
+        .join("profiles/User 1/collection.media/a.jpg");
+    let target = |name: &str| fs::read_link(new.join(name)).unwrap();
+    for name in ["absolute.jpg", "up.jpg", "by-name.jpg"] {
+        assert_eq!(target(name), copied, "{name}");
+        assert_eq!(fs::read(new.join(name)).unwrap(), [1u8; 300], "{name}");
+    }
+    for name in ["out.png", "out-absolute.png"] {
+        assert_eq!(fs::read(new.join(name)).unwrap(), b"on a disk", "{name}");
+    }
+    // Links that lead nowhere now: as they were, for when the disk is back.
+    assert_eq!(target("away.png"), Path::new("/not/connected/b.png"));
+    assert_eq!(target("gone.png.lnk"), new.join("gone.png"));
+    for path in relative_tree(&world.new_data(), &[]).keys() {
+        if let Ok(target) = fs::read_link(world.new_data().join(path)) {
+            assert!(!target.starts_with(&old), "{}", path.display());
+        }
+    }
+}
+
+/// A profile on a disk that isn't connected can't be copied. Without a word it would be missing.
+#[cfg(unix)]
+#[test]
+fn t14_a_profile_that_can_not_be_reached_stops_the_move() {
+    for (at, what) in [
+        ("profiles/Ann", reason::NOT_CONNECTED),
+        ("profiles/Bob/collection.db-journal", reason::LINK),
+    ] {
+        let world = World::new();
+        world.seed_old();
+        let at = world.old_data().join(at);
+        link("/not/connected", &at);
+        let err = with_ok_hooks(|hooks| world.run(hooks)).unwrap_err();
+        let details = err.details.unwrap();
+        assert_eq!(details["reason"], what, "{}", at.display());
+        assert_eq!(details["path"], at.display().to_string());
+        assert_eq!(details["oldPath"], world.old_data().display().to_string());
+        assert!(!world.new_data().exists());
+    }
+}
+
+/// The whole old folder on another disk, as a link.
+#[cfg(unix)]
+#[test]
+fn t14_a_linked_data_folder_is_copied_whole_or_reported() {
+    let world = World::new();
+    world.seed_old();
+    let disk = world.tmp.path().join("disk");
+    fs::rename(world.old_data(), &disk).unwrap();
+    link(&disk, &world.old_data());
+    link(
+        "../User 1/collection.media/a.jpg",
+        &disk.join("profiles/Bob/x.jpg"),
+    );
+    let report = migrate_ok(&world);
+    migrated(&report, RootKind::Data);
+    let new = world.new_data();
+    assert!(new.join("profiles/User 1/collection.db").is_file());
+    let copied = new.join("profiles/User 1/collection.media/a.jpg");
+    assert_eq!(
+        fs::read_link(new.join("profiles/Bob/x.jpg")).unwrap(),
+        copied
+    );
+
+    let world = World::new();
+    link("/not/connected", &world.old_data());
+    let err = with_ok_hooks(|hooks| world.run(hooks)).unwrap_err();
+    assert_eq!(err.details.unwrap()["reason"], reason::NOT_CONNECTED);
+    assert!(!world.new_data().exists());
+}
+
+// ---------------------------------------------------------------------------------------------
+// 15. The copy: times, room, an original that changes
+// ---------------------------------------------------------------------------------------------
+
+/// The media scan compares file times: with new ones it would read every picture again.
+#[test]
+fn t15_files_keep_their_times() {
+    let world = World::new();
+    world.seed_old();
+    let picture = Path::new("profiles/User 1/collection.media/a.jpg");
+    let taken = SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(1_234_567_891_250);
+    set_modified(&world.old_data().join(picture), taken).unwrap();
+    migrate_ok(&world);
+    let copied = fs::metadata(world.new_data().join(picture)).unwrap();
+    assert_eq!(copied.modified().unwrap(), taken);
+}
+
+#[test]
+fn t15_a_disk_without_room_is_refused_before_anything_is_copied() {
+    let world = World::new();
+    world.seed_old();
+    let asked = RefCell::new(0);
+    let steps = RefCell::new(Vec::new());
+    let err = world
+        .run(&Hooks {
+            room: &|dir, needed| {
+                assert!(dir.is_dir());
+                *asked.borrow_mut() = needed;
+                Ok(false)
+            },
+            at: &|_, step| {
+                steps.borrow_mut().push(step);
+                Ok(())
+            },
+            ..Hooks::core()
+        })
+        .unwrap_err();
+    // All files and the larger collection a second time, for its check.
+    let bytes = 40_016 + 4096 + 300 + 17 + 999 + 9_016 + 21 + 6;
+    assert!(*asked.borrow() > bytes + 40_016 + 4096 + SPARE_BYTES);
+    let details = err.details.unwrap();
+    assert_eq!(details["reason"], reason::NO_SPACE);
+    assert_eq!(details["needed"], *asked.borrow());
+    assert_eq!(*steps.borrow(), [Step::Staging]);
+    assert!(!world.new_data().exists());
+    assert!(leftover_staging(world.tmp.path()).is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn t15_the_real_disk_answers() {
+    let tmp = TempDir::new("migrate-room");
+    assert!(has_room(tmp.path(), 1).unwrap());
+    assert!(!has_room(tmp.path(), u64::MAX).unwrap());
+    assert!(has_room(&tmp.path().join("not there"), 1).unwrap());
+}
+
+/// Something still writes in the old folder. Its lock can't show that when no profile is open.
+#[test]
+fn t15_an_old_folder_that_changes_during_the_copy_is_not_taken() {
+    let world = World::new();
+    world.seed_old();
+    let late = world
+        .old_data()
+        .join("profiles/Bob/collection.media/late.jpg");
+    let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
+    let err = with_ok_hooks(|hooks| {
+        migrate_roots(
+            &world.roots(),
+            &clock,
+            &Hooks {
+                at: &|kind, step| {
+                    if (kind, step) == (RootKind::Data, Step::Verifying) {
+                        put(&late, b"new");
+                    }
+                    Ok(())
+                },
+                ..*hooks
+            },
+        )
+    })
+    .unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::Conflict);
+    assert!(!world.new_data().exists());
+    assert_eq!(fs::read(&late).unwrap(), b"new");
+}
+
+/// A disk that nobody may write to. The path is the one the user has to look at.
+#[cfg(unix)]
+#[test]
+fn t15_a_folder_that_can_not_be_written_says_so() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::new();
+    world.seed_old();
+    let mode = |mode| {
+        fs::set_permissions(&world.base.data, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(0o555);
+    if File::create(world.base.data.join("probe")).is_ok() {
+        return; // root may write anywhere
+    }
+    let err = start_ok(&world).unwrap_err();
+    mode(0o755);
+    let details = err.details.unwrap();
+    assert_eq!(details["reason"], reason::NO_ACCESS);
+    assert_eq!(details["path"], world.base.data.display().to_string());
+    assert_eq!(details["oldPath"], world.old_data().display().to_string());
+    assert!(!world.new_data().exists());
+}
+
+/// What a virus scanner does to a rename on Windows.
+#[test]
+fn t15_a_refused_rename_is_tried_again_for_a_while() {
+    let refusals = |mut left: u32, tries: u32| {
+        patiently(tries, || {
+            if left == 0 {
+                return Ok(());
+            }
+            left -= 1;
+            Err(std::io::Error::from(ErrorKind::PermissionDenied))
+        })
+    };
+    refusals(2, 2).unwrap();
+    assert!(refusals(2, 1).is_err());
+    let mut calls = 0;
+    let other = patiently(5, || {
+        calls += 1;
+        Err::<(), _>(std::io::Error::from(ErrorKind::NotFound))
+    });
+    assert!(other.is_err());
+    assert_eq!(calls, 1, "only a refusal can pass");
+}
+
+// ---------------------------------------------------------------------------------------------
+// 16. The start of the app
+// ---------------------------------------------------------------------------------------------
+
+fn start_with(world: &World, hooks: &Hooks<'_>) -> Result<Report, AppError> {
+    let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
+    at_start(Os::Linux, &world.base, NEW_ID, &clock, hooks, || ())
+}
+
+fn start_ok(world: &World) -> Result<Report, AppError> {
+    with_ok_hooks(|hooks| start_with(world, hooks))
+}
+
+fn lock_file(world: &World) -> PathBuf {
+    let name = format!("{NEW_ID}{}", start::LOCK_SUFFIX);
+    world.base.data.join(name)
+}
+
+/// The new folders are the old ones, and nothing else is left behind.
+fn assert_moved(world: &World, old: &Snap) {
+    let kept = |root: PathBuf| -> BTreeMap<PathBuf, Vec<u8>> {
+        relative_tree(&root, &["collection.lock", MARKER_FILE])
+    };
+    assert_eq!(kept(world.new_data()), kept(world.old_data()));
+    assert_eq!(kept(world.new_config()), kept(world.old_config()));
+    assert!(world.new_data().join(MARKER_FILE).is_file());
+    assert!(leftover_staging(world.tmp.path()).is_empty());
+    assert!(!lock_file(world).exists());
+    let now = snapshot(world.tmp.path());
+    assert_unchanged_under(old, &now, &world.old_data());
+    assert_unchanged_under(old, &now, &world.old_config());
+}
+
+#[test]
+fn t16_a_first_start_without_old_data_creates_nothing() {
+    let world = World::new();
+    assert_eq!(start_ok(&world).unwrap(), Report::default());
+    assert!(snapshot(world.tmp.path()).is_empty());
+}
+
+#[test]
+fn t16_the_first_start_moves_and_the_second_does_nothing() {
+    let world = World::new();
+    world.seed_old();
+    let old = snapshot(world.tmp.path());
+    let report = start_ok(&world).unwrap();
+    migrated(&report, RootKind::Data);
+    migrated(&report, RootKind::Config);
+    assert_moved(&world, &old);
+
+    // The user goes on in the new folder. It is never looked at again.
+    put(
+        &world.new_data().join("profiles/User 1/collection.db"),
+        b"later",
+    );
+    let before = snapshot(world.tmp.path());
+    let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
+    let report = at_start(
+        Os::Linux,
+        &world.base,
+        NEW_ID,
+        &clock,
+        &Hooks {
+            at: &|_, step| panic!("{step:?}"),
+            ..Hooks::core()
+        },
+        || panic!("nothing moves"),
+    );
+    assert_eq!(report.unwrap(), Report::default());
+    assert_eq!(snapshot(world.tmp.path()), before);
+}
+
+/// The previous version is open: nothing happens until it is closed.
+#[test]
+fn t16_a_start_while_the_old_version_runs_is_refused_and_the_next_one_moves() {
+    let world = World::new();
+    world.seed_old();
+    let old = snapshot(world.tmp.path());
+    let bob = world.old_data().join("profiles/Bob");
+    let held = CollectionLock::acquire(&bob).unwrap();
+    let err = start_ok(&world).unwrap_err();
+    let details = err.details.unwrap();
+    assert_eq!(details["reason"], reason::IN_USE);
+    assert_eq!(details["oldPath"], world.old_data().display().to_string());
+    assert!(!world.new_data().exists() && !lock_file(&world).exists());
+    drop(held);
+    // What the lock wrote in its own file.
+    fs::write(bob.join("collection.lock"), b"").unwrap();
+    start_ok(&world).unwrap();
+    assert_moved(&world, &old);
+}
+
+/// Two starts at once: the second one waits for the first, then finds everything in place.
+#[test]
+fn t16_a_second_start_waits_until_the_first_has_moved_everything() {
+    use std::sync::mpsc::channel;
+    let world = World::new();
+    world.seed_old();
+    let old = snapshot(world.tmp.path());
+    let (moving, begun) = channel();
+    let (go, gate) = channel::<()>();
+    std::thread::scope(|scope| {
+        // Dropped when an assertion below fails, so that the first start ends too.
+        let go = go;
+        let first = scope.spawn(|| {
+            let (moving, gate) = (moving, gate);
+            start_with(
+                &world,
+                &Hooks {
+                    integrity: &|_| Ok(true),
+                    at: &|kind, step| {
+                        if (kind, step) == (RootKind::Data, Step::Renaming) {
+                            moving.send(()).unwrap();
+                            gate.recv().unwrap();
+                        }
+                        Ok(())
+                    },
+                    ..Hooks::core()
+                },
+            )
+        });
+        begun.recv().unwrap();
+        let second = scope.spawn(|| start_ok(&world));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!second.is_finished(), "it did not wait");
+        go.send(()).unwrap();
+        migrated(&first.join().unwrap().unwrap(), RootKind::Data);
+        let second = second.join().unwrap().unwrap();
+        assert_eq!(outcome(&second, RootKind::Data), &Outcome::BothExist);
+    });
+    assert_moved(&world, &old);
+}
+
+/// The start before removes its lock file when it is done. One that waited for that file must not
+/// take its lock for the one a third start holds by now.
+#[cfg(unix)]
+#[test]
+fn t16_the_lock_of_a_removed_file_counts_for_nothing() {
+    let tmp = TempDir::new("migrate-lock");
+    let path = tmp.path().join("x.moving.lock");
+    let first = start::StartLock::take(&path).unwrap();
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| start::StartLock::take(&path).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        fs::remove_file(&path).unwrap();
+        let third = start::StartLock::take(&path).unwrap();
+        // Drops the lock only: the file is the third one's now.
+        first.release_only();
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!waiting.is_finished(), "two starts hold the lock");
+        drop(third);
+        waiting.join().unwrap();
+    });
+}
+
+#[test]
+fn t16_of_many_starts_at_once_exactly_one_moves() {
+    for _ in 0..10 {
+        let world = World::new();
+        world.seed_old();
+        let old = snapshot(world.tmp.path());
+        let barrier = std::sync::Barrier::new(6);
+        let moved: usize = std::thread::scope(|scope| {
+            let starts: Vec<_> = (0..6)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        start_ok(&world).unwrap()
+                    })
+                })
+                .collect();
+            let reports = starts.into_iter().map(|start| start.join().unwrap());
+            reports
+                .filter(|report| {
+                    let mut roots = report.roots.iter();
+                    roots.any(|r| matches!(r.outcome, Outcome::Migrated { .. }))
+                })
+                .count()
+        });
+        assert_eq!(moved, 1);
+        assert_moved(&world, &old);
+    }
+}
+
+/// Every step of a move of both roots, as `(root, step)`, with something in the way or not.
+fn steps(in_the_way: bool) -> Vec<(RootKind, Step)> {
+    let world = World::new();
+    world.seed_old();
+    if in_the_way {
+        put(&world.new_data().join("localstorage/x"), b"prefs");
+    }
+    let seen = RefCell::new(Vec::new());
+    start_with(
+        &world,
+        &Hooks {
+            at: &|kind, step| {
+                seen.borrow_mut().push((kind, step));
+                Ok(())
+            },
+            ..Hooks::core()
+        },
+    )
+    .unwrap();
+    seen.into_inner()
+}
+
+/// The disk fills up (or goes away) at any step: the profiles are moved whole or not at all, and
+/// what was in the way is back in its place.
+#[test]
+fn t17_a_failure_at_any_step_changes_nothing() {
+    for in_the_way in [false, true] {
+        let steps = steps(in_the_way);
+        assert!(steps.len() > 20, "{steps:?}");
+        for (n, (kind, step)) in steps.iter().enumerate() {
+            let world = World::new();
+            world.seed_old();
+            if in_the_way {
+                put(&world.new_data().join("localstorage/x"), b"prefs");
+            }
+            let before = snapshot(world.tmp.path());
+            let calls = RefCell::new(0);
+            let result = start_with(
+                &world,
+                &Hooks {
+                    integrity: &|_| Ok(true),
+                    at: &|_, _| {
+                        let call = calls.replace_with(|n| *n + 1);
+                        if call == n {
+                            let full = std::io::Error::from(ErrorKind::StorageFull);
+                            return Err(io_err("could not write", Path::new("/x"), full));
+                        }
+                        Ok(())
+                    },
+                    ..Hooks::core()
+                },
+            );
+            let at = format!("{kind:?} {step:?}, in the way: {in_the_way}");
+            assert!(leftover_staging(world.tmp.path()).is_empty(), "{at}");
+            assert!(!lock_file(&world).exists(), "{at}");
+            if *step == Step::Done {
+                result.unwrap();
+                assert_moved(&world, &before);
+            } else if *kind == RootKind::Data {
+                let details = result.unwrap_err().details.unwrap();
+                assert_eq!(details["reason"], reason::NO_SPACE, "{at}");
+                let old = world.old_data().display().to_string();
+                assert_eq!(details["oldPath"], old, "{at}");
+                assert_eq!(snapshot(world.tmp.path()), before, "{at}");
+            } else {
+                let report = result.unwrap();
+                migrated(&report, RootKind::Data);
+                let failed = outcome(&report, *kind);
+                assert!(matches!(failed, Outcome::Failed(_)), "{at}: {failed:?}");
+                assert!(!world.new_config().exists(), "{at}");
+            }
+        }
+    }
+}
+
+/// The variables that make [`t18_a_start_that_is_killed`] a real start in a process of its own.
+const KILL_WORLD: &str = "JADE_TEST_MOVE_WORLD";
+const KILL_STEP: &str = "JADE_TEST_MOVE_STEP";
+
+/// Only does something in the process that the next test starts.
+#[test]
+fn t18_a_start_that_is_killed() {
+    let (Some(home), Ok(step)) = (std::env::var_os(KILL_WORLD), std::env::var(KILL_STEP)) else {
+        return;
+    };
+    let home = PathBuf::from(home);
+    let base = BaseDirs {
+        data: home.join(".local/share"),
+        config: home.join(".config"),
+        data_local: home.join(".local/share"),
+        home,
+    };
+    let last: usize = step.parse().unwrap();
+    let calls = RefCell::new(0);
+    let clock = FixedClock::new(TimestampMillis(1_700_000_000_000));
+    let hooks = Hooks {
+        integrity: &|_| Ok(true),
+        at: &|_, _| {
+            if calls.replace_with(|n| *n + 1) == last {
+                // Nothing is cleaned up: no destructor runs.
+                std::process::exit(87);
+            }
+            Ok(())
+        },
+        ..Hooks::core()
+    };
+    let _ = at_start(Os::Linux, &base, NEW_ID, &clock, &hooks, || ());
+    std::process::exit(1);
+}
+
+/// The process ends at any step: the new folder is not there or whole, and the next start brings
+/// everything to its end.
+#[test]
+fn t18_the_next_start_finishes_what_a_killed_one_began() {
+    for in_the_way in [false, true] {
+        for (n, (kind, step)) in steps(in_the_way).iter().enumerate() {
+            let world = World::new();
+            world.seed_old();
+            if in_the_way {
+                put(&world.new_data().join("localstorage/x"), b"prefs");
+            }
+            let before = snapshot(world.tmp.path());
+            let killed = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "profile::migrate::tests::t18_a_start_that_is_killed",
+                ])
+                .env(KILL_WORLD, &world.base.home)
+                .env(KILL_STEP, n.to_string())
+                .output()
+                .unwrap();
+            let at = format!("{kind:?} {step:?}, in the way: {in_the_way}");
+            assert_eq!(killed.status.code(), Some(87), "{at}: {killed:?}");
+
+            let now = snapshot(world.tmp.path());
+            assert_unchanged_under(&before, &now, &world.old_data());
+            assert_unchanged_under(&before, &now, &world.old_config());
+            let ignore = ["collection.lock", MARKER_FILE];
+            if world.new_data().join(MARKER_FILE).exists() {
+                let (new, old) = (world.new_data(), world.old_data());
+                assert_eq!(relative_tree(&new, &ignore), relative_tree(&old, &ignore));
+            } else {
+                assert!(!holds_profiles(&world.new_data()).unwrap_or(false), "{at}");
+            }
+
+            start_ok(&world).unwrap();
+            assert_moved(&world, &before);
+            if in_the_way {
+                let kept = snapshot(&world.base.data);
+                let prefs = kept.iter().filter(|(path, (bytes, _))| {
+                    path.ends_with("localstorage/x") && bytes == b"prefs"
+                });
+                assert_eq!(prefs.count(), 1, "{at}: what was in the way is gone");
+            }
+        }
+    }
+}
+
+/// The user hears once where the old data still is: after a move, and when both versions have
+/// profiles and the new ones are not copies.
+#[test]
+fn t19_what_the_user_must_hear_is_said_once() {
+    let news = |world: &World| news(Os::Linux, &world.base, NEW_ID);
+    let world = World::new();
+    assert_eq!(news(&world), None, "a fresh install");
+    world.seed_old();
+    start_ok(&world).unwrap();
+    let [data, _] = &world.roots()[..] else {
+        panic!("two roots");
+    };
+    // Every start says it until the user has seen it.
+    for _ in 0..2 {
+        assert_eq!(news(&world), Some(News::Moved(data.clone())));
+        assert_eq!(start_ok(&world).unwrap(), Report::default());
+    }
+    let before = snapshot(world.tmp.path());
+    settle(&News::Moved(data.clone())).unwrap();
+    assert_eq!(news(&world), None, "said again");
+    let marker = world.new_data().join(MARKER_FILE);
+    let after = snapshot(world.tmp.path());
+    assert_nothing_deleted(&before, &after, std::slice::from_ref(&marker));
+    let marker: serde_json::Value = serde_json::from_slice(&fs::read(marker).unwrap()).unwrap();
+    assert_eq!(marker["fromId"], OLD_ID, "the rest of the marker stays");
+
+    // The user deleted the old folder first: nothing to say.
+    let world = World::new();
+    world.seed_old();
+    start_ok(&world).unwrap();
+    fs::remove_dir_all(world.old_data()).unwrap();
+    assert_eq!(news(&world), None);
+
+    let world = World::new();
+    world.seed_old();
+    let own = world.new_data().join("profiles/User 1/collection.db");
+    put(&own, b"empty");
+    let before = snapshot(world.tmp.path());
+    assert_eq!(start_ok(&world).unwrap(), Report::default());
+    let left = News::LeftAlone(world.roots()[0].clone());
+    assert_eq!(news(&world), Some(left.clone()));
+    assert_eq!(snapshot(world.tmp.path()), before);
+    settle(&left).unwrap();
+    assert_eq!(news(&world), None, "said again");
 }

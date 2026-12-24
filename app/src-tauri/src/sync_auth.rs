@@ -5,6 +5,15 @@
 //! keychain failure falls back to it instead of failing the sync. A session found in the file is
 //! moved into the keychain on first load and the file copy deleted. Tokens are never logged,
 //! never put in an error message and never sent over IPC.
+//!
+//! # The app id
+//! A keychain item is named after the profile's folder, and that folder moved with the app id
+//! (BRAND-JADE-b2, `profile/migrate.rs`). The items of the previous folders are **not** renamed:
+//! v1 ships without sync (`features.json`), so nobody has one, and the code would never run. A
+//! development build that had signed in finds no session and asks to sign in again; the item under
+//! the old name stays in the keychain. Whoever turns sync on for people who used it before the
+//! move must rename them in `migrate::Hooks::before_commit`, together with [`SERVICE`]
+//! (plans/JADE-RENAME.md, section E).
 
 use jade_core::AppError;
 use jade_core::sync_client::{FileAuthStore, StoredSyncAuth, SyncAuthStore};
