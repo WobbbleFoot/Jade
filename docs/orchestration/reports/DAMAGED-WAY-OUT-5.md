@@ -1,5 +1,5 @@
 # Report DAMAGED-WAY-OUT-5: commit 5 of the plan, the recovery screen
-**Agent:** platform · **Branch:** agent/platform/DAMAGED-WAY-OUT-5 · **Base:** master/BATCH-285 (6ddd502e2) · **Status:** DONE
+**Agent:** platform · **Branch:** agent/platform/DAMAGED-WAY-OUT-5 · **Base:** master/BATCH-285 (6ddd502e2), then master/BATCH-286 merged in · **Status:** DONE
 
 ## Summary
 - **`profiles_health()`** and the event **`collection_health`** say whether a profile could not be opened: its name, the reason, what to show in the file manager, and its backups. Sent after opening, renaming and restoring.
@@ -33,7 +33,8 @@ The sheet can't tell how far the core came, so every `.colpkg` that was sent get
 Startup bytes: 564,334 with the gate and 563,015 without (base BATCH-285), so 1,319 more. That build is from before the last small edits. The screen's own code loads only when it is needed. A healthy start renders the app at once and asks afterwards (test: the app is there before the answer).
 
 ## Tests
-**Green:** RESULTS
+**Green:** 386 shell tests, then the import tests again after `copy_whole` (25); clippy. UI: 378 tests in the run before the last fix, 2 of them red: the startup guard found the gate importing the screen's type. Fixed and run again with the gate, i18n and frame tests (84 passed); `tsc`, ESLint, Prettier. FIX2's run (407) covers profiles and import once more.
+**Browser, on the merged tree with FIX2:** `recovery.spec.ts` 4 passed (axe in light and dark high contrast, a restore by keyboard, another profile), gallery axe 8 passed, visual 9 passed (6 new baselines, `profiles-backups` unchanged).
 **Tests changed on purpose:** none of the existing ones, apart from the new sentences.
 **Not run:** full suites, the app itself, macOS, Windows.
 
@@ -50,7 +51,7 @@ New sentences for the designer: `profiles.backups.inUse` and `import.import.inUs
 `public-api.txt`: new `import_export::NOT_PUT_BACK`.
 
 ## Pictures for the designer
-`docs/orchestration/reports/assets/DAMAGED-WAY-OUT-5/`: all seven states in light and dark, the list with 1 and 30 backups in light and dark, the question, working, both failures, still failing, 700 px, Extra Large.
+`docs/orchestration/reports/assets/DAMAGED-WAY-OUT-5/`: all seven states in light and dark, the list with 1 and 30 backups in light and dark, the question, working, both failures, still failing, 700 px, Extra Large. I looked at all of them. One thing for him to judge: in light, the list in the sheet has no visible box (white on white), in dark it has one; that is how `FormSection` looks in every sheet.
 
 ## Decisions
 1. The gate waits for its code before it replaces the app; until then the app shows the error states it has anyway.
