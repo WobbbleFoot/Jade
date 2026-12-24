@@ -14,6 +14,7 @@ import {
   isUnsafeAttr,
   openTag,
   parseFragment,
+  parseUnformatted,
   plainTextOf,
   reopensTooMuch,
 } from "./html";
@@ -57,6 +58,9 @@ const KEEP: Readonly<Record<string, readonly string[]>> = {
   span: ["style"],
   code: [],
   pre: [],
+  ruby: [],
+  rt: [],
+  rp: [],
   td: ["colspan", "rowspan"],
   th: ["colspan", "rowspan"],
 };
@@ -192,6 +196,7 @@ function cleanCode(nodes: Iterable<Node>, run: Cleaning): string {
     if (!/\n(<\/[a-z]+>)*$/.test(last.slice(-80))) add("\n");
   };
   for (const node of nodes) {
+    if (node instanceof Element && DROP_TAGS.has(node.localName)) continue;
     if (node.nodeName === "BR") add("\n");
     else if (node instanceof HTMLTableElement) {
       endLine();
@@ -382,12 +387,15 @@ export interface CleanedPaste {
    * `LEDGER_BATCH`: then the paste stays strict).
    */
   undecided: readonly string[];
-  /** The pasted content parsed, before cleaning (inert). */
+  /** The pasted content parsed, before cleaning (inert); its formatting may have other names. */
   source: DocumentFragment;
 }
 
 /** What a spreadsheet's fragment starts with: its markers are inside the table. */
 const TABLE_PART = /^\s*<(?:col|colgroup|thead|tbody|tfoot|tr|td|th)[\s>]/i;
+
+const START = "<!--StartFragment-->";
+const END = "<!--EndFragment-->";
 
 const NO_CARRIERS: ReadonlySet<string> = new Set();
 
@@ -400,18 +408,27 @@ export function cleanPasted(
   trusted: ReadonlySet<string> = NO_CARRIERS,
 ): CleanedPaste {
   // Word/Office wrap the useful part in StartFragment/EndFragment comments.
-  const match = /<!--StartFragment-->([\s\S]*?)<!--EndFragment-->/.exec(html);
-  const part = match?.[1] ?? html;
+  const start = html.indexOf(START);
+  const end = start < 0 ? -1 : html.indexOf(END, start);
+  const part = end < 0 ? html : html.slice(start + START.length, end);
   if (reopensTooMuch(part)) {
     // Never as one raw block, like a stored field: that would carry it past the rules here.
-    const text = plainTextOf(part);
-    return { html: plainTextToHtml(text), undecided: [], source: parseFragment(escapeText(text)) };
+    return {
+      html: plainTextToHtml(plainTextOf(part)),
+      undecided: [],
+      source: parseUnformatted(part),
+    };
   }
   const source = parseFragment(TABLE_PART.test(part) ? `<table>${part}</table>` : part);
   const run: Cleaning = { trusted, undecided: new Set() };
   const out = cleanNodes(Array.from(source.childNodes), run);
   const undecided = run.undecided.size <= LEDGER_BATCH ? [...run.undecided] : [];
   return { html: out, undecided, source };
+}
+
+/** For a paste `cleanPasted` failed on: whatever is between its tags, as text. */
+export function pasteAsText(html: string): string {
+  return plainTextToHtml(html.replace(/<[^<>]*>/g, " ").trim());
 }
 
 /** `cleanPasted` under the strict rules: no carrier's target beyond http, https and mailto. */
