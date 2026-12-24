@@ -18,7 +18,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|
 | `progress` | `ProgressEvent { jobId, progress: { label, current, total? } }` | platform job runner (P09.03) |
 | `op_changes` | `OpChangesEvent { changes, op, originWindow }` | platform command layer after every mutation (P09.02) |
-| `collection_health` | `CollectionHealth { openProblem }` | platform, whenever a command may have changed whether a profile is open (DAMAGED-WAY-OUT 5) |
+| `collection_health` | `CollectionHealth { openProblem, backupTrouble }` | platform, whenever a command may have changed whether a profile is open, and when automatic backups begin to fail or work again (DAMAGED-WAY-OUT 5, 6) |
 | `day_rolled_over` | `DayRolledOverEvent { daysElapsed }` | platform timer (P09.07) |
 | `sync_state` | `SyncStateEvent { status }` | sync (P13.06/P13.07) |
 | `deep_link` | `DeepLinkEvent { url }` | platform (P09.06); `shell/open.rs`. Import links name importable files only. While no main page listens, or a window is being built, every file and the newest study link wait for `app_take_deep_links` (START-LINKS) |
@@ -38,10 +38,10 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 |---|---|---|---|---|
 | `profiles_list` | — | `Vec<ProfileInfo>` | P09.01 | All profiles, last used first. |
 | `profiles_current` | — | `Option<String>` | P09.01 | Name of the open profile. |
-| `profiles_health` | — | `CollectionHealth { openProblem }` | DAMAGED-WAY-OUT 5 (CCR-COLLECTION-HEALTH) | Null while a profile is open; else which profile failed to open and the reason, as in `profiles_open`, with its backups (null when the backups folder can't be read). Main window only. |
+| `profiles_health` | — | `CollectionHealth { openProblem, backupTrouble }` | DAMAGED-WAY-OUT 5, 6 (CCR-COLLECTION-HEALTH) | `backupTrouble { profile, cause }`: the last automatic backup of the open profile failed, over something in the collection (`data`) or the disk or folder (`disk`); null once one works. `openProblem`: null while a profile is open; else which profile failed to open and the reason, as in `profiles_open`, with its backups (null when the backups folder can't be read). Main window only. |
 | `profiles_open` | name: String | `()` | P09.01 | Closes the current collection (with backup) and opens this profile. A collection that can't be opened is left as it is, and the error says why in `details.reason`: `missing`, `damaged`, `inUse`, `newer` or `unreadable` (DAMAGED-WAY-OUT). |
 | `profiles_create` | name: String | `()` | P09.01 | Creates an empty profile. |
-| `profiles_rename` | old_name: String, new_name: String | `()` | P09.01 | Renames a profile. |
+| `profiles_rename` | old_name: String, new_name: String | `()` | P09.01 | Renames a profile. Refused while another process has it open (`details.reason` `inUse`), as `profiles_remove` is. |
 | `profiles_remove` | name: String | `()` | P09.01 | Deletes a profile and its data (UI confirms first). |
 
 ### `jobs_*` — `commands/jobs.rs` — owner: platform
@@ -163,7 +163,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | Command | Arguments | Returns | Core step | Purpose |
 |---|---|---|---|---|
 | `render_card` | card_id: CardId, options: RenderOptions | `RenderedCard` | P02.09 | Renders a card for the card frame. |
-| `render_card_sound` | filename: String | `CardSound { mime, data }` | SOUND-UBUNTU | One sound directly in the media folder, at most 16 MiB, for the app page to play when the card's web view can't (WebKitGTK before 2.54.5). Main, Add, Browse, Note Types; never a card. |
+| `render_card_sound` | filename: String | `SoundBytes` (raw bytes, `ArrayBuffer` in the page) | SOUND-UBUNTU | One sound directly in the media folder, at most 16 MiB, for the app page to play when the web view can't play a card's sound (Linux, WebKitGTK before 2.54.5). InvalidInput on engines that play it in the card and over the limit, else NotFound. Main, Add, Browse, Note Types; never a card. |
 | `render_note_preview` | note: Note, template_idx: u16, options: RenderOptions | `RenderedCard` | P02.09 | Renders an unsaved note. |
 | `notetypes_render_preview` | notetype: Notetype, note: Note, template_idx: u32, options: RenderOptions | `RenderedCard` | CCR-20 | Renders a card from an unsaved note type (no writes). |
 | `render_typed_answer` | answer_html: String, typed: String | `TypedAnswer` | P02.09; STUDY-WIRE (CCR-TYPED-ANSWER, replaces `render_compare_answer`); TYPED-CAP | Fills the type-in comparison into a rendered card's answer HTML (card frame only) and returns it as plain text runs too. `typed` is untrusted text. Over 2,000 characters on either side: both texts whole, not letter by letter. |
@@ -257,7 +257,7 @@ Insights types (`crates/core/src/stats/insights.rs`, CCR approved 2026-11-28 by 
 | `import_apkg` | path: String, options: ImportAnkiPackageOptions, job_id: u32 | `OpOutput<ImportLog>` | P08.03 | Imports an .apkg. |
 | `import_csv_metadata` | path: String, delimiter: Option<CsvDelimiter>, notetype_id: Option<NotetypeId>, columns: Option<CsvRoleColumns> | `CsvMetadata` | P08.06; IMPORT-SAFETY (CCR-CSV-COLUMNS) | CSV header, preview and proposed mapping. `columns` (tags, deck, note type, ID; from 1) replace the header's special columns, and the fields are mapped around them. |
 | `import_csv` | path: String, metadata: CsvMetadata, job_id: u32 | `OpOutput<ImportLog>` | P08.06; IMPORT-SAFETY | Imports a CSV, after a backup made under the same hold of the collection; a failed backup stops the import. |
-| `import_colpkg` | path: String, profile: String, job_id: u32 | `RestoreResult { mediaFiles, rawCopyPath }` | P08.05; DAMAGED-WAY-OUT 4 | Replaces the collection of `profile`: the open one, or with none open the one whose collection is damaged or missing. A safety copy comes first: a normal backup, else the file copied as it is (`rawCopyPath`). Nothing is replaced when neither works (`details.reason` `noCopy`), when another profile is open (`otherProfile`), when another program holds the collection (`inUse`), or when the collection failed to open for another reason (`inUse`, `newer`, `unreadable`). A collection that failed to open is tried once more first: if it opens, it is the open one and nothing is replaced (`opensAgain`). `replacedNotOpened` is the one error after the replacement: the new collection is in place but doesn't open (`details.rawCopyPath` as above). `notPutBack`: nothing was replaced, but the old `-wal` could not be put back, so the profile stays closed until it is opened again, which does it. |
+| `import_colpkg` | path: String, profile: String, job_id: u32 | `RestoreResult { mediaFiles, rawCopyPath }` | P08.05; DAMAGED-WAY-OUT 4 | Replaces the collection of `profile`: the open one, or with none open the one whose collection is damaged or missing. A safety copy comes first: a normal backup, else the file copied as it is (`rawCopyPath`). Nothing is replaced when neither works (`details.reason` `noCopy`), when another profile is open (`otherProfile`), when another program holds the collection (`inUse`), or when the collection failed to open for another reason (`inUse`, `newer`, `unreadable`). A collection that failed to open is tried once more first: if it opens, it is the open one and nothing is replaced (`opensAgain`). `replacedNotOpened` is the one error after the replacement: the new collection is in place but doesn't open (`details.rawCopyPath` as above). `changedMeanwhile`: another program changed the file or put one there during the restore, so that file was left; media may be restored by then. `notPutBack`: nothing was replaced, but the old `-wal` could not be put back, so the profile stays closed until it is opened again, which does it. |
 
 ### `export_*` — `commands/export.rs` — owner: interop-parity
 

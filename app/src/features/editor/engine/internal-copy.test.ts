@@ -93,6 +93,16 @@ describe("a field's content moved to another field is unchanged", () => {
     ["neighbouring superscripts", "x<sup>2</sup><sup>3</sup>"],
     ["a superscript in a superscript", "x<sup><sup>2</sup></sup>"],
     ["a formula on two lines", "\\(a\n  b\\)"],
+    ["blocks in a block", "x<div><div>a</div><div>b</div></div>"],
+    [
+      "58 coloured words with a reading",
+      '<font color="#ff0000"><ruby>漢<rt>かん</rt></ruby></font>'.repeat(58),
+    ],
+    [
+      // The field opens: identical elements count three times at most. In the copy each differs.
+      "the same colour ten times over, in many lines",
+      `<div>${'<font color="#ff0000">'.repeat(10)}x${"</font>".repeat(10)}</div>`.repeat(200),
+    ],
     [
       "a table larger than one ledger entry",
       `<table><tbody><tr><td>${"é".repeat(120_000)}</td></tr></tbody></table>`,
@@ -129,6 +139,101 @@ describe("a field's content moved to another field is unchanged", () => {
     expect(to.state.selection).toBeInstanceOf(TextSelection);
     to.view.dispatch(to.state.tr.insertText("z"));
     expect(getFieldHtml(to)).toBe(`${TABLE}z`);
+  });
+});
+
+describe("text keeps its spaces and line ends, whatever the ledger answers", () => {
+  const down = (): CarrierLedger => ({
+    ...memoryLedger(),
+    known: () => Promise.reject(new Error("IPC down")),
+  });
+
+  it.each([
+    ["two ", "one two three"],
+    [" world", "hello worldthree"],
+    ["a  b", "a  bthree"],
+    ["a\nb", "a\nbthree"],
+    ["<code>a  b</code>", "<code>a  b</code>three"],
+    ["<b>a </b> b ", "<b>a </b> b three"],
+    ["a<br> b", "a<br> bthree"],
+  ])("%j", async (html, stored) => {
+    for (const ledger of [memoryLedger(), down()]) {
+      const before = stored.slice(0, stored.indexOf(html));
+      const to = make(`${before}three`, ledger);
+      const at = before.length + 1;
+      to.view.dispatch(to.state.tr.setSelection(TextSelection.create(to.state.doc, at)));
+      to.view.pasteHTML(copyAll(make(html, ledger)), pasteEvent());
+      await settle();
+      expect(getFieldHtml(to)).toBe(stored);
+    }
+  });
+
+  it("a word cut out of a sentence takes its space along", async () => {
+    const ledger = memoryLedger();
+    const from = make("one two three", ledger);
+    from.view.dispatch(from.state.tr.setSelection(TextSelection.create(from.state.doc, 5, 9)));
+    const clip = from.view.serializeForClipboard(from.state.selection.content()).dom.innerHTML;
+    expect(getFieldHtml(await pasteInto("", clip, ledger))).toMatch(/^(<div>)?two (<\/div>)?$/);
+  });
+});
+
+it("a word of a code block stays a word in an empty field", async () => {
+  const ledger = memoryLedger();
+  const from = make("<pre>let x = 1</pre>", ledger);
+  from.view.dispatch(from.state.tr.setSelection(TextSelection.create(from.state.doc, 5, 6)));
+  const clip = from.view.serializeForClipboard(from.state.selection.content()).dom.innerHTML;
+  expect(getFieldHtml(await pasteInto("", clip, ledger))).toBe("x");
+});
+
+describe("a field no parser can open in time (one raw block)", () => {
+  const words = Array.from({ length: 400 }, (_, i) => `word ${String(i)}`);
+  const html = words.map((word, i) => `<b id="${String(i)}">${word}<p>`).join("");
+
+  it.each([true, false])("moves as its whole text (the ledger answers: %s)", async (answers) => {
+    const ledger = memoryLedger();
+    if (!answers) ledger.known = () => Promise.reject(new Error("IPC down"));
+    const from = make(html, ledger);
+    expect(getFieldHtml(from)).toBe(html);
+    expect(getFieldHtml(await pasteInto("", copyAll(from), ledger))).toBe(words.join("<br>"));
+  });
+
+  it("has its whole text on the clipboard's plain side, too", () => {
+    const from = make(html, memoryLedger());
+    from.view.dispatch(from.state.tr.setSelection(new AllSelection(from.state.doc)));
+    const { text } = from.view.serializeForClipboard(from.state.selection.content());
+    expect(text).toBe(words.join("\n"));
+  });
+});
+
+describe("the plain text of a copy", () => {
+  it.each([
+    ["a line break", "Paris<br>France", "Paris\nFrance"],
+    ["blocks and an empty line", "a<div><br></div><div>b</div>", "a\n\nb"],
+    ["blocks in a block, and a list", "<div><div>a</div>b</div><ul><li>c</li></ul>", "a\nb\nc"],
+    ["formulas", "area \\(\\pi r^2\\) \\[x\\]", "area \\(\\pi r^2\\) \\[x\\]"],
+    ["a sound", "say [sound:a.mp3]", "say [sound:a.mp3]"],
+    [
+      "a table, its empty cells too",
+      "x<table>\n<tbody>\n<tr><td></td>\n<td>b</td></tr>\n\n<tr><td><div>c</div><div>d</div></td><td></td></tr></tbody></table>y",
+      "x\n\tb\nc d\t\ny",
+    ],
+    ["a line between texts", "a<hr>b", "a\n\nb"],
+    ["a comment and a code block", "a<!-- c --><pre>x\n  y</pre>", "a\nx\n  y"],
+  ])("%s", (_name, html, wanted) => {
+    const editor = make(html, memoryLedger());
+    editor.view.dispatch(editor.state.tr.setSelection(new AllSelection(editor.state.doc)));
+    const { text } = editor.view.serializeForClipboard(editor.state.selection.content());
+    expect(text).toBe(wanted);
+  });
+
+  it("brings lines, formulas and sounds back when it is pasted as plain text", () => {
+    const html = "Paris<br>France \\(x\\) [sound:a.mp3]";
+    const editor = make(html, memoryLedger());
+    editor.view.dispatch(editor.state.tr.setSelection(new AllSelection(editor.state.doc)));
+    const { text } = editor.view.serializeForClipboard(editor.state.selection.content());
+    const to = make("", memoryLedger());
+    to.view.pasteText(text, pasteEvent());
+    expect(getFieldHtml(to)).toBe(html);
   });
 });
 
@@ -224,6 +329,12 @@ describe("what a moved copy may not bring", () => {
         "<table><tbody><tr><td>c</td></tr></tbody></table>",
     );
   });
+});
+
+it("a handler on a form stays out", async () => {
+  const html =
+    '<table><tbody><tr><td><form onsubmit="x()"><input name="attributes"></form></td></tr></tbody></table>';
+  expect(await moved(html)).toBe(html.replace(' onsubmit="x()"', ""));
 });
 
 describe("only the exact copy of this run of the app counts as one", () => {

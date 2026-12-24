@@ -23,6 +23,7 @@ import {
   parseFrameMessage,
   sanitizeCardColors,
 } from "./protocol";
+import { detectPlatform } from "../design/theme/system";
 import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 import { createHostSound } from "./host-sound";
@@ -252,6 +253,8 @@ export function CardFrame({
   const [frameUrl] = useState(() => cardFrameUrl());
   const engine = tts === undefined ? defaultTts() : tts;
   const [hostSound] = useState(() => createHostSound());
+  // Not the `platform` prop, which is only what the card is drawn for.
+  const [hostPlays] = useState(() => detectPlatform() === "linux");
   const iframe = useRef<HTMLIFrameElement>(null);
   // `booted`: the frame document is loaded and can take a `render`. Not the same as drawn.
   const [booted, setBooted] = useState(false);
@@ -465,7 +468,14 @@ export function CardFrame({
           break;
         }
         case "audio:host": {
+          // Any script of the card can send this. Where the engine needs no help it does nothing:
+          // on Windows and macOS here, on a newer WebKitGTK in `render_card_sound`.
+          if (!hostPlays) break;
           const target = win;
+          target.postMessage(
+            { v: 1, type: "audio:hostHeard", id: msg.id } satisfies HostToFrame,
+            "*",
+          );
           hostSound.play(msg.filename, (played) => {
             if (iframe.current?.contentWindow === target)
               target.postMessage(
@@ -489,7 +499,7 @@ export function CardFrame({
       handlers.current.engine?.stop();
       hostSound.stop();
     };
-  }, [hostSound]);
+  }, [hostSound, hostPlays]);
 
   useEffect(() => {
     if (!booted) {
@@ -534,10 +544,11 @@ export function CardFrame({
     if (colors) payload.colors = colors;
     if (lookOnly) payload.lookOnly = true;
     else if (keepAudio) payload.keepAudio = true;
+    if (hostPlays) payload.hostPlays = true;
     // Only a question with a box has something to keep (STUDY-WIRE).
     if (sameSide && s === "question" && hasTypeBox(c)) payload.keepTyped = true;
     iframe.current?.contentWindow?.postMessage({ v: 1, type: "render", payload }, "*");
-  }, [booted, rendering, hostSound]);
+  }, [booted, rendering, hostSound, hostPlays]);
 
   // The one "this card is drawn" signal (`data-ready`): the frame acknowledged the render for
   // exactly what is being asked of it now. While it is false the previous side stays on screen

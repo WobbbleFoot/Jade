@@ -813,6 +813,22 @@ describe(
       });
       await settle();
       expect(w.notes.get(1)).toMatchObject({ fields, tags: ["theirs", "zzver"] });
+      // The save landed, so the note is read again: the form shows it as it is.
+      await settle();
+      expect(field(front()).box).toHaveTextContent("their field 1");
+    });
+
+    it("another window's change whose first read fails shows with the next one", async () => {
+      const w = world();
+      const { client } = await mount(w, { client: true });
+      theirs(w);
+      w.notesGet.mockResolvedValueOnce(FAILED as never);
+      await act(async () => {
+        await applyChanges(client, NOTE_CHANGES).catch(() => undefined);
+      });
+      await settle();
+      expect(field(front()).box).toHaveTextContent("their field 1");
+      expect(w.notesUpdate).not.toHaveBeenCalled();
     });
 
     it("a save that waits behind a running import keeps what the import wrote", async () => {

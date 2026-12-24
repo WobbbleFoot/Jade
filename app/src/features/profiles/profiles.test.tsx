@@ -6,6 +6,7 @@ import { renderThemed } from "../../design/testing";
 import { commands, type AppError } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { type ProfilesApi } from "./api";
+import { LIST_EVERY_MS } from "./BackupsPanel";
 import { validateName } from "./logic";
 import { ProfilesWindow } from "./ProfilesWindow";
 
@@ -91,6 +92,19 @@ describe("Profiles", () => {
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
     await waitFor(() => {
       expect(create).toHaveBeenCalledWith("Study");
+    });
+  });
+
+  it("says that another program has the profile open when it can't be renamed", async () => {
+    const error: AppError = { kind: "Conflict", message: "x", details: { reason: "inUse" } };
+    const profilesRename = () => Promise.resolve({ status: "error" as const, error });
+    renderThemed(<ProfilesWindow api={withApi({ ...base, profilesRename })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Rename Work" }));
+    await userEvent.type(await screen.findByRole("textbox"), "2");
+    await userEvent.click(screen.getByRole("button", { name: "Rename" }));
+    expect(await screen.findByText(/another program is using “Work”/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole("textbox")).toBeNull();
     });
   });
 
@@ -256,13 +270,19 @@ describe("Backups", () => {
     expect(reveal).toHaveBeenCalledWith(rawCopyPath);
   });
 
-  it("blames the program that holds the collection, not the backup", async () => {
-    const error: AppError = { kind: "Db", message: "busy", details: { reason: "inUse" } };
+  it.each([
+    ["inUse", /another program is using “User 1”/],
+    [
+      "changedMeanwhile",
+      "Another program changed “User 1” in the meantime, so nothing was replaced.",
+    ],
+  ])("blames the other program, not the backup: %s", async (reason, text) => {
+    const error: AppError = { kind: "Db", message: "busy", details: { reason } };
     const api = withApi({ importColpkg: () => Promise.resolve({ status: "error", error }) });
     renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
     await userEvent.click(await firstRestore());
     await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
-    expect(await screen.findByText(/another program is using “User 1”/)).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("says that nothing was restored when another profile is open by now", async () => {
@@ -288,6 +308,46 @@ describe("Backups", () => {
     expect(await screen.findByText(/left as they were/)).toBeInTheDocument();
     // The backup may be the one that is gone.
     expect(exportListBackups).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that a backup is gone, and takes it off the list (GAP-SCREENS G4)", async () => {
+    const listed = await commands.exportListBackups();
+    if (listed.status !== "ok") throw new Error("mock");
+    let left = listed.data;
+    const api = withApi({ importColpkg: fail, exportListBackups: () => ok(left) });
+    renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+    await userEvent.click(await firstRestore());
+    // An automatic backup thins it away before the answer.
+    left = left.filter((b) => b.path !== "/backups/backup-2026-11-18.colpkg");
+    await userEvent.click(await screen.findByRole("button", { name: "Replace My Cards" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This backup no longer exists, so nothing was restored. Choose another one.",
+    );
+    expect(screen.queryByTitle("/backups/backup-2026-11-18.colpkg")).toBeNull();
+  });
+
+  it("shows an automatic backup made while the list is open (GAP-SCREENS G4)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const listed = await commands.exportListBackups();
+      if (listed.status !== "ok") throw new Error("mock");
+      let now = listed.data;
+      const api = withApi({ exportListBackups: () => ok(now) });
+      renderThemed(<ProfilesWindow api={api} initialTab="backups" />);
+      const row = await screen.findByTitle("/backups/backup-2026-11-18.colpkg");
+      // It made a new one and thinned the other old one.
+      now = [
+        { path: "/backups/automatic.colpkg", created: 1_800_000_000, sizeBytes: 10 },
+        ...now.filter((b) => b.path === "/backups/backup-2026-11-18.colpkg"),
+      ];
+      await act(() => vi.advanceTimersByTimeAsync(LIST_EVERY_MS));
+      expect(screen.getByTitle("/backups/automatic.colpkg")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: "Show in Folder" })).toHaveLength(2);
+      // Quietly: the row that stayed is the same element, so focus on it stays too.
+      expect(screen.getByTitle("/backups/backup-2026-11-18.colpkg")).toBe(row);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("restores under the id the core issued (T9)", async () => {

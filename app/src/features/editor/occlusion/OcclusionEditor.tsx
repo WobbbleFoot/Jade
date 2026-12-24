@@ -38,6 +38,7 @@ import {
   type Item,
   type ShapeKind,
 } from "./model";
+import type { ImageProblem } from "./host";
 import { OCC_STRINGS as S } from "./strings";
 
 type Tool = "select" | ShapeKind;
@@ -62,7 +63,7 @@ export interface OcclusionEditorProps {
   /** A picture was pasted, dropped or chosen. */
   onImage?: ((file: File) => void) | undefined;
   /** Show the "not an image" error. */
-  imageError?: boolean | undefined;
+  imageError?: ImageProblem | null | undefined;
 }
 
 const FILL = "color-mix(in srgb, var(--accent-text) 28%, transparent)";
@@ -393,6 +394,9 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
       e.preventDefault();
       finishPolygon();
     } else if (e.key === "Escape" && poly.length > 0) {
+      // The polygon goes, not the sheet around it.
+      e.preventDefault();
+      e.stopPropagation();
       setPoly([]);
     }
   };
@@ -452,7 +456,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
           <EmptyState
             size="inline"
             title={S.emptyTitle}
-            description={imageError ? S.imageFailed : S.emptyBody}
+            description={imageError ? S.imageProblem[imageError] : S.emptyBody}
             action={
               <Button
                 variant="primary"
@@ -558,6 +562,11 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
               {S.replaceImage}
             </Button>
           </div>
+          {imageError && (
+            <p role="alert" className="text-ui text-danger-text">
+              {S.imageProblem[imageError]}
+            </p>
+          )}
           <div className="flex items-center gap-3">
             <span id={modeId} className="text-ui text-label-2">
               {S.mode}

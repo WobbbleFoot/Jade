@@ -1,9 +1,9 @@
 /**
  * Editing a note in context (P11.08, DESIGN_SYSTEM §5.3/§5.4): a sheet over the reviewer that
  * edits the shown card's note with the same `NoteEditor` as the Add window. Save writes through
- * `notes_update` with the field names the sheet rendered: core writes the fields and tags as given
- * (last save wins; nothing when unchanged), but refuses with Conflict when the note type's fields
- * were reordered, renamed, added or removed since it opened (crates/core/src/notes/mod.rs
+ * `notes_update` with the field names the sheet rendered and the note as it was read: core writes
+ * what was edited since, on top of the note as it is by then (NOTE-BASE; nothing when unchanged),
+ * but refuses with Conflict when the note type's fields were reordered, renamed, added or removed since it opened (crates/core/src/notes/mod.rs
  * `update_note_checked`, NOTE-UPDATE-LAYOUT-GUARD); the Conflict state below offers Reload. The host
  * then refreshes the card via `onSaved`. Undo in the toast reverts the
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows

@@ -5,7 +5,7 @@
  */
 import { emit } from "@tauri-apps/api/event";
 import { clearMocks, mockWindows } from "@tauri-apps/api/mocks";
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
@@ -25,6 +25,8 @@ import { installMockIpc } from "../../ipc/mock/install";
 import { putEditsOnStored } from "../../ipc/mock/note-base";
 import { createQueryClient, IpcQueryProvider, useOpApplied } from "../../ipc/queries";
 import fixture from "../../ipc/op-changes.fixture.json";
+import { toast } from "../../design/primitives/toast-store";
+import { ACTIONS } from "./actions-strings";
 import type { BrowserApi } from "./api";
 import { Browser } from "./Browser";
 import { OwnOps } from "./own-ops";
@@ -432,6 +434,9 @@ function gate() {
   });
   return {
     opened,
+    release: () => {
+      open();
+    },
     open: () =>
       act(async () => {
         open();
@@ -729,6 +734,108 @@ describe("a selection that can't be followed for sure (second review)", { timeou
     });
     await flagSelected();
     expect(flagged(w)).toEqual([range(200, 450), range(200, 450)]);
+  });
+
+  it.each([
+    ["Set Due Date", "{Control>}{Shift>}d{/Shift}{/Control}", "Set Due Date"],
+    ["Delete 251 notes?", "{Control>}{Backspace}{/Control}", "Delete Notes"],
+  ])(
+    "the selection goes behind an open dialog (%s): confirming says so and closes it",
+    async (name, keys, confirm) => {
+      act(() => {
+        toast.dismiss();
+      });
+      const w = await longRange();
+      const due = vi.spyOn(w.api, "schedulerSetDueDate");
+      const remove = vi.spyOn(w.api, "notesRemove");
+      grid().focus();
+      await userEvent.keyboard(keys);
+      const dialog = await screen.findByRole(name.startsWith("Delete") ? "alertdialog" : "dialog", {
+        name,
+      });
+      w.ids = [...w.ids, 501];
+      await heard(real("addNote"), "add");
+      await waitFor(() => {
+        expect(screen.queryAllByText(/ selected$/)).toEqual([]);
+      });
+      expect(dialog).toHaveAccessibleName(name);
+      await userEvent.click(within(dialog).getByRole("button", { name: confirm }));
+      await waitFor(() => {
+        expect(dialog).not.toBeInTheDocument();
+      });
+      expect(toast.getVisible().map((t) => t.title)).toEqual([ACTIONS.stale]);
+      expect(due).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+      act(() => {
+        toast.dismiss();
+      });
+    },
+  );
+
+  it("the cursor moves during every try: it stays where the user has it, and goes on from there", async () => {
+    const w = await world(range(1, 500));
+    await mount(w, 1);
+    await scrollTo(299);
+    await userEvent.click(shown(302));
+    const positions = w.api.browserIndexOf.bind(w.api);
+    const asked = vi.fn();
+    w.api.browserIndexOf = async (...args) => {
+      asked();
+      const found = await positions(...args);
+      fireEvent.keyDown(grid(), { key: "ArrowDown" });
+      return found;
+    };
+    w.ids = [999, ...w.ids];
+    await heard(real("addNote"), "add");
+    await waitFor(() => {
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 501));
+    });
+    expect(asked).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(305)]);
+    w.api.browserIndexOf = positions;
+    fireEvent.keyDown(grid(), { key: "ArrowDown" });
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(306)]);
+  });
+
+  it("the cursor's card went: an arrow key goes on from the rows in view, not from the top", async () => {
+    const w = await world(range(1, 500));
+    await mount(w, 1);
+    await scrollTo(299);
+    await userEvent.click(shown(302));
+    w.ids = w.ids.filter((id) => id !== 302);
+    await heard(real("deleteNote"), "add");
+    await waitFor(() => {
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 499));
+    });
+    expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
+    fireEvent.keyDown(grid(), { key: "ArrowDown" });
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(300)]);
+    expect(grid().scrollTop).toBe(299 * ROW);
+  });
+
+  it("a click between the new results and their drawing doesn't pick the card that comes there", async () => {
+    const w = await world(range(1, 20));
+    await mount(w, 5);
+    const slow = gate();
+    w.indexGate = slow.opened;
+    w.ids = [999, ...w.ids];
+    await heard(real("addNote"), "add");
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const old = shown(9);
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      slow.release();
+      // Microtasks only: the new results are in, React draws them in a later task.
+      for (let i = 0; i < 100; i += 1) await Promise.resolve();
+      expect(grid()).toHaveAttribute("aria-rowcount", String(1 + 20));
+      old.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+    await waitFor(() => {
+      expect(row(999)).not.toBeNull();
+    });
+    expect(screen.getAllByRole("row", { selected: true })).toEqual([shown(5)]);
   });
 
   it("a Shift range goes on from where it began", async () => {

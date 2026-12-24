@@ -91,6 +91,8 @@ const SCREEN_SECTIONS = [
   "deck-options-empty",
   "deck-options-worst",
   "deck-options-fsrs-degraded",
+  "deck-options-filtered",
+  "deck-options-filtered-worst",
   "deck-options-loading",
   "deck-options-error",
   "deck-description-editor",

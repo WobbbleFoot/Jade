@@ -334,6 +334,17 @@ describe("frame runtime", () => {
       expect(audio.played).toEqual(["a.mp3", "b.mp3"]);
     });
 
+    it("asks the host for a file only when the render says so, not by the platform", () => {
+      const { render, audio, posted } = setup();
+      const asked = () => posted.filter((m) => m.type === "audio:host").length;
+      render({ platform: "linux", autoplay: true, avTags });
+      audio.fail();
+      expect(asked()).toBe(0);
+      render({ seq: 2, platform: "win", hostPlays: true, autoplay: true, avTags });
+      audio.fail();
+      expect(asked()).toBe(1);
+    });
+
     it("zoom or an edit with the same playlist (keepAudio) keeps it playing too", () => {
       const { render, rt, audio } = setup();
       render({ autoplay: true, avTags });
@@ -1809,6 +1820,48 @@ describe("audio queue", () => {
       expect(since()).toEqual([{ v: 1, type: "audio:hostStop" }]);
       q.hostDone(1, true);
       expect(since()).toEqual([]);
+    });
+
+    describe("a page that doesn't answer", () => {
+      beforeEach(() => vi.useFakeTimers());
+      afterEach(() => vi.useRealTimers());
+
+      it("the sound counts as failed and the next one gets its turn", () => {
+        const { audio, q, since } = start(true);
+        audio.fail();
+        since();
+        vi.advanceTimersByTime(4_900);
+        expect(since()).toEqual([]);
+        vi.advanceTimersByTime(200);
+        expect(since()).toEqual([
+          { v: 1, type: "audio:hostStop" },
+          { v: 1, type: "audio:error", index: 0 },
+          { v: 1, type: "audio:start", index: 1 },
+        ]);
+        q.hostDone(1, true); // too late
+        expect(since()).toEqual([]);
+      });
+
+      it("a page that has heard may take as long as the sound does", () => {
+        const { audio, q, since } = start(true);
+        audio.fail();
+        since();
+        q.hostHeard(7); // not the one asked for
+        q.hostHeard(1);
+        vi.advanceTimersByTime(3_600_000);
+        expect(since()).toEqual([]);
+        q.hostDone(1, true);
+        expect(since()[0]).toEqual({ v: 1, type: "audio:start", index: 1 });
+      });
+
+      it("a stopped playlist reports nothing later", () => {
+        const { audio, q, since } = start(true);
+        audio.fail();
+        q.stop();
+        since();
+        vi.advanceTimersByTime(60_000);
+        expect(since()).toEqual([]);
+      });
     });
 
     it("the frame keeps playing what it can, and elsewhere the host is never asked", () => {

@@ -632,6 +632,21 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       expect(h.result.current.dirty).toBe(true);
     });
 
+    it("Delete keeps the deck's own unsaved limits (GAP-SCREENS G18)", async () => {
+      const { h } = await controller();
+      const own = () => (h.result.current.deck ? normalOf(h.result.current.deck) : null);
+      const before = own()?.configId;
+      await act(() => h.result.current.add("Exam"));
+      expect(h.result.current.preset?.name).toBe("Exam");
+      act(() => {
+        h.result.current.editDeck({ newLimit: 5, reviewLimit: 50 });
+      });
+      await act(() => h.result.current.remove());
+      expect(own()).toMatchObject({ newLimit: 5, reviewLimit: 50, configId: before });
+      // Still unsaved, so closing asks.
+      expect(h.result.current.unsaved).toBe(true);
+    });
+
     it("Add keeps deck edits made while it ran, and selects the new preset (finding 7)", async () => {
       const { g, h } = await controller();
       g.arm();

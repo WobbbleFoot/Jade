@@ -49,7 +49,7 @@ function failed(which: "undo" | "redo", error: unknown): void {
   // screen, NotFound): nothing useful to tell.
   if (!isAppError(error) || error.kind === "NotFound") return;
   // An empty stack is InvalidInput. Nothing to redo stays quiet: Redo is never greyed out
-  // (the menu only drops the op name), and there is no "Nothing to redo" string.
+  // (the menu only drops the op name).
   if (error.kind === "InvalidInput") {
     if (which === "undo") toast.show({ id: TOAST_ID, title: STUDY_STRINGS.actions.nothingToUndo });
     return;

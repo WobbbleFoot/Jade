@@ -287,9 +287,14 @@ export function DeckOverview({
     openAddFor(deckId, STRINGS.empty.addFailed, true);
   };
   // Deck Options (O, the menu, the palette) is this deck's too, not the one studied last.
+  // A filtered deck's options are its own sheet, the one its Edit link opens.
   useActionHandlers(
     load.state === "ok" && load.node.filtered
-      ? {}
+      ? {
+          openDeckOptions: () => {
+            setEditOpen(true);
+          },
+        }
       : { openAdd: suggestAdd, openDeckOptions: () => openWindow("deckOptions", deckId) },
   );
   // ↩ studies (DESIGN_SYSTEM §5.2) unless focus is on something that uses Enter itself.

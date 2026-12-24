@@ -220,9 +220,10 @@ export const commands = {
 	renderCard: (cardId: CardId, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_card", { cardId, options }, _options)),
 	/**
 	 *  A sound of the card on screen, for the app page to play itself where the engine can't play it
-	 *  in the card (SOUND-UBUNTU, `app/src/card-frame/host-sound.ts`). Never passed on to the card.
+	 *  in the card (SOUND-UBUNTU, `app/src/card-frame/host-sound.ts`). Never passed on to the card. A
+	 *  card's script can make the page ask, so every other engine reads nothing.
 	 */
-	renderCardSound: (filename: string, options?: InvokeOptions) => typedError<CardSound, AppError>(__TAURI_INVOKE("render_card_sound", { filename }, options)),
+	renderCardSound: (filename: string, options?: InvokeOptions) => typedError<ArrayBuffer, AppError>(__TAURI_INVOKE("render_card_sound", { filename }, options)),
 	/**  Renders an unsaved note. (core step P02.09) */
 	renderNotePreview: (note: Note, templateIdx: number, options: RenderOptions, _options?: InvokeOptions) => typedError<RenderedCard, AppError>(__TAURI_INVOKE("render_note_preview", { note, templateIdx, options }, _options)),
 	/**  Renders a card from an unsaved note type (note type manager preview). (CCR-20) */
@@ -536,6 +537,13 @@ export type AvTag =
 	speed: number | null,
 } }) & { sound?: never };
 
+/**  What a failed automatic backup needs. */
+export type BackupCause = 
+/**  Something in the collection can't be read: Check Database. */
+"data" | 
+/**  The disk is full, or the folder can't be written to. */
+"disk";
+
 export type BackupInfo = {
 	path: string,
 	created: TimestampSecs,
@@ -552,6 +560,13 @@ export type BackupLimits = {
 	monthly: number,
 	/**  Minimum minutes between automatic backups. Default 30. */
 	minimumIntervalMins: number,
+};
+
+/**  Automatic backups of the open profile fail. */
+export type BackupTrouble = {
+	/**  Profile name. */
+	profile: string,
+	cause: BackupCause,
 };
 
 /**  Boolean config keys with their exact JSON key names. */
@@ -749,12 +764,6 @@ export type CardQueue = "new" |
 /**  Filtered-deck preview: `due` is a unix timestamp. */
 "previewRepeat" | "suspended" | "schedBuried" | "userBuried";
 
-/**  A sound of the media folder, for the app page to play (`render_card_sound`). */
-export type CardSound = {
-	mime: string,
-	data: number[],
-};
-
 export type CardState = ({ normal: NormalState }) & { filtered?: never } | ({ filtered: FilteredState }) & { normal?: never };
 
 /**  Card Info (P11.18). */
@@ -928,6 +937,8 @@ export type CloseSyncReopenedEvent = null;
 export type CollectionHealth = {
 	/**  Null while a profile is open. */
 	openProblem: OpenProblem | null,
+	/**  Null while automatic backups work, and before the first one was tried. */
+	backupTrouble: BackupTrouble | null,
 };
 
 export type ComputeParamsResponse = {
@@ -2690,7 +2701,7 @@ export type MockCommandHandlers = {
     notetypesChangeDefaults: (args: { oldNotetypeId: NotetypeId; newNotetypeId: NotetypeId }) => NotetypeChangeDefaults | Promise<NotetypeChangeDefaults>,
     notetypesCheckDraft: (args: { original: Notetype; draft: Notetype }) => NotetypeDraftCheck | Promise<NotetypeDraftCheck>,
     renderCard: (args: { cardId: CardId; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
-    renderCardSound: (args: { filename: string }) => CardSound | Promise<CardSound>,
+    renderCardSound: (args: { filename: string }) => ArrayBuffer | Promise<ArrayBuffer>,
     renderNotePreview: (args: { note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     notetypesRenderPreview: (args: { notetype: Notetype; note: Note; templateIdx: number; options: RenderOptions }) => RenderedCard | Promise<RenderedCard>,
     renderTypedAnswer: (args: { answerHtml: string; typed: string }) => TypedAnswer | Promise<TypedAnswer>,

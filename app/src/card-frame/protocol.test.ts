@@ -198,6 +198,30 @@ describe("formulas (MATHJAX)", () => {
   });
 });
 
+it("hostPlays: a real boolean is kept, anything else dropped", () => {
+  const read = (hostPlays: unknown) =>
+    parseHostMessage({ v: 1, type: "render", payload: { ...payload, hostPlays } });
+  expect(read(true)).toEqual({ v: 1, type: "render", payload: { ...payload, hostPlays: true } });
+  expect(read("true")).toEqual({ v: 1, type: "render", payload });
+});
+
+it("audio:hostHeard needs the number of a request", () => {
+  const heard = { v: 1, type: "audio:hostHeard", id: 3 };
+  expect(parseHostMessage(heard)).toEqual(heard);
+  expect(parseHostMessage({ ...heard, id: "3" })).toBeNull();
+});
+
+it("audio:host takes every sound name that a render takes", () => {
+  const longest = (max: number) => {
+    const avTags = [{ kind: "sound", filename: "x".repeat(max) }];
+    return parseHostMessage({ v: 1, type: "render", payload: { ...payload, avTags } }) !== null;
+  };
+  const asked = (max: number) =>
+    parseFrameMessage({ v: 1, type: "audio:host", id: 1, filename: "x".repeat(max) }) !== null;
+  for (const n of [1024, 1025, 4096, 4097]) expect(asked(n)).toBe(longest(n));
+  expect(asked(4096)).toBe(true);
+});
+
 it("keepAudio: a real boolean is kept, anything else dropped", () => {
   const read = (keepAudio: unknown) =>
     parseHostMessage({ v: 1, type: "render", payload: { ...payload, keepAudio } });

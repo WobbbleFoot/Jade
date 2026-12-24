@@ -77,6 +77,49 @@ it("a field's options have no size, which nothing reads; saving keeps the stored
   expect(first?.fontSize).toBe(33);
 });
 
+it("LaTeX has no scalable images switch, which can't work in v1; saving keeps the stored value (GAP-SCREENS G11)", async () => {
+  const update = vi.fn(commands.notetypesUpdate);
+  const stored = await commands.notetypesGet(1_700_000_000_001);
+  if (stored.status !== "ok" || !stored.data) throw new Error("no Basic note type in the mock");
+  const nt = structuredClone(stored.data);
+  nt.config.latexSvg = true;
+  renderThemed(
+    <NotetypesManager
+      api={withApi({
+        notetypesUpdate: update,
+        notetypesGet: () => Promise.resolve({ status: "ok", data: nt }),
+      })}
+    />,
+  );
+  await userEvent.click(await screen.findByRole("tab", { name: "Options" }, { timeout: 10_000 }));
+  const footer = await screen.findByRole("textbox", { name: "Footer" });
+  expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+  await userEvent.type(footer, "x");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => {
+    expect(update).toHaveBeenCalled();
+  });
+  expect(savedArg(update).config.latexSvg).toBe(true);
+});
+
+describe("where a deleted note type can be undone (GAP-SCREENS G13)", () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+  it.each([
+    ["/", "You can undo this from the Edit menu."],
+    ["/?window=note-types", "You can undo this in the main window, from the Edit menu."],
+  ])("%s: %s", async (url, sentence) => {
+    window.history.replaceState(null, "", url);
+    renderThemed(<NotetypesManager />);
+    await userEvent.click(await screen.findByRole("button", { name: /Actions for .*Basic\W*$/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent(
+      new RegExp(`This deletes .*\\. ${sentence}`),
+    );
+  });
+});
+
 /** The note type passed to the first `notetypesUpdate` call. */
 function savedArg(fn: { mock: { calls: unknown[][] } }): Notetype {
   const arg = fn.mock.calls[0]?.[0];

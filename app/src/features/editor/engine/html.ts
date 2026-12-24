@@ -178,15 +178,33 @@ export function parseFragment(html: string): DocumentFragment {
 const FORMATTING_TAGS: ReadonlySet<string> = new Set(
   "a b big code em font i nobr s small strike strong tt u".split(" "),
 );
-/** Tags that keep nothing from being closed: with only these inside, `</b>` does close its `<b>`. */
-const PLAIN_TAGS: ReadonlySet<string> = new Set([
-  ...FORMATTING_TAGS,
-  ..."blockquote del div h1 h2 h3 h4 h5 h6 ins li mark ol p span sub sup ul".split(" "),
-]);
-const PLAIN_VOID_TAGS: ReadonlySet<string> = new Set(["br", "hr", "img", "wbr"]);
+const words = (text: string): ReadonlySet<string> => new Set(text.split(" "));
+/** Blocks whose own closing tag always closes them, with everything still open inside. */
+const CLOSED_BLOCKS = words(
+  "address article aside blockquote button center dd details dialog dir div dl dt fieldset " +
+    "figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup li listing main menu nav ol p " +
+    "pre search section summary ul",
+);
+/** An icon's name and description: with nothing but text in them they close like a block. */
+const ICON_TEXT = words("desc title");
+/**
+ * Elements a `</b>` can't close a `<b>` across (a scope of their own, or content that is only
+ * text), and those that change how the parser reads what follows.
+ */
+const BARRIERS = words(
+  "annotation-xml applet body caption col colgroup foreignobject frameset head html iframe " +
+    "marquee math mi mn mo ms mtext noembed noframes noscript object plaintext script select " +
+    "style table tbody td template textarea tfoot th thead tr xmp",
+);
 
-/** Every "<", with the tag it starts, if any: "/", name, attributes and the ">" when next. */
-const TAG = /<(?:(\/?)([a-z][a-z0-9]*)(?=[\t\n\f\r />])([^<>]*)(>?))?/gi;
+/**
+ * Every "<", with the tag it starts, if any: "/", name, attributes and the ">" when next. Or with a
+ * comment that has no tag in it (Word's `<![if …]>` is one, too).
+ */
+const TAG =
+  /<(?:!--[^<>]*-->|!\[(?:end)?if[^<>]*>|(\/?)([a-z][^\t\n\f\r /<>]*)(?=[\t\n\f\r />])([^<>]*)(>?))?/gi;
+/** As the parser does it. `toLowerCase` also turns the Kelvin sign into a k: `</strike>` or not? */
+const asciiLower = (name: string) => name.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
 /** Attributes with every quote closed, so the ">" after them does end the tag. */
 const CLOSED_ATTRS =
   /^(?:[\t\n\f\r ]+[^\t\n\f\r "'=/]+(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r "'=`]+))?)*[\t\n\f\r ]*\/?$/;
@@ -196,15 +214,18 @@ const SAME_OPEN = 3;
 /**
  * How many tags `html` has, and the most formatting elements that can be open at once in it. Read
  * from the text in linear time, before any parser sees it. `open` may be too high, never too low:
- * a closing tag counts only when it surely closes its element, which it need not do inside a
- * comment, an attribute value or a table cell. A parse makes about `tags * open` elements at most.
+ * a closing tag counts only when it surely closes its element. That is so when every formatting
+ * element and block opened since is closed again, in order, and none of `BARRIERS` came between.
+ * Any other element (a span, a ruby, an icon's shapes, Word's `<o:p>`, one no browser knows) keeps
+ * nothing from being closed, whether it is closed itself or not. A parse makes about `tags * open`
+ * elements at most.
  */
 export function formattingLoad(html: string): { tags: number; open: number } {
   const counts = new Map<string, number>();
   let tags = 0;
   let now = 0;
   let open = 0;
-  /** The elements around this point, as long as every tag since the first is a plain one. */
+  /** The formatting elements and blocks around this point, as far back as that is sure. */
   let around: { name: string; key: string }[] = [];
   const add = (key: string) => {
     const count = (counts.get(key) ?? 0) + 1;
@@ -212,27 +233,28 @@ export function formattingLoad(html: string): { tags: number; open: number } {
     if (count <= SAME_OPEN) now += 1;
     open = Math.max(open, now);
   };
-  for (const [, slash, tag, attrs = "", end] of html.matchAll(TAG)) {
+  for (const [all, slash, tag, attrs = "", end] of html.matchAll(TAG)) {
     tags += 1;
-    const name = (tag ?? "").toLowerCase();
+    if (all.startsWith("<!")) continue;
+    const name = asciiLower(tag ?? "");
     const sure = end === ">" && CLOSED_ATTRS.test(attrs);
-    if (sure && PLAIN_VOID_TAGS.has(name)) continue;
-    const plain = sure && PLAIN_TAGS.has(name);
-    if (slash === "/") {
-      const last = around.at(-1);
-      if (!plain || last?.name !== name) around = [];
+    const formats = FORMATTING_TAGS.has(name);
+    const key = sure ? `${name}${attrs}` : `${name} ${String(tags)}`;
+    if (formats && slash !== "/") add(key);
+    const last = around.at(-1);
+    const closesLast = slash === "/" && last?.name === name;
+    if (!sure || BARRIERS.has(name) || (last && ICON_TEXT.has(last.name) && !closesLast)) {
+      around = [];
+    } else if (formats || CLOSED_BLOCKS.has(name) || ICON_TEXT.has(name)) {
+      if (slash !== "/") around.push({ name, key });
+      else if (!closesLast) around = [];
       else {
         around.pop();
         const count = counts.get(last.key) ?? 0;
         if (count > 0) counts.set(last.key, count - 1);
         if (count > 0 && count <= SAME_OPEN) now -= 1;
       }
-      continue;
     }
-    const key = sure ? `${name}${attrs}` : `${name} ${String(tags)}`;
-    if (FORMATTING_TAGS.has(name)) add(key);
-    if (plain) around.push({ name, key });
-    else around = [];
   }
   return { tags, open };
 }
@@ -241,39 +263,47 @@ export function formattingLoad(html: string): { tags: number; open: number } {
 const FEW_OPEN = 8;
 const REOPEN_LIMIT = 20_000;
 
-/** Word writes `<o:p>` into its formatting. No such element keeps a `</b>` from closing its `<b>`. */
-const NAMESPACED = /<\/?[a-z]+:[a-z]+[^<>]*>/gi;
-
 /**
  * True if parsing `html` could make far more elements than it has tags: formatting that is never
  * closed is opened again in each later block, so a short imported or pasted text can take minutes.
  */
 export function reopensTooMuch(html: string): boolean {
-  const { tags, open } = formattingLoad(html.replace(NAMESPACED, ""));
+  const { tags, open } = formattingLoad(html);
   return open > FEW_OPEN && tags * open > REOPEN_LIMIT;
 }
 
-const FORMATTING = new RegExp(
-  `<(/?)(?=(?:${[...FORMATTING_TAGS].join("|")})[\\t\\n\\f\\r />])`,
+const RENAMED = new RegExp(
+  `<(/?)(?=(?:${[...FORMATTING_TAGS, "form"].join("|")})[\\t\\n\\f\\r />])`,
   "gi",
 );
 
 /**
- * The text of `html` with its line ends, for one that `reopensTooMuch`: its formatting tags are
- * renamed before the parse, so none is opened again.
+ * Parses `html` that `reopensTooMuch`, with its formatting tags renamed, so none is opened again.
+ * Forms are renamed too: they answer some DOM calls in their own way.
  */
+export function parseUnformatted(html: string): DocumentFragment {
+  return parseFragment(html.replace(RENAMED, "<$1x-"));
+}
+
+/** The text of `html` with its line ends; a table row is one line, with a tab between its cells. */
 export function plainTextOf(html: string): string {
-  const root = parseFragment(html.replace(FORMATTING, "<$1x-"));
-  for (const el of Array.from(root.querySelectorAll("*"))) {
-    if (el.matches("style, script, title, template")) el.remove();
-    else if (el.localName === "br") el.replaceWith("\n");
-    else if (el.matches("td, th")) el.append("\t");
+  const root = parseUnformatted(html);
+  for (const el of root.querySelectorAll("style, script, title, template")) el.remove();
+  for (const el of root.querySelectorAll("*")) {
+    if (el.localName === "br") el.replaceWith("\n");
     else if (isBlockElement(el)) {
       el.prepend("\n");
       el.append("\n");
     }
   }
-  return root.textContent.replace(/\n{2,}/g, "\n").trim();
+  let last: Element | null = null;
+  for (const row of root.querySelectorAll("tr")) {
+    if (last?.contains(row)) continue; // Of a table in a cell.
+    last = row;
+    const cells = Array.from(row.cells, (cell) => cell.textContent.replace(/\s+/g, " ").trim());
+    row.textContent = `\n${cells.join("\t")}\n`;
+  }
+  return `\n${root.textContent}\n`.replace(/\n(?:[ \t]*\n)+/g, "\n").slice(1, -1);
 }
 
 export function tagOf(node: Node): string | null {

@@ -13,6 +13,7 @@ import { Select } from "../../design/primitives/Select";
 import { Stepper } from "../../design/primitives/Stepper";
 import { TextField } from "../../design/primitives/TextField";
 import type {
+  AppError,
   DuplicateGroup,
   Notetype,
   NotetypeId,
@@ -21,9 +22,13 @@ import type {
 } from "../../ipc/bindings";
 import { featureEnabled } from "../../platform/features";
 import { useAsync } from "../maintenance/api";
+import { EDIT_STRINGS } from "../editor/edit-strings";
+import { Loading } from "../maintenance/shared";
+import { isInvalidSearch } from "./api";
 import { ACTIONS } from "./actions-strings";
 import { type BulkApi, tagList, validDueDays } from "./bulk";
 import { deckNames } from "./model";
+import { STRINGS } from "./strings";
 
 interface Base {
   open: boolean;
@@ -442,17 +447,26 @@ export function ReplaceDialog({
 }
 
 /** Field/template mapping for Change Note Type. Core does the change and the card removal. */
+/** The selected notes' type, or why there is none: being read, not readable, or not one type. */
+export type NotetypeSource = Notetype | "loading" | "failed" | "mixed";
+
 export function NotetypeDialog({
   api,
   open,
   onClose,
   busy,
   from: opened,
+  problem = null,
+  onRetry,
   onConfirm: confirm,
 }: Base & {
   api: BulkApi;
   /** The source type; a new object (it was read again) starts the dialog over. */
   from: Notetype | null;
+  /** Why there is no source type. */
+  problem?: Extract<NotetypeSource, string> | null;
+  /** Reads it again, after "failed". */
+  onRetry?: () => void;
   onConfirm: (
     to: NotetypeId,
     fields: (number | null)[],
@@ -559,7 +573,7 @@ export function NotetypeDialog({
       }}
       size="md"
       title={s.title}
-      description={from ? s.from(from.name) : s.mixed}
+      description={from ? s.from(from.name) : problem === "mixed" ? s.mixed : undefined}
       footer={
         <Footer
           onCancel={onClose}
@@ -572,6 +586,13 @@ export function NotetypeDialog({
         />
       }
     >
+      {!from && problem === "loading" && <Loading label={EDIT_STRINGS.loading} />}
+      {!from && problem === "failed" && (
+        <div role="alert" className="flex flex-col items-start gap-2 text-reading text-label-2">
+          <p>{STRINGS.inspector.loadFailed}</p>
+          <Button onClick={onRetry}>{STRINGS.search.retry}</Button>
+        </div>
+      )}
       {from && (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
@@ -667,7 +688,7 @@ export function DuplicatesDialog({
   const [field, setField] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [groups, setGroups] = useState<DuplicateGroup[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<AppError | null>(null);
 
   const pick = async (id: NotetypeId) => {
     setNtId(id);
@@ -679,10 +700,10 @@ export function DuplicatesDialog({
   };
   const runSearch = async () => {
     if (ntId === null || field === null) return;
-    setFailed(false);
+    setFailed(null);
     const r = await api.notesFindDuplicates(ntId, field, search);
     if (r.status === "ok") setGroups(r.data.filter((g) => g.noteIds.length > 1));
-    else setFailed(true);
+    else setFailed(r.error);
   };
   const all = (groups ?? []).flatMap((g) => g.noteIds);
 
@@ -757,7 +778,7 @@ export function DuplicatesDialog({
         </div>
         {failed && (
           <p role="alert" className="text-ui text-danger-text">
-            {ACTIONS.failed}
+            {isInvalidSearch(failed) ? STRINGS.search.invalid : STRINGS.search.failed}
           </p>
         )}
         {groups !== null &&

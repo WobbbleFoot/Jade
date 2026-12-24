@@ -4,9 +4,9 @@
  */
 import type { Editor } from "@tiptap/core";
 import { undo } from "@tiptap/pm/history";
-import { TextSelection } from "@tiptap/pm/state";
-import { afterEach, describe, expect, it } from "vitest";
-import { expectLinear } from "../../../test/linear";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectLinear, filled } from "../../../test/linear";
 import { createFieldEditor, getFieldHtml } from "./index";
 
 let editors: Editor[] = [];
@@ -25,6 +25,10 @@ function pasteInto(clipboard: string, into = "", at?: number): Editor {
   return editor;
 }
 const pasted = (...args: Parameters<typeof pasteInto>): string => getFieldHtml(pasteInto(...args));
+
+/** `n` lines, each in a `<b>` of its own that is never closed. */
+const numberedBold = (n: number): string =>
+  Array.from({ length: n }, (_, i) => `<b id="${String(i)}">word ${String(i)}<p>`).join("");
 
 const CODE = "def f(x):\n    if x:\n        return 1";
 const cells = (...rows: string[][]): string =>
@@ -94,6 +98,20 @@ describe("a pasted code block keeps its lines and indentation", () => {
   it("one line of code joins the sentence", () => {
     expect(pasted("<pre>x = 1</pre>", "ab", 2)).toBe("ax = 1b");
   });
+
+  it.each(["<pre>    return x</pre>", "<pre><code>  x</code></pre>"])(
+    "one line in an empty field, or an empty line, stays code: %s",
+    (html) => {
+      expect(pasted(html)).toBe(html);
+      expect(pasted(html, "a<div></div>", 4)).toBe(`a${html}`);
+    },
+  );
+
+  it("a form in the code goes", () => {
+    expect(pasted('<pre>a\n<form>b<input name="childNodes"></form>c</pre>')).toBe(
+      "<pre>a\nc</pre>",
+    );
+  });
 });
 
 describe("a pasted table keeps its cells apart", () => {
@@ -136,6 +154,134 @@ describe("a pasted table keeps its cells apart", () => {
   });
 });
 
+describe("a pasted reading stays with its word", () => {
+  const RUBY = "<ruby>漢字<rt>かんじ</rt></ruby>";
+  it.each([
+    ["one word", `${RUBY}を読む`, `${RUBY}を読む`],
+    ["two words side by side", `${RUBY}${RUBY}`, `${RUBY}${RUBY}`],
+    [
+      "with brackets for old browsers, classes and handlers",
+      '<ruby class="w" onclick="x()">漢<rp>(</rp><rt style="color: red">かん</rt><rp>)</rp></ruby>',
+      "<ruby>漢<rp>(</rp><rt>かん</rt><rp>)</rp></ruby>",
+    ],
+  ])("%s", (_name, html, stored) => {
+    expect(pasted(html)).toBe(stored);
+  });
+});
+
+describe("a long page of links keeps its formatting", () => {
+  const page = (inner: string) =>
+    `<p><b>Title</b></p><p>${Array.from({ length: 300 }, (_, i) => `<a href="https://e.example/${String(i)}">${inner}</a>`).join(" ")}</p>`;
+  it.each([
+    ["readings", "<ruby>学<rt>がく</rt></ruby>"],
+    ["readings without their closing tags", "<ruby>学<rt>がく</ruby>"],
+    [
+      "icons",
+      '<svg viewBox="0 0 1 1"><title>go</title><g><path d="M0 0"/><circle r="1"></circle></g></svg>x',
+    ],
+    ["other elements", "<!-- c --><my-icon></my-icon><kbd>x</kbd><picture><source></picture>"],
+  ])("around %s", (_name, inner) => {
+    const html = pasted(page(inner));
+    expect(html).toContain("<b>Title</b>");
+    expect(html.match(/<a href="https:\/\/e.example\/\d+">/g)).toHaveLength(300);
+  });
+});
+
+it("a paste its cleaner fails on goes in as text", () => {
+  const editor = pasteInto("");
+  const spy = vi.spyOn(document, "createElement").mockImplementationOnce(() => {
+    throw new Error("no template");
+  });
+  editor.view.pasteHTML(
+    '<b onclick="x()">one</b><img src=x onerror="x()">two',
+    new Event("paste") as ClipboardEvent,
+  );
+  spy.mockRestore();
+  expect(getFieldHtml(editor)).toBe("one&nbsp; two");
+});
+
+describe("the browser never pastes by itself", () => {
+  const STYLED =
+    '<b data-z="1" style="position:fixed">bold</b><a href="tel:+999" class="zz">call</a>' +
+    '<table data-k="1"><tr><td>1</td><td>2</td></tr></table>';
+
+  function send(
+    type: "paste" | "drop",
+    html: string,
+    editor = createFieldEditor({ element: document.createElement("div") }),
+  ) {
+    editors.push(editor);
+    const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+      [type === "paste" ? "clipboardData" : "dataTransfer"]: {
+        files: [],
+        getData: (kind: string) =>
+          kind === "text/html" ? html : kind === "text/plain" ? "plain text" : "",
+      },
+    });
+    editor.view.dom.dispatchEvent(event);
+    return { prevented: event.defaultPrevented, html: getFieldHtml(editor) };
+  }
+
+  it.each([
+    ["in a code block", `<pre><form><input name="childNodes">x</form></pre>${STYLED}`],
+    [
+      "in text with open formatting",
+      `<form><input name="matches">x</form>${numberedBold(400)}${STYLED}`,
+    ],
+  ])("with a form %s", (_name, clip) => {
+    const { prevented, html } = send("paste", clip);
+    expect(prevented).toBe(true);
+    expect(html).toContain("bold");
+    expect(html).not.toMatch(/data-|position|tel:|class=/);
+  });
+
+  it("an error anywhere on the way: the text goes in", () => {
+    const editor = createFieldEditor({ element: document.createElement("div") });
+    const failed = vi.fn((event: ErrorEvent) => {
+      event.preventDefault();
+    });
+    window.addEventListener("error", failed);
+    editor.registerPlugin(
+      new Plugin({
+        props: {
+          transformPasted(slice, _view, plain) {
+            if (!plain) throw new Error("no slice");
+            return slice;
+          },
+        },
+      }),
+    );
+    const result = send("paste", STYLED, editor);
+    window.removeEventListener("error", failed);
+    expect(result).toEqual({ prevented: true, html: "plain text" });
+  });
+
+  it("while an input method composes text: the text goes in", () => {
+    const editor = createFieldEditor({ element: document.createElement("div") });
+    editor.view.dom.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    expect(editor.view.composing).toBe(true);
+    expect(send("paste", STYLED, editor)).toEqual({ prevented: true, html: "plain text" });
+  });
+
+  it("a drop beside the text does nothing", () => {
+    const page = Object.assign(document, { elementFromPoint: () => null }); // jsdom has no layout.
+    expect(send("drop", STYLED)).toEqual({ prevented: true, html: "" });
+    Reflect.deleteProperty(page, "elementFromPoint");
+  });
+
+  it.each([
+    ["insertFromPaste", true],
+    ["insertFromDrop", true],
+    ["insertText", false],
+  ])("what it would put in itself is stopped: %s %s", (inputType, stopped) => {
+    const editor = createFieldEditor({ element: document.createElement("div") });
+    editors.push(editor);
+    const event = new InputEvent("beforeinput", { inputType, bubbles: true, cancelable: true });
+    editor.view.dom.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(stopped);
+  });
+});
+
 describe("a paste right before a line or a table", () => {
   const TABLE = cells(["1", "2"]);
   const CLIPS: [string, string, string][] = [
@@ -171,8 +317,7 @@ describe("a paste right before a line or a table", () => {
 });
 
 describe("a paste with formatting that is never closed (EDITOR-JOIN)", () => {
-  const open = (n: number) => `<b id="${String(n)}">word ${String(n)}<p>`;
-  const hostile = (n: number) => Array.from({ length: n }, (_, i) => open(i)).join("");
+  const hostile = numberedBold;
 
   it("goes in as plain text, line by line, and nothing gets past the paste rules", () => {
     const html = pasted(
@@ -186,6 +331,18 @@ describe("a paste with formatting that is never closed (EDITOR-JOIN)", () => {
 
   it("takes time in line with its length", () => {
     expectLinear((size) => hostile(Math.ceil(size / 25)), pasted, 12_000);
+  });
+
+  it("a form in it goes in as text, too", () => {
+    const html = pasted(
+      `${hostile(400)}<form>end<input name="matches"><input name="append"></form>`,
+    );
+    expect(html).toContain("word 0<br>word 1<br>");
+    expect(html).toContain("end");
+  });
+
+  it("many starts of an Office fragment without an end take time in line with their number", () => {
+    expectLinear((n) => filled("<!--StartFragment-->", n), pasted, 12_000);
   });
 
   it("a long, ordinary Word text keeps its formatting", () => {

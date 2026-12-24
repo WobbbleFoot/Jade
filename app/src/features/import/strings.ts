@@ -61,6 +61,7 @@ export const STRINGS = {
     noProfile: t("import.import.noProfile"),
     noneOpen: t("import.import.noneOpen"),
     opensAgain: (profile: string) => t("import.import.opensAgain", { profile }),
+    changed: (profile: string) => t("import.import.changed", { profile }),
     inUse: (profile: string) => t("import.import.inUse", { profile }),
     otherProfile: t("import.import.otherProfile"),
     start: t("import.import.start"),

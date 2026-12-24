@@ -311,6 +311,8 @@ describe("CardFrame", () => {
     });
 
     it("sends an ordinary card exactly what it always did", () => {
+      // Linux adds `hostPlays` (SOUND-UBUNTU).
+      const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Windows NT 10.0");
       const { sent, fromFrame, rerender } = mount({ autoplay: false });
       fromFrame({ v: 1, type: "ready" });
       rerender(
@@ -328,6 +330,7 @@ describe("CardFrame", () => {
             .sort(),
         ).toEqual(known.split(" ").sort());
       expect(renders(sent).at(-1)?.html).toBe(card.answerHtml);
+      agent.mockRestore();
     });
 
     it("focusTypeBox moves focus to the frame, then asks it to focus the box", () => {
@@ -463,10 +466,14 @@ describe("CardFrame", () => {
   describe("sounds the frame hands over (SOUND-UBUNTU)", () => {
     const players: { url: string; onended?: () => void; pause: () => void }[] = [];
     const read = vi.fn<MockCommandHandlers["renderCardSound"]>();
+    const made = vi.fn<(sound: Blob) => string>(() => "blob:sound");
+    const system = (name: string) =>
+      vi.spyOn(navigator, "userAgent", "get").mockReturnValue(`Mozilla/5.0 (${name})`);
     beforeEach(() => {
       players.length = 0;
       read.mockReset();
-      read.mockReturnValue({ mime: "audio/mpeg", data: [1, 2, 3] });
+      read.mockReturnValue(new Uint8Array([1, 2, 3]).buffer);
+      system("X11; Linux x86_64");
       mockCommands({ ...buildMockHandlers("typical").handlers, renderCardSound: read });
       vi.stubGlobal(
         "Audio",
@@ -478,10 +485,13 @@ describe("CardFrame", () => {
           play = () => Promise.resolve();
         },
       );
-      URL.createObjectURL = vi.fn(() => "blob:sound");
+      made.mockClear();
+      URL.createObjectURL = made;
       URL.revokeObjectURL = vi.fn();
     });
     afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
       vi.unstubAllGlobals();
       clearMocks();
     });
@@ -495,9 +505,12 @@ describe("CardFrame", () => {
       const { sent, fromFrame } = mount({ platform: "linux" });
       fromFrame({ v: 1, type: "ready" });
       fromFrame(ask(4, "a.mp3"));
+      // At once, so the frame doesn't give up on a long sound.
+      expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "audio:hostHeard", id: 4 }, "*");
       await playing(1);
       expect(read).toHaveBeenCalledWith({ filename: "a.mp3" });
       expect(players[0]?.url).toBe("blob:sound");
+      expect(made.mock.calls[0]?.[0].size).toBe(3);
       players[0]?.onended?.();
       expect(sent).toHaveBeenLastCalledWith(
         { v: 1, type: "audio:hostDone", id: 4, played: true },
@@ -546,6 +559,81 @@ describe("CardFrame", () => {
       await playing(1);
       expect(read.mock.calls.length).toBeLessThanOrEqual(2);
       expect(read).toHaveBeenLastCalledWith({ filename: "100.mp3" });
+    });
+
+    it("a card that never stops asking gets one file at a time, with a pause between two", async () => {
+      vi.useFakeTimers();
+      let now = 0;
+      let most = 0;
+      read.mockImplementation(async () => {
+        most = Math.max(most, (now += 1));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        now -= 1;
+        return new ArrayBuffer(8);
+      });
+      const { fromFrame } = mount({ platform: "linux" });
+      fromFrame({ v: 1, type: "ready" });
+      for (let id = 1; id <= 350; id += 1) {
+        fromFrame(ask(id, "big.wav"));
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      // 3.5 s of asking, each read taking 50 ms and then 300 ms of rest.
+      expect(read.mock.calls.length).toBeGreaterThan(5);
+      expect(read.mock.calls.length).toBeLessThanOrEqual(11);
+      expect(most).toBe(1);
+    });
+
+    it.each(["Windows NT 10.0; Win64; x64", "Macintosh; Intel Mac OS X 10_15_7"])(
+      "is never obeyed on %s, whatever the platform the card is drawn for",
+      async (name) => {
+        system(name);
+        const { sent, fromFrame } = mount({ platform: "linux" });
+        fromFrame({ v: 1, type: "ready" });
+        expect((sent.mock.calls.at(-1)?.[0] as { payload: object }).payload).not.toHaveProperty(
+          "hostPlays",
+        );
+        fromFrame(ask(1, "a.mp3"));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(read).not.toHaveBeenCalled();
+      },
+    );
+
+    it("on Linux the frame is told that it may ask, whatever the platform the card is drawn for", () => {
+      const { sent, fromFrame } = mount({ platform: "mac" });
+      fromFrame({ v: 1, type: "ready" });
+      expect(sent.mock.calls.at(-1)?.[0]).toMatchObject({ payload: { hostPlays: true } });
+    });
+
+    it("answers for a name as long as the frame takes, so the next sound gets its turn", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux" });
+      read.mockImplementation(() => {
+        throw new Error("gone");
+      });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(1, "x".repeat(4096)));
+      await waitFor(() => {
+        expect(sent).toHaveBeenLastCalledWith(
+          { v: 1, type: "audio:hostDone", id: 1, played: false },
+          "*",
+        );
+      });
+    });
+
+    it("the same card with other text and the same audio leaves the sound playing", async () => {
+      const { fromFrame, rerender } = mount({ platform: "linux", cardId: 7 });
+      fromFrame({ v: 1, type: "ready" });
+      fromFrame(ask(1, "q.mp3"));
+      await playing(1);
+      const show = (c: RenderedCard, cardId: number) => {
+        rerender(
+          <CardFrame card={c} cardId={cardId} side="question" theme="light" platform="linux" />,
+        );
+      };
+      const edited = { ...card, questionHtml: "<div>edited</div>" };
+      show(edited, 7);
+      expect(players[0]?.pause).not.toHaveBeenCalled();
+      show({ ...card, questionHtml: "<div>another card</div>" }, 8);
+      expect(players[0]?.pause).toHaveBeenCalled();
     });
   });
 

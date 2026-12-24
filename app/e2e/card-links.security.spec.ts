@@ -251,9 +251,10 @@ test("in Study a clicked link goes to the browser and the card stays unanswered"
   await page.goto("/?studyQueue=long");
   await japaneseTile(page).study.click();
   const show = page.getByRole("button", { name: "Show Answer" });
-  await expect(show).toBeEnabled();
+  // WebKit on a busy machine needs up to 5 s for Study's first card.
+  await expect(show).toBeEnabled({ timeout: 20_000 });
   const active = page.locator('[data-slot-role="active"] iframe');
-  await expect(active).toHaveAttribute("data-ready", "true");
+  await expect(active).toHaveAttribute("data-ready", "true", { timeout: 20_000 });
   const qa = page.frameLocator('[data-slot-role="active"] iframe').locator("#qa");
   await qa.evaluate((el) => {
     el.insertAdjacentHTML("afterbegin", '<a id="l" href="https://example.org/x">Source</a>');

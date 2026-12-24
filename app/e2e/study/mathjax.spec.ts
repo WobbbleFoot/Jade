@@ -257,8 +257,8 @@ test.describe("in the app", () => {
     await page.getByRole("combobox", { name: "Search actions and screens" }).fill("study now");
     await page.keyboard.press("Enter");
     const reveal = page.getByRole("button", { name: "Show Answer" });
-    await expect(reveal).toBeEnabled();
-    await expect(active(page).getByText("Area of a circle")).toBeVisible();
+    await expect(reveal).toBeEnabled(shown);
+    await expect(active(page).getByText("Area of a circle")).toBeVisible(shown);
     await reveal.click();
     await expect(active(page).locator(".back mjx-container > svg")).toBeVisible();
     await page.getByRole("button", { name: /^Good\b/ }).click();

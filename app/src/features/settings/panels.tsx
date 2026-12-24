@@ -16,7 +16,7 @@ import type { BoolKey, commands } from "../../ipc/bindings";
 import { applyChanges } from "../../ipc/queries";
 import { useAsync } from "../maintenance/api";
 import { Loading } from "../maintenance/shared";
-import type { PreferencesPatch, SettingsData } from "./api";
+import { type PreferencesPatch, type SettingsData, useFollowStored } from "./api";
 import {
   type CardWidth,
   LANGUAGES,
@@ -284,22 +284,32 @@ export function useConfigBool(api: ConfigBoolApi, key: BoolKey) {
   const [failed, setFailed] = useState(false);
   // No client: a test or the gallery.
   const client = useContext(QueryClientContext);
+  const follow = useFollowStored(
+    () => api.configGetBool(key),
+    (stored) => {
+      setState({ state: "ok", data: stored });
+    },
+  );
   const seq = useRef(0);
   const set = (value: boolean) => {
     if (state.state !== "ok") return;
     const previous = state.data;
     const id = ++seq.current;
     setFailed(false);
+    follow.saving();
     setState({ state: "ok", data: value });
     const restore = () => {
       if (seq.current !== id) return;
       setFailed(true);
       setState({ state: "ok", data: previous });
     };
-    api.configSetBool(key, value).then((r) => {
-      if (r.status !== "ok") restore();
-      else if (client) void applyChanges(client, r.data.changes);
-    }, restore);
+    void api
+      .configSetBool(key, value)
+      .then((r) => {
+        if (r.status !== "ok") restore();
+        else if (client) void applyChanges(client, r.data.changes);
+      }, restore)
+      .finally(follow.saved);
   };
   return { state, reload, failed, set };
 }

@@ -184,6 +184,25 @@ function ToastDemo() {
   return <ToastViewport label="Notifications" closeLabel="Dismiss" toaster={toaster} />;
 }
 
+/** A message with a second line and an action: the action goes under the text (TOAST-ACTION). */
+function ToastActionDemo() {
+  const [toaster] = useState(() => createToaster({ maxVisible: 3 }));
+  useEffect(() => {
+    toaster.show({
+      title: "Automatic backups aren’t working",
+      description:
+        "Your latest changes aren’t backed up. Check Database can find and repair problems.",
+      kind: "error",
+      duration: Infinity,
+      action: { label: "Check Database", onAction: () => undefined },
+    });
+    return () => {
+      toaster.dismiss();
+    };
+  }, [toaster]);
+  return <ToastViewport label="Notifications" closeLabel="Dismiss" toaster={toaster} />;
+}
+
 export const OVERLAY_SECTIONS: GallerySection[] = [
   {
     id: "overlays",
@@ -317,5 +336,13 @@ export const OVERLAY_SECTIONS: GallerySection[] = [
     covers: ["ToastViewport"],
     isolated: true,
     render: () => <ToastDemo />,
+  },
+  {
+    id: "toast-action",
+    title: "Toast with a long message and an action",
+    group: "Overlays",
+    covers: [],
+    isolated: true,
+    render: () => <ToastActionDemo />,
   },
 ];

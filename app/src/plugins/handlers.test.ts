@@ -148,7 +148,7 @@ describe("plugin method handlers (P14.01b)", () => {
     expect(api.notesUpdate).toHaveBeenCalledWith(
       { ...NOTE, fields: ["front", "new"] },
       ["Front", "Back"],
-      null,
+      { fields: NOTE.fields, tags: NOTE.tags },
     );
     await expect(run("note.setField", { noteId: 7, field: 2, value: "x" })).rejects.toThrow();
     await expect(run("note.setField", { noteId: 7, field: -1, value: "x" })).rejects.toThrow();

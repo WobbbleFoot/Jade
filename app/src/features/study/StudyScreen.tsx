@@ -9,6 +9,7 @@ import { useCommandBus } from "../../app-frame/useActionHandlers";
 import { toast } from "../../design/primitives/toast-store";
 import { type CardId, commands, type DeckId, type QueuedCard } from "../../ipc/bindings";
 import { useOpApplied } from "../../ipc/queries";
+import { modalOpen } from "../../platform/bus";
 import { openWindow } from "../../platform/windows";
 import { useAppSettings } from "../settings/AppSettings";
 import type { EditNoteApi } from "../editor/EditNoteSheet";
@@ -16,7 +17,7 @@ import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { ipcStudyApi } from "./api";
 import { scriptCustomizer } from "./custom-scheduling";
 import { useConfigChanged } from "./custom-scheduling/live";
-import { useOnceFocused } from "./useOnceFocused";
+import { useOnceFocused, useOnceReady } from "./useOnceFocused";
 import type { ScriptSandbox } from "./custom-scheduling/runner";
 import { readCurrentDeck } from "../../app-frame/current-deck";
 import { loadEnd, markSession, type StudyEndApi } from "./end-data";
@@ -53,6 +54,8 @@ export interface StudyScreenProps {
    */
   limitsRaised?: number | undefined;
 }
+
+const noSheetOpen = () => !modalOpen();
 
 /** The deck a card belongs to: its original deck while a filtered deck borrows it. */
 function homeDeck(queued: QueuedCard | undefined): DeckId | null {
@@ -142,10 +145,18 @@ export function StudyScreen({
   useConfigChanged(reread);
   // Deck Options (its own window) or an Undo in another window: the queue is stale, and the deck's
   // options with it (another preset chosen for the deck says `studyQueues` as well). This window's
-  // answers say `studyQueues` too, and its other changes restart the session themselves.
+  // answers say `studyQueues` too, and its other changes restart the session themselves, except an
+  // import: its sheet opens over any screen. On the end screen the session then asks for cards
+  // again, once the sheet is closed, so no card's sound or answer time starts behind it.
   const redraw = useOnceFocused(() => void session.refreshCurrent());
-  useOpApplied((changes, _op, own) => {
-    if (own) return;
+  const afterImport = useOnceReady(() => {
+    if (session.getSnapshot().phase === "done") void session.start();
+  }, noSheetOpen);
+  useOpApplied((changes, op, own) => {
+    if (own) {
+      if (op === "import" && session.getSnapshot().phase === "done") afterImport();
+      return;
+    }
     // Its note may have been edited there, or its note type.
     if (changes.notes || changes.noteText || changes.notetypes) redraw();
     if (changes.deckConfig || changes.studyQueues) void session.refreshQueue();

@@ -3,10 +3,10 @@
  * Actions menu and the row context menu, the shortcuts, and the dialogs. Every op is a core
  * command (P06.04 ops) with an undo toast; the Browser re-runs its search afterwards.
  */
-import { type KeyboardEvent, type ReactNode, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 import { Alert } from "../../design/primitives/Dialog";
 import { MenuItem, MenuSeparator, Submenu } from "../../design/primitives/Menu";
-import type { BrowserMode, Flag, NoteId, Notetype } from "../../ipc/bindings";
+import type { BrowserMode, Flag, NoteId } from "../../ipc/bindings";
 import { isEditableTarget, modalOpen } from "../../platform/bus";
 import { ACTIONS } from "./actions-strings";
 import {
@@ -16,6 +16,7 @@ import {
   ForgetDialog,
   NotetypeDialog,
   ReplaceDialog,
+  type NotetypeSource,
   RepositionDialog,
   TagsDialog,
 } from "./BulkDialogs";
@@ -81,7 +82,12 @@ export function useBulkActions({
 }: BulkActionsProps) {
   const op = useBulkOp(api, onChanged);
   const [dialog, setDialog] = useState<DialogKind>(null);
-  const [notetype, setNotetype] = useState<Notetype | null>(null);
+  /** The notes the open dialog is about: rows can be cards of one note. */
+  const [noteCount, setNoteCount] = useState(0);
+  const [source, setSource] = useState<NotetypeSource>("loading");
+  /** Counts the readings of `source`: a slow one for an earlier dialog is dropped. */
+  const loads = useRef(0);
+  const notetype = typeof source === "string" ? null : source;
   const none = selectedCount === 0;
   const close = () => {
     setDialog(null);
@@ -89,7 +95,9 @@ export function useBulkActions({
 
   /** Resolves the selection against the generation it was made in; says so when that moved. */
   const resolveIds = async (want: "cards" | "notes"): Promise<Result<number[]> | Stale> => {
-    const r = await resolve(generation, want);
+    let r = await resolve(generation, want);
+    // Dropped behind an open dialog, as the results changed: nothing here runs on no rows.
+    if (r.status === "ok" && r.data.length === 0) r = { status: "stale" };
     if (r.status === "stale") toast.show({ title: ACTIONS.stale, kind: "error" });
     return r;
   };
@@ -104,32 +112,51 @@ export function useBulkActions({
   ) => {
     const ids = await (want === "cards" ? cards() : notes());
     if (ids.status === "stale") close();
-    if (ids.status !== "ok" || ids.data.length === 0) return;
+    if (ids.status !== "ok") return;
     const ok = await op.run(() => fn(ids.data), title);
     if (ok) close();
   };
 
-  /** Loads the note type of the first selected note (Change Note Type, Find and Replace). */
-  const loadNotetype = async () => {
-    const ids = await notes();
-    const first = ids.status === "ok" ? ids.data[0] : undefined;
-    if (ids.status === "stale") close();
-    if (first === undefined) {
-      setNotetype(null);
-      return;
-    }
-    const note = await api.notesGet(first);
-    if (note.status !== "ok" || !note.data) {
-      setNotetype(null);
-      return;
-    }
-    const nt = await api.notetypesGet(note.data.notetypeId);
-    setNotetype(nt.status === "ok" ? nt.data : null);
+  /** The selected notes' type (Change Note Type), or the first one's (Find and Replace). */
+  const loadNotetype = async (oneType: boolean, known?: readonly number[]) => {
+    setSource("loading");
+    const read = async (): Promise<NotetypeSource> => {
+      let ids = known;
+      if (!ids) {
+        const r = await notes();
+        if (r.status === "stale") close();
+        if (r.status !== "ok") return "failed";
+        ids = r.data;
+      }
+      const note = await api.notesGet(ids[0] ?? 0);
+      if (note.status !== "ok" || !note.data) return "failed";
+      const type = note.data.notetypeId;
+      if (oneType && ids.length > 1) {
+        const others = await api.searchNotes(`nid:${ids.join(",")} -mid:${String(type)}`, "none");
+        if (others.status !== "ok") return "failed";
+        if (others.data.length > 0) return "mixed";
+      }
+      const nt = await api.notetypesGet(type);
+      return nt.status === "ok" && nt.data ? nt.data : "failed";
+    };
+    const mine = ++loads.current;
+    const got = await read().catch((): NotetypeSource => "failed");
+    if (mine === loads.current) setSource(got);
   };
 
   const open = (kind: Exclude<DialogKind, null>) => {
-    if (kind === "notetype" || kind === "replace") void loadNotetype();
-    setDialog(kind);
+    if (kind !== "notetype" && kind !== "replace" && kind !== "remove") {
+      setDialog(kind);
+      return;
+    }
+    // These speak of notes: they open once it is known how many there are.
+    void notes().then((r) => {
+      if (r.status === "error") toast.show({ title: ACTIONS.failed, kind: "error" });
+      if (r.status !== "ok") return;
+      setNoteCount(r.data.length);
+      if (kind !== "remove") void loadNotetype(kind === "notetype", r.data);
+      setDialog(kind);
+    });
   };
 
   const setFlag = (flag: Flag) => {
@@ -445,7 +472,7 @@ export function useBulkActions({
         open={dialog === "replace"}
         onClose={close}
         busy={op.busy}
-        noteCount={selectedCount}
+        noteCount={noteCount}
         fieldNames={notetype?.fields.map((f) => f.name) ?? []}
         onConfirm={(r) => {
           void withIds(
@@ -471,12 +498,16 @@ export function useBulkActions({
         onClose={close}
         busy={op.busy}
         from={notetype}
+        problem={typeof source === "string" ? source : null}
+        onRetry={() => void loadNotetype(true)}
         onConfirm={(to, fields, templates, currentSchema) => {
           const from = notetype;
           if (!from) return;
+          let changed = 0;
           void withIds(
             "notes",
             async (ids) => {
+              changed = ids.length;
               const r = await api.notetypesChange({
                 currentSchema,
                 noteIds: ids,
@@ -486,10 +517,10 @@ export function useBulkActions({
                 newTemplates: templates,
               });
               // Made for a layout that is gone: the dialog starts over from the stored one.
-              if (r.status === "error" && isOutOfDate(r.error)) void loadNotetype();
+              if (r.status === "error" && isOutOfDate(r.error)) void loadNotetype(true);
               return r;
             },
-            () => ACTIONS.done.notetype(selectedCount),
+            () => ACTIONS.done.notetype(changed),
           );
         }}
       />
@@ -516,7 +547,7 @@ export function useBulkActions({
           if (!o) close();
         }}
         destructive
-        title={ACTIONS.removeDialog.title(selectedCount)}
+        title={ACTIONS.removeDialog.title(noteCount)}
         message={ACTIONS.removeDialog.body}
         confirmLabel={ACTIONS.removeDialog.confirm}
         cancelLabel={ACTIONS.cancel}

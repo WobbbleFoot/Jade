@@ -7,11 +7,19 @@
  * so text another program edited is never replaced by what was copied before the edit.
  * Script URLs, handlers and scripts stay out even then, as in every paste.
  */
-import { DOMSerializer, type Mark as PMMark, type Schema, Slice } from "@tiptap/pm/model";
+import {
+  DOMSerializer,
+  Fragment,
+  type Mark as PMMark,
+  type Node as PMNode,
+  type Schema,
+  Slice,
+} from "@tiptap/pm/model";
 import { CARRIER_MAX_LENGTH, decodeJson, encodeJson, isHtmlAttrs } from "./display";
-import { isScriptAttr, parseFragment, reopensTooMuch } from "./html";
-import { LEDGER_CARRIER_MAX, pasteKeeps } from "./paste";
-import { htmlAttrsOf, tagOfItem } from "./schema";
+import { isScriptAttr, parseFragment, plainTextOf, reopensTooMuch } from "./html";
+import { parseFieldBlocks } from "./parse";
+import { LEDGER_CARRIER_MAX, pasteKeeps, plainTextToHtml } from "./paste";
+import { htmlAttrsOf, stringAttr, tagOfItem } from "./schema";
 
 /** The clipboard attribute holding the copy: `id:base64`. */
 export const FIELD_COPY = "data-jade-copy";
@@ -44,6 +52,7 @@ export function needsFieldCopy(slice: Slice): boolean {
     const implicit = name === "paragraph" && tag === null;
     found =
       tag === "pre" || // One line of code would join the text it is pasted into.
+      name === "container" || // A pasted `<div>` is a line of text: it holds no other blocks.
       (!node.isText && !implicit && !pasteKeeps(tag ?? name, htmlAttrsOf(node))) ||
       node.marks.some(
         (mark) =>
@@ -52,6 +61,62 @@ export function needsFieldCopy(slice: Slice): boolean {
     return !found;
   });
   return found;
+}
+
+function plainRaws(content: Fragment): Fragment {
+  const nodes: PMNode[] = [];
+  content.forEach((node) => {
+    const html = node.type.name === "rawBlock" ? stringAttr(node, "html") : "";
+    if (!reopensTooMuch(html)) nodes.push(node.isLeaf ? node : node.copy(plainRaws(node.content)));
+    else {
+      const blocks = parseFieldBlocks(plainTextToHtml(plainTextOf(html)));
+      nodes.push(...blocks.map((block) => node.type.schema.nodeFromJSON(block)));
+    }
+  });
+  return Fragment.from(nodes);
+}
+
+/**
+ * `slice` with the whole text in place of a field that opened as one raw block, because no parser
+ * could look through it in time: that block shows only the first 200 characters of its HTML.
+ */
+export function withPlainRaws(slice: Slice): Slice {
+  const content = plainRaws(slice.content);
+  return content.eq(slice.content) ? slice : new Slice(content, slice.openStart, slice.openEnd);
+}
+
+/** What an inline node that isn't text reads as. */
+function leafText(node: PMNode): string {
+  switch (node.type.name) {
+    case "hardBreak":
+      return "\n";
+    case "sound":
+      return `[sound:${stringAttr(node, "filename")}]`;
+    case "mathjax": {
+      const latex = stringAttr(node, "latex");
+      return node.attrs["display"] === true ? `\\[${latex}\\]` : `\\(${latex}\\)`;
+    }
+    case "rawInline":
+      return plainTextOf(stringAttr(node, "html"));
+    default:
+      return "";
+  }
+}
+
+/** The plain text of a copy: a line for each block, a table with tabs between its cells. */
+export function copyText(slice: Slice): string {
+  const lines: string[] = [];
+  let padded = false; // The last line ends with a break, which shows only if text follows in it.
+  slice.content.descendants((node) => {
+    if (node.isBlock && !node.isTextblock && !node.isLeaf) return true;
+    if (padded) lines.push((lines.pop() ?? "").slice(0, -1));
+    padded = node.lastChild?.type.name === "hardBreak";
+    if (node.isTextblock) lines.push(node.textBetween(0, node.content.size, "", leafText));
+    else if (node.isInline) lines.push(node.text ?? leafText(node));
+    else lines.push(plainTextOf(stringAttr(node, "html")));
+    return false;
+  });
+  return lines.join("\n");
 }
 
 /**
@@ -92,8 +157,9 @@ function removeScripts(within: DocumentFragment): number {
       found += 1;
       continue;
     }
-    for (const { name, value } of Array.from(el.attributes)) {
-      if (!isScriptAttr(el.localName, name, value)) continue;
+    // The prototype's own function: forms answer some DOM calls in their own way.
+    for (const name of Element.prototype.getAttributeNames.call(el)) {
+      if (!isScriptAttr(el.localName, name, el.getAttribute(name) ?? "")) continue;
       el.removeAttribute(name);
       found += 1;
     }

@@ -23,7 +23,7 @@ import { detectPlatform, isTauriRuntime, useOptionalAppearance } from "../../des
 import { type BackupInfo, events, type OpenProblem } from "../../ipc/bindings";
 import { defaultApi, defaultReveal, newJobId, type ProfilesApi, type Reveal } from "./api";
 import { ProfilesPanel } from "./ProfilesPanel";
-import { isNoCopy, isOpenFailure, opensAgain, restoreOutcome } from "./restore";
+import { changedMeanwhile, isNoCopy, isOpenFailure, opensAgain, restoreOutcome } from "./restore";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.recovery;
@@ -43,7 +43,9 @@ const PRIMARY = {
 function describe({ profile, reason, backups }: OpenProblem) {
   const helps = reason === "damaged" || reason === "missing";
   const canRestore = helps && backups !== null && backups.length > 0;
-  const primary: Way = canRestore ? "restore" : PRIMARY[reason];
+  // Trying again reads the backups folder again too.
+  const unreadable = helps && backups === null;
+  const primary: Way = canRestore ? "restore" : unreadable ? "tryAgain" : PRIMARY[reason];
   return {
     title:
       reason === "inUse"
@@ -54,7 +56,7 @@ function describe({ profile, reason, backups }: OpenProblem) {
     body:
       !helps || canRestore
         ? s.body[reason]
-        : (backups === null ? s.bodyBackupsUnreadable : s.bodyNoBackups)[reason],
+        : (unreadable ? s.bodyBackupsUnreadable : s.bodyNoBackups)[reason],
     canRestore,
     primary,
     others: WAYS.filter(
@@ -270,20 +272,24 @@ export function RestoreSheet({
         : id;
     stop();
     if (r.status === "ok" && r.data.opened) {
-      // The question about a damaged file has said that a copy of it is kept.
-      const copy = reason === "damaged" ? null : r.data.rawCopyPath;
+      const copy = r.data.rawCopyPath;
+      // The question promised a copy of a damaged file, and none of a missing one.
+      const asPromised = (copy !== null) === (reason === "damaged");
       toast.show({
         title: STRINGS.backups.restored,
         kind: "success",
-        ...(copy !== null && {
-          description: STRINGS.backups.rawCopyKept,
+        ...(!asPromised && {
+          description: copy === null ? s.noFileToCopy : STRINGS.backups.rawCopyKept,
           duration: Infinity,
-          action: {
-            label: STRINGS.backups.show,
-            onAction: () => {
-              reveal(copy);
-            },
-          },
+          action:
+            copy === null
+              ? undefined
+              : {
+                  label: STRINGS.backups.show,
+                  onAction: () => {
+                    reveal(copy);
+                  },
+                },
         }),
       });
       onOpened();
@@ -295,7 +301,11 @@ export function RestoreSheet({
       return;
     }
     setWorking(null);
-    if (r.status === "ok" || isOpenFailure(r.error)) {
+    const changed = r.status === "error" && changedMeanwhile(r.error);
+    // If the profile is open with that file, the health has said so and this screen is gone.
+    if (changed)
+      toast.show({ title: STRINGS.backups.changed(profile), kind: "info", duration: Infinity });
+    if (r.status === "ok" || changed || isOpenFailure(r.error)) {
       onStillClosed();
       return;
     }

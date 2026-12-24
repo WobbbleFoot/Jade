@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use super::colpkg::{NEW_COLLECTION_SUFFIX, move_aside, replace_file};
+use super::colpkg::{NEW_COLLECTION_SUFFIX, OnDisk, move_aside, replace_file};
 use super::package::tempfile::TempFile;
 use super::package::test_writer::TestDir;
 use super::{import_colpkg, undo_interrupted_restore};
@@ -132,8 +132,14 @@ fn the_restored_collection_is_private_to_the_user() {
     let dir = TestDir::new();
     let target = dir.file("col.anki2");
     std::fs::create_dir_all(dir.file("media")).unwrap();
-    super::colpkg::restore_colpkg(&colpkg(), &target, &dir.file("media"), &JobContext::none())
-        .unwrap();
+    super::colpkg::restore_colpkg(
+        &colpkg(),
+        &target,
+        &OnDisk::of(&target).unwrap(),
+        &dir.file("media"),
+        &JobContext::none(),
+    )
+    .unwrap();
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "mode {mode:o}");
 }
@@ -220,6 +226,65 @@ fn an_empty_or_missing_collection_needs_the_copy_of_what_is_left() {
     }
 }
 
+/// The profile's lock binds nobody else: a sync tool may deliver the real file while the new one is
+/// being built. That file is not in the safety copy.
+#[test]
+fn a_file_that_arrives_or_changes_during_the_restore_is_not_replaced() {
+    for main in [None, Some("broken")] {
+        let dir = TestDir::new();
+        let target = dir.file("col.anki2");
+        let started = TimestampSecs(STARTED);
+        let mut backup = dir.file("backups/none.colpkg");
+        if let Some(main) = main {
+            std::fs::write(&target, main).unwrap();
+            backup = keep_closed_copy(&target, &dir.file("backups"), started)
+                .unwrap()
+                .unwrap();
+            set_mtime(&backup, STARTED + 5);
+        }
+        std::fs::create_dir_all(dir.file("media")).unwrap();
+        let arrives = target.clone();
+        let deliver = move |_: &crate::progress::Progress| {
+            std::fs::write(&arrives, "the real collection").unwrap();
+        };
+        let job = JobContext::new(crate::progress::CancellationToken::new(), deliver);
+        let result = import_colpkg(
+            &colpkg(),
+            &target,
+            &dir.file("media"),
+            &backup,
+            started,
+            &job,
+        );
+        let now = std::fs::read(&target).unwrap();
+        assert_eq!(now, b"the real collection", "before: {main:?}");
+        let details = result.unwrap_err().details.unwrap();
+        assert_eq!(details["reason"], "changedMeanwhile");
+        // The file, the media folder and the folder of the copy.
+        assert_eq!(
+            dir.entries(),
+            2 + usize::from(main.is_some()),
+            "a temporary is left"
+        );
+    }
+}
+
+/// Between the copy and the restore, too.
+#[test]
+fn a_raw_copy_of_another_file_is_no_safety_copy() {
+    let dir = TestDir::new();
+    let (target, _) = existing_collection(&dir);
+    let started = TimestampSecs(STARTED);
+    let copy = keep_closed_copy(&target, &dir.file("backups"), started)
+        .unwrap()
+        .unwrap();
+    set_mtime(&copy, STARTED + 5);
+    std::fs::write(&target, "another file").unwrap();
+    let err = restore(&dir, &target, &copy, started).unwrap_err();
+    assert_eq!(err.details.unwrap()["reason"], "changedMeanwhile");
+    assert_eq!(std::fs::read(&target).unwrap(), b"another file");
+}
+
 /// The rename can fail (a full disk, a lock on Windows): the old file still has its siblings.
 #[test]
 fn a_failed_replacement_puts_the_old_siblings_back() {
@@ -233,8 +298,14 @@ fn a_failed_replacement_puts_the_old_siblings_back() {
     }
     std::fs::create_dir_all(dir.file("media")).unwrap();
     let entries = dir.entries();
-    super::colpkg::restore_colpkg(&colpkg(), &target, &dir.file("media"), &JobContext::none())
-        .unwrap_err();
+    super::colpkg::restore_colpkg(
+        &colpkg(),
+        &target,
+        &OnDisk::of(&target).unwrap(),
+        &dir.file("media"),
+        &JobContext::none(),
+    )
+    .unwrap_err();
     for (i, file) in siblings.iter().enumerate() {
         assert_eq!(std::fs::read_to_string(file).unwrap(), i.to_string());
     }

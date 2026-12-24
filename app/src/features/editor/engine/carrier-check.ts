@@ -17,8 +17,8 @@
  * is moved whole the same way: the ledger vouches for all of it at once (`field-copy.ts`).
  */
 import { Extension } from "@tiptap/core";
-import { DOMSerializer, Slice } from "@tiptap/pm/model";
-import type { Fragment, Node as PMNode, Schema } from "@tiptap/pm/model";
+import { DOMParser, DOMSerializer, Slice } from "@tiptap/pm/model";
+import type { Fragment, Node as PMNode, ParseOptions, Schema } from "@tiptap/pm/model";
 import {
   type EditorState,
   NodeSelection,
@@ -33,12 +33,20 @@ import { CARRIER, CARRIER_MAX_LENGTH, carrierOf } from "./display";
 import {
   FIELD_COPY,
   copyPieces,
+  copyText,
   encodeFieldCopy,
   needsFieldCopy,
   readFieldCopy,
+  withPlainRaws,
 } from "./field-copy";
 import { type HtmlAttrs, getAttr, isScriptAttr, isUnsafeAttr } from "./html";
-import { type CleanedPaste, LEDGER_BATCH, LEDGER_CARRIER_MAX, cleanPasted } from "./paste";
+import {
+  type CleanedPaste,
+  LEDGER_BATCH,
+  LEDGER_CARRIER_MAX,
+  cleanPasted,
+  pasteAsText,
+} from "./paste";
 import { tagOfItem } from "./schema";
 
 /** The carrier ledger, injected like `MediaApi` (tests use one in memory). */
@@ -134,6 +142,17 @@ class CopySerializer extends DOMSerializer {
   }
 }
 
+/** Reads what a field editor copied (`exact`) with its spaces and line ends as they are. */
+class PasteParser extends DOMParser {
+  exact = false;
+  constructor(schema: Schema) {
+    super(schema, DOMParser.fromSchema(schema).rules);
+  }
+  override parseSlice(dom: Node, options: ParseOptions = {}): Slice {
+    return super.parseSlice(dom, this.exact ? { ...options, preserveWhitespace: "full" } : options);
+  }
+}
+
 /**
  * Whether the block at an edge of a pasted slice is open, so that it joins the line it is pasted
  * into. A bare run always does. A code block of several lines never does: a plain line would show
@@ -161,6 +180,20 @@ function openEdges(slice: Slice): Slice {
   return new Slice(slice.content, start, end);
 }
 
+/** `slice` with a code block at an edge closed: one line of code stays a block, too. */
+function closeCode(slice: Slice): Slice {
+  const depth = (node: PMNode | null, open: number) =>
+    node && tagOfItem(node) === "pre" ? 0 : open;
+  return new Slice(
+    slice.content,
+    depth(slice.content.firstChild, slice.openStart),
+    depth(slice.content.lastChild, slice.openEnd),
+  );
+}
+
+const inEmptyLine = ({ selection: { $from, empty } }: EditorState): boolean =>
+  empty && $from.parent.isTextblock && $from.parent.content.size === 0;
+
 const inCodeBlock = ({ selection }: EditorState): boolean =>
   [selection.$from, selection.$to].every(({ parent }) => tagOfItem(parent) === "pre");
 
@@ -186,6 +219,7 @@ interface Parsed extends Waiting {
 
 function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
   const serializer = new CopySerializer(schema);
+  const parser = new PasteParser(schema);
   // Set by `transformPastedHTML`, then tied to its slice by `transformPasted` of the same parse.
   let pending: Waiting | null = null;
   // The last parse's waiting paste, if any. Every parse (a paste, a drop, plain text, a drag in
@@ -263,16 +297,52 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
     };
     page.addEventListener("copy", onCopy);
     page.addEventListener("cut", onCopy);
-    return {
-      destroy() {
-        page.removeEventListener("copy", onCopy);
-        page.removeEventListener("cut", onCopy);
-      },
+    return () => {
+      page.removeEventListener("copy", onCopy);
+      page.removeEventListener("cut", onCopy);
+    };
+  }
+
+  /** The browser never pastes or drops by itself: a paste ProseMirror leaves to it goes in as text. */
+  function watchPastes(view: EditorView) {
+    // Runs after ProseMirror's handler, which was there first.
+    const stop = (event: Event, data: DataTransfer | null) => {
+      if (event.defaultPrevented || !view.editable || !data) return null;
+      const text = data.getData("text/plain");
+      if (text === "" && data.getData("text/html") === "") return null;
+      event.preventDefault();
+      return text;
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      const text = stop(event, event.clipboardData);
+      if (text !== null) view.pasteText(text, event);
+    };
+    const onDrop = (event: DragEvent) => {
+      stop(event, event.dataTransfer);
+    };
+    // The browser says so just before it inserts anything, whatever led to it.
+    const onInput = (event: InputEvent) => {
+      if (/^insertFrom(?:Paste|Drop|Yank)/.test(event.inputType)) event.preventDefault();
+    };
+    view.dom.addEventListener("paste", onPaste);
+    view.dom.addEventListener("drop", onDrop);
+    view.dom.addEventListener("beforeinput", onInput);
+    return () => {
+      view.dom.removeEventListener("beforeinput", onInput);
+      view.dom.removeEventListener("paste", onPaste);
+      view.dom.removeEventListener("drop", onDrop);
     };
   }
 
   return new Plugin({
-    view: watchCopies,
+    view(view) {
+      const stops = [watchCopies(view), watchPastes(view)];
+      return {
+        destroy() {
+          for (const stop of stops) stop();
+        },
+      };
+    },
     // After a paste ProseMirror selects a table or a line if that is what it finds next: the pasted
     // one, or an older one right after it. Typing would replace it, so the caret goes to the end of
     // the pasted text instead, or after a pasted table to an empty line, which stores nothing
@@ -297,7 +367,8 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
       },
     },
     props: {
-      transformCopied(slice) {
+      transformCopied(copied) {
+        const slice = withPlainRaws(copied);
         const copy = needsFieldCopy(slice) ? encodeFieldCopy(slice) : null;
         serializer.copy = copy;
         const entries = [...carriersToRemember(slice), ...(copy === null ? [] : copyPieces(copy))];
@@ -305,8 +376,21 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
         return slice;
       },
       clipboardSerializer: serializer,
+      clipboardTextSerializer: copyText,
+      clipboardParser: parser,
       transformPastedHTML(html) {
-        const { html: cleaned, undecided, source } = cleanPasted(html, rerun?.trusted);
+        parser.exact = false;
+        let paste: CleanedPaste;
+        try {
+          paste = cleanPasted(html, rerun?.trusted);
+        } catch {
+          // What can't be cleaned goes in as text.
+          pending = null;
+          return pasteAsText(html);
+        }
+        const { html: cleaned, undecided, source } = paste;
+        // ProseMirror's mark on every copy it makes. In a page's HTML, space is layout.
+        parser.exact = source.querySelector("[data-pm-slice]") !== null;
         const copy = rerun === null ? fieldCopyIn(source) : null;
         pending =
           rerun === null && (undecided.length > 0 || copy !== null)
@@ -334,10 +418,17 @@ function carrierCheckPlugin(ledger: CarrierLedger, schema: Schema): Plugin {
           void check(view, paste, event);
           return true;
         }
-        // Inside a code block, pasted code joins it: a block of its own would cut it in two.
-        const joined = inCodeBlock(view.state) ? openEdges(slice) : slice;
-        if (joined === slice) return false;
-        const tr = view.state.tr.replaceSelection(joined).scrollIntoView();
+        // Inside a code block, pasted code joins it: a block of its own would cut it in two. In an
+        // empty line there is nothing for a page's code to join (a word copied from a code block
+        // in a field stays a word).
+        const { state } = view;
+        const joined = inCodeBlock(state)
+          ? openEdges(slice)
+          : inEmptyLine(state) && !parser.exact
+            ? closeCode(slice)
+            : slice;
+        if (joined.openStart === slice.openStart && joined.openEnd === slice.openEnd) return false;
+        const tr = state.tr.replaceSelection(joined).scrollIntoView();
         view.dispatch(tr.setMeta("paste", true).setMeta("uiEvent", "paste"));
         return true;
       },

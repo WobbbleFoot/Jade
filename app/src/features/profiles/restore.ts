@@ -42,6 +42,11 @@ export function isOpenFailure(error: AppError): boolean {
   return OPEN_FAILURES.has(reason) || reason === "notPutBack";
 }
 
+/** Another program changed the collection file while the backup was being restored: it was left. */
+export function changedMeanwhile(error: AppError): boolean {
+  return details(error)["reason"] === "changedMeanwhile";
+}
+
 /** The profile that couldn't be opened is open now, with its own collection: nothing was replaced. */
 export function opensAgain(error: AppError): boolean {
   return details(error)["reason"] === "opensAgain";

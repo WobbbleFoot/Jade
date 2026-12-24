@@ -1,10 +1,18 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { commands, type ImageOcclusionNote, type Occlusion } from "../../../ipc/bindings";
+import {
+  MAX_MEDIA_FILE_BYTES,
+  commands,
+  type ImageOcclusionNote,
+  type Occlusion,
+} from "../../../ipc/bindings";
 import { APP_NAME } from "../../../config/brand";
 import { renderThemed } from "../../../design/testing";
 import { OcclusionEditor } from "./OcclusionEditor";
+import type { MediaApi } from "../engine/media";
+import { storeOcclusionImage } from "./host";
+import { OCC_STRINGS as S } from "./strings";
 import { OcclusionNoteEditor, type OcclusionApi } from "./OcclusionNoteEditor";
 
 afterEach(() => {
@@ -48,7 +56,7 @@ describe("OcclusionEditor", () => {
   });
 
   it("shows the image error", () => {
-    setup([], { imageSrc: null, imageError: true });
+    setup([], { imageSrc: null, imageError: "notImage" });
     expect(screen.getByText(new RegExp(`isn’t an image ${APP_NAME} can show`))).toBeInTheDocument();
   });
 
@@ -375,6 +383,46 @@ describe("OcclusionNoteEditor", () => {
     act(finish);
     expect(await screen.findByText(/Couldn’t save/)).toBeInTheDocument();
     expect(mask.closest("[inert]")).toBeNull();
+  });
+
+  it("Replace Image that fails says why beside the old picture, until one works", async () => {
+    const mediaAddFile = vi
+      .fn<MediaApi["mediaAddFile"]>()
+      .mockResolvedValueOnce({ status: "error", error: { kind: "Io", message: "disk" } })
+      .mockResolvedValue({ status: "ok", data: "new.png" });
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api()}
+        imageUrl={(f) => `/m/${f}`}
+        onImage={(file) => storeOcclusionImage(file, { mediaAddFile })}
+      />,
+    );
+    const drop = async (file: File) => {
+      fireEvent.drop(await screen.findByRole("group", { name: S.title }, { timeout: 10_000 }), {
+        dataTransfer: { files: [file] },
+      });
+    };
+    const picture = () => document.querySelector("img")?.getAttribute("src");
+    const big = new File(["x"], "big.png", { type: "image/png" });
+    Object.defineProperty(big, "size", { value: MAX_MEDIA_FILE_BYTES + 1 });
+    await drop(big);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Files over 100 MB can’t be added.");
+    expect(mediaAddFile).not.toHaveBeenCalled();
+    await drop(new File(["x"], "odd.xyz", { type: "image/x-odd" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/isn’t an image/);
+    });
+    await drop(new File(["x"], "a.png", { type: "image/png" }));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent("The picture couldn’t be added.");
+    });
+    expect(picture()).toBe("/m/heart.png");
+    await drop(new File(["x"], "a.png", { type: "image/png" }));
+    await waitFor(() => {
+      expect(picture()).toBe("/m/new.png");
+    });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps the editor and says so when saving fails", async () => {

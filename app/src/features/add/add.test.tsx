@@ -308,6 +308,28 @@ describe("Add window", { timeout: 30_000 }, () => {
     expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
   });
 
+  // Core skips a card with an empty front ("Basic (optional reversed card)" without Add Reverse).
+  it("counts and shows only the cards core will make (GAP-SCREENS G30)", async () => {
+    // Card 2 needs Back, as core's `empty` says for a render without filled-in blanks.
+    const renderNotePreview: AddApi["renderNotePreview"] = async (note, ord, options) => {
+      const r = await commands.renderNotePreview(note, ord, options);
+      const blank = ord === 1 && note.fields[1] === "" && !options.fillEmpty;
+      return r.status === "ok" && blank ? { ...r, data: { ...r.data, empty: "emptyFront" } } : r;
+    };
+    renderAdd({ api: withApi({ renderNotePreview }) });
+    await findField("Front");
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Basic (and reversed card)" }));
+    await typeInto("Front", "hola");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    expect(await within(panel).findByText("This note will create 1 card")).toBeInTheDocument();
+    expect(within(panel).queryByRole("radio", { name: "Card 2" })).toBeNull();
+    await typeInto("Back", "hello");
+    expect(await within(panel).findByText("This note will create 2 cards")).toBeInTheDocument();
+    expect(within(panel).getByRole("radio", { name: "Card 2" })).toBeInTheDocument();
+  });
+
   // MATHJAX: a new frame loads the 2.3 MB MathJax file again when the note has a formula.
   it("keeps one preview frame while the note is typed, and renders each change in it", async () => {
     const render = vi.fn(commands.renderNotePreview);
