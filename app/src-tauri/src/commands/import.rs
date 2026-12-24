@@ -290,25 +290,25 @@ pub async fn import_colpkg(
     // Every window drops its cached queries (CCR-15).
     if stale {
         super::profiles::announce_switched(&app, profile);
-    }
-    if restored.is_ok() {
-        // The restored collection may carry a pending FSRS recompute (FSRS-RESUME-ON-OPEN).
+        // The one that is open now may carry a pending FSRS recompute (FSRS-RESUME-ON-OPEN).
         super::config::resume_pending_fsrs_on_open(&app);
     }
     restored
 }
 
 /// [`restore_colpkg`], and whether the windows show a collection that is gone: another one is in its
-/// place, also when that doesn't open, or it is closed and doesn't open again.
+/// place, also when that doesn't open, or it is closed and doesn't open again. Also when one is open
+/// that wasn't before.
 fn restore_and_tell(
     state: &AppState,
     profile: &str,
     colpkg: &Path,
     job: &JobContext,
 ) -> Result<(Result<RestoreResult, AppError>, bool), AppError> {
-    let was_open = state.current()?.as_deref() == Some(profile);
+    let is_open = || Ok::<_, AppError>(state.current()?.as_deref() == Some(profile));
+    let was_open = is_open()?;
     let restored = restore_colpkg(state, profile, colpkg, job);
-    let stale = was_replaced(&restored) || (was_open && state.current()?.is_none());
+    let stale = was_replaced(&restored) || was_open != is_open()?;
     Ok((restored, stale))
 }
 
@@ -1095,6 +1095,18 @@ mod tests {
         assert!(stale, "the windows go on showing a closed profile");
         assert!(st.health().unwrap().open_problem.is_some());
 
+        // One that opens instead is.
+        let (dir, backup) = used_profile("restore-opens-again");
+        let db = collection_file(&dir);
+        let good = std::fs::read(&db).unwrap();
+        std::fs::remove_file(&db).unwrap();
+        let st = launch(&dir);
+        st.open_on_launch().unwrap_err();
+        std::fs::write(&db, good).unwrap();
+        let (_, stale) = restore_and_tell(&st, profile, &backup, &JobContext::none()).unwrap();
+        assert!(stale);
+        assert_eq!(notes(&st), 3, "a healthy collection was replaced");
+
         // One that stays open is not announced.
         let (dir, backup) = used_profile("restore-stopped");
         let st = open_state(&dir);
@@ -1114,10 +1126,10 @@ mod tests {
         std::fs::write(&db, "Not a database.").unwrap();
         let st = launch(&dir);
         st.open_on_launch().unwrap_err();
-        std::fs::write(&db, main).unwrap();
         let profile = crate::profile::DEFAULT_PROFILE;
         let err = st
             .replace_collection(profile, |file, _| {
+                std::fs::write(file, main).unwrap();
                 cut_off_a_restore(file);
                 let reason = serde_json::json!({ "reason": "notPutBack" });
                 Err::<(), _>(AppError::io("in use").with_details(reason))

@@ -19,9 +19,12 @@ type Dialogue =
 
 export function ProfilesPanel({
   api,
+  failed,
   onSwitched,
 }: {
   api: ProfilesApi;
+  /** The profile that can't be opened (the recovery screen): its files must stay where they are. */
+  failed?: string | undefined;
   /** Called after another profile was opened, so callers can drop caches / reload. */
   onSwitched?: ((name: string) => void) | undefined;
 }) {
@@ -103,6 +106,7 @@ export function ProfilesPanel({
                 key={p.name}
                 profile={p}
                 isCurrent={p.name === profiles.data.current}
+                isFailed={p.name === failed}
                 onOpen={() => {
                   void open(p.name);
                 }}
@@ -165,17 +169,20 @@ export function ProfilesPanel({
 function ProfileRow({
   profile,
   isCurrent,
+  isFailed,
   onOpen,
   onRename,
   onDelete,
 }: {
   profile: ProfileInfo;
   isCurrent: boolean;
+  isFailed: boolean;
   onOpen: () => void;
   onRename: () => void;
   onDelete: () => void;
 }) {
   const hintId = `profile-del-${profile.name.replace(/\s+/g, "-")}`;
+  const blocked = isCurrent ? s.deleteBlocked : isFailed ? s.failedBlocked : null;
   return (
     <li className="flex min-h-11 flex-wrap items-center justify-between gap-3 px-3 py-2">
       <div className="flex min-w-0 flex-col">
@@ -200,7 +207,9 @@ function ProfileRow({
         <Button
           size="sm"
           variant="plain"
+          disabled={isFailed}
           aria-label={s.renameNamed(profile.name)}
+          aria-describedby={isFailed ? hintId : undefined}
           onClick={onRename}
         >
           {s.rename}
@@ -208,16 +217,16 @@ function ProfileRow({
         <Button
           size="sm"
           variant="plain"
-          disabled={isCurrent}
+          disabled={blocked !== null}
           aria-label={s.deleteNamed(profile.name)}
-          aria-describedby={isCurrent ? hintId : undefined}
+          aria-describedby={blocked !== null ? hintId : undefined}
           onClick={onDelete}
         >
           {s.delete}
         </Button>
-        {isCurrent && (
+        {blocked !== null && (
           <span id={hintId} className="sr-only">
-            {s.deleteBlocked}
+            {blocked}
           </span>
         )}
       </div>

@@ -1,6 +1,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { APP_NAME } from "../../config/brand";
 import { toast } from "../../design/primitives";
 import { renderThemed, type ThemedRenderOptions } from "../../design/testing";
@@ -17,15 +18,18 @@ const failing = (reason?: string) => {
 };
 
 const NEWEST = 1_795_000_000;
-const problem = (reason: OpenProblem["reason"], backups = 3): OpenProblem => ({
+const problem = (reason: OpenProblem["reason"], backups: number | null = 3): OpenProblem => ({
   profile: "Bio",
   reason,
   folder: "/p/Bio/collection.db",
-  backups: Array.from({ length: backups }, (_, i) => ({
-    path: `/p/Bio/backups/${String(i)}.colpkg`,
-    created: NEWEST - i * 86_400,
-    sizeBytes: 1000,
-  })),
+  backups:
+    backups === null
+      ? null
+      : Array.from({ length: backups }, (_, i) => ({
+          path: `/p/Bio/backups/${String(i)}.colpkg`,
+          created: NEWEST - i * 86_400,
+          sizeBytes: 1000,
+        })),
 });
 
 function show(
@@ -35,18 +39,29 @@ function show(
 ) {
   const onOpened = vi.fn();
   const reveal = vi.fn(() => Promise.resolve());
+  const api = { ...commands, ...over };
   const { tauri = false, ...themed } = options;
-  renderThemed(
-    <RecoveryScreen
-      problem={what}
-      onOpened={onOpened}
-      api={{ ...commands, ...over }}
-      reveal={reveal}
-      tauri={tauri}
-    />,
-    themed,
-  );
-  return { onOpened, reveal };
+  let change: (next: OpenProblem) => void = () => undefined;
+  /** As the gate: the health event changes what the screen shows. */
+  function Gate() {
+    const [now, setNow] = useState(what);
+    change = (next) => {
+      act(() => {
+        setNow(next);
+      });
+    };
+    return (
+      <RecoveryScreen problem={now} onOpened={onOpened} api={api} reveal={reveal} tauri={tauri} />
+    );
+  }
+  renderThemed(<Gate />, themed);
+  return {
+    onOpened,
+    reveal,
+    change: (next: OpenProblem) => {
+      change(next);
+    },
+  };
 }
 /** The message. The toasts' live region is an alert too. */
 const message = () => {
@@ -93,12 +108,29 @@ describe("why, and the ways on", () => {
     ["inUse", 3, /“Bio” is already open/, /Close it, then try again/, [AGAIN, OTHER, FOLDER]],
     ["newer", 3, new RegExp(`“Bio” needs a newer ${APP_NAME}`), /Update/, [OTHER, FOLDER]],
     ["unreadable", 3, /“Bio” can’t be opened/, /couldn’t read its folder/, [AGAIN, OTHER, FOLDER]],
-  ] as const)("%s, %i backups", (reason, backups, title, body, ways) => {
+    // Backups that can't be read may be there all the same.
+    [
+      "damaged",
+      null,
+      /“Bio” can’t be opened/,
+      /^“Bio” can’t be openedIts collection file is damaged. The backups folder couldn’t be read. /,
+      [OTHER, AGAIN, FOLDER],
+    ],
+    [
+      "missing",
+      null,
+      /“Bio” can’t be opened/,
+      /empty. The backups folder couldn’t be read. If you have a copy/,
+      [AGAIN, OTHER, FOLDER],
+    ],
+    ["inUse", null, /“Bio” is already open/, /Close it, then try again/, [AGAIN, OTHER, FOLDER]],
+  ] as const)("%s, backups: %s", (reason, backups, title, body, ways) => {
     show(problem(reason, backups));
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title);
     const alert = message();
     expect(within(alert).getByRole("heading", { level: 2 })).toHaveTextContent(title);
     expect(alert).toHaveTextContent(body);
+    if (backups === null) expect(alert).not.toHaveTextContent(/no backups/);
     const buttons = within(alert).getAllByRole("button");
     expect(buttons.map((b) => b.textContent)).toEqual(ways);
     // One filled button, and the keyboard starts on it.
@@ -120,6 +152,15 @@ describe("why, and the ways on", () => {
 });
 
 describe("Try Again, another profile, the folder", () => {
+  // Another reason has other buttons: Try Again becomes the first one.
+  it("keeps the keyboard on the screen when it fails for another reason", async () => {
+    const { change } = show(problem("damaged"), { profilesOpen: failing("inUse") });
+    await press("Try Again");
+    change(problem("inUse"));
+    expect(message()).toHaveTextContent(/already open/);
+    expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
+  });
+
   it("says so when it still fails, with focus where it was", async () => {
     const { onOpened } = show(problem("inUse"), { profilesOpen: failing("inUse") });
     await press("Try Again");
@@ -138,16 +179,32 @@ describe("Try Again, another profile, the folder", () => {
     expect(profilesOpen).toHaveBeenCalledWith("Bio");
   });
 
+  const twoProfiles: Partial<ProfilesApi> = {
+    profilesList: () =>
+      ok([
+        { name: "Bio", lastOpened: NEWEST },
+        { name: "Work", lastOpened: null },
+      ]),
+    profilesCurrent: () => ok(null),
+    profilesOpen: () => ok(null),
+  };
+
+  // The core refuses both: its files and backups are the way back.
+  it("doesn't offer to rename or delete the profile that can't be opened", async () => {
+    show(problem("damaged", 0), twoProfiles);
+    await press("Open Another Profile…");
+    await screen.findByRole("button", { name: "Open Work" });
+    for (const name of ["Rename Bio", "Delete Bio"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(/Open another profile first\.$/);
+    }
+    for (const name of ["Rename Work", "Delete Work"])
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+  });
+
   it("opens another profile from the profiles list", async () => {
-    const { onOpened } = show(problem("newer"), {
-      profilesList: () =>
-        ok([
-          { name: "Bio", lastOpened: NEWEST },
-          { name: "Work", lastOpened: null },
-        ]),
-      profilesCurrent: () => ok(null),
-      profilesOpen: () => ok(null),
-    });
+    const { onOpened } = show(problem("newer"), twoProfiles);
     await press("Open Another Profile…");
     await userEvent.click(await screen.findByRole("button", { name: "Open Work" }));
     await waitFor(() => {
@@ -269,12 +326,62 @@ describe("Restore Backup…", () => {
   });
 
   // Not the backup's fault, and "nothing was replaced" might be untrue.
-  it.each(["inUse", "replacedNotOpened"])("%s: goes back to the reasons", async (reason) => {
-    show(problem("damaged"), { importColpkg: failing(reason) });
+  it.each(["inUse", "replacedNotOpened", "notPutBack"])(
+    "%s: goes back to the reasons",
+    async (reason) => {
+      show(problem("damaged"), { importColpkg: failing(reason) });
+      await restore();
+      expect(await screen.findByText("It still can’t be opened.")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+    },
+  );
+
+  // The file may have come back after all: the question said nothing of a copy.
+  it.each([
+    ["missing", true],
+    ["damaged", false],
+  ] as const)("%s: whether the message names the copy", async (reason, names) => {
+    const rawCopyPath = "/p/Bio/backups/unrepaired-2026-11-18.db";
+    const { reveal } = show(problem(reason), {
+      importColpkg: () => ok({ mediaFiles: 0, rawCopyPath }),
+    });
     await restore();
-    expect(await screen.findByText("It still can’t be opened.")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(toast.getVisible()).toHaveLength(1);
+    });
+    const [done] = toast.getVisible();
+    expect(done?.title).toBe("Backup restored.");
+    expect(done?.description?.includes("a copy of the old collection file was kept") ?? false).toBe(
+      names,
+    );
+    if (!names) return;
+    done?.action?.onAction();
+    expect(reveal).toHaveBeenCalledWith(rawCopyPath);
+  });
+
+  it("goes to the app when the profile opened after all, and says that nothing was replaced", async () => {
+    const { onOpened } = show(problem("missing"), { importColpkg: failing("opensAgain") });
+    await restore();
+    await waitFor(() => {
+      expect(onOpened).toHaveBeenCalledTimes(1);
+    });
+    expect(toast.getVisible().map((t) => t.title)).toEqual([
+      "“Bio” can be opened again, so nothing was replaced.",
+    ]);
+  });
+
+  it("closes when a backup is no longer what helps", async () => {
+    const { change } = show(problem("damaged"));
+    await press("Restore Backup…");
+    await screen.findByRole("dialog", { name: "Restore a backup" });
+    change(problem("unreadable"));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+    // And doesn't come back by itself.
+    change(problem("damaged"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

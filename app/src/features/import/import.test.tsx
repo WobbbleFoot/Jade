@@ -296,6 +296,8 @@ describe("Import", () => {
     );
     const button = await replaceButton();
     expect(screen.getByRole("alert")).toHaveTextContent("in the profile “User 1”");
+    expect(screen.getByRole("alert")).toHaveTextContent("A backup of your current collection is");
+    expect(screen.getByText(/backed up automatically/)).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Pictures and sounds with the same names are replaced too, and the backup doesn’t include them.",
     );
@@ -360,24 +362,46 @@ describe("Import", () => {
       data: { openProblem: { profile: "Bio", reason, folder: "/p/Bio", backups: [] } },
     });
 
-  it.each(["damaged", "missing"] as const)(
-    "names and replaces the profile that didn't open (%s)",
-    async (reason) => {
-      const importColpkg = vi.fn(commands.importColpkg);
-      const api = withApi({
-        importColpkg,
-        profilesCurrent: none,
-        profilesHealth: failedToOpen(reason),
-      });
-      renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
-      const button = await replaceButton();
-      expect(screen.getByRole("alert")).toHaveTextContent("in the profile “Bio”");
-      await userEvent.click(button);
-      await waitFor(() => {
-        expect(importColpkg).toHaveBeenCalledWith("/x/all.colpkg", "Bio", expect.any(Number));
-      });
-    },
-  );
+  // It promises only what is done: there is no backup of a collection that didn't open.
+  it.each([
+    [
+      "damaged",
+      "contents. A copy of the damaged file is kept first. Pictures and sounds with the same names are replaced too, and the copy doesn’t include them.",
+    ],
+    ["missing", "contents. Pictures and sounds with the same names are replaced too."],
+  ] as const)("names and replaces the profile that didn't open (%s)", async (reason, rest) => {
+    const importColpkg = vi.fn(commands.importColpkg);
+    const api = withApi({
+      importColpkg,
+      profilesCurrent: none,
+      profilesHealth: failedToOpen(reason),
+    });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    const button = await replaceButton();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      `in the profile “Bio” with the file’s ${rest}`,
+    );
+    expect(document.body).not.toHaveTextContent(/backup of your|backed up automatically/);
+    await userEvent.click(button);
+    await waitFor(() => {
+      expect(importColpkg).toHaveBeenCalledWith("/x/all.colpkg", "Bio", expect.any(Number));
+    });
+  });
+
+  it("says so when that profile opened after all", async () => {
+    const error: AppError = { kind: "Conflict", message: "x", details: { reason: "opensAgain" } };
+    const importColpkg = () => Promise.resolve({ status: "error" as const, error });
+    const api = withApi({
+      importColpkg,
+      profilesCurrent: none,
+      profilesHealth: failedToOpen("missing"),
+    });
+    renderThemed(<ImportFlow initialPath="/x/all.colpkg" api={api} files={fakeFiles()} />);
+    await userEvent.click(await replaceButton());
+    expect(
+      await screen.findByText("“Bio” can be opened again, so nothing was replaced."),
+    ).toBeInTheDocument();
+  });
 
   // The collection may be fine, or there is none; and a failed read is something else again.
   const failed = () =>

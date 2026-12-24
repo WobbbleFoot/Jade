@@ -23,7 +23,7 @@ import { detectPlatform, isTauriRuntime, useOptionalAppearance } from "../../des
 import { type BackupInfo, events, type OpenProblem } from "../../ipc/bindings";
 import { defaultApi, defaultReveal, newJobId, type ProfilesApi, type Reveal } from "./api";
 import { ProfilesPanel } from "./ProfilesPanel";
-import { isNoCopy, isOpenFailure, restoreOutcome } from "./restore";
+import { isNoCopy, isOpenFailure, opensAgain, restoreOutcome } from "./restore";
 import { formatBytes, formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.recovery;
@@ -41,7 +41,8 @@ const PRIMARY = {
 } as const satisfies Record<OpenProblem["reason"], Way>;
 
 function describe({ profile, reason, backups }: OpenProblem) {
-  const canRestore = (reason === "damaged" || reason === "missing") && backups.length > 0;
+  const helps = reason === "damaged" || reason === "missing";
+  const canRestore = helps && backups !== null && backups.length > 0;
   const primary: Way = canRestore ? "restore" : PRIMARY[reason];
   return {
     title:
@@ -51,9 +52,10 @@ function describe({ profile, reason, backups }: OpenProblem) {
           ? s.newerTitle(profile)
           : s.title(profile),
     body:
-      (reason === "damaged" || reason === "missing") && !canRestore
-        ? s.bodyNoBackups[reason]
-        : s.body[reason],
+      !helps || canRestore
+        ? s.body[reason]
+        : (backups === null ? s.bodyBackupsUnreadable : s.bodyNoBackups)[reason],
+    canRestore,
     primary,
     others: WAYS.filter(
       (way) =>
@@ -90,8 +92,19 @@ export default function RecoveryScreen({
   useEffect(() => {
     primary.current?.focus();
   }, []);
+  // Another reason has other buttons, so the pressed one may be gone.
+  useEffect(() => {
+    if (document.activeElement === document.body) primary.current?.focus();
+  }, [problem]);
+  // Nor may a backup be put in place any more, if it isn't the damage or the missing file now.
+  if (sheet === "restore" && !describe(problem).canRestore) setSheet(null);
   const appearance = useOptionalAppearance();
   const platform = appearance?.resolved.platform ?? detectPlatform();
+  const showFile = (path: string) => {
+    reveal(path).catch(() => {
+      setNote(STRINGS.backups.showFailed);
+    });
+  };
   const openAnother = () => {
     setSheet("profiles");
   };
@@ -117,9 +130,7 @@ export default function RecoveryScreen({
     },
     showFolder: () => {
       setNote("");
-      reveal(problem.folder).catch(() => {
-        setNote(STRINGS.backups.showFailed);
-      });
+      showFile(problem.folder);
     },
   };
 
@@ -139,6 +150,7 @@ export default function RecoveryScreen({
           onClose={() => {
             setSheet(null);
           }}
+          reveal={showFile}
           onOpened={onOpened}
           onStillClosed={() => {
             setSheet(null);
@@ -157,7 +169,7 @@ export default function RecoveryScreen({
           }}
         >
           <div className="flex h-[70dvh] min-h-0 flex-col">
-            <ProfilesPanel api={api} onSwitched={onOpened} />
+            <ProfilesPanel api={api} failed={problem.profile} onSwitched={onOpened} />
           </div>
         </Sheet>
       )}
@@ -217,18 +229,22 @@ export function RecoveryMessage({
 export function RestoreSheet({
   problem,
   api,
+  reveal,
   onClose,
   onOpened,
   onStillClosed,
 }: {
   problem: OpenProblem;
   api: ProfilesApi;
+  /** Shows a file in the file manager. */
+  reveal: (path: string) => void;
   onClose: () => void;
   onOpened: () => void;
   /** The backup is in place (or was not needed), but the profile still doesn't open. */
   onStillClosed: () => void;
 }) {
-  const { profile, backups, reason } = problem;
+  const { profile, reason } = problem;
+  const backups = problem.backups ?? [];
   const [picked, setPicked] = useState(backups[0]?.path ?? "");
   const [asking, setAsking] = useState(false);
   const [working, setWorking] = useState<"copying" | "restoring" | null>(null);
@@ -254,7 +270,27 @@ export function RestoreSheet({
         : id;
     stop();
     if (r.status === "ok" && r.data.opened) {
-      toast.show({ title: STRINGS.backups.restored, kind: "success" });
+      // The question about a damaged file has said that a copy of it is kept.
+      const copy = reason === "damaged" ? null : r.data.rawCopyPath;
+      toast.show({
+        title: STRINGS.backups.restored,
+        kind: "success",
+        ...(copy !== null && {
+          description: STRINGS.backups.rawCopyKept,
+          duration: Infinity,
+          action: {
+            label: STRINGS.backups.show,
+            onAction: () => {
+              reveal(copy);
+            },
+          },
+        }),
+      });
+      onOpened();
+      return;
+    }
+    if (r.status === "error" && opensAgain(r.error)) {
+      toast.show({ title: s.opensAgain(profile), kind: "info", duration: Infinity });
       onOpened();
       return;
     }
