@@ -188,6 +188,7 @@ function Form({
       .notesUpdate(
         { ...initial.note, ...sent },
         initial.notetype.fields.map((f) => f.name),
+        stored,
       )
       .catch(() => null);
     if (r?.status !== "ok") {

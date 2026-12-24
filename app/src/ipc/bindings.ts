@@ -172,9 +172,11 @@ export const commands = {
 	notesAdd: (note: Note, deckId: DeckId, fieldNames: string[], options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add", { note, deckId, fieldNames }, options)),
 	/**
 	 *  Saves a note. `field_names` are the note type's field names the editor rendered; a stale
-	 *  layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD).
+	 *  layout is refused with `Conflict` (core step P02.07, NOTE-UPDATE-LAYOUT-GUARD). With `base`, what
+	 *  the editor last read or saved, only what was edited since is saved, on top of the note as it is
+	 *  now (NOTE-BASE).
 	 */
-	notesUpdate: (note: Note, fieldNames: string[], options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note, fieldNames }, options)),
+	notesUpdate: (note: Note, fieldNames: string[], base: NoteContent | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update", { note, fieldNames, base }, options)),
 	/**  Deletes notes. (core step P02.07) */
 	notesRemove: (ids: NoteId[], options?: InvokeOptions) => typedError<OpOutput<number>, AppError>(__TAURI_INVOKE("notes_remove", { ids }, options)),
 	/**  Empty/duplicate/cloze warnings. (core step P02.07) */
@@ -1737,6 +1739,12 @@ export type Note = {
 	checksum: number | null,
 };
 
+/**  The part of a note that an editor edits, as it last read or saved it. */
+export type NoteContent = {
+	fields: string[],
+	tags: string[],
+};
+
 export type NoteField = {
 	/**  Position; `None` for a field not yet saved. */
 	ord: number | null,
@@ -2645,7 +2653,7 @@ export type MockCommandHandlers = {
     notesGet: (args: { id: NoteId }) => Note | null | Promise<Note | null>,
     notesCardIds: (args: { id: NoteId }) => CardId[] | Promise<CardId[]>,
     notesAdd: (args: { note: Note; deckId: DeckId; fieldNames: string[] }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
-    notesUpdate: (args: { note: Note; fieldNames: string[] }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notesUpdate: (args: { note: Note; fieldNames: string[]; base: NoteContent | null }) => OpOutput<null> | Promise<OpOutput<null>>,
     notesRemove: (args: { ids: NoteId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     notesFieldsCheck: (args: { note: Note }) => NoteFieldsState | Promise<NoteFieldsState>,
     notesFindDuplicates: (args: { notetypeId: NotetypeId; fieldName: string; search: string }) => DuplicateGroup[] | Promise<DuplicateGroup[]>,

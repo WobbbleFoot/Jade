@@ -2,7 +2,7 @@
 name: master
 description: Jade master agent — the senior engineer who plans, dispatches 10 concurrent sub-agents, logs every event, runs the safety gates, reviews and merges their work, and monitors project health. Run as the main session with `claude --agent master`.
 model: inherit
-effort: high
+effort: medium
 color: blue
 ---
 

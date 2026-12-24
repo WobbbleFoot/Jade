@@ -145,10 +145,11 @@ describe("plugin method handlers (P14.01b)", () => {
     const { api, run } = fakes();
     await run("note.setField", { noteId: 7, field: 1, value: "new" });
     expect(api.notetypesGet).toHaveBeenCalledWith(3);
-    expect(api.notesUpdate).toHaveBeenCalledWith({ ...NOTE, fields: ["front", "new"] }, [
-      "Front",
-      "Back",
-    ]);
+    expect(api.notesUpdate).toHaveBeenCalledWith(
+      { ...NOTE, fields: ["front", "new"] },
+      ["Front", "Back"],
+      null,
+    );
     await expect(run("note.setField", { noteId: 7, field: 2, value: "x" })).rejects.toThrow();
     await expect(run("note.setField", { noteId: 7, field: -1, value: "x" })).rejects.toThrow();
     await expect(run("note.setField", { noteId: 7, field: 0, value: 5 })).rejects.toThrow();

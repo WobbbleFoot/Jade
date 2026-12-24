@@ -285,6 +285,50 @@ describe("Browse in its own window", { timeout: 30_000 }, () => {
   });
 });
 
+describe("closing while the note is read again after an op", { timeout: 30_000 }, () => {
+  it("saves the tag being typed on the fresh form, then closes", async () => {
+    let reads: (() => void)[] | null = null;
+    const get = commands.notesGet;
+    vi.spyOn(commands, "notesGet").mockImplementation(async (...args) => {
+      const held = reads;
+      if (held) await new Promise<void>((resolve) => held.push(resolve));
+      return get(...args);
+    });
+    let land: () => void = () => undefined;
+    const mark = commands.browserToggleMark;
+    vi.spyOn(commands, "browserToggleMark").mockImplementation(async (...args) => {
+      await new Promise<void>((resolve) => {
+        land = resolve;
+      });
+      return mark(...args);
+    });
+    const { notesUpdate, cancelQuit } = await setUp();
+    fireEvent.keyDown(screen.getByRole("grid", { name: "Notes" }), {
+      key: "K",
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    await settle();
+    await typeTag("zzver");
+    reads = [];
+    land();
+    await settle();
+    expect(reads.length).toBeGreaterThan(0);
+    await close();
+    expect(win.closed).toBe(false);
+    expect(question()).toBeNull();
+    for (let i = 0; i < 10; i++) {
+      reads.shift()?.();
+      await settle();
+    }
+    expect(notesUpdate).toHaveBeenCalledOnce();
+    expect(notesUpdate.mock.calls[0]?.[0].tags).toContain("zzver");
+    expect(question()).toBeNull();
+    expect(win.closed).toBe(true);
+    expect(cancelQuit).not.toHaveBeenCalled();
+  });
+});
+
 describe("other ways out of the note", { timeout: 30_000 }, () => {
   it("another screen: goes once the edit is saved", async () => {
     const { notesUpdate } = await setUp();

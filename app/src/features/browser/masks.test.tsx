@@ -86,7 +86,7 @@ async function open(stockKind: "imageOcclusion" | null = "imageOcclusion") {
     ...got.data,
     config: { ...got.data.config, originalStockKind: stockKind },
   };
-  const w = { header: ANKI.header };
+  const w = { header: ANKI.header, reading: Promise.resolve() };
   const note = (): Note => ({
     id: NOTE,
     guid: "io",
@@ -104,7 +104,7 @@ async function open(stockKind: "imageOcclusion" | null = "imageOcclusion") {
   });
   const api: BrowserApi = {
     ...commands,
-    notesGet: () => ok(note()),
+    notesGet: () => w.reading.then(() => ok(note())),
     notetypesGet: () => ok(notetype),
     notesGetImageOcclusion: () => ok({ ...ANKI, header: w.header }),
     notesUpdateImageOcclusion: update,
@@ -157,6 +157,28 @@ describe("Edit Masks in Browse", { timeout: 30_000 }, () => {
       expect(screen.getAllByRole("textbox")[0]).toHaveTextContent("Heart (left)");
     });
     expect(t.onSaved).toHaveBeenCalled();
+  });
+
+  it("nothing can be typed into the old text while the note is read again after the save", async () => {
+    const t = await open();
+    const dialog = await sheet();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Header" }), "!");
+    let read: () => void = () => undefined;
+    t.w.reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    const field = () => document.querySelector('[data-field-index="0"]');
+    expect(field()).toHaveTextContent("Heart");
+    expect(field()?.closest(".gap-3[inert]")).not.toBeNull();
+    read();
+    await waitFor(() => {
+      expect(field()).toHaveTextContent("Heart!");
+    });
+    expect(field()?.closest("[inert]")).toBeNull();
   });
 
   it("moving one mask leaves the others alone, the oval too", async () => {

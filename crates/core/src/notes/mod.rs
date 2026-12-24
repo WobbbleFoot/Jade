@@ -19,7 +19,9 @@ use crate::template::ParsedTemplate;
 use crate::time::TimestampSecs;
 
 mod adding;
+mod base;
 pub use adding::DeckAndNotetype;
+pub use base::NoteContent;
 
 /// Field separator in `notes.flds`.
 pub const FIELD_SEPARATOR: char = '\x1f';
@@ -287,14 +289,22 @@ impl Collection {
     /// `update_note`; Anki's count refusal is UPDATE-FIELD-COUNT-PARITY. Anki checks the count
     /// only (rslib/src/notes/mod.rs:194-201), so the layout check goes beyond it
     /// (NOTE-UPDATE-LAYOUT-GUARD). Unrelated note type edits (templates, CSS) don't refuse.
+    ///
+    /// With `base`, what the editor last read or saved, only what was edited since is saved, on top
+    /// of the note as it is stored now: per field and per tag. In a field that changed on both
+    /// sides the editor's text wins. Without it the whole note is written, as in Anki.
     /// Rust callers that build the note themselves keep using `update_note`.
     pub fn update_note_checked(
         &mut self,
         note: &mut Note,
         field_names: &[String],
+        base: Option<&NoteContent>,
     ) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNote, |col| {
             col.require_field_layout(note.notetype_id, field_names)?;
+            if let Some(base) = base {
+                col.put_edits_on_stored(note, base)?;
+            }
             col.update_note_inner(note)
         })
     }
@@ -437,7 +447,7 @@ impl Collection {
     /// `canonify_note_tags` + `prepare_for_update`).
     fn prepare_note_for_save(&mut self, note: &mut Note) -> Result<()> {
         let notetype = self.require_notetype(note.notetype_id)?;
-        fix_field_count(note, notetype.fields.len());
+        fix_field_count(&mut note.fields, notetype.fields.len());
         for field in &mut note.fields {
             if let Cow::Owned(normalised) = crate::text::normalize_field(field) {
                 *field = normalised;
@@ -543,13 +553,13 @@ impl Collection {
 }
 
 /// Anki `fix_field_count`: pads with empty fields; extra fields are appended to the last one.
-fn fix_field_count(note: &mut Note, wanted: usize) {
-    while note.fields.len() < wanted {
-        note.fields.push(String::new());
+fn fix_field_count(fields: &mut Vec<String>, wanted: usize) {
+    while fields.len() < wanted {
+        fields.push(String::new());
     }
-    while note.fields.len() > wanted.max(1) {
-        if let Some(extra) = note.fields.pop()
-            && let Some(last) = note.fields.last_mut()
+    while fields.len() > wanted.max(1) {
+        if let Some(extra) = fields.pop()
+            && let Some(last) = fields.last_mut()
         {
             last.push_str(&extra);
         }
