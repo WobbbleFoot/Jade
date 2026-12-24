@@ -52,6 +52,9 @@ function Field({ pasteBehavior }: { pasteBehavior: PasteBehavior }) {
           setHtml(next);
         }}
         focusOnMount
+        mediaApi={{
+          mediaAddFile: (name) => Promise.resolve({ status: "ok", data: `stored-${name}` }),
+        }}
       />
     </AppSettingsContext>
   );
@@ -100,5 +103,58 @@ describe("When pasting", () => {
 
   it("Paste as plain text, with Shift: formatting is kept", async () => {
     expect(await paste("plainText", true)).toContain("<b>bold</b>");
+  });
+});
+
+/** A picture file on the clipboard, as an Office app or a browser adds one beside its HTML. */
+const picture = () => new File([new Uint8Array([1])], "image.png", { type: "image/png" });
+
+async function pasteWithPicture(clip: Record<string, string>, shift = false) {
+  latest = "";
+  const behavior = shift ? "plainText" : "keepFormatting";
+  renderThemed(<Field pasteBehavior={behavior} />);
+  const box = await screen.findByRole("textbox", { name: "Front" });
+  fireEvent.paste(box, {
+    clipboardData: {
+      files: [picture()],
+      types: [...Object.keys(clip), "Files"],
+      getData: (type: string) => clip[type] ?? "",
+    },
+  });
+  await waitFor(() => {
+    expect(latest).not.toBe("");
+  });
+  return latest;
+}
+
+describe("a clipboard with a picture beside the text (EDITOR-PASTE, audit 52)", () => {
+  const CELLS = {
+    "text/plain": "Paris\tFrance",
+    "text/html": "<style>td{}</style><table><tr><td>Paris</td><td>France</td></tr></table>",
+  };
+
+  it("spreadsheet cells paste as text, not as a picture", async () => {
+    const html = await pasteWithPicture(CELLS);
+    expect(html).toContain("<td>Paris</td><td>France</td>");
+    expect(html).not.toContain("<img");
+  });
+
+  it("and as plain text when the setting says so", async () => {
+    const html = await pasteWithPicture(CELLS, true);
+    expect(html).toContain("Paris");
+    expect(html).not.toMatch(/<img|<td/);
+  });
+
+  it("a picture copied from a web page is stored as a file", async () => {
+    const html = await pasteWithPicture({
+      "text/html": '<meta charset="utf-8"><img src="https://e.example/p.png" alt="A dog">',
+    });
+    expect(html).toBe('<img src="stored-image.png">');
+  });
+
+  it("a picture file with only its name beside it is stored as a file", async () => {
+    expect(await pasteWithPicture({ "text/plain": "image.png" })).toBe(
+      '<img src="stored-image.png">',
+    );
   });
 });

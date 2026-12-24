@@ -8,11 +8,14 @@ import {
   type HtmlAttrs,
   escapeText,
   getAttr,
+  isBlockElement,
   isCssColor,
   isScriptAttr,
   isUnsafeAttr,
   openTag,
   parseFragment,
+  plainTextOf,
+  reopensTooMuch,
 } from "./html";
 
 /** Elements dropped together with their content. */
@@ -52,6 +55,10 @@ const KEEP: Readonly<Record<string, readonly string[]>> = {
   a: ["href"],
   img: ["src", "alt"],
   span: ["style"],
+  code: [],
+  pre: [],
+  td: ["colspan", "rowspan"],
+  th: ["colspan", "rowspan"],
 };
 
 const RENAME: Readonly<Record<string, string>> = {
@@ -66,7 +73,6 @@ const RENAME: Readonly<Record<string, string>> = {
   h5: "div",
   h6: "div",
   blockquote: "div",
-  pre: "div",
   tr: "div",
   dt: "div",
   dd: "div",
@@ -138,16 +144,31 @@ function keepsValue(
 }
 
 function cleanAttrs(el: Element, tag: string, run: Cleaning): HtmlAttrs {
-  const allowed = KEEP[tag] ?? [];
+  const allowed = keepRule(tag) ?? [];
   const stored = storedAttrs(el, tag);
   const out: HtmlAttrs = [];
   for (const name of allowed) {
     const raw = stored ? getAttr(stored.attrs, name) : el.getAttribute(name);
     if (raw === null || !keepsValue(tag, name, raw, stored?.carrier ?? null, run)) continue;
+    if (SPANS.has(name) && !/^\d{1,3}$/.test(raw)) continue;
     const value = name === "style" ? filterStyle(raw, PASTED_STYLES) : raw;
     if (value !== "") out.push([name, value]);
   }
   return out;
+}
+
+const SPANS: ReadonlySet<string> = new Set(["colspan", "rowspan"]);
+
+/** Whether a paste keeps an element with these stored attributes as it is (URLs apart). */
+export function pasteKeeps(tag: string, attrs: HtmlAttrs): boolean {
+  const allowed = keepRule(tag);
+  return (
+    allowed !== undefined &&
+    attrs.every(
+      ([name, value]) =>
+        allowed.includes(name) && (name !== "style" || filterStyle(value, PASTED_STYLES) === value),
+    )
+  );
 }
 
 function cleanNodes(nodes: Iterable<Node>, run: Cleaning): string {
@@ -156,10 +177,98 @@ function cleanNodes(nodes: Iterable<Node>, run: Cleaning): string {
   return out;
 }
 
-/** Output tags that start or end a line: no word runs on across them. */
-const EDGE_TAGS: ReadonlySet<string> = new Set(["div", "ul", "ol", "li", "br"]);
+/**
+ * The content of a code block, whose lines are line ends in its text: a `<br>` becomes one, and so
+ * does each end of a block (pages that put every line in its own `<div>`) and each table row.
+ */
+function cleanCode(nodes: Iterable<Node>, run: Cleaning): string {
+  let out = "";
+  let last = "\n"; // The part added last: a line end is only ever looked for there.
+  const add = (part: string) => {
+    out += part;
+    if (part !== "") last = part;
+  };
+  const endLine = () => {
+    if (!/\n(<\/[a-z]+>)*$/.test(last.slice(-80))) add("\n");
+  };
+  for (const node of nodes) {
+    if (node.nodeName === "BR") add("\n");
+    else if (node instanceof HTMLTableElement) {
+      endLine();
+      for (const row of codeRows(node, run)) add(`${row}\n`);
+    } else if (isBlockElement(node)) {
+      endLine();
+      add(cleanCode(node.childNodes, run));
+      endLine();
+    } else add(cleanNode(node, run, cleanCode));
+  }
+  return out;
+}
 
-const outputTag = (el: Element): string => RENAME[el.localName] ?? el.localName;
+/**
+ * The lines of code a table lays out, one per row, without the cells before the code that only
+ * number the lines (empty, or each number greater than the one above). Other cells stay apart.
+ */
+function codeRows(table: HTMLTableElement, run: Cleaning): string[] {
+  const rows = Array.from(table.rows, (row) => Array.from(row.cells));
+  const texts = rows.map((row) => row.slice(0, -1).map((cell) => cell.textContent.trim()));
+  let skip = 0;
+  const numbers = (column: number): boolean => {
+    let above = -1;
+    return texts.every((row) => {
+      const text = row[column] ?? "";
+      if (text === "") return true;
+      const more = /^\d{1,9}$/.test(text) && Number(text) > above;
+      above = Number(text);
+      return more;
+    });
+  };
+  while (texts.some((row) => row.length > skip) && numbers(skip)) skip += 1;
+  const caption = table.caption ? [[table.caption]] : [];
+  return [...caption, ...rows.map((row) => row.slice(Math.min(skip, row.length - 1)))].map((row) =>
+    row
+      .map((cell) => cleanCode(cell.childNodes, run).replace(/\n((?:<\/[a-z]+>)*)$/, "$1"))
+      .join("\t"),
+  );
+}
+
+/**
+ * A table with its rows and cells and nothing else of its own. One with a single cell per row has
+ * no cells to keep apart: its rows paste as lines, which stay editable.
+ */
+function cleanTable(table: HTMLTableElement, run: Cleaning): string {
+  const rows = Array.from(table.rows);
+  if (!rows.some((row) => row.cells.length > 1)) return cleanNodes(table.childNodes, run);
+  const cell = (el: Element): string => {
+    const tag = el.localName;
+    return `${openTag(tag, cleanAttrs(el, tag, run))}${cleanNodes(el.childNodes, run).trim()}</${tag}>`;
+  };
+  const caption = table.caption ? cleanNodes(table.caption.childNodes, run).trim() : "";
+  const head = caption === "" ? "" : `<caption>${caption}</caption>`;
+  const body = rows.map((row) => `<tr>${Array.from(row.cells, cell).join("")}</tr>`).join("");
+  return `<table>${head}<tbody>${body}</tbody></table>`;
+}
+
+/** Output tags that start or end a line: no word runs on across them. */
+const EDGE_TAGS: ReadonlySet<string> = new Set([
+  "div",
+  "ul",
+  "ol",
+  "li",
+  "br",
+  "pre",
+  "table",
+  "td",
+  "th",
+]);
+
+/** Own keys only, here and in `keepRule`: any tag name can be pasted, also one objects inherit. */
+const outputTag = ({ localName }: Element): string =>
+  (Object.hasOwn(RENAME, localName) ? RENAME[localName] : undefined) ?? localName;
+
+/** The attributes a paste keeps on `tag`; undefined for a tag it drops. */
+const keepRule = (tag: string): readonly string[] | undefined =>
+  Object.hasOwn(KEEP, tag) ? KEEP[tag] : undefined;
 
 /** The description of a picture whose source a paste refuses; `null` if it keeps the picture. */
 function refusedAlt(el: Element, run: Cleaning): string | null {
@@ -228,15 +337,19 @@ function description(el: Element, alt: string, run: Cleaning): string {
   return escapeText(lead + alt + trail);
 }
 
-function cleanNode(node: Node, run: Cleaning): string {
+function cleanNode(node: Node, run: Cleaning, cleanInner = cleanNodes): string {
   if (node.nodeType === Node.TEXT_NODE) return escapeText(node.nodeValue ?? "");
   if (node.nodeType !== Node.ELEMENT_NODE) return "";
   const el = node as Element;
   const source = el.localName;
   if (DROP_TAGS.has(source)) return "";
-  const tag = RENAME[source] ?? source;
-  const inner = VOID.has(tag) ? "" : cleanNodes(Array.from(el.childNodes), run);
-  if (!(tag in KEEP)) return inner;
+  if (el instanceof HTMLTableElement) return cleanTable(el, run);
+  const tag = outputTag(el);
+  const inner = VOID.has(tag)
+    ? ""
+    : (tag === "pre" ? cleanCode : cleanInner)(Array.from(el.childNodes), run);
+  // A cell only means something in its table (`cleanTable`).
+  if (!keepRule(tag) || tag === "td" || tag === "th") return inner;
   const attrs = cleanAttrs(el, tag, run);
   // A picture whose source is refused (a word processor's temporary file, a blob) keeps its
   // description as text.
@@ -249,6 +362,15 @@ function cleanNode(node: Node, run: Cleaning): string {
   // A span without colours, or a link without a safe href, adds nothing.
   if ((tag === "span" || tag === "a") && attrs.length === 0) return inner;
   if (inner === "" && tag !== "div") return "";
+  // A block of text can't hold a code block or a table: a wrapper around one would become an
+  // empty line before it.
+  if (
+    tag === "div" &&
+    /^\s*<(?:pre|table)>/.test(inner) &&
+    /<\/(?:pre|table)>$/.test(inner.trimEnd().slice(-8))
+  ) {
+    return inner;
+  }
   return `${openTag(tag, attrs)}${inner}</${tag}>`;
 }
 
@@ -260,7 +382,12 @@ export interface CleanedPaste {
    * `LEDGER_BATCH`: then the paste stays strict).
    */
   undecided: readonly string[];
+  /** The pasted content parsed, before cleaning (inert). */
+  source: DocumentFragment;
 }
+
+/** What a spreadsheet's fragment starts with: its markers are inside the table. */
+const TABLE_PART = /^\s*<(?:col|colgroup|thead|tbody|tfoot|tr|td|th)[\s>]/i;
 
 const NO_CARRIERS: ReadonlySet<string> = new Set();
 
@@ -274,9 +401,17 @@ export function cleanPasted(
 ): CleanedPaste {
   // Word/Office wrap the useful part in StartFragment/EndFragment comments.
   const match = /<!--StartFragment-->([\s\S]*?)<!--EndFragment-->/.exec(html);
+  const part = match?.[1] ?? html;
+  if (reopensTooMuch(part)) {
+    // Never as one raw block, like a stored field: that would carry it past the rules here.
+    const text = plainTextOf(part);
+    return { html: plainTextToHtml(text), undecided: [], source: parseFragment(escapeText(text)) };
+  }
+  const source = parseFragment(TABLE_PART.test(part) ? `<table>${part}</table>` : part);
   const run: Cleaning = { trusted, undecided: new Set() };
-  const out = cleanNodes(Array.from(parseFragment(match?.[1] ?? html).childNodes), run);
-  return { html: out, undecided: run.undecided.size <= LEDGER_BATCH ? [...run.undecided] : [] };
+  const out = cleanNodes(Array.from(source.childNodes), run);
+  const undecided = run.undecided.size <= LEDGER_BATCH ? [...run.undecided] : [];
+  return { html: out, undecided, source };
 }
 
 /** `cleanPasted` under the strict rules: no carrier's target beyond http, https and mailto. */
