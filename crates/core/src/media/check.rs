@@ -255,7 +255,9 @@ impl Collection {
         // any more, and copies of declined pairs that nothing uses, whether this check made them
         // or a stopped one did (a copy holding the original's bytes adds nothing). A same-file
         // pair's new name is the original itself.
-        let mut removals: Vec<(&str, &str)> = Vec::new();
+        //
+        // Each is the file to remove, the one that stays, and the SHA-1 both must have.
+        let mut removals: Vec<(&str, &str, &str)> = Vec::new();
         for (old, new) in &renamed {
             let Some(hash) = copied_hash.get(old) else {
                 continue;
@@ -265,10 +267,10 @@ impl Collection {
             }
             if declined.contains(old) {
                 if !referenced.contains(new) && !kept_copies.contains(new.as_str()) {
-                    removals.push((new, hash));
+                    removals.push((new, old, hash));
                 }
             } else if !still_used.contains(old) {
-                removals.push((old, hash));
+                removals.push((old, new, hash));
             }
         }
 
@@ -279,7 +281,7 @@ impl Collection {
         //    Its changes and op are what the check returns, so the other windows and the Undo
         //    label refresh (MEDIA-CHECK-OPCHANGES); with no transaction nothing changed.
         let (mut changes, mut op) = (OpChanges::none(), Op::CheckMedia);
-        if !rewrites.is_empty() || removals.iter().any(|(name, _)| before.contains(*name)) {
+        if !rewrites.is_empty() || removals.iter().any(|(name, ..)| before.contains(*name)) {
             let committed = self.transact(Op::SkipUndo, |col| {
                 // The transaction clears undo even when it writes no row (the only removal is an
                 // original nothing names, or every rewritten note is gone): mark `mtime` so the
@@ -304,10 +306,10 @@ impl Collection {
         hook(CheckStage::BeforeCleanup)?;
 
         // 5. Remove what nothing names any more (not cancellable: the notes are committed). A
-        //    file that changed since it was copied, or can't be removed (locked), stays; the
-        //    listing below shows it.
-        for (name, hash) in removals {
-            remove_if_unchanged(&folder.join(name), hash);
+        //    file that changed since it was copied, whose other copy did, or that can't be removed
+        //    (locked), stays; the listing below shows it.
+        for (name, stays, hash) in removals {
+            remove_if_both_unchanged(&folder.join(name), &folder.join(stays), hash);
         }
 
         let mut on_disk: BTreeSet<String> = list_files(&folder)?.into_iter().collect();
@@ -477,12 +479,13 @@ fn ref_counts(field: &str) -> HashMap<String, usize> {
     counts
 }
 
-/// Removes `path` if it still holds the bytes with SHA-1 `hash`. A file that changed, is gone,
-/// can't be read or can't be removed (locked on Windows) stays where it is: Check Media lists
+/// Removes `path` if it and `stays` both still hold the bytes with SHA-1 `hash`, so the last file
+/// with them is never removed. A file that changed, is gone, can't be read or can't be removed (locked on Windows) stays where it is: Check Media lists
 /// the folder afterwards, so it is shown in the report, and the next check deals with it. Core
 /// has no logger, so the report is where a leftover shows.
-fn remove_if_unchanged(path: &Path, hash: &str) {
-    if matches!(files::file_sha1(path), Ok(Some(now)) if now == hash) {
+fn remove_if_both_unchanged(path: &Path, stays: &Path, hash: &str) {
+    let unchanged = |path| matches!(files::file_sha1(path), Ok(Some(now)) if now == hash);
+    if unchanged(path) && unchanged(stays) {
         // Ignored on purpose (see above): the commit is done and a leftover is safe.
         let _ = fs::remove_file(path);
     }

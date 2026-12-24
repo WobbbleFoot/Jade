@@ -675,6 +675,43 @@ fn an_original_written_during_the_check_is_kept() {
     assert_every_reference_resolves(&col);
 }
 
+/// MEDIA-HASH-CHECK: the original goes only once its copy is known to hold the same bytes.
+#[test]
+fn an_original_is_kept_when_the_hash_name_holds_another_file() {
+    let (_dir, mut col, nid) = one_bad_reference("hash-name");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    let (stem, ext) = good.rsplit_once('.').unwrap();
+    let hashed = format!("{stem}-{}.{ext}", sha1_hex(b"img"));
+    std::fs::write(folder.join(good), b"first").unwrap();
+    std::fs::write(folder.join(&hashed), b"edited").unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    let [(old, new)] = &out.renamed[..] else {
+        panic!("{:?}", out.renamed);
+    };
+    assert_eq!(old, bad);
+    assert_eq!(std::fs::read(folder.join(new)).unwrap(), b"img");
+    assert_eq!(std::fs::read(folder.join(good)).unwrap(), b"first");
+    assert_eq!(std::fs::read(folder.join(&hashed)).unwrap(), b"edited");
+    let note = col.get_note(nid).unwrap().unwrap();
+    assert_eq!(note.fields[0], format!("<img src=\"{new}\">"));
+}
+
+#[test]
+fn an_original_is_kept_when_its_copy_changes_during_the_check() {
+    let (_dir, mut col, _) = one_bad_reference("copy-changed");
+    let (bad, good) = bad_pair();
+    let folder = col.media_folder().unwrap();
+    col.check_media_inner(&JobContext::none(), &mut |stage| {
+        if stage == CheckStage::BeforeCleanup {
+            std::fs::write(folder.join(good), b"").unwrap();
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(std::fs::read(folder.join(bad)).unwrap(), b"img");
+}
+
 /// MEDIA-CHECK-ATOMIC-r1 finding 3: an original that cannot be removed (a locked file on Windows;
 /// here a read-only folder) is left behind and shown, and the check still returns its report.
 /// A process that can write into a read-only folder (root) can't run this test: it is skipped

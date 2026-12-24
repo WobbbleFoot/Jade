@@ -159,9 +159,29 @@ pub(crate) fn file_sha1(path: &Path) -> Result<Option<String>> {
     }
 }
 
+/// The name in `folder` for a file with SHA-1 `hash`, and whether that file is there already:
+/// `name`, else `stem-<sha1>.ext`, else that with a number in front (`2-stem-<sha1>.ext`); the
+/// first that is free or holds these bytes. A name with a hash is read like any other: the file
+/// may have been edited since. (Anki writes over the hashed name.)
+fn name_for_content(folder: &Path, name: &str, hash: &str) -> Result<(String, bool)> {
+    let mut candidate = name.to_owned();
+    let mut taken = 0u32;
+    loop {
+        match file_sha1(&folder.join(&candidate))? {
+            None => return Ok((candidate, false)),
+            Some(existing) if existing == hash => return Ok((candidate, true)),
+            Some(_) => taken += 1,
+        }
+        candidate = match taken {
+            1 => add_hash_suffix_to_file_stem(name, hash),
+            n => add_hash_suffix_to_file_stem(&format!("{n}-{name}"), hash),
+        };
+    }
+}
+
 /// Writes `data` into `folder` under a normalised form of `desired_name` ([`normalize_filename`],
 /// then [`windows_device_safe_name`] before anything is read). Identical content already stored
-/// under that name is reused; different content gets `stem-<sha1>.ext`.
+/// under that name is reused; different content gets another name ([`name_for_content`]).
 pub(crate) fn add_data_to_folder_uniquely(
     folder: &Path,
     desired_name: &str,
@@ -171,20 +191,10 @@ pub(crate) fn add_data_to_folder_uniquely(
     let name = normalize_filename(desired_name).ok_or_else(invalid)?;
     let name = windows_device_safe_name(folder, &name).ok_or_else(invalid)?;
     fs::create_dir_all(folder)?;
-    let hash = sha1_hex(data);
-    let target = match file_sha1(&folder.join(&name))? {
-        None => name,
-        Some(existing) if existing == hash => return Ok(name),
-        Some(_) => {
-            let hashed = add_hash_suffix_to_file_stem(&name, &hash);
-            // The hashed name is content-addressed: if present, it holds these bytes.
-            if folder.join(&hashed).exists() {
-                return Ok(hashed);
-            }
-            hashed
-        }
-    };
-    write_atomically(&folder.join(&target), data)?;
+    let (target, stored) = name_for_content(folder, &name, &sha1_hex(data))?;
+    if !stored {
+        write_atomically(&folder.join(&target), data)?;
+    }
     Ok(target)
 }
 
@@ -211,7 +221,7 @@ pub(crate) fn trash_folder(media_folder: &Path) -> PathBuf {
 }
 
 /// Moves `names` from `media_folder` into its trash folder. Missing files are skipped; a name
-/// already in the trash with different content is stored as `stem-<sha1>.ext`.
+/// already in the trash with different content gets another one ([`name_for_content`]).
 pub(crate) fn trash_files(media_folder: &Path, names: &[String]) -> Result<()> {
     for name in names {
         validate_filename(name)?;
@@ -223,15 +233,12 @@ pub(crate) fn trash_files(media_folder: &Path, names: &[String]) -> Result<()> {
             continue;
         };
         fs::create_dir_all(&trash)?;
-        let dest = match file_sha1(&trash.join(name))? {
-            None => trash.join(name),
-            Some(existing) if existing == hash => {
-                fs::remove_file(&src)?;
-                continue;
-            }
-            Some(_) => trash.join(add_hash_suffix_to_file_stem(name, &hash)),
-        };
-        move_file(&src, &dest)?;
+        let (dest, stored) = name_for_content(&trash, name, &hash)?;
+        if stored {
+            fs::remove_file(&src)?;
+        } else {
+            move_file(&src, &trash.join(dest))?;
+        }
     }
     Ok(())
 }
