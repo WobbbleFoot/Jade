@@ -326,6 +326,21 @@ describe("Add window", { timeout: 30_000 }, () => {
     expect(within(panel).getByTitle("Preview of Card 1")).toBe(frame);
   });
 
+  // G2: a template's script stays alive as long as its frame.
+  it("another note type gets a new preview frame", async () => {
+    renderAdd();
+    await typeInto("Front", "hola");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const panel = await screen.findByRole("complementary", { name: "Preview" });
+    const frame = await within(panel).findByTitle("Preview of Card 1");
+    await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Basic (and reversed card)" }));
+    await waitFor(() => {
+      expect(frame).not.toBeInTheDocument();
+    });
+    expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
+  });
+
   it("a preview that fails after one that worked shows the error, not the old card", async () => {
     let fail = false;
     renderAdd({

@@ -1,5 +1,6 @@
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { connectKeyPort } from "../../card-frame/test-key-port";
@@ -304,6 +305,48 @@ describe("Card Detail: previous and next", () => {
     await user.keyboard("{ArrowRight}");
     expect(onNavigate).not.toHaveBeenCalled();
     expect(next).toHaveFocus();
+  });
+
+  // FRAME-PER-CARD: a card's script lives as long as its page, and both cards may be loaded already.
+  it("a card never gets the frame page of another, also when it was seen before", async () => {
+    install();
+    const [first = 0, second = 0] = IDS;
+    let go: (id: number) => void = () => undefined;
+    function Walk() {
+      const [cardId, setCardId] = useState(first);
+      go = setCardId;
+      return (
+        <CardDetail
+          cardId={cardId}
+          orderedIds={IDS}
+          fsrs
+          now={() => NOW}
+          onNavigate={vi.fn()}
+          onBack={vi.fn()}
+        />
+      );
+    }
+    const seen = new Set<Element>();
+    const frame = async () => {
+      await waitFor(() => {
+        expect(document.querySelector("iframe")).not.toBeNull();
+      });
+      return document.querySelector("iframe");
+    };
+    renderThemed(
+      <IpcQueryProvider client={createQueryClient()}>
+        <Walk />
+      </IpcQueryProvider>,
+    );
+    // Back to the first: both are loaded by then, so nothing takes the frame away in between.
+    for (const id of [first, second, first]) {
+      act(() => {
+        go(id);
+      });
+      const page = await frame();
+      expect(page && seen.has(page)).toBe(false);
+      if (page) seen.add(page);
+    }
   });
 
   it("Left and Right arrow keys walk it too", async () => {

@@ -55,8 +55,8 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
     () => api.renderNotePreview(note, ord, { browser: false, partial: false, fillEmpty: true }),
     false,
   );
-  // MATHJAX: one frame for the whole note, given each new card. A new frame per change would load
-  // MathJax again at every key press.
+  // MATHJAX: one frame while the note is typed, given each new card. A new frame per change would
+  // load MathJax again at every key press. Another note type gets a new one (G2): `<Preview key>`.
   useEffect(() => {
     void refresh((r) => {
       if (r.status === "error") setCard({ state: "error", error: r.error });

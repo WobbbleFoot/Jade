@@ -92,10 +92,14 @@ async function mount({
     if (!el.contentWindow) throw new Error("no window");
     return { win: el.contentWindow, ...wire(el.contentWindow) };
   });
+  // Each card gets a frame page of its own (FRAME-PER-CARD): a new one is wired when it is asked for.
   const wired = (win: Window) => {
-    const found = frames.find((x) => x.win === win);
-    if (!found) throw new Error("frame not wired");
-    return found;
+    const known = frames.find((x) => x.win === win);
+    if (known) return known;
+    const added = { win, ...wire(win) };
+    frames.push(added);
+    post(win, { v: 1, type: "ready" });
+    return added;
   };
   await act(() => session.start());
   await flush();
