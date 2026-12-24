@@ -51,7 +51,7 @@ scenario("0 keys", (check, app) => {
     await press(app, "ctrl+f");
     const focus = await app.wd.exec("return document.activeElement.getAttribute('aria-label') + ' in ' + !!document.activeElement.closest('[role=dialog]')");
     assert.match(focus, /^Search.* in false$/, focus);
-  }, { knownBug: "audit S1 and row 18" });
+  });
 
   for (const n of [1, 2, 3, 4, 5, 6, 7])
     check(`Ctrl+${n} in Browse sets a flag on the selected card`, async () => {
@@ -62,7 +62,7 @@ scenario("0 keys", (check, app) => {
         err.message += `; the menu got ${JSON.stringify(got.menu)}`;
         throw err;
       });
-    }, { knownBug: "audit S1" });
+    });
 
   check("Ctrl+Backspace in Browse deletes the selected note", async () => {
     await pickRow();
@@ -70,7 +70,7 @@ scenario("0 keys", (check, app) => {
     const got = await press(app, "ctrl+BackSpace");
     const asked = await app.wd.exec("return !!document.querySelector('[role=alertdialog], [role=dialog]')");
     assert.ok(asked || app.count("notes") < notes, `nothing happened; the menu got ${JSON.stringify(got.menu)}`);
-  }, { knownBug: "audit S1" });
+  });
 
   check("Ctrl+B in Add's editor makes the text bold", async () => {
     await app.newWindow(() => app.s.press("ctrl+n"));
@@ -81,6 +81,6 @@ scenario("0 keys", (check, app) => {
     const got = await press(app, "ctrl+b");
     const html = await app.wd.exec("return document.querySelector('.ProseMirror').innerHTML");
     console.log(`editor after ctrl+b: ${html}; windows ${before} -> ${(await app.wd.windows()).length}`);
-    assert.match(html, /<(b|strong)>word/, `the menu got ${JSON.stringify(got.menu)}`);
-  }, { knownBug: "audit S1" });
+    assert.match(html, /<(b|strong)[ >].*word/, `the menu got ${JSON.stringify(got.menu)}`);
+  });
 });

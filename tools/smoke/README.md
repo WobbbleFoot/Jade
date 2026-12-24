@@ -6,7 +6,7 @@ the mock IPC.
 
 | Test | What it does |
 |---|---|
-| **walk** (`walk.test.mjs`, `keys.test.mjs`) | Uses the packaged build as a person does: file dialogs, real keys, study, quit and restart, and compares the result with the collection file |
+| **walk** (`walk.test.mjs`, `flows.test.mjs`, `keys.test.mjs`) | Uses the packaged build as a person does: file dialogs, real keys, study, quit and restart, and compares the result with the collection file |
 | **smoke** (`smoke.test.mjs`) | Two quick checks (R23, R27), also against the Vite dev server |
 
 ## Run the walk
@@ -44,7 +44,7 @@ just smoke-dist     # binary with the built frontend embedded (custom-protocol),
 
 ## What it needs
 Linux with WebKitGTK and `WebKitWebDriver`, `mutter`, `bubblewrap`, `dbus-daemon`, `ss` (iproute2),
-Python 3 with PyGObject, GStreamer's "bad" plugins (the silent sound sink) and `gst-inspect-1.0`, and Node 24+. No npm
+Python 3 with PyGObject, `ibus`, GStreamer's "bad" plugins (the silent sound sink) and `gst-inspect-1.0`, and Node 24+. No npm
 dependencies, no `tauri-driver`, no display.
 
 ## Isolation
@@ -66,15 +66,16 @@ killed. `guard.test.mjs` and `session.test.mjs` test all this without the app; t
 when the whole folder runs.
 
 ## Files
-- `session.mjs` the private desktop and its guard; `keys.py` real keys, through mutter.
+- `session.mjs` the private desktop and its guard; `keys.py` real keys and a real pointer, through mutter.
+- `ime.py` a tiny input method (scenario 10); `dragsource.py` a window to drag a file from (13).
 - `webdriver.mjs` the WebDriver client; `page.mjs` finds and clicks things by name; `scenario.mjs`
   runs one scenario and prints the table.
 - `walk.apkg` made by `gen_walk.py` with real Anki 26.09.4: a picture, a sound, a formula, a cloze and a
-  typed answer.
+  typed answer. `typed-font.apkg`, from the same script: a typed answer whose field has a font of its own.
 
 ## Not covered
-macOS and Windows (no driver for WKWebView; WebView2 has other URLs and CSP forms), dropping a file
-from another app, the system clipboard, and how things sound.
+macOS and Windows (no driver for WKWebView; WebView2 has other URLs and CSP forms), the system
+clipboard, and how things sound.
 
 ## Optical size check (R31)
 `node tools/smoke/opsz.mjs` measures, in the real webview, whether Inter is drawn at the optical
