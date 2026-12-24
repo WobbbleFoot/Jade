@@ -1,9 +1,10 @@
 """Writes `walk.apkg`, the deck the real-app walk studies (REAL-APP-WALK), with REAL Anki 26.09.4.
 
     python3 -I -B tools/smoke/gen_walk.py tools/smoke/walk.apkg [<site-packages holding anki 26.09.4>]
+    python3 -I -B tools/smoke/gen_walk.py tools/smoke/typed-font.apkg [<the same>]
 
 One deck, "Walk", five new cards in this order: a picture, a sound, a formula, a cloze and a typed
-answer. The picture and the sound are made here, so nothing in the package has another author.
+answer. `typed-font.apkg` has one typed answer whose field has a font of its own. The picture and the sound are made here, so nothing in the package has another author.
 """
 
 import os
@@ -65,12 +66,22 @@ def main():
             for file in (picture, sound):
                 assert col.media.add_file(file) == os.path.basename(file)
             deck = col.decks.id("Walk")
+            typed_font = os.path.basename(out) == "typed-font.apkg"
+            if typed_font:
+                typed = col.models.by_name("Basic (type in the answer)")
+                typed["flds"][1]["font"] = "DejaVu Sans Mono"
+                typed["flds"][1]["size"] = 31
+                col.models.update_dict(typed)
             for notetype, fields in (
+                (("Basic (type in the answer)", ["Font front", "mono word"]),)
+                if typed_font
+                else (
                 ("Basic", ['Picture front <img src="walk-picture.png">', "Picture back"]),
                 ("Basic", ["Sound front [sound:walk-sound.wav]", "Sound back"]),
                 ("Basic", [r"Formula front \(x^2\)", "Formula back"]),
                 ("Cloze", ["Cloze front {{c1::hidden}} end", ""]),
                 ("Basic (type in the answer)", ["Type front", "typed word"]),
+                )
             ):
                 note = col.new_note(col.models.by_name(notetype))
                 note.fields = list(fields)
