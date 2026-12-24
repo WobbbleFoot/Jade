@@ -17,6 +17,17 @@ async function setHtml(page: Page, name: string, html: string): Promise<void> {
   await htmlToggle(page, name).click();
 }
 
+/** Moves the caret, and waits until the browser has told the editor (after a frame at the latest). */
+async function move(page: Page, ...keys: string[]): Promise<void> {
+  for (const key of keys) await page.keyboard.press(key);
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(done));
+      }),
+  );
+}
+
 /** The field's stored HTML, as its HTML view shows it. */
 async function expectHtml(page: Page, name: string, html: string): Promise<void> {
   await htmlToggle(page, name).click();
@@ -46,6 +57,35 @@ test("a table, a line and a video cut from one field paste into another unchange
   await page.keyboard.press("ControlOrMeta+v");
   await expect(field(page, "Back")).toContainText("Before");
   await expectHtml(page, "Back", MIXED);
+});
+
+test("a line cut and pasted within a code block leaves one block", async ({ page }) => {
+  await openSection(page, "note-editor-empty", { reduceMotion: true });
+  await setHtml(page, "Front", "<pre>a\nb\nc\nd</pre>");
+  await field(page, "Front").click();
+  await move(page, "ControlOrMeta+Home", "ArrowDown", "Shift+ArrowDown");
+  await page.keyboard.press("ControlOrMeta+x");
+  await expect(field(page, "Front")).toHaveText("a\nc\nd");
+  await move(page, "ArrowDown");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(field(page, "Front")).toContainText("b");
+  await expectHtml(page, "Front", "<pre>a\nc\nb\nd</pre>");
+});
+
+test("a table pasted right before a line: typing goes between them", async ({ page }) => {
+  const table = "<table><tbody><tr><td>Paris</td><td>France</td></tr></tbody></table>";
+  await openSection(page, "note-editor-empty", { reduceMotion: true });
+  await setHtml(page, "Front", "a<hr>b");
+  await setHtml(page, "Back", table);
+  await field(page, "Back").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+c");
+  await field(page, "Front").click();
+  await move(page, "ControlOrMeta+Home", "End");
+  await page.keyboard.press("ControlOrMeta+v");
+  await expect(field(page, "Front")).toContainText("Paris | France");
+  await page.keyboard.type("z");
+  await expectHtml(page, "Front", `a${table}z<hr>b`);
 });
 
 async function pasteOutside(page: Page, html: string, text: string, picture = false) {
