@@ -94,7 +94,7 @@ struct Inner {
 
 /// Tauri-managed state: the open profile behind a `Mutex` plus the profile store. Cheap to clone.
 ///
-/// The one that [`AppState::run_blocking`] passes on also knows the opening its command was sent to.
+/// A [`AppState::pinned`] one also knows the opening its command was sent to.
 #[derive(Debug, Clone)]
 pub struct AppState(Arc<Inner>, Option<u64>);
 
@@ -147,14 +147,20 @@ impl AppState {
         f(open)
     }
 
-    /// Runs `f` on a blocking thread with a clone of this state. Its collection is the one that is
-    /// open now: `f` is refused any other, however long it waits or lets go in between.
+    /// A clone for the collection that is open now: it is refused any other from here on. For a
+    /// command of several steps, such as one that reads something of the profile first.
+    pub fn pinned(&self) -> Self {
+        Self(Arc::clone(&self.0), Some(self.sent_to()))
+    }
+
+    /// Runs `f` on a blocking thread with a [`Self::pinned`] clone, however long it waits or lets go
+    /// of the collection in between.
     pub async fn run_blocking<T, F>(&self, f: F) -> Result<T, AppError>
     where
         T: Send + 'static,
         F: FnOnce(&AppState) -> Result<T, AppError> + Send + 'static,
     {
-        let state = Self(Arc::clone(&self.0), Some(self.sent_to()));
+        let state = self.pinned();
         tauri::async_runtime::spawn_blocking(move || f(&state))
             .await
             .map_err(|err| AppError::internal(format!("blocking task failed: {err}")))?

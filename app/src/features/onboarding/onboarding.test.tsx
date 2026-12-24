@@ -191,6 +191,21 @@ describe("Onboarding", () => {
     expect(screen.getByRole("button", { name: /Try the sample deck/ })).toBeEnabled();
   });
 
+  it("marks nothing as done in another collection that was opened meanwhile", async () => {
+    const { user } = setup({
+      ...commands,
+      decksSetCurrent: () =>
+        Promise.resolve({
+          status: "error",
+          error: { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } },
+        }),
+    });
+    await toChoice(user);
+    await user.click(screen.getByRole("button", { name: /Try the sample deck/ }));
+    expect(await screen.findByText(/could not be created/)).toBeInTheDocument();
+    expect(store.config.get("onboardingDone")).toBeUndefined();
+  });
+
   it("sample content is original, licensed, and brand-clean", () => {
     expect(SAMPLE_LICENCE).toBe("CC0-1.0");
     const text = JSON.stringify([CAPITALS, GUIDE]);

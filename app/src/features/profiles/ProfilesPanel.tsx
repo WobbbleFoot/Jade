@@ -93,7 +93,7 @@ export function ProfilesPanel({
     const found = await problemOf(name);
     if (found !== null) {
       if (found) setProblem(found);
-      setNotice(STRINGS.recovery.stillFails);
+      setNotice(s.stillFails(name));
       return;
     }
     // Another program put a good file there, and the app opened it. Another restore from here would

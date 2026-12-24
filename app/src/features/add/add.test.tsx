@@ -779,7 +779,7 @@ describe("a note type changed while adding (NOTE-ADD-LAYOUT-GUARD)", { timeout: 
       .mockResolvedValue({ status: "error", error } as never);
     await pressAdd();
     expect(
-      await screen.findByText("Your last changes in this window weren’t saved."),
+      await screen.findByText("Your last changes in this window weren’t saved"),
     ).toBeInTheDocument();
     expect(add).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(LAYOUT_CHANGED)).toBeNull();

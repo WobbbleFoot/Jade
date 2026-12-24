@@ -329,7 +329,7 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
       applyProfileSwitch(client);
     });
     expect(toast.getVisible().map((t) => t.title)).toEqual([
-      "Your last changes in this window weren’t saved.",
+      "Your last changes in this window weren’t saved",
     ]);
   });
 
@@ -342,7 +342,7 @@ describe("R1: one editor, 600 ms debounce, blur and saveNow", { timeout: 30_000 
       applyProfileSwitch(client);
     });
     expect(toast.getVisible().map((t) => t.title)).toEqual([
-      "Your last changes in this window weren’t saved.",
+      "Your last changes in this window weren’t saved",
     ]);
     await tick(2000);
     expect(w.notesUpdate).not.toHaveBeenCalled();

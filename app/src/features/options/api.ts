@@ -16,6 +16,7 @@ import {
   events,
   type Progress,
 } from "../../ipc/bindings";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { collectionEpoch } from "../../ipc/collection-epoch";
 import { useOpApplied } from "../../ipc/queries";
 import { newJobId, type Result, useAsync } from "../maintenance/api";
@@ -386,9 +387,10 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
 
   /**
    * Re-derives the due dates of the decks whose FSRS inputs are no longer `before` (core
-   * compares), with progress. Returns its error.
+   * compares), with progress. Returns its error. Nothing once another collection is open
+   * (`closed`): its decks have the same ids.
    */
-  const rescheduleChanged = (before: DeckFsrsInputs[]) =>
+  const rescheduleChanged = (before: DeckFsrsInputs[], closed: () => boolean) =>
     attempt(async () => {
       const id = await newJobId(api);
       if (id.status === "error") return id.error;
@@ -402,6 +404,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         // No event bridge (tests, gallery): the bar stays indeterminate.
       }
       try {
+        if (closed()) return CLOSED;
         const r = await api.schedulerFsrsReschedule(before, id.data);
         return r.status === "error" ? r.error : null;
       } finally {
@@ -617,12 +620,16 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       }),
       async () => {
         const wroteOther = writtenPresets.length > 0 || writtenDecks.length > 0;
+        // The shell refuses a write before this window hears of the other collection.
+        const refused = [out.writeError, out.scriptError].some(
+          (e) => e !== null && isForAnotherCollection(e),
+        );
         // Core picks the decks by what changed, also when a later write failed: the next Save no
         // longer sees the ones that landed as changed.
-        if (out.before !== null && (wroteOther || owing !== null) && !closed()) {
+        if (out.before !== null && (wroteOther || owing !== null) && !refused && !closed()) {
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
-          const e = await rescheduleChanged(out.before);
+          const e = await rescheduleChanged(out.before, closed);
           if (e) {
             report(e);
             out.rescheduleFailed = true;

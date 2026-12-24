@@ -85,7 +85,7 @@ async function typeSteps(text: string) {
 }
 
 const told = () => toast.getVisible().map((t) => t.title);
-const NOT_SAVED = "Your last changes in this window weren’t saved.";
+const NOT_SAVED = "Your last changes in this window weren’t saved";
 
 afterEach(() => {
   act(() => {

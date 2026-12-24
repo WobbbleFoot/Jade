@@ -86,6 +86,8 @@ where
         + Send
         + 'static,
 {
+    // One profile's account never syncs another one's collection.
+    let state = &state.pinned();
     let store = ShellAuthStore::for_open_profile(state)?;
     // Fail fast (and leave the toolbar alone) when signed out.
     let auth = require_auth(&store)?;
@@ -237,6 +239,7 @@ pub async fn sync_whoami(state: State<'_, AppState>) -> Result<Option<SyncIdenti
 pub async fn sync_full_sync_summary(
     state: State<'_, AppState>,
 ) -> Result<FullSyncSummary, AppError> {
+    let state = state.pinned();
     let store = ShellAuthStore::for_open_profile(&state)?;
     let auth = require_auth(&store)?;
     with_col(&state, move |col| col.full_sync_summary(&auth)).await

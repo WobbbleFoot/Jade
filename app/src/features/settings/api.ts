@@ -4,7 +4,9 @@
  */
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useRef, useState } from "react";
-import { type BackupLimits, commands, type Preferences } from "../../ipc/bindings";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
+import { type AppError, type BackupLimits, commands, type Preferences } from "../../ipc/bindings";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import { queryKey, useOpApplied } from "../../ipc/queries";
 import { type Result, useAsync } from "../maintenance/api";
 import { useFsrsRecompute } from "../options/useFsrsRecompute";
@@ -100,6 +102,11 @@ export function useFollowStored<T>(read: () => Promise<Result<T>>, show: (stored
   };
 }
 
+const CLOSED = {
+  status: "error" as const,
+  error: { kind: "NotFound", message: "the collection was closed" } satisfies AppError,
+};
+
 export function useSettings(api: SettingsApi) {
   const [state, reload, setState] = useAsync(() => load(api), true);
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -117,6 +124,8 @@ export function useSettings(api: SettingsApi) {
   );
   /** The UI saves, one after the other: each reads the stored value before it writes. */
   const uiSaves = useRef<Promise<unknown>>(Promise.resolve());
+  /** The refusal of a UI save because another collection is open: those behind it would land there. */
+  const refused = useRef<{ status: "error"; error: AppError } | null>(null);
   const publish = (saved: SettingsData) => {
     client?.setQueryData(queryKey("configGetJson", [UI_PREFS_KEY]), { ...saved.ui });
     client?.setQueryData(queryKey("configGetPreferences", []), saved.prefs);
@@ -173,14 +182,28 @@ export function useSettings(api: SettingsApi) {
 
   const setUi = (patch: Partial<UiPrefs>) => {
     if (!data) return;
-    const shown = data.ui;
     const patched = (ui: UiPrefs) => sanitizeUiPrefs({ ...ui, ...patch });
+    const collection = collectionEpoch();
+    const closed = () => {
+      if (collectionEpoch() !== collection) refused.current ??= CLOSED;
+      return refused.current;
+    };
+    const heed = <T>(r: Result<T>) => {
+      if (r.status === "error" && isForAnotherCollection(r.error)) refused.current = r;
+      return r;
+    };
     // Core keeps these as one value: the change goes on top of what is stored now, not of what is
     // on screen, which may have been undone since.
     const write = async () => {
-      const stored = await api.configGetJson(UI_PREFS_KEY);
-      const now = stored.status === "ok" ? sanitizeUiPrefs(stored.data) : shown;
-      return api.configSetJson(UI_PREFS_KEY, { ...patched(now) }, true);
+      const before = closed();
+      if (before) return before;
+      const stored = heed(await api.configGetJson(UI_PREFS_KEY));
+      const after = closed();
+      if (after) return after;
+      // What is on screen is no stand-in: all of it would be written, also over newer values.
+      if (stored.status === "error") return stored;
+      const now = sanitizeUiPrefs(stored.data);
+      return heed(await api.configSetJson(UI_PREFS_KEY, { ...patched(now) }, true));
     };
     commit(
       (d) => ({ ...d, ui: patched(d.ui) }),

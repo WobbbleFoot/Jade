@@ -1185,6 +1185,24 @@ fn a_command_that_waited_for_the_first_profile_runs() {
     done(&st, edits);
 }
 
+// A drop of many files, or a sync that reads the account first.
+#[test]
+fn a_pinned_state_stays_with_its_collection() {
+    let dir = used_profile("pinned-state");
+    let st = launch(&dir);
+    st.open_on_launch().unwrap();
+    st.create("Second").unwrap();
+    let mine = st.pinned();
+    tauri::async_runtime::block_on(with_col(&mine, typed)).unwrap();
+    st.open("Second").unwrap();
+    for (name, way) in WAYS {
+        // Pinned once more, as every step is, it stays the same.
+        let err = way(&mine.pinned()).unwrap_err();
+        assert_eq!(reason(&err), "anotherCollection", "{name}");
+    }
+    assert!(!has_typed(&st));
+}
+
 // Generating LaTeX images lets go of the collection while TeX runs.
 #[test]
 fn a_command_that_comes_back_to_the_collection_finds_its_own() {

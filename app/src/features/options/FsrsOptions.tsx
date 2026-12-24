@@ -4,6 +4,7 @@
  * All maths (training, loss, simulation) runs in the core; this file only shows results.
  */
 import { useEffect, useId, useState } from "react";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { Button } from "../../design/primitives/Button";
 import { FormRow, FormSection } from "../../design/primitives/Field";
 import { SegmentedControl } from "../../design/primitives/SegmentedControl";
@@ -310,7 +311,9 @@ export function FsrsOptions({
     let written = r?.status === "ok";
     if (!written) {
       // The switch is written before the cards are updated, so an error can come after it.
-      const now = await api.configGetBool("fsrs").catch(() => null);
+      // Not asked when it was refused for another collection, whose own value may be the wanted one.
+      const other = r?.status === "error" && isForAnotherCollection(r.error);
+      const now = other ? null : await api.configGetBool("fsrs").catch(() => null);
       written = now?.status === "ok" && now.data === on;
       if (written) setUpdateFailed(true);
       else setToggleError(true);

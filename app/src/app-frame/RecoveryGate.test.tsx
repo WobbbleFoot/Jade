@@ -72,6 +72,22 @@ it("replaces the app while nothing can be opened, then starts it afresh", async 
   });
 });
 
+// The shell tells of the switch first; the health may have to wait for a long search.
+it("leaves the recovery screen by the health, once, when the switch was told before it", async () => {
+  vi.spyOn(commands, "profilesHealth").mockResolvedValue({ status: "ok", data: DAMAGED });
+  render(
+    <RecoveryGate>
+      <App />
+    </RecoveryGate>,
+  );
+  expect(await screen.findByRole("button", { name: "Open Another Profile…" })).toHaveFocus();
+  await act(() => events.profileSwitched.emit({ profile: "Other" }));
+  expect(screen.queryByText(/^App/)).toBeNull();
+  await tell({ openProblem: null, switchProblem: null, backupTrouble: null });
+  expect(await screen.findByRole("heading", { name: "App 2" })).toBeInTheDocument();
+  expect(mounts).toBe(2);
+});
+
 it("follows what happens later, not an answer from before it", async () => {
   let answer: ((r: { status: "ok"; data: CollectionHealth }) => void) | undefined;
   vi.spyOn(commands, "profilesHealth").mockReturnValue(

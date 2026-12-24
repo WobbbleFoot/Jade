@@ -175,7 +175,7 @@ describe("Profiles", () => {
         expect(await screen.findByRole("button", { name: `Open ${other}` })).toBeEnabled();
         expect(screen.queryByRole("button", { name: `Open ${open}` })).toBeNull();
         expect(onSwitched.mock.calls).toEqual(open === "Work" ? [["Work"]] : []);
-        expect(screen.queryByText("It still can’t be opened.")).toBeNull();
+        expect(screen.queryByText("“Work” still can’t be opened.")).toBeNull();
       },
     );
 
@@ -192,7 +192,7 @@ describe("Profiles", () => {
         const api = broken(problem("damaged"), { importColpkg: () => refusing(details) });
         renderThemed(<ProfilesWindow api={api} reveal={reveal} />);
         await restoreWork();
-        expect(await screen.findByText("It still can’t be opened.")).toHaveRole("alert");
+        expect(await screen.findByText("“Work” still can’t be opened.")).toHaveRole("alert");
         expect(screen.getByText("“Work” can’t be opened")).toBeInTheDocument();
         const [told, ...more] = toast.getVisible();
         expect(more).toEqual([]);
@@ -211,7 +211,7 @@ describe("Profiles", () => {
         expect(reveal.mock.calls).toEqual(copy === null ? [] : [[copy]]);
         // Another try starts afresh.
         await userEvent.click(screen.getByRole("button", { name: "Restore Backup…" }));
-        expect(screen.queryByText("It still can’t be opened.")).toBeNull();
+        expect(screen.queryByText("“Work” still can’t be opened.")).toBeNull();
       },
     );
 

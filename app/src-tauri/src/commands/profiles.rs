@@ -123,7 +123,10 @@ pub async fn profiles_health(state: State<'_, AppState>) -> Result<CollectionHea
 }
 
 /// Sends the current health to every window.
-pub(crate) async fn announce_health(app: &tauri::AppHandle, state: &AppState) {
+pub(crate) async fn announce_health<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+) {
     use tauri_specta::Event;
     let sent = match state.run_blocking(|s| s.health()).await {
         Ok(health) => health.emit(app).map_err(|err| err.to_string()),
@@ -157,19 +160,35 @@ pub async fn profiles_open(
     name: String,
 ) -> Result<(), AppError> {
     let switched = state.run_blocking(move |s| open_and_report(s, &name)).await;
-    announce_health(&app, &state).await;
-    if let Some(profile) = switched? {
-        announce_switched(&app, profile);
-        // Background job: the switch returns without waiting for it.
-        super::config::resume_pending_fsrs_on_open(&app);
-    }
-    Ok(())
+    let opened = switched.as_ref().ok().cloned().flatten();
+    announce(&app, &state, opened).await;
+    switched.map(|_| ())
 }
 
-/// Tells every window that another profile, or a restored collection, is now open so each drops
-/// its cached queries (CCR-15), and forgets which decks windows were opened for. Emitted by `profiles_open` on a real change; the collection
-/// restore (`import_colpkg`, P08.05) calls it after it has reopened the collection.
-pub(crate) fn announce_switched(app: &tauri::AppHandle, profile: String) {
+/// Tells every window what a switch or a restore came to. `opened`: the profile whose collection
+/// took the place of the one the windows show.
+///
+/// That comes first: until a window hears it, it goes on sending edits, and they go into the new
+/// collection. The health has to wait for whatever holds the collection by now.
+pub(crate) async fn announce<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    state: &AppState,
+    opened: Option<String>,
+) {
+    let another = opened.is_some();
+    if let Some(profile) = opened {
+        announce_switched(app, profile);
+    }
+    announce_health(app, state).await;
+    if another {
+        // Background job: nothing waits for it. Last, because it can hold the collection for long.
+        super::config::resume_pending_fsrs_on_open(app);
+    }
+}
+
+/// Each window drops its cached queries (CCR-15), and the decks that windows were opened for are
+/// forgotten.
+fn announce_switched<R: tauri::Runtime>(app: &tauri::AppHandle<R>, profile: String) {
     use tauri_specta::Event;
     crate::shell::windows::forget_targets(app);
     if let Err(err) = (crate::events::ProfileSwitchedEvent { profile }).emit(app) {
@@ -239,5 +258,66 @@ mod tests {
         );
         assert!(open_and_report(&st, "Missing").is_err());
         assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    }
+
+    /// What a window sends until it is told goes into the new collection. A long search there must
+    /// not keep it from being told.
+    #[test]
+    fn a_switch_is_told_while_another_command_holds_the_collection() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        use tauri::{Listener, Manager};
+
+        let dir = TempDir::new("profiles-told");
+        let st = AppState::new(
+            ProfileStore::new(dir.path()).unwrap(),
+            Arc::new(FixedClock::new(TimestampMillis(1_700_000_000_000))),
+        );
+        st.open_on_launch().unwrap();
+        st.create("Second").unwrap();
+        let app = tauri::test::mock_builder()
+            .build(crate::app_context())
+            .unwrap();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(crate::events::all())
+            .mount_events(&app);
+        app.manage(st.clone());
+        app.manage(crate::profile::JobRegistry::new());
+        let (tell, told) = mpsc::channel();
+        for event in ["profile_switched", "collection_health"] {
+            let tell = tell.clone();
+            app.listen_any(event, move |_| {
+                let _ = tell.send(event);
+            });
+        }
+
+        let opened = open_and_report(&st, "Second").unwrap();
+        let (holding, held) = mpsc::channel();
+        let (release, released) = mpsc::channel::<()>();
+        let search = {
+            let st = st.clone();
+            std::thread::spawn(move || {
+                st.with_col_blocking(|_| {
+                    holding.send(()).unwrap();
+                    released.recv().unwrap();
+                    Ok(())
+                })
+            })
+        };
+        held.recv().unwrap();
+        let announcing = {
+            let app = app.handle().clone();
+            let told = async move { announce(&app, &st, opened).await };
+            std::thread::spawn(move || tauri::async_runtime::block_on(told))
+        };
+        let first = told.recv_timeout(Duration::from_secs(5));
+        release.send(()).unwrap();
+        search.join().unwrap().unwrap();
+        announcing.join().unwrap();
+        assert_eq!(first, Ok("profile_switched"));
+        assert_eq!(
+            told.recv_timeout(Duration::from_secs(5)),
+            Ok("collection_health")
+        );
     }
 }
