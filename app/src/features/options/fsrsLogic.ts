@@ -3,7 +3,7 @@
  * shape chart data; no scheduling maths lives here. The core validates parameter values.
  */
 import type { WorkloadPoint } from "../../ipc/bindings";
-import { westernDigits } from "../../i18n/numbers";
+import { westernNumber } from "../../i18n/numbers";
 
 /** Parameter counts the core accepts: none (defaults), FSRS-4.5, FSRS-5 and FSRS-6. */
 export const PARAM_COUNTS: readonly number[] = [0, 17, 19, 21];
@@ -13,7 +13,7 @@ export type ParamsParse =
 
 /** Parses comma- or space-separated parameters ("0.4, 0.9, …"); empty means defaults. */
 export function parseParams(text: string): ParamsParse {
-  const tokens = westernDigits(text)
+  const tokens = westernNumber(text)
     .split(/[\s,;]+/)
     .map((t) => t.trim())
     .filter((t) => t !== "");

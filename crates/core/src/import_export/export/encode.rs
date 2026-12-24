@@ -17,6 +17,7 @@ use super::super::foreign::{
 use crate::deckconfig::DeckConfig;
 use crate::decks::{DayLimit, Deck, DeckKind};
 use crate::notetype::{CardTemplate, NoteField, Notetype, NotetypeKind};
+use crate::search::search_for_anki;
 
 /// The proto number the P08.02 mapper turns into `value` (0 when none does).
 fn number_of<T: PartialEq>(value: &T, forward: impl Fn(i64) -> T) -> i32 {
@@ -130,7 +131,7 @@ pub(super) fn deck_kind(deck: &Deck) -> Vec<u8> {
                 .search_terms
                 .iter()
                 .map(|t| SearchTermProto {
-                    search: t.search.clone(),
+                    search: search_for_anki(&t.search),
                     limit: t.limit,
                     order: number_of(&t.order, filtered_order),
                 })
@@ -189,7 +190,7 @@ pub(super) fn preset_config(preset: &DeckConfig, other: Option<&[u8]>) -> Vec<u8
         seconds_to_show_answer: c.seconds_to_show_answer,
         answer_action: number_of(&c.answer_action, answer_action),
         wait_for_audio: c.wait_for_audio,
-        param_search: c.param_search.clone(),
+        param_search: search_for_anki(&c.param_search),
         ignore_revlogs_before_date: c.ignore_revlogs_before_date.clone(),
         other: other.unwrap_or_default().to_vec(),
     }
@@ -278,7 +279,7 @@ pub(super) fn deck_json(deck: &Deck, other: Option<&[u8]>) -> Value {
         DeckKind::Filtered(f) => json!({
             "dyn": 1, "desc": "", "resched": f.reschedule,
             "terms": f.search_terms.iter()
-                .map(|t| json!([t.search, t.limit, number_of(&t.order, filtered_order)]))
+                .map(|t| json!([search_for_anki(&t.search), t.limit, number_of(&t.order, filtered_order)]))
                 .collect::<Vec<_>>(),
             "delays": Value::Null, "previewDelay": 0,
             "previewAgainSecs": f.preview_again_secs, "previewHardSecs": f.preview_hard_secs,
@@ -333,7 +334,7 @@ pub(super) fn preset_json(preset: &DeckConfig, other: Option<&[u8]>) -> Value {
             "fsrsWeights": c.fsrs_params_4, "fsrsParams5": c.fsrs_params_5,
             "fsrsParams6": c.fsrs_params_6, "sm2Retention": c.historical_retention,
             "ignoreRevlogsBeforeDate": c.ignore_revlogs_before_date,
-            "weightSearch": c.param_search, "easyDaysPercentages": c.easy_days_percentages,
+            "weightSearch": search_for_anki(&c.param_search), "easyDaysPercentages": c.easy_days_percentages,
         }),
         other,
     )

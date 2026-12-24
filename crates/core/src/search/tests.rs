@@ -866,6 +866,10 @@ fn numeric_values_accept_local_digits() {
             assert_eq!(norm(&typed), norm(western), "{typed}");
         }
     }
+    // The Arabic decimal sign is the decimal point.
+    for typed in ["prop:ease>٢٫٥", "prop:ease>۲٫۵", "prop:ease>2٫5"] {
+        assert_eq!(parsed(typed), parsed("prop:ease>2.5"), "{typed}");
+    }
     // Still checked as numbers.
     for bad in [
         "flag:٩",
@@ -873,6 +877,7 @@ fn numeric_values_accept_local_digits() {
         "added:-١",
         "nid:١,,٢",
         "prop:ivl>=٣x",
+        "added:٢٫٥",
     ] {
         assert!(parse(bad).is_err(), "{bad}");
     }

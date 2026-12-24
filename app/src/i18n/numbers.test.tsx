@@ -143,7 +143,6 @@ const SKIP =
 /** Calls that may stay as they are, with why. */
 const ALLOWED: Readonly<Record<string, string>> = {
   "features/deck/strings.ts": "a weekday name only, no digits",
-  "features/study/StudyEnd.tsx": "the app language's own number, to find it in a sentence of t()",
 };
 
 function files(dir: string): string[] {

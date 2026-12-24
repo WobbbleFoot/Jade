@@ -90,6 +90,8 @@ export const STRINGS = {
     remove: (tag: string) => t("editor.tags.remove", { tag }),
     clear: t("editor.tags.clear"),
     suggestions: t("editor.tags.suggestions"),
-    tooLong: t("editor.tags.tooLong", { limit: MAX_TAG_CHARS.toLocaleString(currentLocale()) }),
+    tooLong: t("editor.tags.tooLong", {
+      limit: MAX_TAG_CHARS.toLocaleString(currentLocale(), { numberingSystem: "latn" }),
+    }),
   },
 } as const;

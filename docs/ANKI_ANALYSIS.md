@@ -739,6 +739,8 @@ Pseudo-field: rendering adds `c<ord>` = "1" for the card being rendered (all not
 
 The Browser's search bar, filtered decks, and FSRS's preset search all use this one engine.
 
+**Jade differences (digits, A-I18N-DIGITS).** Anki reads a number in a search as ASCII digits only (`rslib/src/search/parser.rs`, plain `parse()`). (1) Jade also reads Arabic-Indic, Persian and Bengali digits, and `٫` as the decimal point, in every numeric value (`rated:٧`, `prop:ease>٢٫٥`, id lists), never in text. (2) So `card:٢` is card 2, as `card:2` is; Anki looks for a template named "٢". The search stays stored as typed. On export (filtered decks' terms, a preset's search) one with such a digit is written normalised (`rated:7`), so Anki can read it; one without, or one that doesn't parse, leaves byte for byte.
+
 **States and card values (`rslib/src/search/sqlwriter.rs:398-405, 436-447, 460-497`; BROWSER-SORT).**
 - `is:new`, `is:learn` and `is:review` read the card **type** (New; Learn or Relearn; Review or Relearn), so a suspended or buried card keeps its state. `is:suspended` and `is:buried` read the queue.
 - `is:due` compares the **current** `due`, also in a filtered deck, where a card gathered ahead has a negative due and so is due. `prop:due` and `prop:pos` compare the original one (`odue` when it is not 0).

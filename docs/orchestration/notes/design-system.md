@@ -275,5 +275,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 ## DIGITS
 - Every `Intl` number/date formatter and `toLocaleString` takes `formatLocale()` (`i18n/numbers.ts`), `wordLocale()` for words; Base UI number controls get `locale={formatLocale(locale)}`. `i18n/numbers.test.tsx` fails otherwise.
 - Any new typed number goes through `westernDigits()` before parsing or storing.
-- Base UI's NumberField refuses Bengali digits at keydown, change and paste. The Stepper skips Base UI's keydown/paste handlers for local digits (`preventBaseUIHandler`) and rewrites the input in `onChange`, which runs before Base UI's.
+- Base UI's NumberField refuses Bengali digits at keydown, change and paste. The Stepper skips Base UI's keydown handler for local digits (`preventBaseUIHandler`), hands its paste handler converted text, and rewrites the input in `onChange`, which runs before Base UI's; never while an input method composes (held in state, converted at `compositionend`).
+- Search text stored in the collection goes to Anki through `search_for_anki`.
 - The session scratchpad is shared between agents: use your own subfolder.

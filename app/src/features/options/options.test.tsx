@@ -55,7 +55,8 @@ describe("logic", () => {
   it("reads steps typed in Arabic-Indic, Persian and Bengali digits", () => {
     for (const text of ["١m ١٠m ١h", "۱m ۱۰m ۱h", "১m ১০m ১h"])
       expect(parseSteps(text)).toEqual({ ok: true, minutes: [1, 10, 60] });
-    expect(parseSteps("٢.٥m")).toEqual({ ok: true, minutes: [2.5] });
+    for (const text of ["٢.٥m", "٢٫٥m", "۲٫۵m"])
+      expect(parseSteps(text)).toEqual({ ok: true, minutes: [2.5] });
     expect(parseSteps("١m ٠m").ok).toBe(false);
   });
 
