@@ -15,7 +15,7 @@ use tauri_specta::Event;
 use crate::events::ProgressEvent;
 use crate::profile::jobs::{emit_progress, job_context};
 use crate::profile::ops::op_changes_event;
-use crate::profile::state::is_another_file;
+use crate::profile::state::{REPLACED_NOT_OPENED, is_another_file};
 use crate::profile::store::{PINNED_PREFIX, PINNING_PREFIX, unpin};
 use crate::profile::{AppState, JobRegistry, with_col};
 

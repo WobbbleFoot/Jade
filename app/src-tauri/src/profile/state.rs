@@ -42,7 +42,7 @@ struct Opening {
 }
 
 /// `details.reason` when a collection was replaced and the new one doesn't open.
-const REPLACED_NOT_OPENED: &str = "replacedNotOpened";
+pub(crate) const REPLACED_NOT_OPENED: &str = "replacedNotOpened";
 
 /// `details.reason` when a collection that could not be opened was to be replaced and can be opened
 /// by now.
