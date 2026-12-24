@@ -29,5 +29,10 @@ Skills loaded: none in this dispatch (tdd in the one before)
 - `app/src/features/options/sections.tsx:26`: `LIMIT_MAX = 99_999` must become `9_999`. A preset's daily limit above 9,999 now reads as the default (20 new, 200 reviews), as in Anki, so the screen must not accept more.
 
 ## Risks noticed
-- A preset saved earlier in Jade with a daily limit above 9,999 falls back to 20 or 200 on the next start. The row keeps the old number until the preset is saved.
-- A deck's own desired retention isn't checked, as in Anki.
+- None open: A2 below settled the daily limits above 9,999 and a deck's own desired retention.
+
+## CORE-HARDEN-A2 (branch agent/scheduler/CORE-HARDEN-A2, base 4dacf3e30)
+- A deck's own desired retention outside 0.7-0.99 counts as not set, so the preset's applies: one helper, `Deck::own_desired_retention`, used by answering, the recompute and rescheduling, the comparison before and after a save, Change Deck and Insights. Nothing is written on read.
+- A preset's new cards or reviews per day above 9,999 read as 9,999 instead of the default.
+- Both are deliberate differences from Anki, noted in ANKI_ANALYSIS §3.6.
+- Tests: `answering::tests::a_decks_own_retention_out_of_range_counts_as_not_set` (all four answers, new and review cards, no steps), `deckconfig::tests::presets_are_repaired_when_read`.

@@ -181,6 +181,53 @@ fn fsrs_answer_stores_dr_and_decay_rounded_like_anki() {
     assert!(data.contains(r#""dr":0.87,"decay":0.154"#), "{data}");
 }
 
+/// ANALYSIS §3.6: a deck's own desired retention outside 0.7-0.99 counts as not set, so every
+/// answer gives what the preset's retention gives. The stored deck stays as it is.
+#[test]
+fn a_decks_own_retention_out_of_range_counts_as_not_set() {
+    let outcome = |own: Option<f32>, ctype: CardType, rating: Rating| {
+        let clock = FixedClock::at_secs(NOW);
+        let mut col = col_at(&clock);
+        col.set_bool(crate::config::BoolKey::Fsrs, true).unwrap();
+        set_preset(&mut col, |c| {
+            c.learn_steps = Vec::new();
+            c.relearn_steps = Vec::new();
+            c.desired_retention = 0.85;
+        });
+        let mut deck = col.get_deck(DeckId(1)).unwrap().unwrap();
+        if let DeckKind::Normal(normal) = &mut deck.kind {
+            normal.desired_retention = own;
+        }
+        col.update_deck(deck).unwrap();
+        let (queue, due) = match ctype {
+            CardType::New => (CardQueue::New, 1),
+            _ => (CardQueue::Review, today(&col)),
+        };
+        let id = add_card(&mut col, ctype, queue, due).id;
+        answer(&mut col, id, rating);
+        let kept = match col.get_deck(DeckId(1)).unwrap().unwrap().kind {
+            DeckKind::Normal(normal) => normal.desired_retention,
+            DeckKind::Filtered(_) => None,
+        };
+        assert_eq!(kept, own);
+        let card = card(&col, id);
+        let dr = card.data.fsrs_desired_retention;
+        (card.ctype, card.queue, card.interval, card.due, dr)
+    };
+    for ctype in [CardType::New, CardType::Review] {
+        for rating in [Rating::Again, Rating::Hard, Rating::Good, Rating::Easy] {
+            let preset = outcome(None, ctype, rating);
+            assert_eq!(preset.4, Some(0.85));
+            for own in [0.0, -1.0, 0.69, 1.0, 5.0, 1e30] {
+                let got = outcome(Some(own), ctype, rating);
+                assert_eq!(got, preset, "{own} {ctype:?} {rating:?}");
+            }
+            // In range it applies.
+            assert_eq!(outcome(Some(0.99), ctype, rating).4, Some(0.99));
+        }
+    }
+}
+
 /// ANALYSIS §6.6, §3.4: New → Good writes an intraday learning step; the revlog logs a
 /// learning answer from interval 0 to −600 s; the deck's new counter and time go up.
 #[test]

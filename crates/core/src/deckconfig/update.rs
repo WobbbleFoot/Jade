@@ -15,6 +15,12 @@ use crate::ops::OpChanges;
 use crate::scheduler::states::steps::remaining_after_change;
 use crate::time::TimestampSecs;
 
+/// Desired retentions a preset, or a deck of its own, can have.
+pub(crate) const DESIRED_RETENTION_RANGE: RangeInclusive<f32> = 0.7..=0.99;
+
+/// The highest daily limit of a preset.
+const MAX_DAILY_LIMIT: u32 = 9999;
+
 /// Name of the seeded preset 1.
 const DEFAULT_PRESET_NAME: &str = "Default";
 
@@ -89,7 +95,8 @@ impl DeckConfigInner {
 
     /// Puts every number outside its range back to its §3.6 default. Port of Anki's
     /// `ensure_deck_config_values_valid` (rslib/src/deckconfig/mod.rs:227-327), called as there
-    /// when a preset is read (storage/deckconfig/mod.rs:19-23).
+    /// when a preset is read (storage/deckconfig/mod.rs:19-23). Jade deviation: a daily limit above
+    /// the highest reads as the highest, since Jade's screen used to offer up to 99,999.
     pub(crate) fn ensure_values_valid(&mut self) {
         fn ensure<T: PartialOrd>(value: &mut T, default: T, range: RangeInclusive<T>) {
             // Not a number is in no range.
@@ -98,8 +105,8 @@ impl DeckConfigInner {
             }
         }
         let default = Self::default();
-        ensure(&mut self.new_per_day, default.new_per_day, 0..=9999);
-        ensure(&mut self.reviews_per_day, default.reviews_per_day, 0..=9999);
+        self.new_per_day = self.new_per_day.min(MAX_DAILY_LIMIT);
+        self.reviews_per_day = self.reviews_per_day.min(MAX_DAILY_LIMIT);
         ensure(
             &mut self.new_per_day_minimum,
             default.new_per_day_minimum,
@@ -155,7 +162,7 @@ impl DeckConfigInner {
         ensure(
             &mut self.desired_retention,
             default.desired_retention,
-            0.7..=0.99,
+            DESIRED_RETENTION_RANGE,
         );
         ensure(
             &mut self.historical_retention,

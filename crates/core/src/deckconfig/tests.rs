@@ -424,7 +424,7 @@ fn store_option(col: &Collection, key: &str, value: f64) {
 }
 
 /// Each option with Anki's lowest and highest value: those are kept, one step beyond reads as
-/// the default.
+/// the default, or for the daily limits as the highest.
 #[test]
 fn presets_are_repaired_when_read() {
     let col = col();
@@ -464,11 +464,17 @@ fn presets_are_repaired_when_read() {
             if value < 0.0 && step == 1.0 {
                 continue;
             }
+            // A daily limit above the highest is a wish for more, not a damaged number.
+            let limit = ["newPerDay", "reviewsPerDay"].contains(&key) && value > high;
+            let expected = if limit { high } else { default };
             store_option(&col, key, value);
-            assert!(near(read(key), default), "{key} {value}: {}", read(key));
+            assert!(near(read(key), expected), "{key} {value}: {}", read(key));
         }
         store_option(&col, key, default);
     }
+    // What the options screen offered before.
+    store_option(&col, "reviewsPerDay", 99_999.0);
+    assert!(near(read("reviewsPerDay"), 9999.0));
 }
 
 #[test]

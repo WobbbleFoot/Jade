@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub(crate) mod fsrs_pending;
 mod update;
 
+pub(crate) use update::DESIRED_RETENTION_RANGE;
+
 use crate::collection::Collection;
 use crate::decks::DeckKind;
 use crate::edits::apply_edits;
