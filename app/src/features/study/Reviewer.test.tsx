@@ -165,7 +165,7 @@ describe("Reviewer", () => {
     const t = await mount();
     const key = connectKeyPort(activeFrame());
     let clock = Date.now();
-    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
     try {
       key(" ");
       // A-P11.04: a frame grade right after the reveal is ignored (card JS could forge it).
@@ -210,7 +210,7 @@ describe("Reviewer", () => {
     const t = await mount();
     const frame = activeFrame();
     const clock = Date.now();
-    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
     try {
       forgeWindowKey(frame, " ");
       forgeWindowKey(frame, "Enter");
@@ -543,6 +543,7 @@ describe("Reviewer", () => {
       const past = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
       inCard("3");
       past.mockRestore();
+      await flush(); // the card after it is read
       expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
       vi.useFakeTimers();
       const state = () => {

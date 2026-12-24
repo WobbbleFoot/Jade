@@ -110,6 +110,7 @@ describe("Reviewer actions", () => {
       t.session.reveal();
       t.session.answer("good");
     });
+    await act(() => t.session.idle()); // the card after it is read
     inCard(" ");
     inCard("1");
     expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
