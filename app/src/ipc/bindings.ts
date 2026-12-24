@@ -1965,8 +1965,8 @@ export type OpenProblem = {
 	reason: OpenFailure,
 	/**  What to point the file manager at: the collection file, or what is left of its folder. */
 	folder: string,
-	/**  Its backups, newest first. */
-	backups: BackupInfo[],
+	/**  Its backups, newest first. Null if the backups folder can't be read. */
+	backups: BackupInfo[] | null,
 };
 
 /**  `.apkg` package versions (ANALYSIS §20.1). */

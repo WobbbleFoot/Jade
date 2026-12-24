@@ -4,7 +4,7 @@
  * override here to add richer data, error cases or latency for this feature's screens.
  *
  * `?openProblem=missing|damaged|inUse|newer|unreadable`: the profile can't be opened (the recovery
- * screen). With `backups=<n>` (default 3) and `restore=ok|fail|noCopy|slow`; `slow` never ends.
+ * screen). With `backups=<n>|unreadable` (default 3) and `restore=ok|fail|noCopy|slow`; `slow` never ends.
  * Another profile, "Work", opens.
  */
 import type { OpenFailure, OpenProblem } from "../../bindings";
@@ -23,11 +23,14 @@ function parse(search: string): OpenProblem | null {
     profile: "User 1",
     reason,
     folder: "/profiles/User 1/collection.db",
-    backups: Array.from({ length: Number(params.get("backups") ?? "3") }, (_, i) => ({
-      path: `/backups/backup-${String(i)}.colpkg`,
-      created: NEWEST - i * 86_400,
-      sizeBytes: 1_482_112 - i * 9_000,
-    })),
+    backups:
+      params.get("backups") === "unreadable"
+        ? null
+        : Array.from({ length: Number(params.get("backups") ?? "3") }, (_, i) => ({
+            path: `/backups/backup-${String(i)}.colpkg`,
+            created: NEWEST - i * 86_400,
+            sizeBytes: 1_482_112 - i * 9_000,
+          })),
   };
 }
 

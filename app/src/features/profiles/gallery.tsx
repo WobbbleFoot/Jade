@@ -109,6 +109,7 @@ export const PROFILES_SECTIONS: GallerySection[] = [
       <RestoreSheet
         problem={problem("damaged", 30)}
         api={commands}
+        reveal={nothing}
         onClose={nothing}
         onOpened={nothing}
         onStillClosed={nothing}

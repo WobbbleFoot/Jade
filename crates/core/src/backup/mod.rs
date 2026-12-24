@@ -13,6 +13,7 @@
 //!
 //! Owner: interop-parity (P08.05). Contract: master. `job.rs`: core-storage (PERF-BACKUP).
 
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -91,21 +92,49 @@ pub fn list_backups(backup_folder: &Path) -> Result<Vec<BackupInfo>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.into()),
     };
+    collect_backups(entries.map(|entry| entry.map(|entry| (entry.path(), entry.metadata()))))
+}
+
+/// A backup that can't be read now doesn't hide the others, and one deleted meanwhile is none. If
+/// nothing can be read, that is an error: not the same as no backups.
+fn collect_backups(
+    entries: impl Iterator<Item = std::io::Result<(PathBuf, std::io::Result<Metadata>)>>,
+) -> Result<Vec<BackupInfo>> {
     let mut out = Vec::new();
+    let mut failed = None;
     for entry in entries {
-        let entry = entry?;
-        let Some(created) = entry.file_name().to_str().and_then(parse_backup_name) else {
+        let (path, meta) = match entry {
+            Ok(entry) => entry,
+            // The listing broke off.
+            Err(err) => {
+                failed = Some(err);
+                break;
+            }
+        };
+        let name = path.file_name().and_then(|name| name.to_str());
+        let Some(created) = name.and_then(parse_backup_name) else {
             continue;
         };
-        let meta = entry.metadata()?;
+        let meta = match meta {
+            Ok(meta) => meta,
+            Err(err) => {
+                if err.kind() != std::io::ErrorKind::NotFound {
+                    failed = Some(err);
+                }
+                continue;
+            }
+        };
         if !meta.is_file() {
             continue;
         }
         out.push(BackupInfo {
-            path: entry.path().to_string_lossy().into_owned(),
+            path: path.to_string_lossy().into_owned(),
             created,
             size_bytes: meta.len(),
         });
+    }
+    if let (true, Some(err)) = (out.is_empty(), failed) {
+        return Err(err.into());
     }
     out.sort_by_key(|b| std::cmp::Reverse(b.created));
     Ok(out)
@@ -166,7 +195,14 @@ fn parse_file_stamp(stem: &str) -> Option<TimestampSecs> {
     let hh: i64 = time.next()?.parse().ok()?;
     let mm: i64 = time.next()?.parse().ok()?;
     let ss: i64 = time.next()?.parse().ok()?;
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 59 {
+    // A planted year must not overflow below, and the UI can't show a later one.
+    if !(0..=9999).contains(&y)
+        || !(1..=12).contains(&m)
+        || !(1..=31).contains(&d)
+        || hh > 23
+        || mm > 59
+        || ss > 59
+    {
         return None;
     }
     Some(TimestampSecs(

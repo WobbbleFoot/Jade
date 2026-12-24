@@ -58,8 +58,8 @@ pub struct OpenProblem {
     pub reason: OpenFailure,
     /// What to point the file manager at: the collection file, or what is left of its folder.
     pub folder: String,
-    /// Its backups, newest first.
-    pub backups: Vec<jade_core::backup::BackupInfo>,
+    /// Its backups, newest first. Null if the backups folder can't be read.
+    pub backups: Option<Vec<jade_core::backup::BackupInfo>>,
 }
 
 /// What keeps the user from their collection (DAMAGED-WAY-OUT, CCR-COLLECTION-HEALTH). Sent as the

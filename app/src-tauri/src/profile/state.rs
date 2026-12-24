@@ -29,6 +29,10 @@ pub struct OpenProfile {
 /// `details.reason` when a collection was replaced and the new one doesn't open.
 pub(crate) const REPLACED_NOT_OPENED: &str = "replacedNotOpened";
 
+/// `details.reason` when a collection that could not be opened was to be replaced and can be opened
+/// by now.
+const OPENS_AGAIN: &str = "opensAgain";
+
 /// What the lock guards.
 #[derive(Debug, Default)]
 struct Slot {
@@ -44,6 +48,16 @@ impl Slot {
         let failed = || self.failed.as_ref().map(|(name, _)| name.as_str());
         open.or_else(failed)
             .ok_or_else(|| AppError::not_found("no profile is open"))
+    }
+
+    /// Notes why `name` could not be opened, unless another one is open. No reason: there is no
+    /// such profile.
+    fn note_failure(&mut self, name: &str, err: &AppError) {
+        if self.open.is_none()
+            && let Some(reason) = OpenFailure::of(err)
+        {
+            self.failed = Some((name.to_owned(), reason));
+        }
     }
 }
 
@@ -139,8 +153,7 @@ impl AppState {
         Ok(CollectionHealth {
             open_problem: Some(OpenProblem {
                 folder: self.0.store.whats_left(&profile)?.display().to_string(),
-                // A folder that can't be read has none to offer.
-                backups: list_backups(&self.0.store.backup_dir(&profile)?).unwrap_or_default(),
+                backups: list_backups(&self.0.store.backup_dir(&profile)?).ok(),
                 profile,
                 reason,
             }),
@@ -197,17 +210,7 @@ impl AppState {
         name: &str,
         next: Result<OpenProfile, AppError>,
     ) -> Result<(), AppError> {
-        let next = match next {
-            Ok(next) => next,
-            Err(err) => {
-                if slot.open.is_none()
-                    && let Some(reason) = OpenFailure::of(&err)
-                {
-                    slot.failed = Some((name.to_owned(), reason));
-                }
-                return Err(err);
-            }
-        };
+        let next = next.inspect_err(|err| slot.note_failure(name, err))?;
         slot.failed = None;
         if let Some(previous) = slot.open.replace(next) {
             log_failed("close the previous profile", self.close_profile(previous));
@@ -242,15 +245,49 @@ impl AppState {
     }
 
     fn open_locked(&self, name: &str, lock: CollectionLock) -> Result<OpenProfile, AppError> {
-        let col = CollectionBuilder::new(self.0.store.collection_path(name)?)
-            .clock(self.0.clock.clone())
-            .create(self.0.store.is_new(name)?)
-            .build()?;
         Ok(OpenProfile {
             name: name.to_owned(),
-            col,
+            col: self.open_collection(name)?,
             _lock: lock,
         })
+    }
+
+    /// Only under the profile's lock.
+    fn open_collection(&self, name: &str) -> Result<Collection, AppError> {
+        CollectionBuilder::new(self.0.store.collection_path(name)?)
+            .clock(self.0.clock.clone())
+            .create(self.0.store.is_new(name)?)
+            .build()
+    }
+
+    /// The lock for replacing the collection of `name`, which could not be opened. That was a while
+    /// ago, and nobody held its lock since: a sync tool or the user may have put the real file back,
+    /// or a newer version of the app may have written it. So it is tried once more. If it opens, it
+    /// is the open one now (`details.reason = "opensAgain"`), and if a backup wouldn't help any
+    /// more, the error says what is wrong.
+    fn lock_to_replace(&self, slot: &mut Slot, name: &str) -> Result<CollectionLock, AppError> {
+        let lock = self
+            .lock_profile(name)
+            .inspect_err(|err| slot.note_failure(name, err))?;
+        let err = match self.open_collection(name) {
+            Ok(col) => {
+                let open = OpenProfile {
+                    name: name.to_owned(),
+                    col,
+                    _lock: lock,
+                };
+                self.take_over(slot, name, Ok(open))?;
+                return Err(AppError::conflict("the collection can be opened again")
+                    .with_details(serde_json::json!({ "profile": name, "reason": OPENS_AGAIN })));
+            }
+            Err(err) => err,
+        };
+        slot.note_failure(name, &err);
+        if OpenFailure::of(&err).is_some_and(OpenFailure::needs_a_backup) {
+            Ok(lock)
+        } else {
+            Err(err)
+        }
     }
 
     /// Replaces the collection of `profile`: the open one, or with none open the one whose
@@ -259,6 +296,9 @@ impl AppState {
     ///
     /// `profile` is the one the user agreed to replace. If they are in another by now, nothing
     /// happens (`details.reason = "otherProfile"`).
+    ///
+    /// A collection that could not be opened is tried once more before it is replaced: see
+    /// [`Self::lock_to_replace`].
     ///
     /// The slot and the profile's lock are held from the safety copy until the profile is open
     /// again, so a quit or a switch waits and no other process gets in between. Whatever fails,
@@ -295,7 +335,7 @@ impl AppState {
         let backups = self.0.store.backup_dir(profile)?;
         let (lock, backup) = match slot.open.take() {
             Some(open) => back_up_and_close(open, &backups),
-            None => (self.lock_profile(profile)?, Ok(None)),
+            None => (self.lock_to_replace(&mut slot, profile)?, Ok(None)),
         };
         let mut raw_copy = None;
         let replaced = backup.and_then(|backup| {

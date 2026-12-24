@@ -33,9 +33,18 @@ const OPEN_FAILURES: ReadonlySet<unknown> = new Set<OpenFailure>([
   "unreadable",
 ]);
 
-/** The profile couldn't be opened: not the fault of a backup that was being restored. */
+/**
+ * The profile couldn't be opened: not the fault of a backup that was being restored. Also when the
+ * old rows are not back in place (`notPutBack`): only opening the profile again puts them there.
+ */
 export function isOpenFailure(error: AppError): boolean {
-  return OPEN_FAILURES.has(details(error)["reason"]);
+  const { reason } = details(error);
+  return OPEN_FAILURES.has(reason) || reason === "notPutBack";
+}
+
+/** The profile that couldn't be opened is open now, with its own collection: nothing was replaced. */
+export function opensAgain(error: AppError): boolean {
+  return details(error)["reason"] === "opensAgain";
 }
 
 export interface Replaced {

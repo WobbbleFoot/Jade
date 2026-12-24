@@ -11,6 +11,7 @@ use jade_core::notetype::StockNotetypeKind;
 use jade_core::time::{FixedClock, TimestampMillis};
 use jade_core::{AppError, AppErrorKind};
 
+use super::lock::CollectionLock;
 use super::store::{BACKUP_DIR, INDEX_FILE, tests::TempDir};
 use super::{AppState, DEFAULT_PROFILE, ProfileStore};
 use crate::commands::profiles::OpenFailure;
@@ -577,8 +578,9 @@ fn the_health_says_why_nothing_is_open_and_what_there_is_to_restore() {
             "{name}"
         );
         assert_eq!(problem.folder, db.display().to_string(), "{name}");
-        assert_eq!(problem.backups.len(), 1, "{name}");
-        assert_eq!(st.list_backups().unwrap(), problem.backups, "{name}");
+        let backups = problem.backups.expect(name);
+        assert_eq!(backups.len(), 1, "{name}");
+        assert_eq!(st.list_backups().unwrap(), backups, "{name}");
         // A collection that may be fine is not replaced.
         let before = std::fs::read(&db).ok();
         let replaced = st.replace_collection(DEFAULT_PROFILE, |_, _| Ok(()));
@@ -593,6 +595,23 @@ fn the_health_says_why_nothing_is_open_and_what_there_is_to_restore() {
         assert_eq!(st.health().unwrap().open_problem, None, "{name}");
         assert!(st.list_backups().unwrap().is_empty(), "{name}");
     }
+}
+
+// "There are no backups" would send the user away from the ones they have.
+#[test]
+fn a_backups_folder_that_cannot_be_read_is_not_an_empty_one() {
+    let dir = used_profile("health-no-folder");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    std::fs::write(profile.join("collection.db"), "Not a database.").unwrap();
+    std::fs::remove_dir_all(profile.join(BACKUP_DIR)).unwrap();
+    std::fs::write(profile.join(BACKUP_DIR), "in the way").unwrap();
+    let st = launch(&dir);
+    st.open_on_launch().unwrap_err();
+    assert_eq!(st.health().unwrap().open_problem.unwrap().backups, None);
+    // Without one there are none.
+    std::fs::remove_file(profile.join(BACKUP_DIR)).unwrap();
+    let problem = st.health().unwrap().open_problem.unwrap();
+    assert_eq!(problem.backups, Some(Vec::new()));
 }
 
 #[test]
@@ -618,7 +637,7 @@ fn the_health_of_a_profile_in_use_or_without_its_folder() {
     st.open_on_launch().unwrap_err();
     let problem = st.health().unwrap().open_problem.unwrap();
     assert_eq!(problem.reason, OpenFailure::Missing);
-    assert!(problem.backups.is_empty());
+    assert_eq!(problem.backups, Some(Vec::new()));
     // The nearest place that is left.
     assert_eq!(
         problem.folder,
@@ -667,6 +686,92 @@ fn a_collection_that_may_be_fine_is_not_replaced() {
         ),
         "inUse"
     );
+}
+
+/// A profile whose file was gone or damaged when it was tried, and the file as it is meant to be.
+fn failed_to_open(tag: &str, now: Option<&str>) -> (TempDir, AppState, PathBuf, Vec<u8>) {
+    let dir = used_profile(tag);
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    match now {
+        Some(text) => std::fs::write(&db, text).unwrap(),
+        None => std::fs::remove_file(&db).unwrap(),
+    }
+    let st = launch(&dir);
+    st.open_on_launch().unwrap_err();
+    assert!(
+        st.health()
+            .unwrap()
+            .open_problem
+            .unwrap()
+            .reason
+            .needs_a_backup()
+    );
+    (dir, st, db, good)
+}
+
+// While the user reads the question, a sync tool or the user puts the real file back.
+#[test]
+fn a_collection_that_opens_again_is_not_replaced() {
+    for now in [None, Some("Not a database.")] {
+        let (dir, st, db, good) = failed_to_open("opens-again", now);
+        let backups = files(&folder(&dir, DEFAULT_PROFILE).join(BACKUP_DIR));
+        std::fs::write(&db, &good).unwrap();
+        let mut called = false;
+        let err = st
+            .replace_collection(DEFAULT_PROFILE, |_, _| {
+                called = true;
+                Ok(())
+            })
+            .unwrap_err();
+        assert!(!called, "a healthy collection was replaced");
+        assert_eq!(reason(&err), "opensAgain");
+        assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+        assert_eq!(st.health().unwrap().open_problem, None);
+        assert!(has_deck(&st));
+        assert_eq!(
+            files(&folder(&dir, DEFAULT_PROFILE).join(BACKUP_DIR)),
+            backups
+        );
+    }
+}
+
+// Or it was synced from a machine with a newer version, or something else is wrong by now.
+#[test]
+fn a_restore_goes_by_what_is_wrong_now() {
+    let (_dir, st, db, good) = failed_to_open("newer-by-now", None);
+    let mut newer = good;
+    let version = b"schemaVersion2";
+    let at = newer
+        .windows(version.len())
+        .position(|w| w == version)
+        .unwrap();
+    newer[at + version.len() - 1] = b'9';
+    std::fs::write(&db, &newer).unwrap();
+    let mut called = false;
+    let mut swap = |st: &AppState| {
+        st.replace_collection(DEFAULT_PROFILE, |_, _| {
+            called = true;
+            Ok(())
+        })
+        .unwrap_err()
+    };
+    assert_eq!(reason(&swap(&st)), "newer");
+    assert!(std::fs::read(&db).unwrap() == newer);
+    let now = |st: &AppState| st.health().unwrap().open_problem.unwrap().reason;
+    assert_eq!(now(&st), OpenFailure::Newer);
+
+    // Another process has it.
+    let (dir, st, _, _) = failed_to_open("held-by-now", Some("Not a database."));
+    let held = CollectionLock::acquire(&folder(&dir, DEFAULT_PROFILE)).unwrap();
+    assert_eq!(reason(&swap(&st)), "inUse");
+    assert_eq!(
+        now(&st),
+        OpenFailure::InUse,
+        "the screen goes on calling it damaged"
+    );
+    drop(held);
+    assert!(!called);
 }
 
 // The user agreed to replace one profile: whichever is current by now must not be hit instead.

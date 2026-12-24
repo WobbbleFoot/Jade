@@ -483,3 +483,40 @@ fn restore_replaces_an_existing_collection() {
     assert!(back.get_deck_by_name("After").unwrap().is_none());
     assert!(back.get_deck_by_name("Cram").unwrap().is_some());
 }
+
+/// One backup that can't be read must not hide the others, nor pass for an empty folder.
+#[test]
+fn a_backup_that_cannot_be_read_does_not_hide_the_others() {
+    use std::io::{Error, ErrorKind};
+    let dir = TestDir::new();
+    let name = |day: u32| dir.file(&format!("backup-2026-01-{day:02}-00.00.00.colpkg"));
+    std::fs::write(name(1), "x").unwrap();
+    let readable = || Ok((name(1), std::fs::metadata(name(1))));
+    let failed = |kind: ErrorKind| Ok((name(2), Err(Error::from(kind))));
+    let count = |entries: Vec<std::io::Result<_>>| {
+        super::collect_backups(entries.into_iter()).map(|backups| backups.len())
+    };
+    let denied = ErrorKind::PermissionDenied;
+    assert_eq!(count(vec![failed(denied), readable()]).unwrap(), 1);
+    // Deleted between listing and looking.
+    assert_eq!(
+        count(vec![failed(ErrorKind::NotFound), readable()]).unwrap(),
+        1
+    );
+    assert_eq!(count(vec![failed(ErrorKind::NotFound)]).unwrap(), 0);
+    // The listing itself broke off.
+    assert_eq!(count(vec![readable(), Err(denied.into())]).unwrap(), 1);
+    // Nothing could be read: that is not "no backups".
+    count(vec![failed(denied)]).unwrap_err();
+    count(vec![Err(denied.into())]).unwrap_err();
+}
+
+/// The page can't show a later year, and a huge one overflows.
+#[test]
+fn a_year_past_9999_is_no_backup_name() {
+    let stamp = |year: &str| parse_backup_name(&format!("backup-{year}-01-02-03.04.05.colpkg"));
+    assert!(stamp("2026").is_some() && stamp("9999").is_some());
+    for year in ["10000", "999999", "9223372036854775807"] {
+        assert_eq!(stamp(year), None, "{year}");
+    }
+}
