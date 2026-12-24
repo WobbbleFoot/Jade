@@ -1,32 +1,33 @@
-# MAC-PROXY: web traffic of every window goes to the dead proxy on macOS, too
+# MAC-PROXY: network settings of the web view on macOS
 
 ## Summary
-- **Status:** ready for the macOS CI run. Nothing here has run on macOS yet.
-- **Do not merge before the owner allows macOS 14 as the oldest version.** The two belong together: wry's proxy calls are in the system only from macOS 14. On an older one the app would probably not start at all (from reading wry's `wkwebview/proxy.rs`, not tried).
-- **What it does:** each window gets `proxy_url` = `http://127.0.0.1:9`, the constant Linux already uses. `windows::chrome` sets it on the windows we build; `app_context` sets it on those Tauri builds from the config (main). Dev builds get none, because their page comes over http.
-- **Not in `tauri.macos.conf.json`:** dev builds read that file as well.
-- **Cargo:** feature `macos-proxy` in the macOS-only section. No new crate, `Cargo.lock` unchanged, no unsafe code of ours. Without the feature the URL is ignored in silence, so a test pins it.
+- **Status:** ready for its second macOS CI run. Not for merging yet.
+- **WebRTC:** a script that runs before any page script, in every frame, takes the WebRTC interfaces away (`webrtc::NO_CONSTRUCTORS`, added by the shell's own plugin on macOS only). It uses Tauri's `js_init_script_on_all_frames`, no unsafe code, and no function that needs macOS 14.
+- **Proxy:** each window gets `proxy_url` = `http://127.0.0.1:9`, the constant Linux already uses. `windows::chrome` sets it on the windows we build, `app_context` on those Tauri builds from the config (main). Dev builds get none, because their page comes over http; that is also why it is not in `tauri.macos.conf.json`.
+- **macOS 14:** only the proxy needs it (wry's calls exist from there). `bundle.macOS.minimumSystemVersion` has its own commit and waits for the owner.
+- **Cargo:** feature `macos-proxy` in the macOS-only section. No new crate, `Cargo.lock` unchanged.
 
-## Proof
-`cargo run -p jade-app --example webrtc_probe -- --dead-proxy` runs itself without the proxy (the control), then with it. It fails (exit 4) if a preconnect link connects, or if the page, the card, its image or its sound stops loading. A check the control doesn't show counts as not measured (exit 1). WebRTC and DNS questions are printed without a verdict.
+## Proof: `examples/webrtc_probe.rs`
+Each judged run starts a control without the setting first. A result the control doesn't back counts as not measured (exit 1), a failed check is exit 4.
+- `--no-constructors`: no document has a constructor or sends anything: the page, the card, a srcdoc child, a srcdoc child of that, one added later by a script, and a card frame that navigated itself. A child without a source is closed to the card, and a `javascript:` child doesn't run, from the markup or from a script. For those two the top page's own children are the control.
+- `--dead-proxy`: preconnect links connect to nothing. DNS questions are printed.
+- `--far <address>`: the card preconnects to an outside address over http and https while the proxy is a listener that prints its requests. CI runs `tcpdump` beside it with 192.0.2.1 (for documentation, exists nowhere).
+- In every judged run the page, the card, its image and its sound must load.
 
-| Run (WebKitGTK 2.54.5, headless) | top / card markup / card script / srcdoc connections | page, card, media | exit |
-|---|---|---|---|
-| control | 1 / 1 / 1 / 1 | load | |
-| dead proxy | 0 / 0 / 0 / 0 | load | 0 |
-| proxy left out on purpose | all four fail | load | 4 |
+On WebKitGTK 2.54.5 (headless), `--no-constructors` and `--dead-proxy` pass every check, and `--far` logs `CONNECT 192.0.2.1:443`.
 
-The macOS CI step replaces the old probe step and is report-only until it has passed once. It points one made-up zone (`webview-probe.test`) at the probe's own DNS listener through `/etc/resolver`, and removes the file afterwards.
+The CI step is report-only until it has passed once. It adds `/etc/resolver/webview-probe.test` for one run and removes it. The run with a WebKit user default is gone: the key does nothing.
 
 ## Checks
-- clippy (all targets) clean; `shell::` 188 of 188; the real-webview tests of `webrtc_proof` (4) and `card_media_proof` (7) pass in WebKitGTK; `ci_fanout.sh` and `touched_packages.sh` pass.
+- clippy (all targets) clean, all `jade-app` lib tests pass, gates G0 and G8, `ci_fanout.sh` and `touched_packages.sh` pass.
+- The card frame's sandbox was already pinned: `CardFrame.test.tsx` (the attribute) and `csp.rs` (the header, exactly `sandbox allow-scripts`).
 
 ## Left out
-- `card_media_proof` itself on macOS: Tauri opens a window off the main thread only on Windows and Linux. The probe checks one image and one sound through the media protocol instead.
-- The probe opens its window itself, with the shell's own `proxy_for`. That `chrome` and main's config use it is checked in the source and by a unit test, not in a macOS window.
+- `card_media_proof` itself on macOS: Tauri opens a window off the main thread only on Windows and Linux.
+- The probe opens its own window with the shell's constants. That the shell uses them is checked by unit tests and in the source.
 
-## Text for ADR-0006 (lead)
-> On macOS every window sends its web traffic to a proxy that nothing answers (`http://127.0.0.1:9`), as on Linux and Windows. It goes through Tauri's `proxy_url` and Cargo feature `macos-proxy`, needs macOS 14, and is off in dev builds, whose page comes from the dev server. The pages, cards and media use custom protocols and don't need the network. The WebRTC constructor stays on in WKWebView; `webrtc_probe --dead-proxy` records in CI what its traffic does.
+## Text for ADR-0006 (lead, once the macOS run has shown it)
+> On macOS a script that runs first in every frame takes the WebRTC interfaces away; it relies on the card frame's sandbox having no `allow-same-origin`. Every window also sends its web traffic to a proxy that nothing answers (`http://127.0.0.1:9`), as on Linux and Windows, through Tauri's `proxy_url` and Cargo feature `macos-proxy`. The proxy needs macOS 14 and is off in dev builds, whose page comes from the dev server. The pages, cards and media use custom protocols and don't need the network.
 
 ## Requests
-- `docs/BUILDING.md`: say that the macOS app needs macOS 14 or later.
+- `docs/BUILDING.md`: say that the macOS app needs macOS 14 or later, if the proxy stays.
