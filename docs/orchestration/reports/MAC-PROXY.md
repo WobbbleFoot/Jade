@@ -1,10 +1,10 @@
 # MAC-PROXY: network settings of the web view on macOS
 
 ## Summary
-- **Status:** ready for its second macOS CI run. Not for merging yet.
+- **Status:** prepared for the merge, which waits for the second macOS CI run.
 - **WebRTC:** a script that runs before any page script, in every frame, takes the WebRTC interfaces away (`webrtc::NO_CONSTRUCTORS`, added by the shell's own plugin on macOS only). It uses Tauri's `js_init_script_on_all_frames`, no unsafe code, and no function that needs macOS 14.
 - **Proxy:** each window gets `proxy_url` = `http://127.0.0.1:9`, the constant Linux already uses. `windows::chrome` sets it on the windows we build, `app_context` on those Tauri builds from the config (main). Dev builds get none, because their page comes over http; that is also why it is not in `tauri.macos.conf.json`.
-- **macOS 14:** only the proxy needs it (wry's calls exist from there). `bundle.macOS.minimumSystemVersion` has its own commit and waits for the owner.
+- **macOS 14:** only the proxy needs it (wry's calls exist from there). `bundle.macOS.minimumSystemVersion` has its own commit; the owner allowed it (2026-12-23). `docs/BUILDING.md` says so, and ADR-0006 describes both settings.
 - **Cargo:** feature `macos-proxy` in the macOS-only section. No new crate, `Cargo.lock` unchanged.
 
 ## Proof: `examples/webrtc_probe.rs`
@@ -25,9 +25,3 @@ The CI step is report-only until it has passed once. It adds `/etc/resolver/webv
 ## Left out
 - `card_media_proof` itself on macOS: Tauri opens a window off the main thread only on Windows and Linux.
 - The probe opens its own window with the shell's constants. That the shell uses them is checked by unit tests and in the source.
-
-## Text for ADR-0006 (lead, once the macOS run has shown it)
-> On macOS a script that runs first in every frame takes the WebRTC interfaces away; it relies on the card frame's sandbox having no `allow-same-origin`. Every window also sends its web traffic to a proxy that nothing answers (`http://127.0.0.1:9`), as on Linux and Windows, through Tauri's `proxy_url` and Cargo feature `macos-proxy`. The proxy needs macOS 14 and is off in dev builds, whose page comes from the dev server. The pages, cards and media use custom protocols and don't need the network.
-
-## Requests
-- `docs/BUILDING.md`: say that the macOS app needs macOS 14 or later, if the proxy stays.
