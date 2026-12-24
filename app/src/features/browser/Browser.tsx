@@ -300,15 +300,22 @@ export function Browser({
     done?: boolean;
   } | null>(null);
 
+  /** Whether the card or note is gone from the collection (not when that can't be read). */
+  const isGone = async (id: number, inMode: BrowserMode): Promise<boolean> => {
+    const row = await api.browserRows([id], inMode, t.columns.slice(0, 1)).catch(() => null);
+    return row?.status === "ok" && row.data.length === 0;
+  };
+
   /**
    * After a sort, an op or an undo (`next` is the new generation, the same set of results): the
    * selection and the cursor stay on the same cards, by id. The inspector keeps its card while
    * the new indices are looked up (one unpaged search, as for select-all); a card that is gone,
    * or an order that cannot be trusted, drops the cursor and the inspector shows nothing. When
    * the order cannot be trusted the selection stays as held ids (by id, so still the user's
-   * cards), just without rows to show it on.
+   * cards), just without rows to show it on. `sameCards`: nothing changed the cards themselves (a
+   * sort), so the open one is missing only because an edit took it out of its search: it stays open.
    */
-  const carryOver = (next: ResultPages) => {
+  const carryOver = (next: ResultPages, sameCards = false) => {
     const { picked: sel, pages: old, cursor: cur } = latest.current;
     const before = next.generation - 1;
     const oldPages = old?.generation === before ? old : null;
@@ -319,7 +326,13 @@ export function Browser({
         ? (cur.id ?? oldPages?.idAt(cur.index) ?? null)
         : (pending?.cursorId ?? null);
     // Without a cursor a note that left the results is still open (`refreshOnce`): it stays.
+    // Unless what the user just did deleted it.
+    const openId = latest.current.active.id;
     if (cursorId === null && cur !== NO_CURSOR) setActive(NO_ACTIVE);
+    else if (cursorId === null && openId !== null)
+      void isGone(openId, next.query.mode).then((gone) => {
+        if (gone) setActive((a) => (a.id === openId ? NO_ACTIVE : a));
+      });
     let ids: Promise<number[]> | null = null;
     if (sel.generation === before) {
       if (sel.held) {
@@ -384,25 +397,31 @@ export function Browser({
             : p,
         );
       }
+      const index = cursorId === null ? -1 : order.indexOf(cursorId);
+      const stays =
+        sameCards && cursorId !== null && index < 0 && !(await isGone(cursorId, q.mode));
+      if (!alive()) return;
       // The user may have moved the cursor in the new results meanwhile: theirs wins.
       if (cursorId === null || latest.current.cursor.generation === next.generation) {
         settle(kept, null);
         return;
       }
-      const index = order.indexOf(cursorId);
       if (index >= 0) setCursor({ generation: next.generation, index, id: cursorId });
       else {
         setCursor(NO_CURSOR);
-        setActive(NO_ACTIVE);
+        // One whose cells could not be read has no row to try again.
+        if (!stays || latest.current.active.failed) setActive(NO_ACTIVE);
       }
       settle(kept, index >= 0 ? cursorId : null);
     });
   };
-  const refreshKeepingSelection = () => {
+  const refreshKeepingSelection = (sameCards = false) => {
     setNoteRevision((n) => n + 1);
-    carryOver(t.refresh());
+    carryOver(t.refresh(), sameCards);
   };
-  useSearchConfigRefresh(refreshKeepingSelection);
+  useSearchConfigRefresh(() => {
+    refreshKeepingSelection(true);
+  });
 
   /**
    * The search run again behind the table after a change made elsewhere, and its results swapped in
@@ -472,11 +491,8 @@ export function Browser({
     // An edit can take the open note out of its own search. It is still the one being edited, so it
     // stays open until the user picks another row or it is really gone.
     const openId = at.active.id;
-    let gone = false;
-    if (openId !== null && (places.get(openId) ?? null) === null) {
-      const row = await api.browserRows([openId], q.mode, t.columns.slice(0, 1)).catch(() => null);
-      gone = row?.status === "ok" && row.data.length === 0;
-    }
+    const gone =
+      openId !== null && (places.get(openId) ?? null) === null && (await isGone(openId, q.mode));
     const trusted =
       wanted.length === 0 ||
       (found?.status === "ok" &&
@@ -510,7 +526,8 @@ export function Browser({
       setCursor({ generation: next.generation, index, id: cursorId });
     else {
       setCursor(NO_CURSOR);
-      if (gone && is.active.id === openId) setActive(NO_ACTIVE);
+      // One whose cells could not be read has no row to try again.
+      if ((gone || is.active.failed) && is.active.id === openId) setActive(NO_ACTIVE);
     }
     return false;
   };
@@ -632,9 +649,11 @@ export function Browser({
     selectedCount,
     generation: t.generation,
     resolve: resolveSelection,
-    activeId: active.id,
+    // Only a row's: an open note that left the results has no say in what happens to the selection.
+    // (Not `cursorLive`: a sort still carrying the cursor keeps its card.)
+    activeId: cursor === NO_CURSOR ? null : active.id,
     // The active card's cells failed to load: its state is unknown, so Toggle Suspend is off.
-    activeUnknown: active.failed,
+    activeUnknown: cursor !== NO_CURSOR && active.failed,
     onChanged: () => {
       editedSinceOp.clear();
       refreshKeepingSelection();
@@ -858,6 +877,7 @@ export function Browser({
               column: next.columnId as BrowserColumn,
               reverse: next.direction === "descending",
             }),
+            true,
           );
         }}
         headerContextMenu={columnsMenu}

@@ -418,6 +418,89 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
     await editor(3);
   });
 
+  describe("the open card left the results by an edit (review of J2)", () => {
+    /** Card 2 is open, exists, and isn't listed any more. */
+    async function detached() {
+      const w = await world([1, 2, 3]);
+      const box = await mount(w, 2);
+      w.unlisted = [2];
+      w.ids = [1, 3, 4];
+      await heard(real("addNote"), "add");
+      await waitFor(() => {
+        expect(row(4)).not.toBeNull();
+      });
+      expect(box).toBeInTheDocument();
+      grid().focus();
+      await userEvent.keyboard("{Control>}a{/Control}");
+      expect(screen.getAllByText("3 selected")).not.toEqual([]);
+      return w;
+    }
+    const nothingOpen = () => screen.findByText("No selection");
+
+    it("it doesn't decide whether the selected cards are suspended or unsuspended", async () => {
+      const w = await detached();
+      // The open card is suspended, the selected ones aren't.
+      w.api.searchCards = (text) =>
+        ok(text.startsWith("cid:2 ") && !text.includes("-is:suspended") ? [2] : []);
+      const done = () => ok({ ...real("flag"), output: 3, undoStep: 5 });
+      const suspend = vi.fn<BrowserApi["schedulerBuryOrSuspend"]>(done);
+      const unsuspend = vi.fn<BrowserApi["schedulerUnsuspend"]>(done);
+      w.api.schedulerBuryOrSuspend = suspend;
+      w.api.schedulerUnsuspend = unsuspend;
+      await userEvent.keyboard("{Control>}j{/Control}");
+      await waitFor(() => {
+        expect(suspend).toHaveBeenCalledExactlyOnceWith([1, 3, 4], "suspend");
+      });
+      expect(unsuspend).not.toHaveBeenCalled();
+    });
+
+    it("deleted along with the selected cards of its note, it closes", async () => {
+      const w = await detached();
+      w.api.notesRemove = async () => {
+        w.ids = [];
+        w.unlisted = [];
+        await tell(real("deleteNote"), "main");
+        return { status: "ok", data: { ...real("deleteNote"), output: 3, undoStep: 5 } };
+      };
+      await userEvent.keyboard("{Control>}{Backspace}{/Control}");
+      await userEvent.click(await screen.findByRole("button", { name: "Delete Notes" }));
+      expect(await nothingOpen()).toBeInTheDocument();
+    });
+
+    it("its cells could not be read: it closes, as Try Again has no row to read", async () => {
+      const w = await world([1, 2, 3]);
+      await mount(w, 2);
+      const read = w.rows.getMockImplementation();
+      w.rows.mockResolvedValue({ status: "error", error: { kind: "Db", message: "x" } } as never);
+      await flagSelected();
+      await screen.findByText("This item couldn’t be loaded.");
+      if (read) w.rows.mockImplementation(read);
+      w.unlisted = [2];
+      w.ids = [1, 3, 4];
+      await heard(real("addNote"), "add");
+      expect(await nothingOpen()).toBeInTheDocument();
+    });
+
+    it.each([
+      ["stays open", [2]],
+      ["closes if it is gone", []],
+    ])("a sort finds it isn't listed any more: it %s", async (_, unlisted) => {
+      const w = await world([1, 2, 3]);
+      const box = await mount(w, 2);
+      w.unlisted = unlisted;
+      w.ids = [1, 3];
+      await userEvent.click(screen.getByRole("button", { name: "Sort Field" }));
+      await waitFor(() => {
+        expect(row(3)).not.toBeNull();
+        expect(row(2)).toBeNull();
+      });
+      if (unlisted.length === 0) expect(await nothingOpen()).toBeInTheDocument();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+      expect(screen.queryAllByRole("row", { selected: true })).toEqual([]);
+      if (unlisted.length > 0) expect(box).toBeInTheDocument();
+    });
+  });
+
   it("the preview is drawn again after another window changed notes, once if it was hidden", async () => {
     const w = await world([1, 2, 3]);
     const render = vi.fn<BrowserApi["renderCard"]>(() =>
@@ -438,8 +521,24 @@ describe("Browse after a change made elsewhere", { timeout: 30_000 }, () => {
     await userEvent.click(screen.getByRole("tab", { name: "Preview" }));
     const frame = await screen.findByTitle("Card preview");
     expect(render).toHaveBeenCalledTimes(1);
+    const { contentWindow } = frame as HTMLIFrameElement;
+    if (!contentWindow) throw new Error("the preview has no window");
+    const sent = vi.spyOn(contentWindow, "postMessage");
+    const say = (data: object) => {
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data, source: contentWindow }));
+      });
+    };
+    say({ v: 1, type: "ready" });
+    const { payload } = sent.mock.lastCall?.[0] as { payload: { seq: number } };
+    say({ v: 1, type: "drawn", seq: payload.seq, height: 100, answerTop: null });
+    expect(frame.style.opacity).toBe("");
+    w.text = (id) => `front ${String(id)} edited`;
     await heard(real("editNote"), "add");
     expect(render).toHaveBeenCalledTimes(2);
+    // The new text isn't drawn yet: the old one stays, nothing blinks.
+    expect(frame).toHaveAttribute("data-ready", "false");
+    expect(frame.style.opacity).toBe("");
     expect(render).toHaveBeenLastCalledWith(2, expect.anything());
     expect(frame).toBeInTheDocument();
     await heard(real("answer"), "add");
