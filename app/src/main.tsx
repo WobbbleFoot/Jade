@@ -4,6 +4,7 @@ import App from "./App";
 import "./design/global.css";
 import { ThemeProvider } from "./design/theme";
 import { AppSettingsProvider } from "./features/settings/AppSettings";
+import { readDecksAhead } from "./ipc/first-read";
 import { IpcQueryProvider } from "./ipc/queries";
 import { RecoveryGate } from "./app-frame/RecoveryGate";
 import { preloadScreen } from "./app-frame/screens";
@@ -32,6 +33,7 @@ async function start() {
     const { installMockIpc } = await import("./ipc/mock/install");
     installMockIpc();
   }
+  if (MAIN_WINDOW) readDecksAhead();
   installCommandBus(commandBus, { onUnavailable: announceUnavailable });
   const rootElement = document.getElementById("root");
   if (!rootElement) {

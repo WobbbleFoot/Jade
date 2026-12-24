@@ -17,6 +17,7 @@ import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalSt
 import { toast } from "../../design/primitives/toast-store";
 import { commands, type OpChanges } from "../../ipc/bindings";
 import { invalidateFor, matchesPrefix, SCREEN_AGGREGATES } from "../../ipc/invalidation";
+import { takeDecksAhead } from "../../ipc/first-read";
 import { applyChanges, CommandError, createQueryClient } from "../../ipc/queries";
 import type { HomeApi } from "./api";
 import type { TodayData } from "./model";
@@ -58,9 +59,10 @@ export async function loadToday(
   api: Pick<HomeApi, "studyDeckTree" | "statsGraphs" | "statsStudyStreak">,
   onDecks?: (decks: Omit<TodayData, "graphs">) => void,
 ): Promise<TodayData> {
+  const ahead = api === commands ? takeDecksAhead() : null;
   const [tree, streak] = await Promise.all([
-    api.studyDeckTree(),
-    api.statsStudyStreak().catch(() => null),
+    ahead?.tree ?? api.studyDeckTree(),
+    (ahead?.streak ?? api.statsStudyStreak()).catch(() => null),
   ]);
   if (tree.status === "error") throw new CommandError(tree.error);
   const decks = { tree: tree.data, streak: streak?.status === "ok" ? streak.data.days : 0 };
