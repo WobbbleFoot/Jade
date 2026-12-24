@@ -418,6 +418,29 @@ describe("the undo chip (§5.3 Undo)", () => {
     expect(screen.getAllByText("Nothing to undo").length).toBeGreaterThan(0);
   });
 
+  // GAP-STUDY G33: only core's InvalidInput is an empty list; any other failure is told as it is.
+  const NOTHING = { kind: "InvalidInput", message: "nothing to do" } as const;
+  const BUSY = { kind: "Db", message: "locked" } as const;
+  const COULD_NOT =
+    "Your collection couldn’t be read or saved. Close other programs using it and try again.";
+  it.each([
+    ["redo", NOTHING, "Nothing to redo"],
+    ["undo", NOTHING, "Nothing to undo"],
+    ["redo", BUSY, COULD_NOT],
+    ["undo", BUSY, COULD_NOT],
+  ] as const)("a refused %s (%o) says: %s", async (which, error, sentence) => {
+    const t = await mount();
+    const refuse = () => Promise.resolve({ status: "error" as const, error });
+    t.api.collectionUndo = refuse;
+    t.api.collectionRedo = refuse;
+    act(() => {
+      t.bus.dispatch(which, "menu");
+    });
+    expect((await screen.findAllByText(sentence)).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/That didn’t work/)).toHaveLength(0);
+    expect(screen.queryAllByText(/^Nothing to/).length > 0).toBe(error === NOTHING);
+  });
+
   // The bar's end shows the last answer by colour only; the chip says it in words (WCAG 1.4.1).
   it("names the answer it undoes: Undo Good, then Undo Again", async () => {
     const t = await mount();

@@ -249,3 +249,11 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `trackKeyboardFocus().reachedWithTab(el)`: only Tab counts, not a menu handing the focus back.
 - Real-webview proofs run locally with a display: `vite build`, then `nextest -p jade-app --lib --run-ignored only -E 'test(/card_media_proof/)'`. The built frame's CSS is reordered: match rules, not text.
 - Gallery pictures are `@visual`: `PW_VISUAL=1 … --update-snapshots -g <section>`.
+
+## GAP-STUDY
+
+- This window's own `op_changes` reach `StudyScreen`'s `useOpApplied` too: only `op === "import"` on the end screen acts, and `useOnceReady` holds it until no sheet is open.
+- Not every window may read decks (`cmds-catalog-read`), so the Deck Options window itself says "filtered deck", not the window that asked.
+- `CongratsInfo.nextDayWhen` is when the study day turns, never that a card is due.
+- Core's `InvalidInput` from undo or redo is an empty list; every other kind is a real failure (`errorSentence`).
+- `slot.sh vitest` can queue for 10 minutes or more: run it in the background and write the output to a file.

@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import type { Editor } from "@tiptap/core";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
 import { renderThemed } from "../../design/testing";
-import { mockCommands, type OpChanges, type OpChangesEvent } from "../../ipc/bindings";
+import { mockCommands, type Op, type OpChanges, type OpChangesEvent } from "../../ipc/bindings";
 import { NO_CHANGES } from "../../ipc/mock/base";
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { IpcQueryProvider, useOpApplied } from "../../ipc/queries";
@@ -27,11 +27,15 @@ const settled = () =>
     for (let i = 0; i < 40; i += 1) await Promise.resolve();
   });
 
-const tell = async (over: Partial<OpChanges>, originWindow = "deck-options") => {
+const tell = async (
+  over: Partial<OpChanges>,
+  originWindow = "deck-options",
+  op: Op = "updateDeckConfig",
+) => {
   await act(() =>
     emit("op_changes", {
       changes: { ...NO_CHANGES, ...over },
-      op: "updateDeckConfig",
+      op,
       originWindow,
     } satisfies OpChangesEvent),
   );
@@ -167,6 +171,39 @@ describe("Deck options saved while studying", { timeout: 30_000 }, () => {
     await tell(OPTIONS);
     expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Back to Today" })).not.toBeInTheDocument();
+  });
+
+  // GAP-STUDY G3: File > Import is a sheet over Study, so its change is this window's own.
+  it("on the end screen: cards this window imported show once the import sheet is closed", async () => {
+    const t = await mount(1);
+    await t.user.keyboard(" ");
+    await t.user.keyboard("3");
+    await screen.findByRole("button", { name: "Back to Today" });
+    t.reads.mockClear();
+    const sheet = document.createElement("div");
+    sheet.setAttribute("role", "dialog");
+    document.body.append(sheet);
+    t.queue.push(fakeCard(9, "new"));
+    await tell({ cards: true, notes: true, studyQueues: true }, "main", "import");
+    // No card, sound or answer time starts behind the sheet.
+    expect(t.reads).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Show Answer/ })).not.toBeInTheDocument();
+    sheet.remove();
+    expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeEnabled();
+    expect(t.reads).toHaveBeenCalledTimes(1);
+  });
+
+  it("on the end screen: an import that brings no card due here reads the numbers again", async () => {
+    const t = await mount(1);
+    await t.user.keyboard(" ");
+    await t.user.keyboard("3");
+    const before = await screen.findByRole("button", { name: "Back to Today" });
+    await tell({ cards: true, studyQueues: true }, "main", "import");
+    const after = await screen.findByRole("button", { name: "Back to Today" });
+    expect(after).not.toBe(before);
+    // The last answer's own event isn't an import: the screen, and its undo chip, stay.
+    await tell({ cards: true, studyQueues: false }, "main", "answerCard");
+    expect(screen.getByRole("button", { name: "Back to Today" })).toBe(after);
   });
 
   it("with Card Info open: the sheet stays, the card behind has the new interval", async () => {

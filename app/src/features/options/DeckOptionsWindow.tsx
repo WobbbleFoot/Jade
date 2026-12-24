@@ -6,11 +6,15 @@
  *
  * Opened again for another deck while it is on screen, it switches to that deck, and asks first
  * if there are unsaved edits (`leaving`; the question is in DeckOptions).
+ *
+ * A filtered deck has no such options, only its own sheet, which the main window opens itself.
+ * Asked for from any other window, this page says where it is: not every window may read decks.
  */
 import { useEffect, useRef, useState } from "react";
+import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
-import { commands, type DeckId } from "../../ipc/bindings";
+import { commands, type Deck, type DeckId } from "../../ipc/bindings";
 import { leaving } from "../../platform/leave";
 import { onWindowTarget } from "../../platform/windows";
 import { type Result, useAsync } from "../maintenance/api";
@@ -23,24 +27,39 @@ import { STRINGS } from "./strings";
 const DEFAULT_DECK_ID = 1;
 const CUR_DECK_KEY = "curDeck";
 
+interface Shown {
+  id: DeckId;
+  /** A filtered deck's name; null for a deck with options. */
+  filtered: string | null;
+}
+
+const shownDeck = ({ id, kind, name }: Deck): Shown => ({
+  id,
+  filtered: kind.filtered ? name : null,
+});
+
 /** The deck this window was opened for, if it can be shown. */
-async function targetDeck(): Promise<DeckId | null> {
+async function targetDeck(): Promise<Shown | null> {
   try {
     const target = await commands.windowsTarget();
     if (target.status === "error" || target.data === null) return null;
     const deck = await commands.decksGet(target.data.deck);
-    return deck.status === "ok" && deck.data ? target.data.deck : null;
+    return deck.status === "ok" && deck.data ? shownDeck(deck.data) : null;
   } catch {
     return null;
   }
 }
 
-async function deckToShow(): Promise<Result<DeckId>> {
+async function deckToShow(): Promise<Result<Shown>> {
   const target = await targetDeck();
   if (target !== null) return { status: "ok", data: target };
   const r = await commands.configGetJson(CUR_DECK_KEY);
   if (r.status === "error") return r;
-  return { status: "ok", data: typeof r.data === "number" ? r.data : DEFAULT_DECK_ID };
+  const id = typeof r.data === "number" ? r.data : DEFAULT_DECK_ID;
+  const deck = await commands.decksGet(id);
+  if (deck.status === "error") return deck;
+  // A deck that is gone: DeckOptions says so.
+  return { status: "ok", data: deck.data ? shownDeck(deck.data) : { id, filtered: null } };
 }
 
 const schedulerToday: TodaySource = async () => {
@@ -53,6 +72,9 @@ export function DeckOptionsWindow() {
   const [deck, reload] = useAsync(deckToShow, false);
   const [reopened, setReopened] = useState(0);
   const w = STRINGS.window;
+  const bus = useCommandBus();
+  // Already here. The current deck needn't be the one on show, so this window keeps its deck.
+  useActionHandlers({ openDeckOptions: () => undefined });
   const shown = useRef(deck);
   useEffect(() => {
     shown.current = deck;
@@ -70,7 +92,7 @@ export function DeckOptionsWindow() {
       if (now.state !== "ok") void reload();
       // Reloading reads the target again: the last deck asked for wins. The deck on screen is
       // read again too, once nothing in it is unsaved.
-      else if (wanted?.status === "ok" && wanted.data !== now.data) {
+      else if (wanted?.status === "ok" && wanted.data.id !== now.data.id) {
         leaving(() => {
           void reload();
         });
@@ -113,7 +135,21 @@ export function DeckOptionsWindow() {
       </div>
     );
   }
-  return (
-    <DeckOptions key={deck.data} deckId={deck.data} today={schedulerToday} reopened={reopened} />
-  );
+  const { id, filtered } = deck.data;
+  if (filtered !== null) {
+    return (
+      <div className="flex h-full w-full flex-1 flex-col justify-center bg-window">
+        <EmptyState
+          title={<span className="wrap-anywhere">{w.filteredTitle(filtered)}</span>}
+          description={w.filteredBody}
+          action={
+            <Button variant="primary" onClick={() => bus.dispatch("openMain", "program")}>
+              {w.showMain}
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+  return <DeckOptions key={id} deckId={id} today={schedulerToday} reopened={reopened} />;
 }
