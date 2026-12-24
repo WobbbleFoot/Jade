@@ -57,11 +57,8 @@ async function start() {
         // Rows drawn before it has loaded are drawn twice.
         preload(menuPopup);
         void (async () => {
-          for (const screen of PRELOADED) {
-            await preloadScreen(screen);
-            // A pause for whatever the user does meanwhile.
-            await new Promise((resolve) => setTimeout(resolve, 100));
-          }
+          // One at a time: each fetch ends in a task of its own, so input is handled in between.
+          for (const screen of PRELOADED) await preloadScreen(screen);
         })();
       }, PRELOAD_DELAY_MS);
     });
