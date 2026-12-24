@@ -183,3 +183,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Quick check of another distribution: podman with its WebKitGTK, xvfb and the app's test binary (`--exact --ignored shell::card_media_proof::…`), `app/dist` mounted at the path the binary was built with. `GST_DEBUG='webkit*:5'` names the refusal.
 - r1: bytes for the page go out raw (`SoundBytes`: `IpcResponse` + a `specta::Type` that says `ArrayBuffer`); as a `Vec<u8>` in JSON, 5 MB stops the page for 0.3 s. A card's script can send any frame message, so the shell decides (`page_plays_sounds`), not the message. The frame asks only if the render has `hostPlays`, and gives up after 5 s without `audio:hostHeard`.
 - Proofs with a fallback must record who did the work (`playedBy`), or the fallback hides a broken first way.
+## SAFE-EDGES (2026-12-23)
+- Installer texts: `packaging/windows/English.nsh` replaces Tauri's whole English file. After a CLI update run `packaging/smoke/repo_checks.py`: it compares names and deleted folders with the template inside `cli.*.node` (readable with `strings`).
+- Case-only renames go through `profiles/.renaming/<old name>` under the root's `collection.lock`; `ProfileStore::new` finishes a cut-off one. `.rename-<pid>` is the old form.
