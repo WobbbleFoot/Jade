@@ -420,6 +420,8 @@ export function cleanPasted(
     };
   }
   const source = parseFragment(TABLE_PART.test(part) ? `<table>${part}</table>` : part);
+  // They would be dropped with their content below. Here, so that nothing walks past one.
+  for (const form of source.querySelectorAll("form")) Element.prototype.remove.call(form);
   const run: Cleaning = { trusted, undecided: new Set() };
   const out = cleanNodes(Array.from(source.childNodes), run);
   const undecided = run.undecided.size <= LEDGER_BATCH ? [...run.undecided] : [];

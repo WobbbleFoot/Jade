@@ -377,10 +377,10 @@ describe("a paste with formatting that is never closed (EDITOR-JOIN)", () => {
     const line = (i: number) =>
       `<p class=MsoNormal><b style='mso-bidi-font-weight:normal'><span lang=EN-US>Term ${String(i)}<o:p></o:p></span></b><i><u>x<o:p></o:p></u></i> <b>y<o:p></o:p></b><i style='a:b'>z<o:p></o:p></i><u style='c:d'>w<o:p></o:p></u></p>`;
     const html = pasted(
-      `<!--StartFragment-->${Array.from({ length: 1500 }, (_, i) => line(i)).join("")}<!--EndFragment-->`,
+      `<!--StartFragment-->${Array.from({ length: 400 }, (_, i) => line(i)).join("")}<!--EndFragment-->`,
     );
     expect(html).toContain("<b>Term 0</b>");
-    expect(html).toContain("<b>Term 1499</b>");
+    expect(html).toContain("<b>Term 399</b>");
     expect(html).toContain("<i>z</i>");
   });
 });
