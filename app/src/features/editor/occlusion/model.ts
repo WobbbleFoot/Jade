@@ -99,34 +99,38 @@ export function boundsOf(s: OcclusionShape): Bounds {
   };
 }
 
-/** Moves a shape by (dx, dy), keeping its bounds inside the image. */
+/**
+ * Moves a shape by (dx, dy), up to the image's edges. Never further than asked nor the other way: a
+ * shape already past an edge (made elsewhere) stays there or comes back in. Text is held by its
+ * corner, because `boundsOf` only guesses its size.
+ */
 export function moveShape(s: OcclusionShape, dx: number, dy: number): OcclusionShape {
   const b = boundsOf(s);
-  const x = Math.min(1 - b.right, Math.max(-b.left, dx));
-  const y = Math.min(1 - b.bottom, Math.max(-b.top, dy));
+  const corner = "text" in s;
+  const x = within(dx, b.left, corner ? b.left : b.right);
+  const y = within(dy, b.top, corner ? b.top : b.bottom);
   if ("rect" in s)
-    return {
-      rect: { ...s.rect, left: round(num(s.rect.left) + x), top: round(num(s.rect.top) + y) },
-    };
+    return { rect: { ...s.rect, left: shift(s.rect.left, x), top: shift(s.rect.top, y) } };
   if ("ellipse" in s)
     return {
-      ellipse: {
-        ...s.ellipse,
-        left: round(num(s.ellipse.left) + x),
-        top: round(num(s.ellipse.top) + y),
-      },
+      ellipse: { ...s.ellipse, left: shift(s.ellipse.left, x), top: shift(s.ellipse.top, y) },
     };
   if ("polygon" in s)
     return {
       polygon: {
         ...s.polygon,
-        points: s.polygon.points.map(([px, py]) => [round(num(px) + x), round(num(py) + y)]),
+        points: s.polygon.points.map(([px, py]) => [shift(px, x), shift(py, y)]),
       },
     };
-  return {
-    text: { ...s.text, left: round(num(s.text.left) + x), top: round(num(s.text.top) + y) },
-  };
+  return { text: { ...s.text, left: shift(s.text.left, x), top: shift(s.text.top, y) } };
 }
+
+/** The part of `d` that keeps [low, high] inside 0–1; 0 for a side that is already out. */
+const within = (d: number, low: number, high: number) =>
+  Math.min(Math.max(0, 1 - high), Math.max(Math.min(0, -low), d));
+
+/** An axis that doesn't move keeps its exact number. */
+const shift = (n: number | null, d: number) => (d === 0 ? n : round(num(n) + d));
 
 /** Grows (positive) or shrinks the shape's bounding box from its bottom-right corner. */
 export function resizeShape(s: OcclusionShape, dw: number, dh: number): OcclusionShape {
