@@ -21,7 +21,7 @@ pub const BACKUP_DIR: &str = "backups";
 pub const INDEX_FILE: &str = "profiles.json";
 /// Start of the hidden folder name a removed profile gets until it is deleted.
 const REMOVED_PREFIX: &str = ".removed-";
-/// Start of the second name a backup has while it is being restored (not `.athena-*`: the next
+/// Start of the second name a backup has while it is being restored (not the backup job's own prefix: the next
 /// backup deletes such files by their age).
 pub(crate) const PINNED_PREFIX: &str = ".restoring-";
 /// Start of the name of a copy that is to become one. Never complete, so never put back.
