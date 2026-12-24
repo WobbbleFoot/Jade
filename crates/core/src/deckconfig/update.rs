@@ -4,12 +4,14 @@
 use std::collections::HashMap;
 
 use super::{DeckConfig, DeckConfigInner};
+use crate::cards::CardType;
 use crate::collection::Collection;
 use crate::decks::DeckKind;
 use crate::error::{AppError, Result};
-use crate::ids::{DeckConfigId, Usn};
+use crate::ids::{CardId, DeckConfigId, DeckId, Usn};
 use crate::limits::{check_cut_mark, check_name_length, shown_name};
 use crate::ops::OpChanges;
+use crate::scheduler::states::steps::remaining_after_change;
 use crate::time::TimestampSecs;
 
 /// Name of the seeded preset 1.
@@ -151,11 +153,14 @@ impl Collection {
             return Ok(false);
         }
         let recompute = fsrs_inputs_changed(&original.inner, &inner);
-        self.write_deck_config(DeckConfig {
+        let new = DeckConfig {
             name,
             inner,
             ..original.clone()
-        })?;
+        };
+        self.write_deck_config(new.clone())?;
+        let decks = self.decks_on_preset(original.id)?;
+        self.adjust_remaining_steps(&decks, &original.inner, &new.inner)?;
         if recompute {
             // Deferred: the app runs the recompute as a job (A-HOOK-FSRS).
             self.mark_fsrs_recompute_preset(original.id)?;
@@ -167,11 +172,84 @@ impl Collection {
     /// Returns how many decks moved.
     pub(super) fn remove_deck_config_inner(&mut self, id: DeckConfigId) -> Result<usize> {
         let before = self.deck_fsrs_inputs()?;
+        let decks = self.decks_on_preset(id)?;
         let moved = self.reassign_deck_config_inner(id, DeckConfigId::DEFAULT)?;
+        self.adjust_steps_for_new_preset(&decks, id, DeckConfigId::DEFAULT)?;
         self.storage.remove_deck_config(id)?;
         self.mark_fsrs_recompute_if_changed(&before)?;
         self.set_schema_modified()?;
         Ok(moved)
+    }
+
+    /// The normal decks linked to preset `id`.
+    fn decks_on_preset(&self, id: DeckConfigId) -> Result<Vec<DeckId>> {
+        Ok(self
+            .get_all_decks()?
+            .into_iter()
+            .filter(|deck| matches!(&deck.kind, DeckKind::Normal(n) if n.config_id == id))
+            .map(|deck| deck.id)
+            .collect())
+    }
+
+    /// `decks` went from preset `old` to `new`: their cards in learning follow the new steps. As
+    /// in Anki, nothing happens when a preset is missing. Call inside the op that moves the decks,
+    /// while both presets are stored.
+    pub(crate) fn adjust_steps_for_new_preset(
+        &mut self,
+        decks: &[DeckId],
+        old: DeckConfigId,
+        new: DeckConfigId,
+    ) -> Result<()> {
+        let old = self.storage.get_deck_config(old)?;
+        let new = self.storage.get_deck_config(new)?;
+        match (old, new) {
+            (Some(old), Some(new)) => self.adjust_remaining_steps(decks, &old.inner, &new.inner),
+            _ => Ok(()),
+        }
+    }
+
+    /// Works out the steps left on the learning and relearning cards of `decks` (also those a
+    /// filtered deck holds now) after their steps changed (ANALYSIS §6.2; Anki
+    /// `adjust_remaining_steps_in_deck`, rslib/src/deckconfig/update.rs:332-362).
+    fn adjust_remaining_steps(
+        &mut self,
+        decks: &[DeckId],
+        old: &DeckConfigInner,
+        new: &DeckConfigInner,
+    ) -> Result<()> {
+        for (ctype, old, new) in [
+            (CardType::Learn, &old.learn_steps, &new.learn_steps),
+            (CardType::Relearn, &old.relearn_steps, &new.relearn_steps),
+        ] {
+            if old == new || decks.is_empty() {
+                continue;
+            }
+            for id in self.card_ids_of_type_in_decks(ctype, decks)? {
+                let Some(mut card) = self.storage.get_card(id)? else {
+                    continue;
+                };
+                let remaining = remaining_after_change(card.remaining_steps, old, new);
+                if remaining != card.remaining_steps {
+                    card.remaining_steps = remaining;
+                    self.update_card(&card)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn card_ids_of_type_in_decks(&self, ctype: CardType, decks: &[DeckId]) -> Result<Vec<CardId>> {
+        let decks: Vec<String> = decks.iter().map(|id| id.0.to_string()).collect();
+        let decks = decks.join(",");
+        let sql = format!(
+            "SELECT id FROM cards WHERE type = ?1 \
+             AND (did IN ({decks}) OR (odid != 0 AND odid IN ({decks}))) ORDER BY id"
+        );
+        let mut stmt = self.storage.db().prepare(&sql)?;
+        let ids = stmt
+            .query_map([ctype as i64], |row| row.get(0).map(CardId))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
     }
 
     /// Stores `config` as a local change (`mtime` = now, `usn = -1`).

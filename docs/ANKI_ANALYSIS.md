@@ -234,7 +234,7 @@ From `proto/anki/deck_config.proto` and `DEFAULT_DECK_CONFIG_INNER` [deckconfig/
 | `disable_autoplay`, `wait_for_audio`, `skip_question_when_replaying_answer` | false, true, false | |
 | `bury_new`, `bury_reviews`, `bury_interday_learning` | false ×3 | Sibling burying. |
 | `desired_retention` | 0.9 | FSRS. |
-| `fsrs_params_6` (fallback `_5`, `_4`) | empty → defaults | FSRS weights. |
+| `fsrs_params_6` (fallback `_5`, `_4`) | empty → defaults | FSRS weights. The options screen shows the older set in an empty `_6`, and saving an emptied `_6` clears both older sets [`deckconfig/update.rs:96-106`, `:186-192`]. |
 | `historical_retention` | 0.9 | Used when converting SM-2 history. |
 | `ignore_revlogs_before_date` | "" | FSRS training cut-off. |
 | `easy_days_percentages` | `[1.0]×7` | Per-weekday review load (Easy Days). |
@@ -336,7 +336,7 @@ On graduation the ease is set to `initial_ease`. **Relearning** uses the same st
 
 **Learning-step fuzz** (intraday only): the actual due time is `now + secs + random[0, min(25% of secs, 300 s))`, using a seeded RNG [answering/learning.rs].
 
-**Changed steps (Change Deck).** When a learning or relearning card moves to a deck with other steps, `remaining` is worked out again: with the last step it passed (`old[len − remaining − 1]`), every new step from the first one longer than it is still to come; with no passed step, or none of the new steps as short, all of them are. At least 1. If the count comes out the same, the stored value keeps its thousands ("left today"); no old steps means no change [`card/mod.rs:252-274`, `:479-519`; verified on 26.09.4 by `fsrs_set_deck.json`].
+**Changed steps (Change Deck, Deck Options).** When a learning or relearning card moves to a deck with other steps, or its home deck's steps change because the preset was edited, replaced by another or deleted (cards held by a filtered deck included, each kind of card only when its own list changed; same undo step) [`deckconfig/update.rs:282`, `:332-362`], `remaining` is worked out again: with the last step it passed (`old[len − remaining − 1]`), every new step from the first one longer than it is still to come; with no passed step, or none of the new steps as short, all of them are. At least 1. If the count comes out the same, the stored value keeps its thousands ("left today"); no old steps means no change [`card/mod.rs:252-274`, `:479-519`; verified on 26.09.4 by `fsrs_set_deck.json`].
 
 ### 6.3 Review answers (not early) [states/review.rs]
 

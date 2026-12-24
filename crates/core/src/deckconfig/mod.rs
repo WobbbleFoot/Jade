@@ -13,6 +13,7 @@ use crate::edits::apply_edits;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckConfigId, DeckId, Usn};
 use crate::ops::{Op, OpChanges, OpOutput};
+use crate::scheduler::fsrs::model::Fsrs;
 use crate::scheduler::states::review::INITIAL_EASE_FACTOR;
 use crate::time::TimestampSecs;
 
@@ -222,9 +223,14 @@ pub struct DeckConfig {
 }
 
 impl DeckConfig {
-    /// The preset for the UI: a name past the length limit is shortened (NAME-CAP). Saving it back
-    /// keeps the real name.
+    /// The preset for the UI: a name past the length limit is shortened (NAME-CAP), and FSRS-6
+    /// parameters it doesn't have are the older set scheduling uses instead (Anki
+    /// rslib/src/deckconfig/update.rs:96-106). Saving it back keeps the real name and the older set.
     pub fn shown(mut self) -> Self {
+        let used = Fsrs::preset_params(&self.inner);
+        if !used.is_empty() {
+            self.inner.fsrs_params_6 = used.to_vec();
+        }
         if let Some(cut) = crate::limits::cut_name(&self.name) {
             self.name = cut;
         }
@@ -304,13 +310,24 @@ impl Collection {
     /// window meanwhile stays. Anki has no such case: its Deck Options block every other window.
     pub fn save_deck_config_edits(
         &mut self,
-        config: DeckConfig,
+        mut config: DeckConfig,
         base: &DeckConfig,
     ) -> Result<OpOutput<()>> {
         if config.id != base.id {
             return Err(AppError::invalid_input(
                 "the two versions are not one preset",
             ));
+        }
+        // An emptied FSRS-6 list means the defaults. The older sets aren't on the screen, so
+        // falling back on them would surprise (Anki rslib/src/deckconfig/update.rs:186-192).
+        let (inner, was) = (&mut config.inner, &base.inner);
+        if inner.fsrs_params_6.is_empty()
+            && (!was.fsrs_params_6.is_empty()
+                || inner.fsrs_params_5 != was.fsrs_params_5
+                || inner.fsrs_params_4 != was.fsrs_params_4)
+        {
+            inner.fsrs_params_5.clear();
+            inner.fsrs_params_4.clear();
         }
         let mut current = self.require_deck_config(config.id)?;
         if config.name != base.name {
@@ -417,5 +434,7 @@ impl Collection {
 // Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
 #[cfg(test)]
 mod fsrs_hook_tests;
+#[cfg(test)]
+mod steps_change_tests;
 #[cfg(test)]
 mod tests;
