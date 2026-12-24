@@ -266,7 +266,9 @@ jobs:
         run: |
           # WebKitGTK's WebRTC needs GStreamer's webrtcbin and libnice plugins. Card sounds need the
           # base set (ogg, vorbis, opus) and the good set (wav, mp3, the automatic audio output).
-          sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice
+          sudo timeout 300 apt-get update && sudo timeout 300 apt-get install -y xvfb gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-nice pulseaudio
+          # The runner has no sound card: a silent output, so that a card sound can play at all.
+          pulseaudio --start --exit-idle-time=-1 && pactl load-module module-null-sink || echo "no silent sound output" >> "$GITHUB_STEP_SUMMARY"
           # Which versions ran, for a red card sound.
           dpkg-query -W -f '${Package} ${Version}\n' 'gstreamer1.0-*' 'libwebkit2gtk-4.1-0' >> "$GITHUB_STEP_SUMMARY" || true
           code=0
