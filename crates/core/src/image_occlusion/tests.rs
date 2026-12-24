@@ -423,6 +423,24 @@ fn an_unchanged_save_leaves_the_raw_note_alone() {
 }
 
 #[test]
+fn a_tag_added_while_the_masks_are_edited_stays() {
+    let mut col = col();
+    let id = add_raw(&mut col, ANKI_NOTES[0]);
+    let mut note = col.get_image_occlusion_note(id).unwrap();
+    let mut elsewhere = col.get_note(id).unwrap().unwrap();
+    elsewhere.tags = vec!["added".into(), "Zoo::b".into()];
+    col.update_note(&mut elsewhere).unwrap();
+    note.occlusions.pop();
+    col.update_image_occlusion_note(id, note.clone()).unwrap();
+    let after = col.get_note(id).unwrap().unwrap();
+    assert_eq!(after.tags, ["added", "Zoo::b"]);
+    assert_eq!(
+        col.get_image_occlusion_note(id).unwrap().occlusions,
+        note.occlusions
+    );
+}
+
+#[test]
 fn saving_masks_changes_only_the_occlusion_field() {
     let mut col = col();
     for image in IMAGE_FIELDS {

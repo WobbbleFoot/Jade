@@ -96,6 +96,23 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     });
   });
 
+  it("saves text typed into a field the stored note doesn't have yet", async () => {
+    const notesUpdate = vi.fn(commands.notesUpdate);
+    const notesGet = async (id: number) => {
+      const r = await commands.notesGet(id);
+      return r.status === "ok" && r.data
+        ? { ...r, data: { ...r.data, fields: r.data.fields.slice(0, 1) } }
+        : r;
+    };
+    renderSheet({ api: withApi({ notesUpdate, notesGet }) });
+    await typeInto("Back", "typed");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(notesUpdate).toHaveBeenCalledTimes(1);
+    });
+    expect(notesUpdate.mock.calls[0]?.[0].fields).toEqual(["犬 (いぬ)", "typed"]);
+  });
+
   it("offers no Undo when the save changed nothing in the collection (UNDO-RIGHT)", async () => {
     const notesUpdate = vi.fn(() =>
       Promise.resolve({

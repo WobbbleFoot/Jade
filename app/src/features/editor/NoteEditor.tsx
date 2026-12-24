@@ -111,7 +111,9 @@ export function NoteEditor({
   }
 
   const setValue = (i: number, html: string) => {
-    onValuesChange(values.map((v, j) => (j === i ? html : v)));
+    // A note can be stored with fewer fields than its note type has, or with more.
+    const length = Math.max(fields.length, values.length);
+    onValuesChange(Array.from({ length }, (_, j) => (j === i ? html : (values[j] ?? ""))));
   };
 
   const addTags = (text: string) => {
