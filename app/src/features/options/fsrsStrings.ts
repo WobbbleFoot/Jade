@@ -19,6 +19,7 @@ export const FSRS_STRINGS = {
   },
   offNote: t("fsrs.offNote"),
   recomputing: t("fsrs.recomputing"),
+  recomputeCancelled: t("fsrs.recomputeCancelled"),
   recomputeFailed: t("fsrs.recomputeFailed"),
   toggleFailed: t("fsrs.toggleFailed"),
   retention: {

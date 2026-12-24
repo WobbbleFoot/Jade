@@ -114,6 +114,98 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     });
   });
 
+  /** FSRS off in the mock collection, with the switch on screen. */
+  const openWithFsrsOff = async (over: Partial<OptionsApi>) => {
+    await commands.configSetBool("fsrs", false);
+    renderThemed(<DeckOptions deckId={1} api={withApi(over)} today={TODAY} />);
+    const sw = await screen.findByRole("switch", { name: "Use smart scheduling" });
+    await waitFor(() => {
+      expect(sw).toBeEnabled();
+    });
+    expect(sw).not.toBeChecked();
+    return userEvent.setup();
+  };
+  const smartSwitch = () => screen.getByRole("switch", { name: "Use smart scheduling" });
+
+  it.each([
+    ["cancelled", "Interrupted", /^Cancelled\. Smart scheduling is on/, "status"],
+    ["failed", "Internal", /^Card memory couldn’t be updated\. FSRS is on/, "alert"],
+  ] as const)(
+    "a %s memory update says that smart scheduling is on (G26)",
+    async (_, kind, text, role) => {
+      const user = await openWithFsrsOff({
+        schedulerFsrsRecompute: () =>
+          Promise.resolve({ status: "error", error: { kind, message: "x" } }),
+      });
+      await user.click(smartSwitch());
+      const said = await screen.findByText(text);
+      expect(said).toHaveAttribute("role", role);
+      expect(smartSwitch()).toBeChecked();
+      expect(screen.queryByText(/Nothing was changed|options are unchanged/)).toBeNull();
+      // Turned off again, the sentence would no longer be true.
+      await user.click(smartSwitch());
+      expect(await screen.findByText(/Smart scheduling is off/)).toBeVisible();
+      expect(screen.queryByText(text)).toBeNull();
+    },
+  );
+
+  it("says so when smart scheduling can't be turned on (G26)", async () => {
+    const recompute = vi.fn();
+    const user = await openWithFsrsOff({
+      configSetBool: () => Promise.resolve({ status: "error", error: ERR }),
+      schedulerFsrsRecompute: recompute as never,
+    });
+    await user.click(smartSwitch());
+    expect(await screen.findByRole("alert")).toHaveTextContent("That setting couldn’t be changed.");
+    expect(smartSwitch()).not.toBeChecked();
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
+  it("an error after the switch was written doesn't say it couldn't be changed (G26)", async () => {
+    // The command writes the switch, then updates the cards; only the second part failed.
+    const user = await openWithFsrsOff({
+      configSetBool: async (key, value) => {
+        await commands.configSetBool(key, value);
+        return { status: "error", error: ERR };
+      },
+      schedulerFsrsRecompute: () => Promise.resolve({ status: "error", error: ERR }),
+    });
+    await user.click(smartSwitch());
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Card memory couldn’t be updated/);
+    expect(smartSwitch()).toBeChecked();
+    expect(screen.queryByText("That setting couldn’t be changed.")).toBeNull();
+  });
+
+  it("shows and checks parameters from an older Anki, which core puts in the preset (G7)", async () => {
+    const user = userEvent.setup();
+    const older = Array.from({ length: 19 }, () => 0.5);
+    const presets = await commands.decksConfigAll();
+    if (presets.status !== "ok") throw new Error("mock");
+    const evaluate = vi.fn<OptionsApi["schedulerFsrsEvaluate"]>(commands.schedulerFsrsEvaluate);
+    const api = withApi({
+      schedulerFsrsEvaluate: evaluate,
+      decksConfigAll: () =>
+        Promise.resolve({
+          status: "ok",
+          data: presets.data.map((p) => ({
+            ...p,
+            config: {
+              ...p.config,
+              inner: { ...p.config.inner, fsrsParams5: older, fsrsParams6: older },
+            },
+          })),
+        }),
+    });
+    renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
+    expect(
+      await screen.findByRole("textbox", { name: "Memory settings (FSRS parameters)" }),
+    ).toHaveValue(formatParams(older));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Check How Well It Fits" }));
+    expect(await screen.findByText("Evaluation")).toBeVisible();
+    expect(evaluate).toHaveBeenCalledWith(expect.anything(), older, expect.any(Number));
+  });
+
   it("optimises, shows old vs new fit, and applies the parameters to the draft", async () => {
     const user = userEvent.setup();
     renderThemed(<DeckOptions deckId={1} today={TODAY} />);

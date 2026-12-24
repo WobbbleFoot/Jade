@@ -327,6 +327,71 @@ fn saving_a_screens_edits_checks_the_preset_and_its_values() {
     assert_eq!(err.kind, AppErrorKind::InvalidInput);
 }
 
+// ---- parameters tuned in an older Anki (GAP-SCHED G7; Anki rslib/src/deckconfig/update.rs:96-106,
+// 186-192) ----
+
+/// Preset 1 with only `params` stored as the FSRS-5 set.
+fn col_with_fsrs5_params(params: &[f32]) -> Collection {
+    let mut col = col();
+    let mut preset = default_preset(&col);
+    preset.inner.fsrs_params_5 = params.to_vec();
+    col.update_deck_config(preset).unwrap();
+    col
+}
+
+#[test]
+fn the_screen_shows_the_older_parameters_scheduling_uses() {
+    let mut preset = default_preset(&col());
+    assert!(preset.clone().shown().inner.fsrs_params_6.is_empty());
+    preset.inner.fsrs_params_4 = vec![0.4; 17];
+    assert_eq!(preset.clone().shown().inner.fsrs_params_6, [0.4; 17]);
+    preset.inner.fsrs_params_5 = vec![0.5; 19];
+    assert_eq!(preset.clone().shown().inner.fsrs_params_6, [0.5; 19]);
+    // Scheduling passes over a damaged set, so the screen does too.
+    preset.inner.fsrs_params_6 = vec![1.0; 5];
+    assert_eq!(preset.clone().shown().inner.fsrs_params_6, [0.5; 19]);
+    preset.inner.fsrs_params_6 = vec![0.6; 21];
+    assert_eq!(preset.shown().inner.fsrs_params_6, [0.6; 21]);
+}
+
+#[test]
+fn saving_another_option_keeps_the_older_parameters_as_they_are() {
+    let mut col = col_with_fsrs5_params(&[0.5; 19]);
+    let base = default_preset(&col).shown();
+    let mut edited = base.clone();
+    edited.inner.new_per_day = 50;
+    col.save_deck_config_edits(edited, &base).unwrap();
+    let now = default_preset(&col).inner;
+    assert_eq!(now.new_per_day, 50);
+    assert_eq!(now.fsrs_params_5, [0.5; 19]);
+    assert!(now.fsrs_params_6.is_empty());
+}
+
+#[test]
+fn emptying_the_parameters_goes_back_to_the_defaults() {
+    let mut col = col_with_fsrs5_params(&[0.5; 19]);
+    let base = default_preset(&col).shown();
+    let mut edited = base.clone();
+    edited.inner.fsrs_params_6.clear();
+    col.save_deck_config_edits(edited.clone(), &base).unwrap();
+    let now = default_preset(&col);
+    assert!(now.inner.fsrs_params_5.is_empty());
+    assert!(now.shown().inner.fsrs_params_6.is_empty());
+    col.undo().unwrap();
+    assert_eq!(default_preset(&col).inner.fsrs_params_5, [0.5; 19]);
+
+    // Clone writes the screen's options, emptied field included, onto a new preset.
+    let id = add_preset(&mut col, "Copy");
+    let base = col.get_deck_config(id).unwrap().unwrap().shown();
+    let copy = DeckConfig {
+        inner: edited.inner,
+        ..base.clone()
+    };
+    col.save_deck_config_edits(copy, &base).unwrap();
+    let copy = col.get_deck_config(id).unwrap().unwrap();
+    assert!(copy.shown().inner.fsrs_params_6.is_empty());
+}
+
 // ---- remove (preset 1 undeletable; decks fall back to preset 1) ----
 
 #[test]
