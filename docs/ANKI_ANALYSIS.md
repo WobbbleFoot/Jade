@@ -240,6 +240,8 @@ From `proto/anki/deck_config.proto` and `DEFAULT_DECK_CONFIG_INNER` [deckconfig/
 | `easy_days_percentages` | `[1.0]×7` | Per-weekday review load (Easy Days). |
 | `new_per_day_minimum` | 0 | |
 
+**Range on read** [`deckconfig/mod.rs:227-327`, called from `storage/deckconfig/mod.rs:19-23`]: a number outside its range reads as its default; the stored row changes only when the preset is saved. Daily limits and the minimum 0-9999; initial ease 1.31-5; easy 1-5; hard 0.5-1.3; lapse 0-1; interval modifier 0.5-2; the four interval options 1-36,500; leech threshold and answer time cap 1-9999; desired retention 0.7-0.99; historical 0.7-0.97. Jade: `DeckConfigInner::ensure_values_valid`.
+
 Removing a preset (never id 1) moves its decks to preset 1 and bumps `col.scm` (full sync), as Anki's `remove_deck_config_inner` does — the UI warns first.
 
 Per-deck overrides exist on top of the preset: `review_limit`, `new_limit` (this deck only), `review_limit_today` / `new_limit_today` (today only), and `desired_retention` (per-deck FSRS target).

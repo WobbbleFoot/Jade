@@ -22,6 +22,7 @@ use super::{NOT_PUT_BACK, progress_label};
 use crate::backup::{has_content_beside, is_raw_copy, same_bytes};
 use crate::collection::{CollectionBuilder, CollectionPaths};
 use crate::config::{BoolKey, ConfigKey};
+use crate::deckconfig::fsrs_pending::{PENDING_KEY, restored_marker};
 use crate::decks::NativeDeckName;
 use crate::error::{AppError, Result};
 use crate::ids::Usn;
@@ -430,6 +431,16 @@ fn restore_extras(col: &crate::collection::Collection, set: &ImportSet) -> Resul
     if !extras.config.is_empty() {
         tx.execute("DELETE FROM config", [])?;
         for (key, usn, mtime, value) in &extras.config {
+            let marker;
+            let value = if key == PENDING_KEY {
+                let Some(all) = restored_marker(value)? else {
+                    continue;
+                };
+                marker = all;
+                &marker
+            } else {
+                value
+            };
             tx.execute(
                 "INSERT INTO config VALUES (?1, ?2, ?3, ?4)",
                 rusqlite::params![key, usn, mtime, value],

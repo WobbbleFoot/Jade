@@ -18,7 +18,7 @@ use crate::progress::JobContext;
 use crate::scheduler::fsrs::{DeckFsrsInputs, FsrsScope};
 
 /// Config key holding the marker (collection-local bookkeeping).
-const PENDING_KEY: &str = "fsrsRecomputePending";
+pub(crate) const PENDING_KEY: &str = "fsrsRecomputePending";
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Pending {
@@ -32,17 +32,41 @@ struct Pending {
 }
 
 impl Pending {
+    /// Each preset and deck once.
+    fn deduplicated(mut self) -> Self {
+        self.presets.sort_unstable();
+        self.presets.dedup();
+        self.decks.sort_unstable_by_key(|id| id.0);
+        self.decks.dedup();
+        self
+    }
+
     fn is_empty(&self) -> bool {
         !self.all && self.presets.is_empty() && self.decks.is_empty()
     }
+}
+
+/// The marker a restored collection starts with when the package's holds `value`: every card, or
+/// `None` when nothing waited. The package's own lists are not taken over.
+pub(crate) fn restored_marker(value: &str) -> Result<Option<String>> {
+    let pending: Pending = serde_json::from_str(value).unwrap_or_default();
+    if pending.is_empty() {
+        return Ok(None);
+    }
+    let all = Pending {
+        all: true,
+        ..Pending::default()
+    };
+    Ok(Some(serde_json::to_string(&all)?))
 }
 
 impl Collection {
     fn read_pending(&self) -> Result<Pending> {
         Ok(self
             .get_config_json(PENDING_KEY)?
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default())
+            .and_then(|v| serde_json::from_value::<Pending>(v).ok())
+            .unwrap_or_default()
+            .deduplicated())
     }
 
     fn write_pending(&mut self, pending: &Pending) -> Result<()> {

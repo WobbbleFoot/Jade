@@ -484,13 +484,13 @@ fn answer_result_reports_leeches_at_threshold_and_halfway_repeats() {
         .unwrap();
     assert!(!answer(&mut col, id, Rating::Good).output.leeched);
 
-    // Threshold 0 disables leeches.
+    // Threshold 0 reads as the default of 8 (Anki deckconfig/mod.rs:291-296).
     set_preset(&mut col, |c| c.leech_threshold = 0);
     let mut rev = card(&col, id);
     (rev.ctype, rev.queue, rev.due, rev.lapses) = (CardType::Review, CardQueue::Review, day, 7);
     col.transact(Op::SetDueDate, |col| col.update_card(&rev))
         .unwrap();
-    assert!(!answer(&mut col, id, Rating::Again).output.leeched);
+    assert!(answer(&mut col, id, Rating::Again).output.leeched);
 }
 
 /// ANALYSIS §9.1, §9.2 (RULE): an interday learning answer uses the review limit, so a rebuilt

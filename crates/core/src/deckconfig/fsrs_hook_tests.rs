@@ -456,3 +456,95 @@ fn a_deck_leaving_a_preset_keeps_its_pending_recompute() {
         assert_eq!(memory(&col, card), Some(now), "{name}");
     }
 }
+
+fn store_pending(col: &Collection, value: &serde_json::Value) {
+    col.storage
+        .db()
+        .execute(
+            "INSERT OR REPLACE INTO config VALUES ('fsrsRecomputePending', 0, 0, ?1)",
+            [value.to_string()],
+        )
+        .unwrap();
+}
+
+/// A preset or deck listed more than once is recomputed once.
+#[test]
+fn a_repeated_entry_is_recomputed_once() {
+    let mut col = col();
+    col.set_bool(BoolKey::Fsrs, true).unwrap();
+    add_review_card(&mut col, DeckId(1));
+    settle(&mut col);
+    store_pending(
+        &col,
+        &serde_json::json!({"all": false, "presets": vec![1; 1000], "decks": vec![1; 1000]}),
+    );
+    let reports = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let seen = reports.clone();
+    let job = JobContext::new(CancellationToken::new(), move |_| {
+        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    col.run_pending_fsrs_recompute(&job).unwrap();
+    // One pass for the preset and one for the deck, each reporting its one card and its end.
+    let reports = reports.load(std::sync::atomic::Ordering::SeqCst);
+    assert!((1..=4).contains(&reports), "{reports} reports");
+    assert!(!col.has_pending_fsrs_recompute().unwrap());
+}
+
+/// A restored collection takes over that a recompute waits, not which presets and decks: it is
+/// then due for every card.
+#[test]
+fn a_restored_collection_recomputes_everything_or_nothing() {
+    use crate::collection::CollectionBuilder;
+    let dir = crate::import_export::package::test_writer::TestDir::new();
+    for (name, pending, want) in [
+        (
+            "some",
+            serde_json::json!({"all": false, "presets": [1, 1, 1]}),
+            Some(true),
+        ),
+        (
+            "decks",
+            serde_json::json!({"all": false, "presets": [], "decks": [1]}),
+            Some(true),
+        ),
+        (
+            "all",
+            serde_json::json!({"all": true, "presets": []}),
+            Some(true),
+        ),
+        (
+            "none",
+            serde_json::json!({"all": false, "presets": []}),
+            None,
+        ),
+        ("unreadable", serde_json::json!("x"), None),
+    ] {
+        let source = CollectionBuilder::new(dir.file(&format!("{name}.anki2")))
+            .build()
+            .unwrap();
+        store_pending(&source, &pending);
+        let package = dir.file(&format!("{name}.colpkg"));
+        let mut source = source;
+        source
+            .export_colpkg(&package, false, false, &JobContext::none())
+            .unwrap();
+        let path = dir.file(&format!("{name}-restored.anki2"));
+        crate::import_export::import_colpkg(
+            &package,
+            &path,
+            &dir.file(&format!("{name}.media")),
+            &dir.file("none"),
+            crate::time::TimestampSecs(0),
+            &JobContext::none(),
+        )
+        .unwrap();
+        let col = CollectionBuilder::new(path).build().unwrap();
+        let stored = col.get_config_json("fsrsRecomputePending").unwrap();
+        assert_eq!(
+            stored,
+            want.map(|all| serde_json::json!({"all": all, "presets": [], "decks": []})),
+            "{name}"
+        );
+        assert_eq!(col.has_pending_fsrs_recompute().unwrap(), want.is_some());
+    }
+}

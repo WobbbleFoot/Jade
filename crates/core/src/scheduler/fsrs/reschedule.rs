@@ -228,12 +228,12 @@ impl Collection {
             .get_deck_config(request.preset_id)?
             .ok_or_else(|| AppError::not_found(format!("preset {} not found", request.preset_id)))?
             .inner;
-        let params = fsrs::check_and_fill_parameters(if request.params.is_empty() {
+        let params = Fsrs::new(if request.params.is_empty() {
             Fsrs::preset_params(&config)
         } else {
             &request.params
-        })
-        .map_err(|e| AppError::invalid_input(format!("FSRS: {e:?}")))?;
+        })?
+        .clipped_params();
         let timing = self.timing_today()?;
         let today = i64::from(timing.days_elapsed);
         let ids = self.fsrs_scope_card_ids(&FsrsScope::Preset(request.preset_id))?;
@@ -251,8 +251,10 @@ impl Collection {
             let due = (i64::from(card.due) - today) as f32;
             existing.push(fsrs::Card {
                 id: card.id.0,
-                difficulty: memory.difficulty,
-                stability: memory.stability,
+                // The model's own ranges (fsrs-6.6.2 simulation.rs `S_MIN`, `S_MAX`, `D_MIN`,
+                // `D_MAX`): the simulator divides by the stability.
+                difficulty: memory.difficulty.clamp(1.0, 10.0),
+                stability: memory.stability.clamp(0.001, 36_500.0),
                 last_date: due - card.interval as f32,
                 due,
                 interval: card.interval as f32,
@@ -264,7 +266,7 @@ impl Collection {
         let sim_config = SimulatorConfig {
             deck_size: deck_size.max(existing.len()),
             learn_span: usize::try_from(request.days_to_simulate.max(1)).unwrap_or(usize::MAX),
-            max_ivl: config.maximum_review_interval as f32,
+            max_ivl: config.maximum_review_interval.max(1) as f32,
             learn_limit: usize::try_from(config.new_per_day).unwrap_or(usize::MAX),
             review_limit: usize::try_from(config.reviews_per_day).unwrap_or(usize::MAX),
             learning_step_count: config.learn_steps.len(),

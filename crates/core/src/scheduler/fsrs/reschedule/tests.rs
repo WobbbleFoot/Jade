@@ -712,3 +712,50 @@ fn reschedule_writes_due_when_original_due_is_zero() {
     assert_eq!(i64::from(after.due), today - 3 + 20);
     assert_eq!(after.original_due, 0);
 }
+
+/// Values no screen offers, as an older or edited collection can hold them, still simulate.
+#[test]
+fn simulate_workload_with_unusual_values() {
+    let request = |params: Vec<f32>| SimulateWorkloadRequest {
+        preset_id: DeckConfigId::DEFAULT,
+        params,
+        desired_retentions: vec![0.7, 0.9],
+        days_to_simulate: 365,
+    };
+    let check = |col: &mut Collection, params: Vec<f32>, case: &str| {
+        let points = col
+            .simulate_workload(request(params), &JobContext::none())
+            .unwrap();
+        for p in points {
+            assert!(p.memorized.is_finite(), "{case}: {p:?}");
+        }
+    };
+
+    let mut short = col(true);
+    add_review(&mut short, 10.0, 1, 3);
+    short
+        .storage
+        .db()
+        .execute(
+            "UPDATE deck_config SET config = json_set(config, '$.maximumReviewInterval', 0)",
+            [],
+        )
+        .unwrap();
+    check(&mut short, Vec::new(), "no longest interval");
+
+    let mut weights = col(true);
+    add_review(&mut weights, 1.0, 1000, 1);
+    for i in 0..21 {
+        for value in [-1000.0, -0.5, 0.0, 1000.0] {
+            let mut params = crate::scheduler::fsrs::DEFAULT_PARAMS.to_vec();
+            params[i] = value;
+            check(&mut weights, params, &format!("w{i} = {value}"));
+        }
+    }
+
+    for stability in [-1.0, 0.0, 1e9] {
+        let mut memory = col(true);
+        add_review(&mut memory, stability, 1, 1);
+        check(&mut memory, Vec::new(), &format!("stability {stability}"));
+    }
+}
