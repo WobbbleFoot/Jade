@@ -1,5 +1,6 @@
 import { axeViolations, openApp } from "./a11y/helpers";
 import { expect, type Page, test } from "./impact";
+import { modKey } from "./keys";
 import { japaneseTile } from "./nav/helpers";
 
 /**
@@ -49,6 +50,27 @@ test("another profile opens the app too", async ({ page }) => {
   await page.getByRole("button", { name: "Open Another Profile…" }).click();
   await page.getByRole("button", { name: "Open Work" }).click();
   await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+});
+
+test("a damaged profile can be restored later, from the profiles list of another one", async ({
+  page,
+}) => {
+  await openApp(page, { query: "switchProblem=damaged" });
+  await expect(page.getByRole("main", { name: "Today" })).toBeVisible();
+  await page.keyboard.press(`${await modKey(page)}+K`);
+  await page.getByRole("combobox", { name: "Search actions and screens" }).fill("switch profile");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Open Work" }).click();
+  const problem = page.getByRole("alert").filter({ hasText: "“Work” can’t be opened" });
+  await expect(problem).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+  await problem.getByRole("button", { name: "Restore Backup…" }).click();
+  const sheet = page.getByRole("dialog", { name: "Restore a backup" });
+  await sheet.getByRole("button", { name: "Restore…" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();
+  await expect(page.getByText("Backup restored.", { exact: true }).first()).toBeVisible();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByRole("listitem").filter({ hasText: "Work" })).toContainText("Open now");
 });
 
 test("failing backups: the message stays, keeps off the answers and leads to Check Database", async ({

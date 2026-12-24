@@ -296,30 +296,30 @@ pub async fn import_colpkg(
     restored
 }
 
-/// [`restore_colpkg`], and whether the windows show a collection that is gone: another one is in its
-/// place, also when that doesn't open, or it is closed and doesn't open again. Also when one is open
-/// that wasn't before.
+/// [`restore_colpkg`], and whether the windows show a collection that is gone: another profile is
+/// open now, or none, or another collection is in the place of the one that was open, from the
+/// backup or from another program.
 fn restore_and_tell(
     state: &AppState,
     profile: &str,
     colpkg: &Path,
     job: &JobContext,
 ) -> Result<(Result<RestoreResult, AppError>, bool), AppError> {
-    let is_open = || Ok::<_, AppError>(state.current()?.as_deref() == Some(profile));
-    let was_open = is_open()?;
+    let shown = state.current()?;
     let restored = restore_colpkg(state, profile, colpkg, job);
-    let stale = was_replaced(&restored) || was_open != is_open()?;
+    let another = shown.as_deref() == Some(profile) && is_another_file(&restored);
+    let stale = another || state.current()? != shown;
     Ok((restored, stale))
 }
 
-fn was_replaced<T>(restored: &Result<T, AppError>) -> bool {
-    match restored {
-        Ok(_) => true,
-        Err(err) => err
-            .details
-            .as_ref()
-            .is_some_and(|details| details["reason"] == REPLACED_NOT_OPENED),
-    }
+fn is_another_file<T>(restored: &Result<T, AppError>) -> bool {
+    let Err(err) = restored else { return true };
+    let reason = err
+        .details
+        .as_ref()
+        .and_then(|details| details.get("reason"));
+    let reason = reason.and_then(|reason| reason.as_str());
+    matches!(reason, Some(REPLACED_NOT_OPENED | "changedMeanwhile"))
 }
 
 fn restore_colpkg(
@@ -1072,10 +1072,10 @@ mod tests {
         let copy = PathBuf::from(details["rawCopyPath"].as_str().unwrap());
         assert_eq!(std::fs::read(copy).unwrap(), b"Not a database.");
         assert_eq!(st.current().unwrap(), None);
-        assert!(was_replaced(&Err::<(), _>(
+        assert!(is_another_file(&Err::<(), _>(
             AppError::internal("").with_details(details)
         )));
-        assert!(!was_replaced(&Err::<(), _>(AppError::interrupted())));
+        assert!(!is_another_file(&Err::<(), _>(AppError::interrupted())));
     }
 
     // An open collection goes on working from memory for a while after its file was damaged. A
@@ -1136,6 +1136,26 @@ mod tests {
         let err = restored.unwrap_err();
         assert_eq!(err.details.unwrap()["reason"], "changedMeanwhile");
         assert!(stale);
+    }
+
+    // The same while the profile is open: the name stays, the collection is another one.
+    #[test]
+    fn a_file_that_arrives_over_an_open_collection_is_told() {
+        let (dir, backup) = used_profile("restore-arrives-open");
+        let db = collection_file(&dir);
+        let other = std::fs::read(&db).unwrap();
+        let st = open_state(&dir);
+        seed(&st, &csv(&dir, "c.txt", "four\t4\n"));
+        let arrives = move |_: &jade_core::progress::Progress| {
+            std::fs::write(&db, &other).unwrap();
+        };
+        let job = JobContext::new(jade_core::progress::CancellationToken::new(), arrives);
+        let profile = crate::profile::DEFAULT_PROFILE;
+        let (restored, stale) = restore_and_tell(&st, profile, &backup, &job).unwrap();
+        let err = restored.unwrap_err();
+        assert_eq!(err.details.unwrap()["reason"], "changedMeanwhile");
+        assert_eq!(notes(&st), 3);
+        assert!(stale, "the windows go on showing the old collection");
     }
 
     // Core could not put the old `-wal` back: opened now, the collection would lack its rows.

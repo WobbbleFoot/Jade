@@ -11,6 +11,7 @@ import { CommandBusContext } from "./useActionHandlers";
 
 const health = (cause: BackupCause | null) => ({
   openProblem: null,
+  switchProblem: null,
   backupTrouble: cause && { profile: "Bio", cause },
 });
 const tell = (cause: BackupCause | null) => act(() => events.collectionHealth.emit(health(cause)));

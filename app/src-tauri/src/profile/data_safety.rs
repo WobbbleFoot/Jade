@@ -278,18 +278,48 @@ fn a_failed_backup_does_not_stop_a_switch_or_a_rename() {
     assert!(has_deck(&other));
 }
 
-// A page of notes nobody has read yet is damaged: the collection opens, its backup fails.
-#[test]
-fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
-    let dir = used_profile("broken-notes");
-    let profile = folder(&dir, DEFAULT_PROFILE);
-    let db = profile.join("collection.db");
-    let mut bytes = std::fs::read(&db).unwrap();
+/// Damages a page of notes nobody has read yet: the collection opens, its backup fails.
+fn break_a_page_of_notes(db: &Path) {
+    let mut bytes = std::fs::read(db).unwrap();
     let text = b"The answerThe answer";
     let at = bytes.windows(text.len()).position(|w| w == text).unwrap();
     let page = at / 4096 * 4096;
     bytes[page..page + 4096].fill(0xA5);
-    std::fs::write(&db, bytes).unwrap();
+    std::fs::write(db, bytes).unwrap();
+}
+
+// The failed backup of the collection that was replaced says nothing about the new one.
+#[test]
+fn a_restored_collection_is_not_blamed_for_the_old_one() {
+    let dir = used_profile("blamed");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    break_a_page_of_notes(&db);
+    let clock = FixedClock::new(TimestampMillis(1_700_100_000_000));
+    let st = AppState::new(ProfileStore::new(dir.path()).unwrap(), Arc::new(clock));
+    st.open_on_launch().unwrap();
+    st.with_col_blocking(|col| col.add_deck("Newest").map(|_| ()))
+        .unwrap();
+    let mut periodic = Periodic::new();
+    assert!(periodic.tick(&st).backed_up, "its thread runs now");
+    st.replace_collection(DEFAULT_PROFILE, |file, _| {
+        std::fs::write(file, &good).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    // Until that thread has ended, been read, and the new collection has its backup.
+    for _ in 0..100 {
+        periodic.tick(&st);
+        assert_eq!(st.health().unwrap().backup_trouble, None);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
+    let dir = used_profile("broken-notes");
+    let profile = folder(&dir, DEFAULT_PROFILE);
+    break_a_page_of_notes(&profile.join("collection.db"));
     let backups = files(&profile.join(BACKUP_DIR));
 
     // The periodic one finds it on its own thread, and says so once.
@@ -324,6 +354,76 @@ fn an_open_collection_that_cannot_be_backed_up_keeps_its_old_backups() {
     st.create("Second").unwrap();
     st.open("Second").unwrap();
     assert_eq!(files(&profile.join(BACKUP_DIR)), backups);
+}
+
+// Once another profile is open, trying to switch is the only way left to a damaged one.
+#[test]
+fn a_profile_that_cannot_be_switched_to_can_be_restored() {
+    let dir = used_profile("switch-restore");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    let good = std::fs::read(&db).unwrap();
+    std::fs::write(&db, "Not a database.").unwrap();
+    let st = launch(&dir);
+    for name in ["Second", "Third"] {
+        st.create(name).unwrap();
+    }
+    st.open("Second").unwrap();
+    assert_eq!(st.health().unwrap().switch_problem, None);
+    st.open(DEFAULT_PROFILE).unwrap_err();
+
+    let health = st.health().unwrap();
+    assert_eq!(
+        health.open_problem, None,
+        "the app goes on with the other one"
+    );
+    let problem = health.switch_problem.expect("nobody offers its backups");
+    assert_eq!(
+        (problem.profile.as_str(), problem.reason),
+        (DEFAULT_PROFILE, OpenFailure::Damaged)
+    );
+    assert_eq!(problem.backups.unwrap().len(), 1);
+
+    // Nothing is closed unless it works.
+    let failed = st.replace_collection(DEFAULT_PROFILE, |_, _| {
+        Err::<(), _>(AppError::io("the package is unreadable"))
+    });
+    assert_eq!(failed.unwrap_err().kind, AppErrorKind::Io);
+    assert_eq!(st.current().unwrap().as_deref(), Some("Second"));
+    let other = st.replace_collection("Third", |_, _| Ok(())).unwrap_err();
+    assert_eq!(reason(&other), "otherProfile");
+
+    let (_, raw_copy) = st
+        .replace_collection(DEFAULT_PROFILE, |file, _| {
+            std::fs::write(file, &good).unwrap();
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        std::fs::read(raw_copy.unwrap()).unwrap(),
+        b"Not a database."
+    );
+    assert_eq!(st.current().unwrap().as_deref(), Some(DEFAULT_PROFILE));
+    assert!(has_deck(&st));
+    assert_eq!(st.health().unwrap().switch_problem, None);
+    // The other one was closed.
+    launch(&dir).open("Second").unwrap();
+}
+
+// It may be the one the user gave up: with another one open it can go, and nothing is left of it.
+#[test]
+fn a_profile_that_cannot_be_switched_to_can_be_renamed_and_deleted() {
+    let dir = used_profile("switch-delete");
+    let db = folder(&dir, DEFAULT_PROFILE).join("collection.db");
+    std::fs::write(&db, "Not a database.").unwrap();
+    let st = launch(&dir);
+    st.create("Second").unwrap();
+    st.open("Second").unwrap();
+    st.open(DEFAULT_PROFILE).unwrap_err();
+    st.rename(DEFAULT_PROFILE, "Old").unwrap();
+    assert_eq!(st.health().unwrap().switch_problem, None);
+    st.open("Old").unwrap_err();
+    st.remove("Old").unwrap();
+    assert_eq!(st.health().unwrap().switch_problem, None);
 }
 
 #[test]

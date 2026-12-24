@@ -1,4 +1,5 @@
 /** Profiles tab: list, open (switch), create, rename, delete. */
+import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "../../design/primitives/Badge";
 import { Button } from "../../design/primitives/Button";
@@ -6,11 +7,15 @@ import { Alert, DialogClose, Sheet } from "../../design/primitives/Dialog";
 import { EmptyState } from "../../design/primitives/EmptyState";
 import { FormSection } from "../../design/primitives/Field";
 import { Skeleton } from "../../design/primitives/Skeleton";
+import { cx } from "../../design/primitives/cx";
 import { TextField } from "../../design/primitives/TextField";
-import type { AppError, ProfileInfo } from "../../ipc/bindings";
-import { type ProfilesApi, useAsync } from "./api";
+import { TILE_ON_SHEET } from "../../design/primitives/Tile";
+import type { AppError, OpenProblem, ProfileInfo } from "../../ipc/bindings";
+import { type ProfilesApi, type Reveal, useAsync } from "./api";
 import { validateName } from "./logic";
+import { describe } from "./recovery";
 import { isInUse } from "./restore";
+import { RestoreSheet } from "./RestoreSheet";
 import { formatDate, STRINGS } from "./strings";
 
 const s = STRINGS.profiles;
@@ -20,10 +25,12 @@ type Dialogue =
 
 export function ProfilesPanel({
   api,
+  reveal,
   failed,
   onSwitched,
 }: {
   api: ProfilesApi;
+  reveal: Reveal;
   /** The profile that can't be opened (the recovery screen): its files must stay where they are. */
   failed?: string | undefined;
   /** Called after another profile was opened, so callers can drop caches / reload. */
@@ -37,6 +44,9 @@ export function ProfilesPanel({
   }, true);
   const [dialogue, setDialogue] = useState<Dialogue>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The profile that could not be opened just now. If another one is open, it stays open. */
+  const [problem, setProblem] = useState<OpenProblem | null>(null);
+  const [restoring, setRestoring] = useState(false);
 
   /** `held`: another program has `name` open. */
   const run = async (
@@ -45,6 +55,7 @@ export function ProfilesPanel({
     failure: string,
   ): Promise<"ok" | "held" | "failed"> => {
     setNotice(null);
+    setProblem(null);
     const r = await call();
     if (r.status === "error") {
       const held = isInUse(r.error);
@@ -58,6 +69,24 @@ export function ProfilesPanel({
   const open = async (name: string) => {
     if ((await run(name, () => api.profilesOpen(name), s.switchFailed)) === "ok")
       onSwitched?.(name);
+    else await explain(name);
+  };
+
+  /** Why `name` can't be opened, and its backups. This list is the only way to them then. */
+  const explain = async (name: string) => {
+    const health = await api.profilesHealth().catch(() => null);
+    if (health?.status !== "ok") return;
+    const { openProblem, switchProblem } = health.data;
+    const found = [switchProblem, openProblem].find((p) => p?.profile === name);
+    if (!found) return;
+    setNotice(null);
+    setProblem(found);
+  };
+
+  const showFile = (path: string) => {
+    reveal(path).catch(() => {
+      setNotice(STRINGS.backups.showFailed);
+    });
   };
 
   const names = profiles.state === "ok" ? profiles.data.list.map((p) => p.name) : [];
@@ -79,6 +108,17 @@ export function ProfilesPanel({
         <p role="alert" className="text-ui text-danger-text">
           {notice}
         </p>
+      )}
+      {problem && (
+        <ProblemTile
+          problem={problem}
+          onRestore={() => {
+            setRestoring(true);
+          }}
+          onShowFolder={() => {
+            showFile(problem.folder);
+          }}
+        />
       )}
       {profiles.state === "loading" || profiles.state === "idle" ? (
         <FormSection header={s.list}>
@@ -127,6 +167,26 @@ export function ProfilesPanel({
         </FormSection>
       )}
 
+      {problem && restoring && (
+        <RestoreSheet
+          problem={problem}
+          api={api}
+          reveal={showFile}
+          onClose={() => {
+            setRestoring(false);
+          }}
+          onOpened={() => {
+            setRestoring(false);
+            setProblem(null);
+            void reload();
+            onSwitched?.(problem.profile);
+          }}
+          onStillClosed={() => {
+            setRestoring(false);
+            void explain(problem.profile);
+          }}
+        />
+      )}
       {dialogue?.kind === "create" && (
         <NameSheet
           title={s.createTitle}
@@ -177,6 +237,41 @@ export function ProfilesPanel({
         />
       )}
     </section>
+  );
+}
+
+function ProblemTile({
+  problem,
+  onRestore,
+  onShowFolder,
+}: {
+  problem: OpenProblem;
+  onRestore: () => void;
+  onShowFolder: () => void;
+}) {
+  const { title, body, canRestore } = describe(problem);
+  return (
+    <div
+      role="alert"
+      data-tile=""
+      className={cx(TILE_ON_SHEET, "flex flex-col items-start gap-1 p-4")}
+    >
+      <p className="flex items-center gap-2 text-reading font-semibold text-label">
+        <TriangleAlert aria-hidden="true" className="size-4 shrink-0 text-danger-text" />
+        {title}
+      </p>
+      <p className="text-reading text-label-2">{body}</p>
+      <div className="flex flex-wrap gap-2 pt-2">
+        {canRestore && (
+          <Button variant="secondary" onClick={onRestore}>
+            {STRINGS.recovery.ways.restore}
+          </Button>
+        )}
+        <Button variant="plain" onClick={onShowFolder}>
+          {STRINGS.recovery.ways.showFolder}
+        </Button>
+      </div>
+    </div>
   );
 }
 

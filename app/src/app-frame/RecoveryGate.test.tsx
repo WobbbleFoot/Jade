@@ -17,6 +17,7 @@ function App() {
 }
 const DAMAGED: CollectionHealth = {
   openProblem: { profile: "Bio", reason: "damaged", folder: "/p", backups: [] },
+  switchProblem: null,
   backupTrouble: null,
 };
 const tell = (health: CollectionHealth) => act(() => events.collectionHealth.emit(health));
@@ -43,10 +44,13 @@ it("leaves a healthy app alone, and shows it before the answer is in", async () 
   expect(screen.getByRole("heading")).toHaveTextContent("App 1");
   expect(asked).toHaveBeenCalledTimes(1);
   await act(async () => {
-    answer?.({ status: "ok", data: { openProblem: null, backupTrouble: null } });
+    answer?.({
+      status: "ok",
+      data: { openProblem: null, switchProblem: null, backupTrouble: null },
+    });
     await Promise.resolve();
   });
-  await tell({ openProblem: null, backupTrouble: null });
+  await tell({ openProblem: null, switchProblem: null, backupTrouble: null });
   expect(screen.getByRole("heading")).toHaveTextContent("App 1");
 });
 
@@ -61,7 +65,7 @@ it("replaces the app while nothing can be opened, then starts it afresh", async 
   expect(await screen.findByRole("button", { name: "Open Another Profile…" })).toHaveFocus();
   expect(screen.queryByText(/^App/)).toBeNull();
 
-  await tell({ openProblem: null, backupTrouble: null });
+  await tell({ openProblem: null, switchProblem: null, backupTrouble: null });
   const heading = await screen.findByRole("heading", { name: "App 2" });
   await waitFor(() => {
     expect(heading).toHaveFocus();
@@ -81,7 +85,10 @@ it("follows what happens later, not an answer from before it", async () => {
   await tell(DAMAGED);
   expect(await screen.findByText("“Bio” can’t be opened", { selector: "h2" })).toBeInTheDocument();
   await act(async () => {
-    answer?.({ status: "ok", data: { openProblem: null, backupTrouble: null } });
+    answer?.({
+      status: "ok",
+      data: { openProblem: null, switchProblem: null, backupTrouble: null },
+    });
     await Promise.resolve();
   });
   expect(screen.getByText("“Bio” can’t be opened", { selector: "h2" })).toBeInTheDocument();
