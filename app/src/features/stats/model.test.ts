@@ -1,6 +1,8 @@
-import type { GraphsData, TodayStats } from "../../ipc/bindings";
+import type { DayCount, GraphsData, ReviewDay, TodayStats } from "../../ipc/bindings";
 import {
   binDays,
+  foldFar,
+  MAX_DAYS,
   MAX_BARS,
   dayLabel,
   dueSearch,
@@ -32,6 +34,38 @@ describe("stats model", () => {
     expect(reviewsFirstDay("all", [{ day: -400 }])).toBe(-400);
     expect(reviewsFirstDay("all", [{ day: -3 }])).toBe(-30);
     expect(reviewsFirstDay("all", [])).toBe(-30);
+  });
+
+  // SCREENS-HARDEN: a due day or an id can hold any number; a chart draws one entry per day.
+  it("ignores days no calendar reaches when it picks the days to show", () => {
+    expect(futureSpan("all", [{ day: 90 }, { day: 200_000_000 }])).toBe(91);
+    expect(futureSpan("all", [{ day: 200_000_000 }])).toBe(30);
+    expect(pastSpan("all", [{ day: -400 }, { day: -2_000_000_000 }])).toBe(401);
+    expect(reviewsFirstDay("all", [{ day: -400 }, { day: -2_000_000_000 }])).toBe(-400);
+    // The longest interval a preset allows (100 years) still shows in full.
+    expect(futureSpan("all", [{ day: MAX_DAYS }])).toBe(MAX_DAYS + 1);
+    expect(MAX_DAYS).toBeGreaterThanOrEqual(36_500);
+  });
+
+  it("counts what lies beyond in the first or last day shown", () => {
+    const due: DayCount[] = [
+      { day: 0, count: 2 },
+      { day: 90, count: 1 },
+      { day: 200_000_000, count: 1 },
+      { day: 300_000_000, count: 4 },
+    ];
+    expect(foldFar(due, 90)).toEqual([
+      { day: 0, count: 2 },
+      { day: 90, count: 6 },
+    ]);
+    // Nothing beyond: the very same list.
+    expect(foldFar(due.slice(0, 2), 90)).toEqual(due.slice(0, 2));
+    // Reviews are one entry per day, so the far one joins it.
+    const review = (day: number, young: number) =>
+      ({ day, learn: 1, relearn: 0, young, mature: 0, youngMillis: young * 1000 }) as ReviewDay;
+    expect(foldFar([review(-2_000_000_000, 3), review(-400, 2)], -400)).toEqual([
+      { ...review(-400, 5), learn: 2 },
+    ]);
   });
 
   it("keeps axis labels short (no collisions in worst cases)", () => {

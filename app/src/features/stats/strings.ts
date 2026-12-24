@@ -51,6 +51,7 @@ export const STRINGS = {
     filtered: t("stats.today.filtered"),
   },
   futureDue: {
+    far: t("stats.futureDue.far"),
     title: t("stats.futureDue.title"),
     xLabel: t("stats.futureDue.xLabel"),
     backlog: t("stats.futureDue.backlog"),
@@ -61,6 +62,7 @@ export const STRINGS = {
   calendar: { title: t("stats.calendar.title"), unit: t("stats.calendar.unit") },
   reviews: {
     title: t("stats.reviews.title"),
+    far: t("stats.reviews.far"),
     metric: t("stats.reviews.metric"),
     count: t("stats.reviews.count"),
     time: t("stats.reviews.time"),
@@ -140,6 +142,7 @@ export const STRINGS = {
   added: {
     title: t("stats.added.title"),
     xLabel: t("stats.added.xLabel"),
+    far: t("stats.added.far"),
     series: t("stats.added.series"),
   },
   retention: {
