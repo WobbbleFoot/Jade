@@ -7,7 +7,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `pub(crate)` items not yet used by non-test code need `#[allow(dead_code)] // Consumed by <step>` (clippy runs with `-D warnings`). Remove the allow when the consumer lands.
 - Tests cite `ANALYSIS §n` in their doc comments. Test-time stamps: `at(y, m, d, h, mi, s, mins_west)` helper in `timing.rs` tests (via `jiff::civil::date(..).duration_since(date(1970,1,1))`).
 - jiff is **1.0** in this workspace: `civil::Date`/`DateTime` have no `to_zoned`; use `duration_since`, `in_tz`, `to_zoned_datetime`. Real zones: `TimeZone::get("America/New_York")`.
-- Anki reference source can be fetched from raw.githubusercontent.com/ankitects/anki/main/rslib/... into the scratchpad (AGPL, allowed).
 
 ## Timing (P03.01) — what exists
 - `scheduler::timing::sched_timing(crt, creation_offset: Option<i32>, now, current_offset, rollover_hour) -> Result<SchedTimingToday>` — exact port of Anki's v2_new / v2_legacy (no V1). `None`/invalid (≥24 h) creation offset → legacy path.
@@ -31,7 +30,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## Review arithmetic (P03.05) — what exists
 - `states/review.rs`: `ReviewState::{days_late (i64), interval_kind, revlog_kind, next_states, failing_review_interval -> f32, answer_again, passing_review_intervals}`, `leech_threshold_met`, ease consts (`INITIAL_EASE_FACTOR` etc.). Private `review_card_state`/`relearn_card_state` wrap into `CardState` (no `From` impls on contract types). Tests in `states/review/tests.rs` (ctx helper = `StateContext::new(default preset, normal deck, Card::default(), Off)`).
-- FSRS TODO (P04.01): fsrs intervals in passing/failing, memory states per answer (SM-2 → `None`), short-term Again branch (relearn when interval < 0.5 d, scheduled_secs = days × 86 400; needs `fsrs_allow_short_term`/`fsrs_short_term_with_steps_enabled` ctx flags).
 - `with_review_fuzz` keeps Anki's f32 overshoot: it can return upper+1, e.g. 36,500 → 36,501 (master decision in P03.05 rev 1: parity wins and the cap was reverted). Property tests must allow exactly +1 at max via `fuzz::anki_overshoot_possible` / `within_f32_rounding_of`. Never cap.
 - With fuzz factor `Some(0.0)` a max-clamped interval fuzzes *down* (lower bound), e.g. IM 10 / max 5 → (4,5,5); (5,5,5) needs fuzz off or 0.99.
 
@@ -39,7 +37,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `states/{learning,new,relearning,filtered}.rs`: `next_states` + `interval_kind` on every state; `CardState::next_states/interval_kind` dispatch lives in `filtered.rs` (private `CardState::normal()` strips the rescheduling wrapper).
 - Shared private wrappers in `states/mod.rs`: `learn_card_state`, `review_card_state`, `relearn_card_state` (children use them via `super::`).
 - `Collection::get_scheduling_states` / `answer_button_intervals_secs` are live (contract). Tests: `states/tests.rs` (walk, filtered, collection with `col.add_card`).
-- Relearning Again re-applies `failing_review_interval` (current-Anki recollection, NOT verified upstream; fetch was blocked in P03.06). If parity fixtures disagree, change `RelearnState::answer_again` + `relearning_steps_and_graduation`.
 - f32 ease in tests: write derived eases as expressions (`2.5 - 0.2 - 0.15`), since a literal `2.15` is a different f32.
 
 ## Answering (P03.07) — what exists
@@ -50,39 +47,27 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Deck counters go to the card's *current* deck (Anki `updater.deck`), queue New → new+1, Review → review+1; millis capped.
 - `study_queues` marked only if siblings buried or card suspended (Answer Card doesn't set it from card rows).
 - Tests: `answering/tests.rs` (16). Fixture: in-memory col + `add_notetype_inner` + `add_note_only`; filtered decks via `UPDATE decks SET kind`. No `Op::UpdateCard` exists — tests use `Op::SetDueDate` for setup writes.
-- FSRS TODO (P04.01/02): revlog `factor` = difficulty scaled 100–1100 under FSRS; memory state is written from the next state (SM-2 → cleared, as Anki).
-- Fetching upstream: shell commands mentioning the raw-content host got blocked (worktree guard / classifier). Ask master for sources if needed.
 
 ## Manual ops (P03.08) — what exists
 - `manual.rs`: all contract ops live. `pub(crate) Card::restore_queue_from_type` (answering uses it); `answering::{remove_from_filtered_deck_before_reschedule, saturating_i32}` are now `pub(crate)`.
 - Private helpers: `cards_for_ids` (dedup, skip missing), `card_ids_where(sql, param)`, `log_manually_scheduled_review` (Manual, button 0, factor = ease or FSRS d scaled `((d−1)/9+0.1)·1000`), `Card::{last_position, original_or_current_due, set_due_date, schedule_as_new, set_new_position}`.
 - RNG for ranges and shuffles: `StdRng::seed_from_u64(now_millis)` (clock-injected).
 - `unbury_if_day_rolled_over` uses `transact_no_undo` + `storage.put_card` (no mtime/usn change). Flags: `storage.put_card` with usn −1 and the mtime kept.
-- Forget restore/new-card position, the reposition `nextPos` handling and the `schedule_as_new` field list were ported from memory (no upstream fetch). Check them against the parity fixtures.
-- Asked master to exclude `Op::SetFlag` from the derived `study_queues` (undo/mod.rs).
 
 ## Filtered decks (P12.01) — what exists
 - `filtered/mod.rs`: contract ops live; `pub(crate)` `empty_filtered_deck_inner`, `rebuild_filtered_deck_inner`, `save_and_build_filtered_deck` (empty build → InvalidInput, rolled back). `decks/update.rs` remove hook calls `empty_filtered_deck_inner`.
 - Build = search `(term) -is:suspended -is:buried -deck:filtered` with `SearchOrder::Filtered`, truncate to limit, positions from −100 000 running across terms; only positive dues are replaced (a day-0 review keeps 0). Reschedule off → queue Review on build.
 - `filtered/custom_study.rs`: limit bumps lower `new/review_studied` on deck + ancestors + descendants (from Python `extendLimits`, memory); session deck "Custom Study Session" (reused if filtered, error if normal). Defaults 10/50 when no stored extend amount. available_* = raw totals (not "beyond limit").
-- Deck names in tests: a fresh collection's day is 0.
 
 ## Custom scheduling (P14.02) — what exists
 - `custom.rs`: script stored as JSON string under Anki key `cardStateCustomizer` (100 KiB cap, undoable via set_config_json). Core never runs it; the frontend sandboxed worker is requested from master. `cd` persistence/validation lives in answering.rs.
 - A-Q14 (owner): `loadBalancerEnabled` defaults to ON (commit f72c525 on agent/scheduler/P04.05-AQ14, since P04.05 was checked out in another worktree).
-- Read docs/ANSWERS_FOR_OPEN_QUESTIONS.md every step; reports need "Owner answers applied: A-…".
-- `run.sh` G1 fails fast on the expected bindings test, so run `cargo nextest run --workspace --no-fail-fast` too.
 
 ## Gotchas
 - Creation-day before rollover: "day −1" is clamped to 0, so day 0 lasts until the *second* rollover. Don't assert "+1 at every next_day_at" from creation.
 - DST: fixed offset of `now` for the whole day → next_day_at an hour off on change days until recompute (ANALYSIS §4). Day count never goes backwards.
 - Legacy path: at exactly the rollover, `next_day_at == now` (secs_until_rollover 0).
-- Wired Collection methods return NotImplemented until P01.02 (`creation_stamp`) and P01.03 (`get_config`, `rollover_hour`) merge.
 
-## Ideas for later steps
-- Integration test for `timing_today` on a real in-memory collection once P01.02/P01.03 land (set crt, creationOffset, rollover; FixedClock with offset).
-- Saturating helpers: chained `saturating_*` can clamp an intermediate value and then move away from the bound. Do extreme-range arithmetic in i128 and clamp once (bit `day_start`).
-- G8 (JS licences) failed env-wide at P03.01 time ("Unknown" licences from pnpm). Not ours; report it, don't fix.
 - Gate output: don't pipe `run.sh` through `tail`, because G1 details get cut. Use `--only G1` and read `target/gates/g1-nextest.log`.
 
 ## FSRS (P04.01, done)
@@ -98,7 +83,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## Optimizer (P04.03)
 - `fsrs/params.rs`: `fsrs_training_set` (reviews_for_fsrs training mode + card ids), compute via `fsrs::compute_parameters` on a scoped thread (50 ms poll, want_abort on cancel), evaluate via `FSRS::evaluate`. Defaults returned → `not_enough_data`.
-- Handoffs (protocol §2a): docs/orchestration/handoffs/<STEP>.md, deleted in the final commit.
 
 ## Retrievability / reschedule / simulator (P04.04)
 - `fsrs/retrievability.rs`: `retrievability_at(memory, elapsed_secs, decay)` = THE shared curve (queues-search to switch stats/graphs.rs + queue/gather.rs); `data_retrievability`, SQL fn `extract_fsrs_retrievability` (storage must register; allow(dead_code) until then).
@@ -112,9 +96,6 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Simulator: `new_cards_ignore_review_limit` from the collection bool; review priority = lowest retrievability first; results are Monte Carlo (Anki's seed unknown), test tolerance 6 % / 15 %.
 - Simulator review order / leech-suspend threshold are now mapped from the preset (PARITY-FSRS3); Anki's simulate ignores easy days (measured), so do we.
 - Optimizer output now compared with Anki (PARITY-FSRS3): 8 epochs (`ANKI_NUM_EPOCHS`), training and evaluation sets sorted by each item's last-review revlog time (`ReviewsForFsrs.item_times`), card_ids passed; parameters equal to 1e-3. `evaluate_fsrs_params_with_cutoff` is the cutoff-aware entry (Tauri command not updated, CCR suggested).
-- Generator `tools/parity/generate_fsrs_parity3.py` (fixtures `fsrs_optimizer.json`, `fsrs_simulate.json`); on a loaded machine it took up to 15 min wall.
-- Anki's `compute_fsrs_params` takes about 2 s per call, so run the `training` fixture kind alone.
-- Harness: heredocs with `cat >>` and complex pipelines are refused by the worktree guard; use python3 -I - or the Write tool.
 
 ## Load balancer (P04.05)
 - `scheduler/load_balancer.rs`: `find_interval` weighted pick (seed = fuzz seed), `day_weight`, `easy_days_modifiers`, `load_balancer_for` (on by default). `StateContext::review_fuzz` = Anki ctx.with_review_fuzz; use it for all review fuzz.
@@ -125,22 +106,17 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 
 ## PERF-LEARN-QUEUE (answered-ids sync)
 - `CardQueues.answered` (answer order) is pushed by `answer_card_inner` after `update_card`; `sync_answered_entries` handles only those ids (one card read each, via `read_queue_card`, counted in tests) plus the 1-card main-head safety check. Requeue is per answer, in answer order (Anki mod.rs:216).
-- Oracle test keeps the old full scan as `old_sync_answered_entries` in session_tests.rs; one answer per fetch is identical to it.
-- Lazy `take(limit)` DROPPED: the order vec is ids only (no SQL), so it is not measurable next to the per-card reads; not parity-relevant.
-- Findings (1)-(2) below were FIXED in LEARN-QUEUE-PARITY; (3) kept on purpose (defensive).
 
 ## LEARN-QUEUE-PARITY (intraday learning queue = Anki)
 - `CardQueues.learning_cutoff` = Anki `current_learning_cutoff`: build time, then each answer's time (collection clock, not the client `answered_at`), or the clock when all counts are zero (`refreshed_counts`). Time alone never moves it. `answered: Vec<(CardId, TimestampSecs)>`.
 - Per answer: pop, `requeue_learning_entry` with the STALE cutoff (nudge `next.due + 1 < cutoff + learn_ahead`, main empty; insert by `binary_search_by (reps == 0, due)`), THEN `learning_cutoff = answer time`. Keep (unchanged card) moves nothing. Counts are derived from queue + cutoff (`current_counts`), presentation uses filters (`due <= cutoff`, `cutoff < due <= cutoff + ahead`), never take_while.
 - Behavioural consequence (owner chose it): a learning card that falls due waits behind main until the next answer. Tests that call `f.clock.advance_secs` then expect a due learning card first must answer something in between.
 - Fixture `learning_session.json`: generator runs ops at `T0 + k + 0.05` on real seconds and reruns on a second-boundary slip; ~40 s; two runs byte-identical. `ANKI_TEST_MODE=1 python3 -I tools/parity/generate.py <dir> learning_session` (the system `anki` 26.9.4 works). Replay `queues.rs::learning_session` on a FixedClock at `NOW + k`.
-- Test-writing trap: heredoc + `;` chains with python in one Bash call is refused by the worktree guard; use `python3 -I - <<EOF` alone or a script file in the scratchpad.
 - Still differs from Anki: counts derived (equal unless the clock goes backwards); undo clears queues. (`intraday_learning_only` vs `fetch_limit`: fixed in LEARN-FETCH-LIMIT.)
 
 ## LEARN-FETCH-LIMIT
 - `get_queued_cards_inner`: `truncate(fetch_limit)` only when `!intraday_learning_only` (Anki `queue/mod.rs:104`; branch 97-102 has no `take`). Intraday-only = every now entry, then every ahead entry, no main, no cap. Counts unaffected (computed before).
 - Fixture ops for `learning_session` may be `["fetch", at, limit, intraday_only]`; the 2-item form means limit 100, flag false, so old scenarios are unchanged. New scenario goes at the END of `LS_SCENARIOS`.
-- Tool traps: the worktree guard refuses `cp`/`git show` chains mixed with cargo in one command; save the fix as a patch in the scratchpad and use `git apply -R` / `git apply` for the revert-red.
 
 ## Deck Options save (OPTIONS-WINDOW-d)
 - `fsrs/inputs.rs`: `deck_fsrs_inputs()` before a save, `reschedule_changed_decks(before, job)` after. Compares as Anki update.rs:226-316. Rescheduling runs per scope (`reschedule_scope`), not only per preset.
@@ -166,3 +142,9 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - `Fsrs::preset_params` passes over a set the model refuses. Every finite set of 21 is accepted: `FSRS::new` clips it.
 - `FsrsTrainingRequest` = what the options screen shows, saved or not. Core never reads the stored preset for training settings.
 - Real Anki 26.09.4 for fixtures: `TZ=UTC ANKI_TEST_MODE=1 .claude/tmp/anki-26.09.4/python tools/parity/generate_fsrs_history.py <dir> memory derived set_deck` (main checkout; not `python3 -I`, the system Anki is newer).
+
+## GAP-SCHED
+- New steps for a deck: `adjust_steps_for_new_preset(decks, old, new)` (deckconfig/update.rs), called by `update_deck` and the preset removal; a preset save compares its own lists. A new op that relinks a deck must call it, inside the op, while both presets are stored. A missing preset means no change (Anki). Imports, sync and Check Database don't adjust, as in Anki.
+- The screen saves presets before the deck, each its own op: editing preset A **and** moving the deck A -> B in one Save adjusts twice (A old -> A new -> B); Anki compares A old with B once. Fixing it needs one save op.
+- `DeckConfig::shown()` puts the parameters scheduling uses (`Fsrs::preset_params`) in an empty or refused FSRS-6 list; `save_deck_config_edits` clears the older sets when the screen emptied it. Raw `get_deck_configs` stays raw.
+- `config_set_bool("fsrs")` writes the switch, then runs the recompute: its error doesn't mean the switch is unchanged. Read it back.

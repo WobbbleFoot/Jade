@@ -72,11 +72,13 @@ fn link(col: &mut Collection, id: DeckId, config: DeckConfigId) {
     col.update_deck(deck).unwrap();
 }
 
-/// (type, left, old steps, new steps, left after) for each card type's own steps.
+/// Card type, steps left, its old and new steps, steps left after.
+type Case = (CardType, u32, &'static [f32], &'static [f32], u32);
+
 #[test]
 fn saving_new_steps_moves_cards_to_the_matching_step() {
     use CardType::{Learn, Relearn};
-    let cases: [(CardType, u32, &[f32], &[f32], u32); 9] = [
+    let cases: [Case; 9] = [
         // Anki's tests.
         (Learn, 2, &[1.0, 10.0], &[1.0, 10.0, 100.0], 3),
         (Learn, 1, &[1.0, 10.0], &[1.0, 1.0, 10.0], 1),
