@@ -13,11 +13,13 @@ import { detectPlatform } from "../../design/theme";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
 import {
+  type AppError,
   type DroppedMedia,
   MAX_MEDIA_FILE_BYTES,
   mockCommands,
   type MockCommandHandlers,
 } from "../../ipc/bindings";
+import { nextCollection } from "../../ipc/collection-epoch";
 import { buildMockHandlers } from "../../ipc/mock/install";
 import { setWebviewZoom } from "../../platform/zoom";
 import { windowPoint } from "./dropped";
@@ -307,6 +309,51 @@ describe("the Add Picture or Sound button", { timeout: 20_000 }, () => {
       expect(onValues).toHaveBeenLastCalledWith(["", "[sound:stored-meow.mp3]"]);
     });
     expect(mediaAddFile).toHaveBeenCalledWith("meow.mp3", [1, 2]);
+  });
+});
+
+describe("several files at once", { timeout: 20_000 }, () => {
+  const three = ["a", "b", "c"].map((name) => new File(["x"], `${name}.png`));
+
+  // The rest would go into its media folder.
+  it.each(["refused by the shell", "told to the window"])(
+    "stops when another collection was opened, %s",
+    async (how) => {
+      const error: AppError = {
+        kind: "Conflict",
+        message: "x",
+        details: { reason: "anotherCollection" },
+      };
+      const mediaAddFile = vi.fn<MediaApi["mediaAddFile"]>((name) => {
+        if (how === "refused by the shell") return Promise.resolve({ status: "error", error });
+        nextCollection();
+        return Promise.resolve({ status: "ok", data: name });
+      });
+      renderThemed(<Harness mediaApi={{ mediaAddFile }} />);
+      await pick("Back", three);
+      await waitFor(() => {
+        expect(mediaAddFile).toHaveBeenCalledOnce();
+      });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(mediaAddFile).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("goes on after a file that can't be stored", async () => {
+    const mediaAddFile = vi.fn<MediaApi["mediaAddFile"]>((name) =>
+      Promise.resolve(
+        name === "a.png"
+          ? { status: "error", error: { kind: "Io", message: "x" } }
+          : { status: "ok", data: name },
+      ),
+    );
+    renderThemed(<Harness mediaApi={{ mediaAddFile }} />);
+    await pick("Back", three);
+    await waitFor(() => {
+      expect(mediaAddFile).toHaveBeenCalledTimes(3);
+    });
   });
 });
 

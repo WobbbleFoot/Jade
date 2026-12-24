@@ -1,6 +1,7 @@
 // Reviewer core loop (P11.04, DESIGN_SYSTEM §5.3): question → answer → answer_card → next card,
 // with the next card prefetched while the user reads.
 import { errorSentence } from "../../i18n/errors";
+import { nextCollection } from "../../ipc/collection-epoch";
 import { CommandError } from "../../ipc/queries";
 import { type StudyApi, StudySession } from "./session";
 import { fakeApi, fakeCard } from "./test-fixtures";
@@ -839,6 +840,70 @@ describe("StudySession", () => {
       sentence: errorSentence("Db"),
       raw: { kind: "Db", message: "disk I/O error" },
       unsaved: 1,
+    });
+  });
+
+  // The new one may have the same card, just as it was before the grade.
+  describe("when another collection was opened meanwhile", () => {
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    });
+
+    it("an answer refused for it is not sent again, and nothing is read", async () => {
+      const t = setup(3);
+      const details = { reason: "anotherCollection" };
+      const answer = vi
+        .spyOn(t.api, "answer")
+        .mockRejectedValueOnce(new CommandError({ kind: "Conflict", message: "x", details }));
+      await t.session.start();
+      await settle();
+      const reads = t.calls.queuedCards;
+      t.session.reveal();
+      t.session.answer("good");
+      await settle();
+      expect(answer).toHaveBeenCalledOnce();
+      expect(t.calls.queuedCards).toBe(reads);
+    });
+
+    it("a refused answer is not sent again once the window has heard of it", async () => {
+      const t = setup(3);
+      const answer = vi
+        .spyOn(t.api, "answer")
+        .mockRejectedValueOnce(
+          new CommandError({ kind: "Conflict", message: "card 1 was modified" }),
+        );
+      await t.session.start();
+      await settle();
+      const real = t.api.queuedCards.bind(t.api);
+      t.api.queuedCards = (limit) => {
+        nextCollection();
+        return real(limit);
+      };
+      t.session.reveal();
+      t.session.answer("good");
+      await settle();
+      expect(answer).toHaveBeenCalledOnce();
+    });
+
+    it("an answer that waits behind another one is not sent", async () => {
+      const t = setup(3);
+      const real = t.api.answer.bind(t.api);
+      let release: () => void = () => undefined;
+      const answer = vi.spyOn(t.api, "answer").mockImplementationOnce(async (a) => {
+        await new Promise<void>((resolve) => (release = resolve));
+        return real(a);
+      });
+      await t.session.start();
+      await settle();
+      for (let i = 0; i < 2; i += 1) {
+        t.session.reveal();
+        t.session.answer("good");
+        await settle();
+      }
+      nextCollection();
+      release();
+      await settle();
+      expect(answer).toHaveBeenCalledOnce();
     });
   });
 

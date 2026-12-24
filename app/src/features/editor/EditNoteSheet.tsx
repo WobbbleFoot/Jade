@@ -9,6 +9,7 @@
  * edit through core undo. No card HTML is rendered here: the reviewer's sandboxed frame shows
  * the result.
  */
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../design/primitives/Button";
@@ -193,7 +194,8 @@ function Form({
       )
       .catch(() => null);
     if (r?.status !== "ok") {
-      setStatus(r?.error.kind === "Conflict" ? "conflict" : "failed");
+      const changed = r?.error.kind === "Conflict" && !isForAnotherCollection(r.error);
+      setStatus(changed ? "conflict" : "failed");
       return;
     }
     onSaved?.();

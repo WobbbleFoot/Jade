@@ -45,6 +45,7 @@ import { Dialog } from "../../design/primitives/Dialog";
 import { IconButton, type IconButtonProps } from "../../design/primitives/IconButton";
 import { Popover, PopoverClose } from "../../design/primitives/Popover";
 import { TextField } from "../../design/primitives/TextField";
+import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { toast } from "../../design/primitives/toast-store";
 import {
   addMediaFile,
@@ -62,6 +63,7 @@ import {
 } from "./engine";
 import { useAppSettings } from "../settings/AppSettings";
 import { commands, type FilesDroppedEvent, MAX_MEDIA_FILE_BYTES } from "../../ipc/bindings";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import { useDroppedFiles } from "./dropped";
 import { editorMediaUrl } from "./media";
 import { pasteMode, pastesText } from "./paste";
@@ -602,7 +604,10 @@ export function FieldEditor({
   const onFiles = async (files: readonly File[]) => {
     if (!editor) return;
     setMediaError(null);
+    // The files are for the note on screen: none goes into another collection's media folder.
+    const collection = collectionEpoch();
     for (const file of files) {
+      if (collectionEpoch() !== collection) return;
       if (file.size > MAX_MEDIA_FILE_BYTES) {
         setMediaError(s.mediaTooLarge);
         continue;
@@ -611,6 +616,7 @@ export function FieldEditor({
         const r = await addMediaFile(file.name, new Uint8Array(await file.arrayBuffer()), mediaApi);
         if (r.status === "ok") insertStored(r.html);
         else failed(s.mediaFailed);
+        if (r.status === "error" && isForAnotherCollection(r.error)) return;
       } catch {
         failed(s.mediaFailed); // unreadable, or the call itself failed: go on with the rest
       }

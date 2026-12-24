@@ -151,7 +151,7 @@ describe.each(WINDOWS)("the $kind window with a draft", { timeout: 30_000 }, (w)
 
   it("says that the draft went with the closed collection, and nothing where there was none", async () => {
     const client = await open();
-    const told = "Your last changes in this window weren’t saved.";
+    const told = "Your last changes in this window weren’t saved";
     expect(screen.queryByText(told)).toBeNull();
     act(() => {
       applyProfileSwitch(client);

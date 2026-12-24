@@ -277,13 +277,7 @@ pub async fn import_colpkg(
             restore_and_tell(s, &name, std::path::Path::new(&path), &job)
         })
         .await?;
-    super::profiles::announce_health(&app, &state).await;
-    // Every window drops its cached queries (CCR-15).
-    if stale {
-        super::profiles::announce_switched(&app, profile);
-        // The one that is open now may carry a pending FSRS recompute (FSRS-RESUME-ON-OPEN).
-        super::config::resume_pending_fsrs_on_open(&app);
-    }
+    super::profiles::announce(&app, &state, stale.then_some(profile)).await;
     restored
 }
 

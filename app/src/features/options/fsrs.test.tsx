@@ -176,6 +176,29 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     expect(screen.queryByText("That setting couldn’t be changed.")).toBeNull();
   });
 
+  it("updates no cards when the switch was refused for another collection", async () => {
+    let refused = false;
+    const recompute = vi.fn();
+    const error: AppError = {
+      kind: "Conflict",
+      message: "x",
+      details: { reason: "anotherCollection" },
+    };
+    const user = await openWithFsrsOff({
+      configSetBool: () => {
+        refused = true;
+        return Promise.resolve({ status: "error", error });
+      },
+      // It is on in the other one.
+      configGetBool: (key) =>
+        refused ? Promise.resolve({ status: "ok", data: true }) : commands.configGetBool(key),
+      schedulerFsrsRecompute: recompute as never,
+    });
+    await user.click(smartSwitch());
+    expect(await screen.findByRole("alert")).toHaveTextContent("That setting couldn’t be changed.");
+    expect(recompute).not.toHaveBeenCalled();
+  });
+
   it("shows and checks parameters from an older Anki, which core puts in the preset (G7)", async () => {
     const user = userEvent.setup();
     const older = Array.from({ length: 19 }, () => 0.5);

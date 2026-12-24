@@ -6,7 +6,7 @@ import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
-import { commands } from "../../ipc/bindings";
+import { type AppError, commands } from "../../ipc/bindings";
 import { NO_CHANGES } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
@@ -194,6 +194,22 @@ describe("EditNoteSheet", { timeout: 30_000 }, () => {
     expect(onSaved).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Reload Note" })).toBeInTheDocument();
+  });
+
+  it("doesn't blame the note type when another collection was opened", async () => {
+    const error: AppError = {
+      kind: "Conflict",
+      message: "x",
+      details: { reason: "anotherCollection" },
+    };
+    const notesUpdate = vi.fn(() => Promise.resolve({ status: "error" as const, error }));
+    renderSheet({ api: withApi({ notesUpdate }) });
+    await typeInto("Front", "mine");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(
+      await screen.findByText("The note couldn’t be saved. Your changes are still here."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/This note couldn’t be saved/)).toBeNull();
   });
 
   it("keeps what another window saved while the sheet was open (NOTE-BASE)", async () => {

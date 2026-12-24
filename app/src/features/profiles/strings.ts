@@ -38,6 +38,7 @@ export const STRINGS = {
     deleteBlocked: t("profiles.profiles.deleteBlocked"),
     failedBlocked: t("profiles.profiles.failedBlocked"),
     switchFailed: t("profiles.profiles.switchFailed"),
+    stillFails: (profile: string) => t("profiles.profiles.stillFails", { profile }),
     actionFailed: t("profiles.profiles.actionFailed"),
     errEmpty: t("profiles.profiles.errEmpty"),
     errChars: t("profiles.profiles.errChars"),

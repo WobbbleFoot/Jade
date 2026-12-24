@@ -62,6 +62,7 @@
   "profiles.profiles.renameConfirm": "Rename",
   "profiles.profiles.renameNamed": "Rename {n}",
   "profiles.profiles.renameTitle": "Rename “{n}”",
+  "profiles.profiles.stillFails": "“{profile}” still can’t be opened.",
   "profiles.profiles.switchFailed": "The profile couldn’t be opened.",
   "profiles.recovery.body.damaged": "Its collection file is damaged. You can go back to a backup. The damaged file is copied first, so nothing is lost for good.",
   "profiles.recovery.body.inUse": "Another {appName} window or another program is using it. Close it, then try again.",
