@@ -5,7 +5,9 @@
  * last keystroke and at once on blur; each save is one `notes_update` (one "Update Note" undo
  * step) and an unchanged note is never written. The editor reloads its note only after an op in
  * this window (`revision`) or when another window changes it (`op_changes`; the note's watch opts
- * out of this window's own, so its own saves never reload it); a waiting edit is saved first.
+ * out of this window's own, so its own saves never reload it); a waiting edit is saved first. Core
+ * puts each save on top of the note as it is by then (NOTE-BASE), so a save never undoes a change
+ * this window hasn't heard of yet.
  */
 import { QueryClientContext, QueryObserver } from "@tanstack/react-query";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -54,30 +56,15 @@ export function warnLost(): void {
 }
 
 /**
- * Reads the note again and starts the form from it (data and remount in one commit); the fresh form
- * goes on with `tagText`, the tag being typed. `forced`:
+ * Reads the note again and starts the form from it (data and remount in one commit). `forced`:
  * the edit was given up, so a failed read shows the error state; otherwise a read that fails for
  * a reason other than NotFound keeps the form. Resolves true only then (the form stays and may
  * unlock); a superseded read resolves false, as the newer one decides.
  */
-type Reload = (forced: boolean, tagText?: string) => Promise<boolean>;
+type Reload = (forced: boolean) => Promise<boolean>;
 
 /** What a save compares: the fields and tags (nothing else is edited here). */
 const signature = (c: Content) => JSON.stringify([c.fields, c.tags]);
-
-/**
- * What was edited here (`mine`, from `base`) put on the note as it is now. The rest of `now` stays:
- * core writes a whole note, so saving `mine` itself would undo another window's change.
- */
-function onTopOf(now: Content, base: Content, mine: Content): Content {
-  const added = mine.tags.filter((t) => !base.tags.includes(t) && !now.tags.includes(t));
-  return {
-    fields: now.fields.map((f, i) =>
-      mine.fields[i] === base.fields[i] ? f : (mine.fields[i] ?? f),
-    ),
-    tags: [...now.tags.filter((t) => !base.tags.includes(t) || mine.tags.includes(t)), ...added],
-  };
-}
 
 async function load(api: BrowserApi, id: NoteId, tries = 3): Promise<Result<Loaded>> {
   const note = await api.notesGet(id);
@@ -126,9 +113,9 @@ function useNoteOf(api: BrowserApi, mode: BrowserMode, id: number) {
 /**
  * Calls `onChange` when this window's `["notes", "get", id]` query is fetched again after an
  * invalidation: `op_changes` from another window, or a menu Undo here (`applyChanges`). No query
- * client (tests, the gallery): nothing. `onChange` gets the note as just read (null: it is gone).
+ * client (tests, the gallery): nothing.
  */
-function useNoteWatch(api: BrowserApi, loaded: Note, onChange: (now: Note | null) => void) {
+function useNoteWatch(api: BrowserApi, loaded: Note, onChange: () => void) {
   const id = loaded.id;
   const [seed] = useState(loaded);
   const client = useContext(QueryClientContext);
@@ -157,7 +144,7 @@ function useNoteWatch(api: BrowserApi, loaded: Note, onChange: (now: Note | null
     return observer.subscribe((result) => {
       if (result.status !== "success" || result.isFetching || updates() === seen) return;
       seen = updates();
-      callback.current(result.data);
+      callback.current();
     });
   }, [client, api, id, seed]);
 }
@@ -168,6 +155,8 @@ interface EditorProps {
   revision: number;
   /** A save landed (the Browser refreshes its rows). */
   onSaved: () => void;
+}
+interface InspectorEditorProps extends EditorProps {
   /** Whether the editor has edits core does not have yet (waiting, saving or failed). */
   onDirty: (dirty: boolean) => void;
   controlRef: EditorControl;
@@ -177,7 +166,10 @@ export function InspectorEditor({
   mode,
   id,
   ...props
-}: EditorProps & { mode: BrowserMode; /** The active row's card or note id. */ id: number }) {
+}: InspectorEditorProps & {
+  mode: BrowserMode;
+  /** The active row's card or note id. */ id: number;
+}) {
   const { noteId, failed, retry } = useNoteOf(props.api, mode, id);
   if (failed) {
     return (
@@ -192,14 +184,101 @@ export function InspectorEditor({
   return <NoteLoader key={noteId} noteId={noteId} {...props} />;
 }
 
-function NoteLoader({ noteId, ...props }: EditorProps & { noteId: NoteId }) {
+type Status = "idle" | "pending" | "saving" | "saved" | "failed";
+
+/** What must outlive the form, which is built anew at each reload: one owner for each. */
+interface Editing {
+  status: Status;
+  setStatus: (next: Status | ((now: Status) => Status)) => void;
+  /** A save is on its way. `status` still says "failed" while a failed one is tried again. */
+  setWriting: (writing: boolean) => void;
+  /** The tag being typed: it is one of the tags only once its field is left. */
+  tagText: string;
+  latestTagText: { readonly current: string };
+  typeTag: (text: string) => void;
+  /** The question about leaving is up. */
+  asking: boolean;
+  /** The user stays: whoever wanted to leave is told no. */
+  keep: () => void;
+}
+
+function NoteLoader({
+  noteId,
+  onDirty,
+  controlRef,
+  ...props
+}: InspectorEditorProps & { noteId: NoteId }) {
   const [loaded, run, setLoaded] = useAsync(() => load(props.api, noteId), true);
   /** Bumped when a reload lands: the form starts again from the note as core has it. */
   const [version, setVersion] = useState(0);
   /** The latest reload (an older one that lands later is ignored), and whether one was forced. */
   const reloads = useRef({ at: 0, forced: false });
-  /** The tag being typed when the last reload landed: the fresh form goes on with it. */
+  const [status, setStatus] = useState<Status>("idle");
+  const [writing, setWriting] = useState(false);
   const [tagText, setTagText] = useState("");
+  const latestTagText = useRef("");
+  const typeTag = (text: string) => {
+    latestTagText.current = text;
+    setTagText(text);
+  };
+
+  const form = useRef<FormControl | null>(null);
+  /** How many `saveAll`s are under way: whoever wants to leave is not asked before they end. */
+  const [leavers, setLeavers] = useState(0);
+  const [saveAll] = useState(() => async (): Promise<SaveNowResult> => {
+    setLeavers((n) => n + 1);
+    try {
+      // During a reload nothing can be saved: what is typed (a tag) goes to the form it ends with.
+      while (form.current?.reloading()) await form.current.reloading();
+      return (await form.current?.saveAll()) ?? "none";
+    } finally {
+      setLeavers((n) => n - 1);
+    }
+  });
+
+  const editable = loaded.state === "ok";
+  const tagDraft = editable && tagText.trim() !== "";
+  const pending = editable && (status === "pending" || status === "saving");
+  const failed = editable && status === "failed";
+  // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
+  // only one that failed asks, or that takes too long. A half-typed tag is saved with the rest.
+  const leave = useLeaveGuard(failed || tagDraft, {
+    busy: pending || writing || leavers > 0,
+    saveNow: () => {
+      void saveAll();
+    },
+    onDiscard: () => {
+      typeTag("");
+      form.current?.forget();
+    },
+  });
+
+  const dirty = pending || failed || tagDraft;
+  const host = useRef(onDirty);
+  useEffect(() => {
+    host.current = onDirty;
+  });
+  useEffect(() => {
+    host.current(dirty);
+  }, [dirty]);
+  useEffect(
+    () => () => {
+      host.current(false);
+    },
+    [],
+  );
+  useEffect(() => {
+    const own = {
+      saveAll,
+      // Leaving after a failed save: the edit is dropped and the form reads the note again.
+      discard: () => form.current?.discard(),
+    };
+    controlRef.current = own;
+    return () => {
+      if (controlRef.current === own) controlRef.current = null;
+    };
+  }, [controlRef, saveAll]);
+
   if (loaded.state === "error") {
     return (
       <EmptyState
@@ -218,7 +297,7 @@ function NoteLoader({ noteId, ...props }: EditorProps & { noteId: NoteId }) {
     );
   }
   if (loaded.state !== "ok") return <Loading label={EDIT_STRINGS.loading} />;
-  const reload: Reload = async (forced, typed = "") => {
+  const reload: Reload = async (forced) => {
     const mine = reloads.current;
     const at = ++mine.at;
     mine.forced ||= forced;
@@ -232,53 +311,86 @@ function NoteLoader({ noteId, ...props }: EditorProps & { noteId: NoteId }) {
     const stays = r.status !== "ok" && !force && r.error.kind !== "NotFound";
     // The data and the fresh form land in one commit: no keystroke can fall in between.
     flushSync(() => {
+      if (stays) return;
+      setStatus("idle");
       if (r.status === "ok") {
         setLoaded({ state: "ok", data: r.data });
-        setTagText(typed);
         setVersion((v) => v + 1);
-        // A gone note says so; a dropped edit never stays on screen. Else the form stays.
-      } else if (!stays) setLoaded({ state: "error", error: r.error });
+      } else {
+        // A gone note says so; a dropped edit never stays on screen.
+        typeTag("");
+        setLoaded({ state: "error", error: r.error });
+      }
     });
     return stays;
   };
   return (
-    <Form key={version} initial={loaded.data} tagText={tagText} onReload={reload} {...props} />
+    <>
+      <Form
+        key={version}
+        initial={loaded.data}
+        onReload={reload}
+        controlRef={form}
+        editing={{
+          status,
+          setStatus,
+          setWriting,
+          tagText,
+          latestTagText,
+          typeTag,
+          asking: leave.open,
+          keep: leave.keep,
+        }}
+        {...props}
+      />
+      <Alert
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
+        destructive
+        title={EDIT_STRINGS.discardTitle}
+        message={EDIT_STRINGS.discardBody}
+        confirmLabel={EDIT_STRINGS.discard}
+        cancelLabel={EDIT_STRINGS.keepEditing}
+        onConfirm={leave.discard}
+      />
+    </>
   );
 }
 
-type Status = "idle" | "pending" | "saving" | "saved" | "failed";
+/** The form on screen, for the loader around it. */
+interface FormControl {
+  saveAll: () => Promise<SaveNowResult>;
+  /** Resolves when the reload under way has ended; null when there is none. */
+  reloading: () => Promise<void> | null;
+  /** Drops the edit and reads the note again. */
+  discard: () => void;
+  /** Forgets what waits to be saved. */
+  forget: () => void;
+}
 
 function Form({
   api,
   initial,
-  tagText: typedBefore,
   revision,
   onSaved,
-  onDirty,
   controlRef,
+  editing,
   onReload,
-}: EditorProps & { initial: Loaded; tagText: string; onReload: Reload }) {
+}: EditorProps & {
+  initial: Loaded;
+  controlRef: { current: FormControl | null };
+  editing: Editing;
+  onReload: Reload;
+}) {
+  const { status, setStatus, setWriting, tagText, latestTagText } = editing;
   const [fields, setFields] = useState(initial.note.fields);
   const [tags, setTags] = useState(initial.note.tags);
-  const [status, setStatus] = useState<Status>("idle");
-  /** A save is on its way. `status` still says "failed" while a failed one is tried again. */
-  const [writing, setWriting] = useState(false);
-  /** The tag being typed: it is one of `tags` only once its field is left. */
-  const [tagText, setTagText] = useState(typedBefore);
-  const latestTagText = useRef(typedBefore);
-  const typeTag = (text: string) => {
-    // The lock takes the focus from the tag field, which would make the text a tag.
-    if (lockedRef.current) return;
-    latestTagText.current = text;
-    setTagText(text);
-  };
-  const tagDraft = tagText.trim() !== "";
   /** The latest values, for handlers that run in the same event as a change. */
   const latest = useRef<Content>({ fields, tags });
-  /** What core has: the note as loaded, then each landed save. */
-  const saved = useRef<Content>(initial.note);
-  /** The note was changed elsewhere and not read since: a save must read it first. */
-  const behind = useRef(false);
+  /** The note as last read or saved here: core saves what was edited since (NOTE-BASE). */
+  const saved = useRef<Content>({ fields: initial.note.fields, tags: initial.note.tags });
   /** The edit was given up: a reload that starts the form again is on its way. */
   const gaveUp = useRef(false);
   /** A reload is on its way: the form is read-only (inert) and ignores edits until it lands. */
@@ -288,26 +400,36 @@ function Form({
   const formRef = useRef<HTMLDivElement>(null);
   /** A change was ignored during this lock (it was told once). */
   const ignored = useRef(false);
-  /**
-   * Each field's engine shows what is pending or saved again, in place (dialogs, tag drafts and
-   * editors an insert holds survive).
-   */
-  const showLatest = () => {
-    latest.current.fields.forEach((html, i) => {
-      const box = formRef.current?.querySelector(`[data-field-index="${String(i)}"] .ProseMirror`);
-      const engine = (box as (Element & { editor?: Editor }) | null)?.editor;
-      // Not an undo step: an undo must never bring the ignored text back.
-      if (engine && getFieldHtml(engine) !== html)
-        engine
-          .chain()
-          .setMeta("addToHistory", false)
-          .setContent(parseFieldHtml(html), { emitUpdate: false })
-          .run();
+  /** The reload under way, from the lock to the fresh form or the unlock. */
+  const reloading = useRef<Promise<void> | null>(null);
+  const reloadIs = (run: Promise<void>) => {
+    reloading.current = run;
+    void run.finally(() => {
+      if (reloading.current === run) reloading.current = null;
     });
   };
+  const typeTag = (text: string) => {
+    // The lock takes the focus from the tag field, which would make the text a tag.
+    if (!lockedRef.current) editing.typeTag(text);
+  };
   const lock = (on: boolean) => {
-    // Unlocked without a reload: before edits count again.
-    if (!on) showLatest();
+    // Unlocked without a reload: each field's engine shows what is pending or saved again, in
+    // place (dialogs, tag drafts and editors an insert holds survive), before edits count again.
+    if (!on) {
+      latest.current.fields.forEach((html, i) => {
+        const box = formRef.current?.querySelector(
+          `[data-field-index="${String(i)}"] .ProseMirror`,
+        );
+        const engine = (box as (Element & { editor?: Editor }) | null)?.editor;
+        // Not an undo step: an undo must never bring the ignored text back.
+        if (engine && getFieldHtml(engine) !== html)
+          engine
+            .chain()
+            .setMeta("addToHistory", false)
+            .setContent(parseFieldHtml(html), { emitUpdate: false })
+            .run();
+      });
+    }
     lockedRef.current = on;
     ignored.current = false;
     setLocked(on);
@@ -321,42 +443,13 @@ function Form({
   }, []);
   /** `giveUp` below (a save that can never land calls it). */
   const giveUpRef = useRef<() => void>(() => undefined);
-  const host = useRef({ onSaved, onDirty, onReload });
+  const host = useRef({ onSaved, onReload });
   useEffect(() => {
-    host.current = { onSaved, onDirty, onReload };
+    host.current = { onSaved, onReload };
   });
 
-  /**
-   * Puts what was edited here on the note as it is now (`now`, else read here). False: it can't be
-   * read. A note that is gone or of another layout is left to the save, which core refuses.
-   */
-  const catchUp = async (now?: Note | null): Promise<boolean> => {
-    behind.current = true;
-    if (now === undefined) {
-      const read = await api.notesGet(initial.note.id).catch(() => null);
-      if (read?.status !== "ok") return false;
-      now = read.data;
-    }
-    behind.current = false;
-    if (now?.fields.length !== latest.current.fields.length) return true;
-    latest.current = onTopOf(now, saved.current, latest.current);
-    saved.current = now;
-    setFields(latest.current.fields);
-    setTags(latest.current.tags);
-    return true;
-  };
-
-  const save = async (waiting: Content): Promise<SaveNowResult> => {
+  const save = async (value: Content): Promise<SaveNowResult> => {
     if (gaveUp.current) return "none";
-    let value = waiting;
-    if (behind.current) {
-      if (!(await catchUp())) {
-        setStatus("failed");
-        return "failed";
-      }
-      value = latest.current;
-      showLatest();
-    }
     const sig = signature(value);
     if (sig === signature(saved.current)) {
       if (signature(latest.current) === sig) setStatus((s) => (s === "saved" ? s : "idle"));
@@ -368,6 +461,7 @@ function Form({
       .notesUpdate(
         { ...initial.note, fields: value.fields, tags: value.tags },
         initial.notetype.fields.map((f) => f.name),
+        saved.current,
       )
       .catch(() => null);
     setWriting(false);
@@ -393,18 +487,6 @@ function Form({
   const autosave = useAutosave(save, () => {
     finishTagRef.current();
   });
-  // Another screen, closing the window and Quit wait for the save, the retry of a failed one too;
-  // only one that failed asks, or that takes too long. A half-typed tag is saved with the rest.
-  const leave = useLeaveGuard(status === "failed" || tagDraft, {
-    busy: status === "pending" || status === "saving" || writing,
-    saveNow: () => {
-      void autosave.saveAll();
-    },
-    onDiscard: () => {
-      typeTag("");
-      autosave.discard();
-    },
-  });
   /** Drops what is waiting, says so once, and starts the form again from core. */
   const giveUp = () => {
     gaveUp.current = true;
@@ -412,37 +494,29 @@ function Form({
     warnLost();
     setStatus("idle");
     // Whoever wanted to leave stays, to see what became of the edit.
-    leave.keep();
+    editing.keep();
+    typeTag("");
     lock(true);
-    void host.current.onReload(true);
+    reloadIs(host.current.onReload(true).then(() => undefined));
   };
   useEffect(() => {
     giveUpRef.current = giveUp;
   });
 
   useEffect(() => {
-    const own = {
+    const own: FormControl = {
       saveAll: autosave.saveAll,
-      // Leaving after a failed save: the edit is dropped and the form reads the note again.
+      reloading: () => reloading.current,
       discard: () => {
         giveUpRef.current();
       },
+      forget: autosave.discard,
     };
     controlRef.current = own;
     return () => {
       if (controlRef.current === own) controlRef.current = null;
     };
   }, [controlRef, autosave]);
-  const dirty = status === "pending" || status === "saving" || status === "failed" || tagDraft;
-  useEffect(() => {
-    host.current.onDirty(dirty);
-  }, [dirty]);
-  useEffect(
-    () => () => {
-      host.current.onDirty(false);
-    },
-    [],
-  );
 
   const edit = (change: Partial<Content>) => {
     const next = { ...latest.current, ...change };
@@ -479,32 +553,30 @@ function Form({
   });
 
   /**
-   * After an op or another window's change: what is waiting is saved first (never lost), on top of
-   * the note as it is `now`, then the note is read again; the form is read-only from here until the
-   * fresh one commits. A tag still being typed is no edit yet: it only goes along.
+   * After an op or another window's change: what is waiting is saved first (never lost), then the
+   * note is read again; the form is read-only from here until the fresh one commits. A tag still
+   * being typed is no edit yet: it goes along to the fresh form.
    */
-  const saveThenReload = async (now?: Note | null) => {
-    // A function, so it is read again after the save.
-    const over = () => gaveUp.current;
-    if (over()) return;
+  const saveThenReload = () => {
+    if (gaveUp.current) return;
     lock(true);
-    // Else the save reads the note itself.
-    if (signature(latest.current) === signature(saved.current)) behind.current = true;
-    else if (await catchUp(now)) autosave.schedule(latest.current);
-    const r = await autosave.saveNow();
-    if (over()) return;
-    // Failed: the alert keeps the edit, and the form stays as it is.
-    const stays = r === "failed" || (await host.current.onReload(false, latestTagText.current));
-    if (stays && mounted.current) lock(false);
+    reloadIs(
+      autosave.saveNow().then(async (r) => {
+        if (gaveUp.current) return;
+        // Failed: the alert keeps the edit, and the form stays as it is.
+        const stays = r === "failed" || (await host.current.onReload(false));
+        if (stays && mounted.current) lock(false);
+      }),
+    );
   };
-  useNoteWatch(api, initial.note, (now) => void saveThenReload(now));
+  useNoteWatch(api, initial.note, saveThenReload);
   const [firstRevision] = useState(revision);
   const reloadRef = useRef(saveThenReload);
   useEffect(() => {
     reloadRef.current = saveThenReload;
   });
   useEffect(() => {
-    if (revision !== firstRevision) void reloadRef.current();
+    if (revision !== firstRevision) reloadRef.current();
   }, [revision, firstRevision]);
 
   return (
@@ -518,7 +590,7 @@ function Form({
         onBlur={() => {
           // Not as focus goes to the question about a failed save: trying again would close it. Nor
           // as the lock takes it: the reload saves what is waiting itself.
-          if (!leave.open && !lockedRef.current) void autosave.saveNow();
+          if (!editing.asking && !lockedRef.current) void autosave.saveNow();
         }}
       >
         <NoteEditor
@@ -568,18 +640,6 @@ function Form({
               : ""}
         </p>
       </div>
-      <Alert
-        open={leave.open}
-        onOpenChange={(open) => {
-          if (!open) leave.keep();
-        }}
-        destructive
-        title={EDIT_STRINGS.discardTitle}
-        message={EDIT_STRINGS.discardBody}
-        confirmLabel={EDIT_STRINGS.discard}
-        cancelLabel={EDIT_STRINGS.keepEditing}
-        onConfirm={leave.discard}
-      />
     </>
   );
 }

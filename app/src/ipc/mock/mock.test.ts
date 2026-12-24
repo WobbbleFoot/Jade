@@ -113,6 +113,7 @@ describe("mock backend", () => {
       await commands.notesUpdate(
         note,
         names.map((f) => f.name),
+        null,
       ),
       await commands.browserFindAndReplace({ ...find, noteIds: [note.id], fieldName: null }),
       await commands.schedulerFilteredEmpty(999),

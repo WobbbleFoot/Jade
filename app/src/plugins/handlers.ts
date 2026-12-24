@@ -177,7 +177,7 @@ export function createHandlers(api: HandlerApi, sink: ContributionSink): MethodH
       if ((index as number) >= note.fields.length) bad("field");
       const fields = [...note.fields];
       fields[index as number] = value;
-      unwrap(await api.notesUpdate({ ...note, fields }, names));
+      unwrap(await api.notesUpdate({ ...note, fields }, names, null));
       return null;
     },
     "ui.setToolbarButtons": (p) => {

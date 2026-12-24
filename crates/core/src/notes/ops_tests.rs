@@ -588,7 +588,7 @@ fn assert_refused_as_conflict(col: &mut Collection, stale: &Note, rendered: &[&s
     let mut edited = stale.clone();
     edited.fields[0] = "typed in the editor".into();
     let err = col
-        .update_note_checked(&mut edited, &names(rendered))
+        .update_note_checked(&mut edited, &names(rendered), None)
         .unwrap_err();
     assert_eq!(err.kind, crate::error::AppErrorKind::Conflict, "{err:?}");
     assert_eq!(
@@ -634,7 +634,7 @@ fn checked_update_with_the_current_layout_saves_and_undoes() {
     let mut edited = n.clone();
     edited.fields[1] = "changed".into();
     let out = col
-        .update_note_checked(&mut edited, &names(&["Front", "Back"]))
+        .update_note_checked(&mut edited, &names(&["Front", "Back"]), None)
         .unwrap();
     assert!(out.changes.notes);
     assert_eq!(col.get_note(n.id).unwrap().unwrap().fields[1], "changed");
@@ -654,7 +654,7 @@ fn checked_update_saves_after_an_unrelated_notetype_edit() {
     });
     let mut edited = opened.clone();
     edited.fields[0] = "still saves".into();
-    col.update_note_checked(&mut edited, &names(&["Front", "Back"]))
+    col.update_note_checked(&mut edited, &names(&["Front", "Back"]), None)
         .unwrap();
     assert_eq!(
         col.get_note(opened.id).unwrap().unwrap().fields[0],
@@ -677,7 +677,7 @@ fn checked_update_of_a_legacy_note_with_an_extra_field_saves_through_fix_field_c
     let mut edited = col.get_note(legacy.id).unwrap().unwrap();
     assert_eq!(edited.fields.len(), 3, "stored with an extra field");
     edited.fields[0] = "x".into();
-    col.update_note_checked(&mut edited, &names(&["Front", "Back"]))
+    col.update_note_checked(&mut edited, &names(&["Front", "Back"]), None)
         .unwrap();
     assert_eq!(
         col.get_note(legacy.id).unwrap().unwrap().fields,
@@ -766,4 +766,189 @@ fn checked_add_after_an_unrelated_notetype_edit() {
     col.add_note_checked(&mut n, DeckId::DEFAULT, &names(&["Front", "Back"]))
         .unwrap();
     assert_eq!(count(&col, "SELECT count(*) FROM notes"), 1);
+}
+
+// NOTE-BASE: a save goes on top of what is stored now, so it undoes nobody else's change.
+
+fn content(n: &Note) -> NoteContent {
+    NoteContent {
+        fields: n.fields.clone(),
+        tags: n.tags.clone(),
+    }
+}
+
+/// What an import, another window or a queued op writes meanwhile.
+fn elsewhere(col: &mut Collection, id: NoteId, fields: &[&str], tags: &[&str]) {
+    let mut n = col.get_note(id).unwrap().unwrap();
+    n.fields = names(fields);
+    n.tags = names(tags);
+    col.update_note(&mut n).unwrap();
+}
+
+/// A Basic note as an editor opened it.
+fn opened(col: &mut Collection, tags: &[&str]) -> Note {
+    let nt = basic(col);
+    let mut n = note(nt, &["front", "back"]);
+    n.tags = names(tags);
+    let n = add(col, n);
+    col.get_note(n.id).unwrap().unwrap()
+}
+
+/// Saves `opened` with `edit` applied, as an editor that last read `opened`.
+fn save_edit(col: &mut Collection, opened: &Note, edit: impl FnOnce(&mut Note)) -> Note {
+    let mut edited = opened.clone();
+    edit(&mut edited);
+    col.update_note_checked(
+        &mut edited,
+        &names(&["Front", "Back"]),
+        Some(&content(opened)),
+    )
+    .unwrap();
+    col.get_note(opened.id).unwrap().unwrap()
+}
+
+#[test]
+fn a_save_keeps_what_was_changed_elsewhere_in_other_fields_and_tags() {
+    let mut col = col();
+    let n = opened(&mut col, &["old", "both"]);
+    elsewhere(
+        &mut col,
+        n.id,
+        &["front", "their back"],
+        &["both", "theirs"],
+    );
+    let got = save_edit(&mut col, &n, |n| {
+        n.fields[0] = "mine".into();
+        n.tags = names(&["old", "both", "own"]);
+    });
+    assert_eq!(got.fields, ["mine", "their back"]);
+    // `old` was removed there and only kept here; `own` was added here.
+    assert_eq!(got.tags, ["both", "own", "theirs"]);
+    assert_eq!(
+        got.checksum,
+        Some(field_checksum("mine")),
+        "derived columns follow the merged fields"
+    );
+}
+
+#[test]
+fn a_field_changed_on_both_sides_takes_the_editors_text_and_undo_is_one_step() {
+    let mut col = col();
+    let n = opened(&mut col, &[]);
+    elsewhere(&mut col, n.id, &["their front", "their back"], &["theirs"]);
+    let theirs = col.get_note(n.id).unwrap().unwrap();
+    let got = save_edit(&mut col, &n, |n| n.fields[0] = "mine".into());
+    assert_eq!(got.fields, ["mine", "their back"]);
+    assert_eq!(got.tags, ["theirs"]);
+    col.undo().unwrap();
+    assert_eq!(col.get_note(n.id).unwrap().unwrap(), theirs);
+}
+
+#[test]
+fn a_tag_removed_in_the_editor_goes_whatever_its_spelling() {
+    let mut col = col();
+    // Registered in lower case, so that is how it is stored; the editor still has what was typed.
+    let mut n = opened(&mut col, &["biology", "caf\u{e9}"]);
+    n.tags = names(&["Biology", "cafe\u{301}"]);
+    elsewhere(
+        &mut col,
+        n.id,
+        &["front", "back"],
+        &["biology", "caf\u{e9}", "theirs"],
+    );
+    let got = save_edit(&mut col, &n, |n| n.tags.clear());
+    assert_eq!(got.tags, ["theirs"]);
+}
+
+#[test]
+fn a_tag_added_on_both_sides_is_there_once_as_registered() {
+    let mut col = col();
+    let n = opened(&mut col, &[]);
+    elsewhere(&mut col, n.id, &["front", "back"], &["biology"]);
+    let got = save_edit(&mut col, &n, |n| n.tags = names(&["BIOLOGY", "own"]));
+    assert_eq!(got.tags, ["biology", "own"]);
+}
+
+#[test]
+fn a_tag_renamed_elsewhere_does_not_come_back() {
+    let mut col = col();
+    let n = opened(&mut col, &["lang"]);
+    elsewhere(&mut col, n.id, &["front", "back"], &["language"]);
+    let got = save_edit(&mut col, &n, |n| n.fields[1] = "mine".into());
+    assert_eq!(got.tags, ["language"]);
+}
+
+#[test]
+fn a_save_with_nothing_edited_writes_nothing_over_a_change_elsewhere() {
+    let mut col = col();
+    let n = opened(&mut col, &["old"]);
+    elsewhere(&mut col, n.id, &["their front", "their back"], &["theirs"]);
+    let theirs = col.get_note(n.id).unwrap().unwrap();
+    let undo = col.undo_status();
+    let mut same = n.clone();
+    let out = col
+        .update_note_checked(&mut same, &names(&["Front", "Back"]), Some(&content(&n)))
+        .unwrap();
+    assert!(!out.changes.notes);
+    assert_eq!(col.get_note(n.id).unwrap().unwrap(), theirs);
+    assert_eq!(col.undo_status(), undo, "no undo entry");
+}
+
+#[test]
+fn the_same_edit_made_elsewhere_writes_nothing() {
+    let mut col = col();
+    let n = opened(&mut col, &[]);
+    elsewhere(&mut col, n.id, &["same", "back"], &["t"]);
+    let theirs = col.get_note(n.id).unwrap().unwrap();
+    let got = save_edit(&mut col, &n, |n| {
+        n.fields[0] = "same".into();
+        n.tags = names(&["T"]);
+    });
+    assert_eq!(got, theirs);
+}
+
+#[test]
+fn a_note_of_another_type_by_now_is_a_conflict() {
+    let mut col = col();
+    let n = opened(&mut col, &[]);
+    let other = add_notetype(
+        &mut col,
+        NotetypeKind::Normal,
+        &["Front", "Back"],
+        &["{{Front}}"],
+    );
+    let mut moved = n.clone();
+    moved.notetype_id = other;
+    col.update_note_only(&moved).unwrap();
+    let mut edited = n.clone();
+    edited.fields[0] = "mine".into();
+    let err = col
+        .update_note_checked(&mut edited, &names(&["Front", "Back"]), Some(&content(&n)))
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::AppErrorKind::Conflict, "{err:?}");
+    assert_eq!(
+        col.get_note(n.id).unwrap().unwrap().fields,
+        ["front", "back"]
+    );
+}
+
+#[test]
+fn a_note_stored_with_an_extra_field_saves_again_and_again() {
+    // Its first save fixes the count in the collection; the editor goes on with what it sent.
+    let mut col = col();
+    let mut legacy = opened(&mut col, &[]);
+    legacy.fields.push("extra".into());
+    col.update_note_only(&legacy).unwrap();
+    let mut read = col.get_note(legacy.id).unwrap().unwrap();
+    for (typed, back) in [("one", "backextra"), ("two", "backextra")] {
+        let base = content(&read);
+        read.fields[0] = typed.into();
+        let mut sent = read.clone();
+        col.update_note_checked(&mut sent, &names(&["Front", "Back"]), Some(&base))
+            .unwrap();
+        assert_eq!(
+            col.get_note(legacy.id).unwrap().unwrap().fields,
+            [typed, back]
+        );
+    }
 }
