@@ -2,6 +2,7 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { type CollectionHealth, commands, events } from "../ipc/bindings";
+import { collectionEpoch } from "../ipc/collection-epoch";
 import { installMockIpc } from "../ipc/mock/install";
 import { RecoveryGate } from "./RecoveryGate";
 
@@ -62,7 +63,10 @@ it("replaces the app while nothing can be opened, then starts it afresh", async 
     </RecoveryGate>,
   );
   expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("App 1");
-  expect(await screen.findByRole("button", { name: "Open Another Profile…" })).toHaveFocus();
+  const other = await screen.findByRole("button", { name: "Open Another Profile…" });
+  await waitFor(() => {
+    expect(other).toHaveFocus();
+  });
   expect(screen.queryByText(/^App/)).toBeNull();
 
   await tell({ openProblem: null, switchProblem: null, backupTrouble: null });
@@ -80,12 +84,18 @@ it("leaves the recovery screen by the health, once, when the switch was told bef
       <App />
     </RecoveryGate>,
   );
-  expect(await screen.findByRole("button", { name: "Open Another Profile…" })).toHaveFocus();
+  const other = await screen.findByRole("button", { name: "Open Another Profile…" });
+  await waitFor(() => {
+    expect(other).toHaveFocus();
+  });
+  const before = collectionEpoch();
   await act(() => events.profileSwitched.emit({ profile: "Other" }));
   expect(screen.queryByText(/^App/)).toBeNull();
   await tell({ openProblem: null, switchProblem: null, backupTrouble: null });
   expect(await screen.findByRole("heading", { name: "App 2" })).toBeInTheDocument();
   expect(mounts).toBe(2);
+  // Whoever counts the collections is behind the screen and heard nothing.
+  expect(collectionEpoch()).toBe(before + 1);
 });
 
 it("follows what happens later, not an answer from before it", async () => {

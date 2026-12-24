@@ -8,10 +8,11 @@
  * It reads the status itself, not through the query cache: `profile_switched` clears the cache,
  * which would leave a cached reader without its query until it mounted again.
  */
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { detectPlatform, isTauriRuntime } from "../design/theme";
 import { commands, events } from "../ipc/bindings";
+import { onNextCollection } from "../ipc/collection-epoch";
+import { invoke } from "../ipc/invoke";
 import { undoMenuText } from "./undo-label";
 import { type UndoLabelsApi, setUndoMenuLabels } from "./undo-menu-store";
 
@@ -56,14 +57,16 @@ const defaultApi: UndoLabelsApi = {
     // Check Media can clear the undo stack (`Op::SkipUndo`) without an `op_changes` broadcast:
     // read again once a job's progress goes quiet.
     const quiet = trailing(stale, JOB_QUIET_MS);
+    // Not `profile_switched` itself: until the window is on the new collection, no read goes out.
+    const stopCounting = onNextCollection(stale);
     const offs = await Promise.all([
       // Every window's ops, this window's own included (no origin filter).
       events.opChanges(win).listen(stale),
-      events.profileSwitched(win).listen(stale),
       events.progress(win).listen(quiet),
     ]);
     return () => {
       quiet.cancel();
+      stopCounting();
       for (const off of offs) off();
     };
   },

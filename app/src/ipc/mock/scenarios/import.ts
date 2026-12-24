@@ -7,6 +7,7 @@
 import { emit } from "@tauri-apps/api/event";
 import type { ImportLog, LogNote, ProgressEvent } from "../../bindings";
 import { fail, type MockStore, op } from "../base";
+import { tellSwitched } from "../switched";
 import type { Scenario } from "./types";
 
 async function report(jobId: number, label: string, total: number) {
@@ -73,9 +74,10 @@ export const importScenario: Scenario = (store) => ({
     await report(jobId, "progress.importingNotes", 2);
     return op(store, "import", sampleLog(store), "notes", "cards", "studyQueues");
   },
-  importColpkg: async ({ path, jobId }) => {
+  importColpkg: async ({ path, profile, jobId }) => {
     check(path);
     await report(jobId, "progress.importingCards", 100);
+    await tellSwitched(profile);
     return { mediaFiles: 0, rawCopyPath: null, fixedValues: 0, droppedOther: 0 };
   },
   exportApkg: async ({ outPath, jobId }) => {

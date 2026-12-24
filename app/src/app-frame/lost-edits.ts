@@ -4,20 +4,10 @@
  * user may be looking at another window.
  */
 import { toast } from "../design/primitives/toast-store";
-import type { AppError } from "../ipc/bindings";
 import { hasUnsaved } from "../platform/leave";
 import { STRINGS } from "./strings";
-import { refusedFor } from "./undo-refusal";
 
-/**
- * The shell refused the command: another collection opened while it waited (`docs/contracts/ipc.md`).
- * The screen is about to start again. What core has under the same id now isn't what it shows, and
- * the next command would be accepted by the new collection: nothing is retried, and no further step
- * is sent.
- */
-export function isForAnotherCollection(error: Partial<AppError> | undefined): boolean {
-  return refusedFor(error, "anotherCollection");
-}
+export { isForAnotherCollection } from "../ipc/invoke";
 
 export function showNotSaved(): void {
   toast.show({
