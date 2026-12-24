@@ -4,7 +4,7 @@
   "occlusion.canvas": "Image with occlusion masks",
   "occlusion.chooseImage": "Choose Image…",
   "occlusion.defaultText": "Text",
-  "occlusion.emptyBody": "Paste, drop or choose a picture, then draw masks over the parts you want to learn.",
+  "occlusion.emptyBody": "Paste or choose a picture, then draw masks over the parts you want to learn.",
   "occlusion.emptyTitle": "Add an image to start",
   "occlusion.finishPolygon": "Finish Polygon",
   "occlusion.group": "Group",

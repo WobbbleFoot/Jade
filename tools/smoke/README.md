@@ -6,7 +6,7 @@ the mock IPC.
 
 | Test | What it does |
 |---|---|
-| **walk** (`walk.test.mjs`, `keys.test.mjs`) | Uses the packaged build as a person does: file dialogs, real keys, study, quit and restart, and compares the result with the collection file |
+| **walk** (`walk.test.mjs`, `undo.test.mjs`, `keys.test.mjs`) | Uses the packaged build as a person does: file dialogs, real keys, study, quit and restart, and compares the result with the collection file |
 | **smoke** (`smoke.test.mjs`) | Two quick checks (R23, R27), also against the Vite dev server |
 
 ## Run the walk

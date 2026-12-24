@@ -183,3 +183,7 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - Quick check of another distribution: podman with its WebKitGTK, xvfb and the app's test binary (`--exact --ignored shell::card_media_proof::…`), `app/dist` mounted at the path the binary was built with. `GST_DEBUG='webkit*:5'` names the refusal.
 - r1: bytes for the page go out raw (`SoundBytes`: `IpcResponse` + a `specta::Type` that says `ArrayBuffer`); as a `Vec<u8>` in JSON, 5 MB stops the page for 0.3 s. A card's script can send any frame message, so the shell decides (`page_plays_sounds`), not the message. The frame asks only if the render has `hostPlays`, and gives up after 5 s without `audio:hostHeard`.
 - Proofs with a fallback must record who did the work (`playedBy`), or the fallback hides a broken first way.
+## UNDO-ROUTE
+- Undo/Redo from the menu or palette go to the focused text element first as its own key (`offerKey` in `platform/bus.ts`, also used by zoom), then to the webview's undo, then to the handlers. An editor that isn't a text element registers `undo`/`redo` on the bus while it is in use (`OcclusionEditor`).
+- WebKitGTK's `execCommand("undo")` reaches ProseMirror's history only when something was typed in that page before; a cut, paste or bold alone leaves the webview's list empty.
+- Walk: `type` returns before the page has the keys. Wait for the text before moving the focus. `<input type=file>` opens no dialog under WebKitWebDriver: `sendKeys` a path to it.
