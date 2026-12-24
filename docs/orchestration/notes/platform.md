@@ -147,7 +147,8 @@ _Hand-off notes for this agent's future runs. Written by the agent at the end of
 - No event loop runs twice in a process: the notice of a long move is a second process (`--moving-data-notice`, ends when its stdin closes); a failed move shows its dialog in a Tauri app without windows and exits 1.
 - Links: `profiles`, `profiles/<name>` are followed (copied), `collection.db*` refused, all others kept. A target inside the old folder is rewritten to the new one.
 - v1 has no keychain re-key (sync off): see `sync_auth.rs`, "The app id".
-- `Session.run(args, mounts)` starts the app without the driver; `tools/smoke/move.test.mjs` proves the move in the real app. Pictures of GTK dialogs: `broadwayd` + `GDK_BACKEND=broadway` + headless Chromium.
+- What the user hears once (`News`: moved, or older profiles left alone) is kept as `told` in `.migrated-from.json`, so a cut-off start says it again.
+- `Session.startWith(mounts, program, ...args)` starts any program in the walk's sandbox without the driver; `tools/smoke/move.test.mjs` proves the move in the real app. Pictures of GTK dialogs: `Xwayland :97 -listen local` in the session, `GDK_BACKEND=x11`, then `import -window root`.
 ## Real-app walk (REAL-APP-WALK a)
 - `tools/smoke/walk.sh`; `WALK_BIN=<jade-app>` skips the build. Everything that starts the real app on Linux goes through `session.mjs` (private bus, mutter, bubblewrap, `/proc` check). A fixed bug turns its check red until its `knownBug` mark is removed.
 - Traps: a window misses the first key ever pressed on the display (`launch` presses Shift); the driver's window and the one with the real keyboard can differ (check `document.hasFocus()`); type a file dialog's path again until it closes; gvfs in the session starts a network scanner (`GIO_USE_VFS=local`); presets are stored as JSON, not protobuf; close a window with Alt+F4, not the driver (which leaves its shell).
