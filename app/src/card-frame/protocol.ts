@@ -118,6 +118,8 @@ export type FrameToHost =
    * like `key`: on the window card JS can forge it, and it moves focus into the app (T1).
    */
   | { v: 1; type: "typeAnswer"; value: string; submit: boolean }
+  /** The browser did not let the frame focus its type-in box when the host asked (TYPE-FOCUS). */
+  | { v: 1; type: "focusRefused" }
   | { v: 1; type: "audio:start"; index: number }
   | { v: 1; type: "audio:end" }
   | { v: 1; type: "audio:error"; index: number }
@@ -154,6 +156,8 @@ export interface FrameKey {
   altKey: boolean;
   shiftKey: boolean;
   repeat: boolean;
+  /** When it was pressed (`Date.now()`); the frame always sends it, v1 does not require it. */
+  at?: number;
 }
 
 /** Untrusted message object: every field we read is optional and unknown. */
@@ -192,6 +196,7 @@ type Obj = Partial<
     | "altKey"
     | "shiftKey"
     | "repeat"
+    | "at"
     | "id"
     | "played",
     unknown
@@ -339,6 +344,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
   if (!isObj(data) || data.v !== PROTOCOL_VERSION) return null;
   switch (data.type) {
     case "ready":
+    case "focusRefused":
     case "audio:end":
     case "audio:hostStop":
       return { v: 1, type: data.type };
@@ -394,7 +400,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         ? { v: 1, type: "link:open", url: data.url }
         : null;
     case "key": {
-      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat } = data;
+      const { key, code, ctrlKey, metaKey, altKey, shiftKey, repeat, at } = data;
       if (
         !isStr(key, 32) ||
         (code !== undefined && !isStr(code, 32)) ||
@@ -402,7 +408,8 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         typeof metaKey !== "boolean" ||
         typeof altKey !== "boolean" ||
         typeof shiftKey !== "boolean" ||
-        typeof repeat !== "boolean"
+        typeof repeat !== "boolean" ||
+        (at !== undefined && !(typeof at === "number" && Number.isFinite(at)))
       )
         return null;
       const msg: FrameToHost = {
@@ -416,6 +423,7 @@ export function parseFrameMessage(data: unknown): FrameToHost | null {
         repeat,
       };
       if (code !== undefined) msg.code = code;
+      if (at !== undefined) msg.at = at;
       return msg;
     }
     default:

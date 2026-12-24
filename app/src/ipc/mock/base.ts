@@ -607,6 +607,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
     windowsCloseSyncBackground: () => false,
     windowsCancelQuit: () => null,
     windowsTarget: () => null,
+    windowsUserGesture: () => null,
 
     // Undo
     collectionUndo: ({ refuseOp, onlyStep }) => {

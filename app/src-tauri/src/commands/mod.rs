@@ -198,5 +198,6 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         windows::windows_close_sync_background,
         windows::windows_cancel_quit,
         windows::windows_target,
+        windows::windows_user_gesture,
     ]
 }

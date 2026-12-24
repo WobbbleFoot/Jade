@@ -5,7 +5,7 @@
  */
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { t } from "../i18n/ns/study";
-import type { AvTag, EmptyCard, RenderedCard } from "../ipc/bindings";
+import type { AvTag, CardId, EmptyCard, RenderedCard } from "../ipc/bindings";
 import { FRAME_STRINGS } from "./frame-strings";
 import {
   CARD_COLOR_KEYS,
@@ -28,6 +28,7 @@ import { useOptionalAppearance } from "../design/theme/ThemeProvider";
 import { cardFrameUrl, mediaBase as defaultMediaBase } from "../platform/protocols";
 import { createHostSound } from "./host-sound";
 import { createWebSpeechTts, type TtsEngine } from "./tts";
+import { inUserGesture } from "./user-gesture";
 
 let sharedTts: TtsEngine | null = null;
 /** The app-wide Web Speech engine (one voice at a time across frames). */
@@ -216,6 +217,13 @@ export interface CardFrameProps {
    * engine. `null` = the caller speaks (via `onAudio`) and calls `ttsDone()` itself.
    */
   tts?: TtsEngine | null;
+  /** Off for a card the user can't see: the app then reads and plays no sound for it (`audio:host`). */
+  onStage?: boolean;
+  /**
+   * Has the native side fire `USER_GESTURE_EVENT` (TYPE-FOCUS). Only the question on stage has it;
+   * without it a refused focus stays so.
+   */
+  askUserGesture?: () => Promise<unknown>;
   ref?: Ref<CardFrameHandle>;
 }
 
@@ -240,6 +248,8 @@ export function CardFrame({
   onAudio,
   onKey,
   tts,
+  onStage = true,
+  askUserGesture,
   ref,
 }: CardFrameProps) {
   // Computed once per frame: the URL must not change under a mounted iframe.
@@ -289,8 +299,10 @@ export function CardFrame({
   const [taint, setTaint] = useState<{ card: RenderedCard; n: number } | null>(null);
   const tainted = taint?.card === card;
   const cardRef = useRef(card);
+  const cardIdRef = useRef(cardId);
   useEffect(() => {
     cardRef.current = card;
+    cardIdRef.current = cardId;
     taintedRef.current = tainted;
     seqRef.current = rendering.seq;
   });
@@ -299,10 +311,34 @@ export function CardFrame({
     readySeen.current = false;
     keyPort.current = null;
   }, [tainted, taint?.n]);
+  /** The app has asked for the box, and that may be tried once more in a user gesture (TYPE-FOCUS). */
+  const mayAskAgain = useRef(false);
+  /** The card that had its one try. */
+  const gestureFor = useRef<CardId | RenderedCard | null>(null);
   const [height, setHeight] = useState(0);
-  const handlers = useRef({ onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine });
+  const handlers = useRef({
+    onHeight,
+    onDrawn,
+    onTypeAnswer,
+    onLinkOpen,
+    onAudio,
+    onKey,
+    engine,
+    onStage,
+    askUserGesture,
+  });
   useEffect(() => {
-    handlers.current = { onHeight, onDrawn, onTypeAnswer, onLinkOpen, onAudio, onKey, engine };
+    handlers.current = {
+      onHeight,
+      onDrawn,
+      onTypeAnswer,
+      onLinkOpen,
+      onAudio,
+      onKey,
+      engine,
+      onStage,
+      askUserGesture,
+    };
   });
 
   const send = (msg: HostToFrame) => {
@@ -335,6 +371,7 @@ export function CardFrame({
     focusTypeBox: () => {
       // The element first: a frame may not take the focus from its host by itself.
       iframe.current?.focus({ preventScroll: true });
+      mayAskAgain.current = true;
       send({ v: 1, type: "focus" });
     },
   }));
@@ -401,6 +438,23 @@ export function CardFrame({
           // T1: `submit` here is forgeable by card JS, like `key`: only the text is taken.
           h.onTypeAnswer?.(msg.value, false);
           break;
+        case "focusRefused": {
+          // TYPE-FOCUS: a card's script can send this too. So it counts only after the app asked for
+          // the box, once per card, for a card that has one, and while the user is here.
+          const id = cardIdRef.current ?? cardRef.current;
+          const here = () =>
+            document.hasFocus() &&
+            document.activeElement === iframe.current &&
+            iframe.current?.contentWindow === win;
+          if (!mayAskAgain.current || !h.askUserGesture || gestureFor.current === id) break;
+          if (!hasTypeBox(cardRef.current) || !here()) break;
+          mayAskAgain.current = false;
+          gestureFor.current = id;
+          inUserGesture(h.askUserGesture, () => {
+            if (here()) win.postMessage({ v: 1, type: "focus" } satisfies HostToFrame, "*");
+          });
+          break;
+        }
         case "link:open":
         case "key":
           // F4: posted on the window, these are forgeable by card JS: never acted on.
@@ -419,6 +473,7 @@ export function CardFrame({
           break;
         }
         case "audio:host": {
+          if (!h.onStage) break;
           // Any script of the card can send this. Where the engine needs no help it does nothing:
           // on Windows and macOS here, on a newer WebKitGTK in `render_card_sound`.
           if (!hostPlays) break;

@@ -1,9 +1,21 @@
 // ANALYSIS §14 card rendering environment; ARCHITECTURE §6 steps 2–3.
 import type { AudioBackend } from "./audio-queue";
+import type * as Native from "./native";
 import frameHtml from "./frame.html?raw";
 import { AudioQueue } from "./audio-queue";
 import { type FrameToHost, MAX_TYPED, parseFrameMessage, type RenderPayload } from "./protocol";
 import { classesFor, createFrameRuntime, defaultFontFamily, withReplayButtons } from "./runtime";
+
+/** While true the browser gives no element the focus (WebKit, with no user's act in this frame). */
+const browser = vi.hoisted(() => ({ refusesFocus: false }));
+vi.mock("./native", async (original) => {
+  const native = await original<typeof Native>();
+  return {
+    ...native,
+    focusElement: (...args: Parameters<typeof native.focusElement>) =>
+      browser.refusesFocus ? undefined : native.focusElement(...args),
+  };
+});
 
 const base: RenderPayload = {
   html: "<p>Front</p>",
@@ -66,9 +78,21 @@ beforeEach(() => {
       });
     }) as typeof add);
   });
+  const later = window.setTimeout.bind(window);
+  const timers: number[] = [];
+  const timer = vi.spyOn(window, "setTimeout").mockImplementation(((
+    ...args: Parameters<typeof later>
+  ) => {
+    const id = later(...args);
+    timers.push(id);
+    return id;
+  }) as typeof window.setTimeout);
   return () => {
     dropListeners();
     for (const spy of spies) spy.mockRestore();
+    timer.mockRestore();
+    // A reveal's last timer would run after the test page is gone.
+    for (const id of timers) window.clearTimeout(id);
   };
 });
 
@@ -843,6 +867,33 @@ describe("frame runtime", () => {
       expect(document.activeElement).toBe(box());
     });
 
+    // WebKit gives a field in this frame the focus only inside a user's own act (TYPE-FOCUS).
+    it("says so when the browser refuses the focus, once per request, and not when it gives it", () => {
+      const { rt, render, posted } = setup();
+      const refusals = () => posted.filter((m) => m.type === "focusRefused").length;
+      render({ html: BOX });
+      browser.refusesFocus = true;
+      rt.receive({ v: 1, type: "focus" });
+      expect(refusals()).toBe(1);
+      browser.refusesFocus = false;
+      rt.receive({ v: 1, type: "focus" });
+      expect(document.activeElement).toBe(box());
+      expect(refusals()).toBe(1);
+    });
+
+    it("puts the focus in the box even when a card script has replaced focus()", () => {
+      const { rt, render, posted } = setup();
+      render({ html: BOX });
+      const own = vi.fn();
+      box().focus = own;
+      const all = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(own);
+      rt.receive({ v: 1, type: "focus" });
+      all.mockRestore();
+      expect(own).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(box());
+      expect(posted.some((m) => m.type === "focusRefused")).toBe(false);
+    });
+
     it("names a box that has no label, and leaves a deck's own name alone", () => {
       const { render } = setup();
       render({ html: BOX });
@@ -955,9 +1006,9 @@ describe("frame runtime", () => {
         const s = setup();
         s.setTrusted(true);
         s.render({ html: `<p id="p">x</p>${BOX}` });
-        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        browser.refusesFocus = true;
         s.rt.receive({ v: 1, type: "focus" });
-        no.mockRestore();
+        browser.refusesFocus = false;
         expect(document.activeElement).toBe(document.body);
         return s;
       };
@@ -995,9 +1046,9 @@ describe("frame runtime", () => {
         expect(mac.keys).toEqual([]);
         const { keys, render, rt } = refused();
         render({ html: BOX, platform: "win", seq: 2 });
-        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        browser.refusesFocus = true;
         rt.receive({ v: 1, type: "focus" });
-        no.mockRestore();
+        browser.refusesFocus = false;
         pressPage({ key: "f", altKey: true });
         expect(document.activeElement).toBe(document.body);
         expect(keys).toHaveLength(1);
@@ -1006,9 +1057,9 @@ describe("frame runtime", () => {
       it("Space on a focused button in the card still presses it", () => {
         const { render, rt } = refused();
         render({ html: `<button id="b">Hint</button>${BOX}`, seq: 2 });
-        const no = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
+        browser.refusesFocus = true;
         rt.receive({ v: 1, type: "focus" });
-        no.mockRestore();
+        browser.refusesFocus = false;
         const button = document.getElementById("b") as HTMLButtonElement;
         button.focus();
         button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
@@ -1260,9 +1311,29 @@ describe("frame runtime", () => {
         altKey: false,
         shiftKey: false,
         repeat: false,
+        at: expect.any(Number) as number,
       },
     ]);
     expect(posted.filter((m) => m.type === "key")).toEqual([]);
+  });
+
+  // A card can keep the page busy, so the app asks when a key was pressed, not when it arrived.
+  it("sends when the key was pressed, whatever a card script makes of the clock", () => {
+    const { render, keys, setTrusted } = setup();
+    setTrusted(true);
+    render({ html: '<p id="p">x</p>' });
+    const e = new KeyboardEvent("keydown", { key: "3", bubbles: true });
+    const stamp = e.timeStamp;
+    Object.defineProperty(e, "timeStamp", { value: performance.now() + 9e9 });
+    // jsdom counts `timeStamp` from 1970, a browser from the page's start.
+    const pressed = Date.now() - (performance.now() - stamp);
+    const clocks = [vi.spyOn(Date, "now"), vi.spyOn(performance, "now")];
+    for (const clock of clocks) clock.mockReturnValue(9e15);
+    document.getElementById("p")?.dispatchEvent(e);
+    for (const clock of clocks) clock.mockRestore();
+    const [sent] = keys;
+    const at = sent?.type === "key" ? (sent.at ?? 0) : 0;
+    expect(Math.abs(at - pressed)).toBeLessThan(500);
   });
 
   it("sends the physical key along (KEYS-GUARD)", () => {

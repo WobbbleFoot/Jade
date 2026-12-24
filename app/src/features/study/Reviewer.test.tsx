@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 import type { RenderPayload } from "../../card-frame/protocol";
 import { connectKeyPort, forgeWindowKey } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
+import { commands } from "../../ipc/bindings";
 import { changes } from "../../ipc/mock/base";
 import { CommandError } from "../../ipc/queries";
 import type { ReviewerActionsApi } from "./actions";
@@ -513,6 +514,75 @@ describe("Reviewer", () => {
       expect(blur).toHaveBeenCalledOnce();
     });
 
+    // The user goes on typing while the grade is still on its way from the frame to the app.
+    it("a key pressed in the card before the app had taken its grade counts for the next card", async () => {
+      const t = await mount(4);
+      const key = connectKeyPort(frameIn("active"));
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      // Past the 250 ms a grade from the card's frame has to wait (A-P11.04).
+      const past = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      key("3");
+      past.mockRestore();
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
+      vi.useFakeTimers();
+      key(" ");
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+      // Its grade too, once this answer has been up for as long (A-P11.04).
+      key("3");
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+      vi.advanceTimersByTime(250);
+      expect(t.session.getSnapshot().history).toHaveLength(2);
+      vi.useRealTimers();
+    });
+
+    it("a key the app gets while one from that card waits does not overtake it", async () => {
+      const t = await mount(4);
+      const key = connectKeyPort(frameIn("active"));
+      fireEvent.click(screen.getByRole("button", { name: /Show Answer/ }));
+      const past = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+      key("3");
+      past.mockRestore();
+      vi.useFakeTimers();
+      key(" ");
+      key("4");
+      // The page has the keyboard by now, on Good.
+      expect(
+        fireEvent.keyDown(screen.getByRole("button", { name: /^Good/ }), { key: "Enter" }),
+      ).toBe(false);
+      fireEvent.keyDown(document.body, { key: "2" });
+      expect(t.session.getSnapshot()).toMatchObject({ phase: "answer", shownSeq: 2 });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(t.session.getSnapshot()).toMatchObject({
+        phase: "answer",
+        shownSeq: 3,
+        lastRating: "easy",
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(t.session.getSnapshot()).toMatchObject({
+        phase: "question",
+        shownSeq: 4,
+        lastRating: "hard",
+      });
+      vi.useRealTimers();
+    });
+
+    it("but is no shortcut when the next card has a type-in box: it was meant for the box", async () => {
+      const f = fakeApi(4);
+      f.typeCards.add(2);
+      const session = new StudySession(f.api);
+      const onEditNote = vi.fn();
+      renderThemed(<Reviewer session={session} deckName="Spanish" onEditNote={onEditNote} />);
+      await act(() => session.start());
+      await flush();
+      const key = connectKeyPort(frameIn("active"));
+      answerGood();
+      expect(session.getSnapshot()).toMatchObject({ phase: "question", shownSeq: 2 });
+      key(" ");
+      key("e");
+      expect(session.getSnapshot().phase).toBe("question");
+      expect(onEditNote).not.toHaveBeenCalled();
+    });
+
     it("the page of the card that left is closed after the next card's fade, not during it", async () => {
       await mount(4);
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -570,6 +640,27 @@ describe("Reviewer", () => {
         window.dispatchEvent(new MessageEvent("message", { data, source: win }));
       });
       expect(speak).not.toHaveBeenCalled();
+    });
+
+    it("only the card on stage may have the app read and play a sound (audio:host)", async () => {
+      const read = vi
+        .spyOn(commands, "renderCardSound")
+        .mockResolvedValue({ status: "error", error: { kind: "NotFound", message: "" } });
+      await mount(4);
+      const ask = async (role: string) => {
+        const frame = frameIn(role);
+        draw(frame);
+        act(() => {
+          const data = { v: 1, type: "audio:host", id: 1, filename: `${role}.mp3` };
+          window.dispatchEvent(new MessageEvent("message", { data, source: frame.contentWindow }));
+        });
+        await flush();
+      };
+      await ask("next");
+      await ask("outgoing");
+      expect(read).not.toHaveBeenCalled();
+      await ask("active");
+      expect(read.mock.calls).toEqual([["active.mp3"]]);
     });
 
     it("answers faster than that still give each card a page of its own", async () => {

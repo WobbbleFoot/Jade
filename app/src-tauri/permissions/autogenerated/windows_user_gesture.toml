@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-windows-user-gesture"
+description = "Enables the windows_user_gesture command without any pre-configured scope."
+commands.allow = ["windows_user_gesture"]
+
+[[permission]]
+identifier = "deny-windows-user-gesture"
+description = "Denies the windows_user_gesture command without any pre-configured scope."
+commands.deny = ["windows_user_gesture"]

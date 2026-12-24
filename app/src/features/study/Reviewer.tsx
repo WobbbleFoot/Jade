@@ -26,7 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { type CardPlatform, hasTypeBox } from "../../card-frame/protocol";
+import { type CardPlatform, type FrameKey, hasTypeBox } from "../../card-frame/protocol";
 import type * as FrameProbe from "../../design/frame-probe";
 import { CardFrame, type CardFrameHandle, sameRenderedCard } from "../../card-frame/CardFrame";
 import { openCardLink } from "../../card-frame/open-link";
@@ -42,6 +42,7 @@ import { Skeleton } from "../../design/primitives/Skeleton";
 import { keepToastsClear } from "../../design/primitives/toast-room";
 import { Tooltip } from "../../design/primitives/Tooltip";
 import { useOptionalAppearance } from "../../design/theme";
+import { commands } from "../../ipc/bindings";
 import type {
   CardId,
   NoteId,
@@ -51,6 +52,7 @@ import type {
   RenderedCard,
 } from "../../ipc/bindings";
 import { ipcReviewerActions, type ReviewerActionsApi } from "./actions";
+import { createLateKeys } from "./late-keys";
 import { CardTimer, ReviewerMenu, useReviewerActions, useReviewerTts } from "./ReviewerActions";
 import { type AutoAdvanceConfig, TWO_BUTTON_RATINGS, twoButtonRating } from "./modes";
 import {
@@ -684,6 +686,9 @@ export function AnswerBar({
 const CARD_FRAME =
   "overflow-hidden rounded-xl border border-separator bg-content contrast-more:border-control-border";
 
+/** Nothing goes along with it: the native side only gives the page a turn (CCR-USER-GESTURE). */
+const askUserGesture = () => commands.windowsUserGesture();
+
 function CardStage({
   snap,
   scheme,
@@ -697,6 +702,7 @@ function CardStage({
   frameRef,
   hostRef,
   tts,
+  onCardShown,
 }: {
   frameRef: RefObject<CardFrameHandle | null>;
   /** The card host, the parent's: the reveal scroll measures from it. */
@@ -706,7 +712,10 @@ function CardStage({
   scheme: "light" | "dark";
   platform: CardPlatform;
   fontScale: number;
-  onKey: (key: StudyKey & { shiftKey: boolean; code?: string }) => void;
+  /** `left`: pressed in a card that has gone since, before the app had taken its grade. */
+  onKey: (key: FrameKey, left: boolean) => void;
+  /** Another card is on stage; `keyboard`: the one that left had the keyboard. */
+  onCardShown: (keyboard: boolean) => void;
   /** The active card's `#answer` offset on the answer side. */
   onAnswerTop: (top: number) => void;
   /** The active question's type-in box changed, or ↩ was pressed in it (`submit`). */
@@ -771,11 +780,13 @@ function CardStage({
   // keys pressed there would go nowhere (FRAME-PER-CARD). `blur` alone leaves them there in WebKit.
   useLayoutEffect(() => {
     const at = document.activeElement;
-    if (!(at instanceof HTMLIFrameElement) || !hostRef.current?.contains(at)) return;
+    const keyboard = at instanceof HTMLIFrameElement && hostRef.current?.contains(at) === true;
+    onCardShown(keyboard);
+    if (!keyboard) return;
     // Never from the background: it could raise the window.
     if (document.hasFocus()) window.focus();
     at.blur();
-  }, [snap.active, hostRef]);
+  }, [snap.active, hostRef, onCardShown]);
   // STUDY-WIRE: a question with a type-in box gets the keyboard once it is drawn, one time per
   // card, unless the user is on another control. Once a card replaces another, only a control the
   // user reached with Tab, or a text field, counts as that: the ••• menu, for one, hands the focus
@@ -868,9 +879,14 @@ function CardStage({
                 title={STUDY_STRINGS.card}
                 // One voice for the three frames: only the card on stage may use or stop it.
                 tts={role === "active" ? tts : null}
-                {...(role === "active"
-                  ? { onKey, ref: frameRef, answerHtml: snap.typedAnswer?.html }
-                  : {})}
+                onStage={role === "active"}
+                {...(role === "active" && { ref: frameRef, answerHtml: snap.typedAnswer?.html })}
+                {...(role === "active" && !showAnswer && { askUserGesture })}
+                {...(role !== "next" && {
+                  onKey: (k: FrameKey) => {
+                    onKey(k, committed.current.active !== slot);
+                  },
+                })}
                 onTypeAnswer={(text, submit) => {
                   // Only the card on screen: a card's script can post this from any slot, and a
                   // leaving frame's handlers are refreshed late (see `committed`).
@@ -933,6 +949,16 @@ function dropHandOffTabIndex(this: HTMLElement): void {
 /** The card on screen has a type-in box (STUDY-WIRE). */
 const typeCardShown = (snap: StudySnapshot): boolean =>
   snap.current !== null && hasTypeBox(snap.current.rendered);
+
+const pressedKey = (e: KeyboardEvent): FrameKey => ({
+  key: e.key,
+  ctrlKey: e.ctrlKey,
+  metaKey: e.metaKey,
+  altKey: e.altKey,
+  shiftKey: e.shiftKey,
+  repeat: e.repeat,
+  at: Date.now() - (performance.now() - e.timeStamp),
+});
 
 /** Applies a key to the session; true when it was a reviewer key. */
 function handleStudyKey(
@@ -1197,6 +1223,26 @@ export function Reviewer({
     answerGood: grade("good"),
     answerEasy: grade("easy"),
   });
+  const frameKey = (k: FrameKey) => {
+    if (limit.open || sheetOpen || modalOpen()) return;
+    if (!handleStudyKey(session, k, twoButton, true)) runActionKey(k, platform, false, true);
+  };
+  const pressFrameKey = useRef(frameKey);
+  useEffect(() => {
+    pressFrameKey.current = frameKey;
+  });
+  const lateKeys = useRef<ReturnType<typeof createLateKeys>>(null);
+  useEffect(() => {
+    const keys = createLateKeys(session, (k) => {
+      // What is typed on a card with a box is meant for the box: never a shortcut or a grade here.
+      if (!typeCardShown(session.getSnapshot())) pressFrameKey.current(k);
+    });
+    lateKeys.current = keys;
+    return () => {
+      keys.dispose();
+    };
+  }, [session]);
+  const onCardShown = useCallback((keyboard: boolean) => lateKeys.current?.shown(keyboard), []);
   const runKey = useRef(runActionKey);
   useEffect(() => {
     runKey.current = runActionKey;
@@ -1227,6 +1273,18 @@ export function Reviewer({
         typeCardShown(session.getSnapshot()) &&
         e.target instanceof Element &&
         e.target.closest("[data-answer-bar]")
+      ) {
+        e.preventDefault();
+        return;
+      }
+      // It may have to wait for keys from a card that has left, or be too old (`late-keys.ts`).
+      const inBar = e.target instanceof Element && e.target.closest("[data-answer-bar]") !== null;
+      if (
+        !limit.open &&
+        !sheetOpen &&
+        !modalOpen() &&
+        (inBar ? !focusModality.current?.reachedWithTab(e.target) : !isButtonTarget(e.target)) &&
+        lateKeys.current?.follow(pressedKey(e))
       ) {
         e.preventDefault();
         return;
@@ -1525,10 +1583,10 @@ export function Reviewer({
                 frameRef={frameRef}
                 hostRef={hostRef}
                 tts={tts}
-                onKey={(k) => {
-                  if (limit.open || sheetOpen || modalOpen()) return;
-                  if (!handleStudyKey(session, k, twoButton, true))
-                    runActionKey(k, platform, false, true);
+                onCardShown={onCardShown}
+                onKey={(k, left) => {
+                  if (left) lateKeys.current?.add(k);
+                  else frameKey(k);
                 }}
               />
               {/* The one polite region (§7): each message is a new node, so the same words said

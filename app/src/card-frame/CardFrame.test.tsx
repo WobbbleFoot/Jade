@@ -14,6 +14,7 @@ import {
 import type { RenderPayload } from "./protocol";
 import { connectKeyPort } from "./test-key-port";
 import type { TtsEngine } from "./tts";
+import { USER_GESTURE_EVENT } from "./user-gesture";
 import {
   createMemoryAppearanceStorage,
   DEFAULT_APPEARANCE,
@@ -340,6 +341,93 @@ describe("CardFrame", () => {
       expect(document.activeElement).toBe(iframe);
       expect(sent).toHaveBeenLastCalledWith({ v: 1, type: "focus" }, "*");
     });
+
+    describe("a refused focus (TYPE-FOCUS)", () => {
+      const refused = { v: 1, type: "focusRefused" };
+      const typed = { ...card, questionHtml: '<div>Q</div><input id="typeans">' };
+      const start = (shown = typed) => {
+        const handle = createRef<CardFrameHandle>();
+        const askUserGesture = vi.fn(() => Promise.resolve());
+        const t = mount({ ref: handle, askUserGesture, card: shown, cardId: 1 });
+        t.fromFrame({ v: 1, type: "ready" });
+        const asks = () =>
+          t.sent.mock.calls.filter(([m]) => (m as { type: string }).type === "focus").length;
+        return {
+          ...t,
+          askUserGesture,
+          asks,
+          focusBox: () => {
+            act(() => handle.current?.focusTypeBox());
+          },
+        };
+      };
+      const gesture = () => window.dispatchEvent(new Event(USER_GESTURE_EVENT));
+
+      it("is asked for once more, inside the user gesture", () => {
+        const t = start();
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+        expect(t.asks()).toBe(1);
+        gesture();
+        expect(t.asks()).toBe(2);
+        expect(t.askUserGesture).toHaveBeenCalledWith();
+      });
+
+      it("at most once per card, however often the app or the card asks", () => {
+        const t = start();
+        for (let i = 0; i < 3; i++) {
+          t.focusBox();
+          t.fromFrame(refused);
+          t.fromFrame(refused);
+          gesture();
+        }
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+      });
+
+      it("never for a card without a type-in box", () => {
+        const t = start(card);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+      });
+
+      it("not while the window has no focus, neither to ask nor when the answer comes", () => {
+        const t = start();
+        const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+        hasFocus.mockReturnValue(true);
+        t.focusBox();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).toHaveBeenCalledOnce();
+        const asks = t.asks();
+        hasFocus.mockReturnValue(false);
+        gesture();
+        expect(t.asks()).toBe(asks);
+        hasFocus.mockRestore();
+      });
+
+      it("a card's script can't ask for it by itself", () => {
+        const t = start();
+        t.fromFrame(refused);
+        expect(t.askUserGesture).not.toHaveBeenCalled();
+      });
+
+      it("the focus stays where the user has gone meanwhile", () => {
+        const t = start();
+        const field = document.createElement("input");
+        document.body.append(field);
+        t.focusBox();
+        t.fromFrame(refused);
+        field.focus();
+        gesture();
+        expect(t.asks()).toBe(1);
+        expect(document.activeElement).toBe(field);
+        field.remove();
+      });
+    });
   });
 
   it("speaks {{tts}} on the host and answers ttsDone to the frame (P12.05)", () => {
@@ -428,6 +516,16 @@ describe("CardFrame", () => {
         { v: 1, type: "audio:hostDone", id: 4, played: true },
         "*",
       );
+    });
+
+    it("reads and plays nothing for a card that is not on stage", async () => {
+      const { sent, fromFrame } = mount({ platform: "linux", onStage: false });
+      fromFrame({ v: 1, type: "ready" });
+      const before = sent.mock.calls.length;
+      fromFrame(ask(1, "a.mp3"));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(read).not.toHaveBeenCalled();
+      expect(sent.mock.calls).toHaveLength(before);
     });
 
     it("says so when there is no such sound", async () => {
