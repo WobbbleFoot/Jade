@@ -159,6 +159,15 @@ export const commands = {
 	notesNew: (notetypeId: NotetypeId, options?: InvokeOptions) => typedError<Note, AppError>(__TAURI_INVOKE("notes_new", { notetypeId }, options)),
 	/**  The Add screen's default deck and note type. (core step ADD-DEFAULTS-CORE) */
 	notesDefaultsForAdding: (homeDeckId: DeckId | null, options?: InvokeOptions) => typedError<DeckAndNotetype, AppError>(__TAURI_INVOKE("notes_defaults_for_adding", { homeDeckId }, options)),
+	/**
+	 *  Add's unsaved draft in this profile, marked as being restored until it is saved again. It is a
+	 *  file beside the collection: these three commands never wait for the collection. (QUIT-KEEPS)
+	 */
+	notesDraftLoad: (options?: InvokeOptions) => typedError<KeptDraft, AppError>(__TAURI_INVOKE("notes_draft_load", undefined, options)),
+	/**  Keeps what is typed in Add. Refused when `opening` is over. (QUIT-KEEPS) */
+	notesDraftSave: (opening: number, draft: AddDraft, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("notes_draft_save", { opening, draft }, options)),
+	/**  Removes Add's draft: the note was added or discarded. (QUIT-KEEPS) */
+	notesDraftClear: (opening: number, options?: InvokeOptions) => typedError<null, AppError>(__TAURI_INVOKE("notes_draft_clear", { opening }, options)),
 	/**  The note type's last normal deck, if any. (core step ADD-DEFAULTS-CORE) */
 	notesDefaultDeckForNotetype: (notetypeId: NotetypeId, options?: InvokeOptions) => typedError<DeckId | null, AppError>(__TAURI_INVOKE("notes_default_deck_for_notetype", { notetypeId }, options)),
 	/**  A note. (core step P01.07) */
@@ -460,6 +469,22 @@ export const MAX_MEDIA_FILE_BYTES = 104857600 as const;
 export const SPECIAL_FIELDS = ["FrontSide","Card","CardFlag","Deck","Subdeck","Tags","Type","CardID"] as const;
 
 /* Types */
+/**  What is typed in Add, with the names to find its note type and fields again. */
+export type AddDraft = {
+	notetypeId: NotetypeId,
+	notetypeName: string,
+	fieldNames: string[],
+	/**  The fields' HTML, one per name. */
+	fields: string[],
+	tags: string[],
+	deckId: DeckId | null,
+	/**
+	 *  An earlier Add began to show this draft and never got to save it again: it may be what
+	 *  froze the editor. Only [`DraftFile::begin_restore`] sets it.
+	 */
+	restoring: boolean,
+};
+
 /**  Auto-advance action after the answer timeout. */
 export type AnswerAction = "buryCard" | "answerAgain" | "answerGood" | "answerHard" | "showReminder";
 
@@ -1612,6 +1637,13 @@ export type InstallPlan = {
 	highRisk: Permission[],
 };
 
+/**  Add's unsaved draft, as `notes_draft_load` finds it. */
+export type KeptDraft = {
+	/**  Which opening of the profile it is from; `notes_draft_save` and `_clear` name it. */
+	opening: number,
+	draft: AddDraft | null,
+};
+
 /**  The result of a card's latest counted answer. */
 export type LastResult = "none" | "wrong" | "right";
 
@@ -2697,6 +2729,9 @@ export type MockCommandHandlers = {
     maintenanceRemoveEmptyCards: (args: { cardIds: CardId[] }) => OpOutput<number> | Promise<OpOutput<number>>,
     notesNew: (args: { notetypeId: NotetypeId }) => Note | Promise<Note>,
     notesDefaultsForAdding: (args: { homeDeckId: DeckId | null }) => DeckAndNotetype | Promise<DeckAndNotetype>,
+    notesDraftLoad: () => KeptDraft | Promise<KeptDraft>,
+    notesDraftSave: (args: { opening: number; draft: AddDraft }) => null | Promise<null>,
+    notesDraftClear: (args: { opening: number }) => null | Promise<null>,
     notesDefaultDeckForNotetype: (args: { notetypeId: NotetypeId }) => DeckId | null | Promise<DeckId | null>,
     notesGet: (args: { id: NoteId }) => Note | null | Promise<Note | null>,
     notesCardIds: (args: { id: NoteId }) => CardId[] | Promise<CardId[]>,
@@ -2895,6 +2930,9 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "maintenance_remove_empty_cards": return mockCommandHandler(mockHandlers.maintenanceRemoveEmptyCards, "maintenance_remove_empty_cards", args);
             case "notes_new": return mockCommandHandler(mockHandlers.notesNew, "notes_new", args);
             case "notes_defaults_for_adding": return mockCommandHandler(mockHandlers.notesDefaultsForAdding, "notes_defaults_for_adding", args);
+            case "notes_draft_load": return mockCommandHandler(mockHandlers.notesDraftLoad, "notes_draft_load", args);
+            case "notes_draft_save": return mockCommandHandler(mockHandlers.notesDraftSave, "notes_draft_save", args);
+            case "notes_draft_clear": return mockCommandHandler(mockHandlers.notesDraftClear, "notes_draft_clear", args);
             case "notes_default_deck_for_notetype": return mockCommandHandler(mockHandlers.notesDefaultDeckForNotetype, "notes_default_deck_for_notetype", args);
             case "notes_get": return mockCommandHandler(mockHandlers.notesGet, "notes_get", args);
             case "notes_card_ids": return mockCommandHandler(mockHandlers.notesCardIds, "notes_card_ids", args);

@@ -309,8 +309,16 @@ crates/core/src/notes/adding.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Ser
 crates/core/src/notes/adding.rs: pub fn defaults_for_adding(&self, home_deck: Option<DeckId>) -> Result<DeckAndNotetype>
 crates/core/src/notes/adding.rs: pub fn default_deck_for_notetype(&self, ntid: NotetypeId) -> Result<Option<DeckId>>
 crates/core/src/notes/base.rs: #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct NoteContent { pub fields: Vec<String>, pub tags: Vec<String>, }
+crates/core/src/notes/draft.rs: #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct AddDraft { pub notetype_id: NotetypeId, pub notetype_name: String, pub field_names: Vec<String>, pub fields: Vec<String>, pub tags: Vec<String>, pub deck_id: Option<DeckId>, pub restoring: bool, }
+crates/core/src/notes/draft.rs: #[derive(Debug, Clone)] pub struct DraftFile { }
+crates/core/src/notes/draft.rs: pub const FILE_NAME: &'static str = "add-draft.json";
+crates/core/src/notes/draft.rs: pub fn new(dir: &Path) -> Self
+crates/core/src/notes/draft.rs: pub fn begin_restore(&self) -> Option<AddDraft>
+crates/core/src/notes/draft.rs: pub fn save(&self, draft: AddDraft) -> Result<()>
+crates/core/src/notes/draft.rs: pub fn clear(&self) -> Result<()>
 crates/core/src/notes/mod.rs: pub use adding::DeckAndNotetype;
 crates/core/src/notes/mod.rs: pub use base::NoteContent;
+crates/core/src/notes/mod.rs: pub use draft::{AddDraft, DraftFile};
 crates/core/src/notes/mod.rs: pub const FIELD_SEPARATOR: char = '\x1f';
 crates/core/src/notes/mod.rs: #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct Note { pub id: NoteId, pub guid: String, pub notetype_id: NotetypeId, pub mtime: TimestampSecs, pub usn: Usn, pub tags: Vec<String>, pub fields: Vec<String>, pub sort_field: Option<String>, pub checksum: Option<u32>, }
 crates/core/src/notes/mod.rs: pub const GUID_ALPHABET: &str =
@@ -800,6 +808,10 @@ app/src-tauri/src/commands/mod.rs: pub mod windows;
 app/src-tauri/src/commands/mod.rs: pub fn all() -> tauri_specta::Commands<tauri::Wry>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_new( state: State<'_, AppState>, notetype_id: jade_core::ids::NotetypeId, ) -> Result<jade_core::notes::Note, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_defaults_for_adding( state: State<'_, AppState>, home_deck_id: Option<jade_core::ids::DeckId>, ) -> Result<jade_core::notes::DeckAndNotetype, AppError>
+app/src-tauri/src/commands/notes.rs: #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)] #[serde(rename_all = "camelCase")] pub struct KeptDraft { pub opening: u32, pub draft: Option<jade_core::notes::AddDraft>, }
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_draft_load(state: State<'_, AppState>) -> Result<KeptDraft, AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_draft_save( state: State<'_, AppState>, opening: u32, draft: jade_core::notes::AddDraft, ) -> Result<(), AppError>
+app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_draft_clear(state: State<'_, AppState>, opening: u32) -> Result<(), AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_default_deck_for_notetype( state: State<'_, AppState>, notetype_id: jade_core::ids::NotetypeId, ) -> Result<Option<jade_core::ids::DeckId>, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_get( state: State<'_, AppState>, id: jade_core::ids::NoteId, ) -> Result<Option<jade_core::notes::Note>, AppError>
 app/src-tauri/src/commands/notes.rs: #[tauri::command] #[specta::specta] pub async fn notes_card_ids( state: State<'_, AppState>, id: jade_core::ids::NoteId, ) -> Result<Vec<jade_core::ids::CardId>, AppError>

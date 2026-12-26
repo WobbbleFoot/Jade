@@ -25,6 +25,11 @@
  * Quit closes the windows that can ask one at a time (shell/close.rs). Staying in one of them ends
  * the quit, so the shell is told (`windows_cancel_quit`). So is it when the page goes while a close
  * still waits here (a profile switch loads the screens anew).
+ *
+ * Grades need no question (QUIT-KEEPS): a close gives the one that still waits (`beforeClose`), then
+ * waits until the core has written them all (`closeAfter`), also when Study was left meanwhile. One
+ * that fails or takes too long keeps the window open, once, and the user is told. The close sync of a
+ * build with sync doesn't wait for them yet.
  */
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -126,21 +131,80 @@ function dropHold(): void {
   dropped.catch(() => undefined);
 }
 
+/** Whether a close has to be held now. */
+const holds = (): boolean =>
+  guards.length > 0 || ((pages > 0 || writes.size > 0) && heldFromStart());
+
 /** Starts or stops listening, by what is on screen now. */
 function updateHold(): void {
-  if (guards.length > 0 || (pages > 0 && heldFromStart())) hold ??= holdClose(requestClose);
+  if (holds()) hold ??= holdClose(requestClose);
   // Not at once: a page that is built anew is gone for a moment only.
   else
     queueMicrotask(() => {
-      if (guards.length === 0 && !(pages > 0 && heldFromStart())) dropHold();
+      if (!holds()) dropHold();
     });
 }
 
-/** The newest page that asks decides; with none left the window closes. */
+/** Writes a close waits for: whether each worked, and how to tell the user that it didn't. */
+const writes = new Map<Promise<boolean>, () => void>();
+/** What gives the core work that still waits in a page. */
+const flushes = new Set<() => void>();
+/** A close waits for `writes`. */
+let writing = false;
+
+/** Runs `flush` first whenever this window is asked to close. Returns how to stop. */
+export function beforeClose(flush: () => void): () => void {
+  flushes.add(flush);
+  return () => {
+    flushes.delete(flush);
+  };
+}
+
+/**
+ * This window closes only once `write` has settled. If it resolves to false, or takes longer than
+ * `SAVE_LIMIT_MS`, the window stays open and `tell` runs; the next close doesn't wait for it again.
+ */
+export function closeAfter(write: Promise<boolean>, tell: () => void): void {
+  writes.set(write, tell);
+  updateHold();
+  void write.then(() => {
+    writes.delete(write);
+    updateHold();
+  });
+}
+
+async function closeOnceWritten(): Promise<void> {
+  if (writing) return;
+  writing = true;
+  const waiting = [...writes];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<boolean>((resolve) => {
+    timer = setTimeout(resolve, SAVE_LIMIT_MS, false);
+  });
+  const all = Promise.all(waiting.map(([write]) => write)).then((r) => r.every(Boolean));
+  const written = await Promise.race([all, limit]);
+  clearTimeout(timer);
+  writing = false;
+  if (written) {
+    requestClose();
+    return;
+  }
+  for (const [write] of waiting) writes.delete(write);
+  updateHold();
+  cancelQuit();
+  waiting[0]?.[1]();
+}
+
+/** The newest page that asks decides; with none left, and nothing to write, the window closes. */
 function requestClose(): void {
+  for (const flush of flushes) flush();
   const guard = guards.at(-1);
   if (guard) {
     guard.close();
+    return;
+  }
+  if (writes.size > 0) {
+    void closeOnceWritten();
     return;
   }
   dropHold();

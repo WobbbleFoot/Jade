@@ -14,7 +14,7 @@ use crate::collection::Collection;
 use crate::error::Result;
 use crate::ids::{NoteId, NotetypeId, Usn};
 use crate::latex::{contains_latex, latex_of_field};
-use crate::notes::{FIELD_SEPARATOR, Note};
+use crate::notes::{DraftFile, FIELD_SEPARATOR, Note};
 use crate::ops::{Op, OpChanges, OpOutput};
 use crate::progress::JobContext;
 use crate::text::{
@@ -23,6 +23,9 @@ use crate::text::{
 
 /// Tag added to notes that reference missing files (Anki's `missing-media`).
 pub(crate) const MISSING_MEDIA_TAG: &str = "missing-media";
+
+/// The id of Add's draft among the notes' rows.
+const DRAFT_ROW: i64 = 0;
 
 /// How often (in notes) progress is reported.
 const PROGRESS_INTERVAL: usize = 100;
@@ -145,7 +148,7 @@ impl Collection {
         }
 
         // 3a. Notes: rewrite renamed references, collect referenced names.
-        let rows: Vec<(i64, NotetypeId, String)> = {
+        let mut rows: Vec<(i64, NotetypeId, String)> = {
             let mut stmt = self
                 .storage
                 .db()
@@ -156,6 +159,13 @@ impl Collection {
             mapped.collect::<std::result::Result<_, _>>()?
         };
         let total = u32::try_from(rows.len()).unwrap_or(u32::MAX);
+        // Add's unsaved draft uses its files too (QUIT-KEEPS). It is no note: it comes last, with
+        // the id no note has, is never rewritten and misses nothing.
+        let profile = self.paths().collection.parent();
+        if let Some(Ok(Some(draft))) = profile.map(|dir| DraftFile::new(dir).read()) {
+            let fields = draft.fields.join(&FIELD_SEPARATOR.to_string());
+            rows.push((DRAFT_ROW, draft.notetype_id, fields));
+        }
         let mut referenced: BTreeSet<String> = BTreeSet::new();
         // Whether every LaTeX picture the notes use is known.
         let mut latex_complete = true;
@@ -175,7 +185,7 @@ impl Collection {
             }
             let mut fields: Vec<String> = flds.split(FIELD_SEPARATOR).map(String::from).collect();
             let mut note_changed = false;
-            if !renamed.is_empty() {
+            if !renamed.is_empty() && *id != DRAFT_ROW {
                 for field in &mut fields {
                     if let Some(new) = rewrite_media_refs(field, &renamed) {
                         // A rewrite only swaps a renamed reference for its new name, and new names
@@ -220,7 +230,7 @@ impl Collection {
                 found = found
                     || uses(&normalize_to_nfc(&fname))
                     || normalize_filename(&fname).is_some_and(|cleaned| uses(&cleaned));
-                if !found {
+                if !found && *id != DRAFT_ROW {
                     note_missing = true;
                     missing.insert(fname);
                 }

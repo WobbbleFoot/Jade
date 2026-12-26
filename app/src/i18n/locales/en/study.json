@@ -99,6 +99,8 @@
   "study.ops.suspend": "Suspend",
   "study.ops.toggleMark": "Mark",
   "study.ops.updateNote": "Edit Note",
+  "study.quit.body": "{appName} stayed open so you don’t lose it. To close anyway, close the window again.",
+  "study.quit.title": "Your last answer isn’t saved yet",
   "study.ratings.again": "Again",
   "study.ratings.easy": "Easy",
   "study.ratings.good": "Good",

@@ -53,6 +53,11 @@ description = "Create, read, edit and delete notes; add media files."
 permissions = ["allow-media-add-file", "allow-notes-add", "allow-notes-add-image-occlusion", "allow-notes-card-ids", "allow-notes-default-deck-for-notetype", "allow-notes-defaults-for-adding", "allow-notes-fields-check", "allow-notes-find-duplicates", "allow-notes-get", "allow-notes-get-image-occlusion", "allow-notes-new", "allow-notes-remove", "allow-notes-update", "allow-notes-update-image-occlusion"]
 
 [[set]]
+identifier = "cmds-add-draft"
+description = "Add's unsaved draft in the profile's folder (QUIT-KEEPS): read, keep, remove. The page names no file. The add window, and main, which holds every command."
+permissions = ["allow-notes-draft-clear", "allow-notes-draft-load", "allow-notes-draft-save"]
+
+[[set]]
 identifier = "cmds-latex"
 description = "Run the LaTeX toolchain after an add or save (ANKI_ANALYSIS §14). Main only until a screen asks for it; not other windows or frames (SEC-CARD-NET, audit F5: least privilege, it starts external programs)."
 permissions = ["allow-notes-generate-latex"]

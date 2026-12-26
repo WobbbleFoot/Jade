@@ -4,6 +4,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
+  type AddDraft,
   type AppError,
   commands,
   type Deck,
@@ -20,6 +21,7 @@ import {
 import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { toast } from "../../design/primitives/toast-store";
 import { onWindowTarget } from "../../platform/windows";
+import { isOcclusionNotetype } from "../editor/occlusion/host";
 import { withTypedTags } from "../editor/tags";
 import { type Result, useAsync } from "../maintenance/api";
 import { STRINGS } from "./strings";
@@ -43,6 +45,9 @@ export type AddApi = Pick<
   | "collectionUndo"
   | "mediaAddFile"
   | "windowsTarget"
+  | "notesDraftLoad"
+  | "notesDraftSave"
+  | "notesDraftClear"
 >;
 
 export const defaultApi: AddApi = commands;
@@ -408,6 +413,47 @@ function toOtherType(draft: Draft, to: readonly FilledField[]) {
   };
 }
 
+/**
+ * `blank`, a new note, with the text of a draft kept from an earlier Add (`kept.ts`). Its note type
+ * may have changed or be another one by now: the text then moves as at a change of note type.
+ */
+function withKept(blank: Draft, kept: AddDraft, base: Base): Draft {
+  const names = blank.notetype.fields.map((f) => f.name);
+  const same = kept.notetypeId === blank.notetype.id;
+  const fits =
+    names.length === kept.fields.length && names.every((n, i) => n === kept.fieldNames[i]);
+  const from = kept.fields.map((value, i) => ({
+    id: null,
+    name: kept.fieldNames[i] ?? "",
+    sticky: false,
+    value,
+  }));
+  const values = fits ? kept.fields : carryOver(from, blank.notetype.fields.map(slot), same).values;
+  // A field without text keeps its pinned one: that was saved at once, the draft a moment later.
+  const fields = blank.note.fields.map((own, i) => (values[i] === "" ? own : (values[i] ?? own)));
+  const exists = (id: DeckId | null) => base.decks.some((d) => d.id === id);
+  return {
+    ...blank,
+    note: { ...blank.note, fields, tags: kept.tags },
+    deckId: base.target ?? (exists(kept.deckId) ? kept.deckId : blank.deckId),
+  };
+}
+
+/** The note types a kept draft can go on, best first: its own, one of its name, then `rest`. */
+const typesFor = (
+  kept: AddDraft,
+  types: readonly NotetypeNameIdUse[],
+  usual: NotetypeNameIdUse,
+) => [
+  ...new Set([
+    ...types.filter((n) => n.id === kept.notetypeId && n.name === kept.notetypeName),
+    ...types.filter((n) => n.name === kept.notetypeName),
+    ...types.filter((n) => n.id === kept.notetypeId),
+    usual,
+    ...types,
+  ]),
+];
+
 /** The next note on the fields of `sent`, without asking core: pinned text stays. */
 function blankAfter(sent: Draft): Draft {
   const fields = sent.note.fields.map((text, i) => (sent.sticky[i] ? text : ""));
@@ -495,6 +541,8 @@ export function useAddNote(api: AddApi) {
   const startRun = useRef(0);
   /** From sending a note until it is refused or the next one is on screen: no note type pick. */
   const sending = useRef(false);
+  /** A draft an earlier Add left, until it is on screen (`open`). */
+  const toShow = useRef<AddDraft | null>(null);
   /** The draft on screen, for code that runs after a wait. */
   const latestDraft = useRef(draft);
   useLayoutEffect(() => {
@@ -539,6 +587,7 @@ export function useAddNote(api: AddApi) {
     keep?: Draft,
     drop?: () => boolean,
     typedTag = "",
+    kept?: AddDraft | null,
   ): Promise<AppError | null> => {
     if (base.state !== "ok") return null;
     const run = ++startRun.current;
@@ -560,6 +609,8 @@ export function useAddNote(api: AddApi) {
           ? note.error
           : { kind: "NotFound", message: "note type" };
     }
+    // An image occlusion note shows no text of its own: a kept draft would be out of sight.
+    if (kept && isOcclusionNotetype(nt.data)) return { kind: "InvalidInput", message: "occlusion" };
     const slots = nt.data.fields.map(slot);
     const key = String(notetypeId);
     let saved = stickyMemory.current[key] ?? base.data.stickyMemory[key];
@@ -598,9 +649,13 @@ export function useAddNote(api: AddApi) {
       started,
     };
     setDraftError(null);
-    const shown =
-      keep && from?.notetype.id === notetypeId ? withTypedSince(next, keep, from) : next;
+    const shown = kept
+      ? withKept(next, kept, base.data)
+      : keep && from?.notetype.id === notetypeId
+        ? withTypedSince(next, keep, from)
+        : next;
     setDraft(shown);
+    if (kept) toShow.current = null;
     runCheck(shown.note, 0);
     return null;
   };
@@ -619,8 +674,10 @@ export function useAddNote(api: AddApi) {
    * typed, a note starts with the defaults. A typed one stays, and so does one with work that isn't
    * in the draft yet (`pending`: an occlusion image, an open formula or recording). It only moves
    * to the deck that was named, or to the default one if its own can't take notes any more.
+   * `kept`, a draft an earlier Add left, is shown instead of a blank note.
    */
-  const open = async (pending: () => boolean) => {
+  const open = async (pending: () => boolean, kept?: AddDraft | null) => {
+    if (kept) toShow.current = kept;
     if (base.state !== "ok") return;
     const { target, notetypes, curNotetype } = base.data;
     if (target !== null) setDraft((d) => d && { ...d, deckId: target });
@@ -636,8 +693,14 @@ export function useAddNote(api: AddApi) {
       );
       return;
     }
-    const first = notetypes.find((n) => n.id === curNotetype) ?? notetypes[0];
-    const error = first ? await start(first.id, undefined, keeps) : null;
+    const usual = notetypes.find((n) => n.id === curNotetype) ?? notetypes[0];
+    if (!usual) return;
+    const shown = toShow.current;
+    let error: AppError | null = null;
+    for (const type of shown ? typesFor(shown, notetypes, usual) : [usual]) {
+      error = await start(type.id, undefined, keeps, "", shown);
+      if (!error) break;
+    }
     if (error) showDraftError(error);
   };
 

@@ -21,6 +21,8 @@ function studyTime(secs: number): string {
 }
 
 export const STUDY_STRINGS = {
+  /** The window was to close, but an answer isn't written (QUIT-KEEPS). */
+  quit: { title: t("study.quit.title"), body: t("study.quit.body") },
   region: t("study.region"),
   counts: {
     label: t("study.counts.label"),

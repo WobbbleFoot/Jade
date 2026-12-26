@@ -833,6 +833,10 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         checksum: null,
       };
     },
+    // The page can't tell the mock of another profile, so the mock keeps no draft.
+    notesDraftLoad: () => ({ opening: 1, draft: null }),
+    notesDraftSave: () => null,
+    notesDraftClear: () => null,
     // Core's rule (ADD-DEFAULTS-CORE, notes/adding.rs) on the mock data.
     notesDefaultsForAdding: ({ homeDeckId }) => {
       const deck = (id: unknown) => store.decks.find((d) => d.id === id);

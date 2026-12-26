@@ -20,8 +20,10 @@ use crate::time::TimestampSecs;
 
 mod adding;
 mod base;
+mod draft;
 pub use adding::DeckAndNotetype;
 pub use base::NoteContent;
+pub use draft::{AddDraft, DraftFile};
 
 /// Field separator in `notes.flds`.
 pub const FIELD_SEPARATOR: char = '\x1f';

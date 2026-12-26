@@ -36,6 +36,7 @@ import { errorSentence } from "../../i18n/errors";
 import { AnswerTimer } from "./answer-timer";
 import { chosenAnswer, type CustomizedStates } from "./custom-scheduling/runner";
 import { markAnswer } from "./perf";
+import { closeAfterAnswer } from "./quit";
 import type { StudyScope } from "./scope";
 
 /** The deck options the reviewer acts on (STUDY-WIRE C1). */
@@ -155,6 +156,8 @@ export interface StudySessionOptions {
   fetchLimit?: number;
   /** Called synchronously when an answer is accepted (performance marks). */
   onAnswer?: (cardId: CardId, rating: Rating) => void;
+  /** Every answer's write; it resolves to whether the core has it. Default: closing waits for it. */
+  onWrite?: (written: Promise<boolean>) => void;
   /** The backend reported the answered card became a leech (P11.05b). */
   onLeech?: (cardId: CardId) => void;
   /**
@@ -238,6 +241,7 @@ export class StudySession {
   private readonly sinceStart: () => number;
   private readonly fetchLimit: number;
   private readonly onAnswer: StudySessionOptions["onAnswer"];
+  private readonly onWrite: NonNullable<StudySessionOptions["onWrite"]>;
   private onLeech: StudySessionOptions["onLeech"];
   /** Serialises answer_card + queue refresh. */
   private chain: Promise<void> = Promise.resolve();
@@ -300,6 +304,7 @@ export class StudySession {
     this.sinceStart = options.now ?? (() => performance.now());
     this.fetchLimit = options.fetchLimit ?? 3;
     this.onAnswer = options.onAnswer ?? markAnswer;
+    this.onWrite = options.onWrite ?? closeAfterAnswer;
     this.onLeech = options.onLeech;
     this.customizer = options.customizer;
     this.onStart = options.onStart;
@@ -559,9 +564,14 @@ export class StudySession {
     const gen = this.generation;
     const collection = collectionEpoch();
     this.pendingAnswers += 1;
+    let written: (ok: boolean) => void = () => undefined;
+    this.onWrite(new Promise((resolve) => (written = resolve)));
     this.chain = this.chain.then(async () => {
       // The grade is for the collection it was given in: another one may have the same card.
-      if (gen !== this.generation || collectionEpoch() !== collection) return;
+      if (gen !== this.generation || collectionEpoch() !== collection) {
+        written(false);
+        return;
+      }
       let saved = false;
       try {
         let result: AnswerResult | undefined;
@@ -571,6 +581,7 @@ export class StudySession {
           result = await this.resend(error, answer, queued, collection);
         }
         saved = true;
+        written(true);
         this.answerStep = result?.undoStep ?? null;
         // A saved answer ends the collection's redo chain, so an undone answer can't come back.
         // One that failed wrote nothing: Redo still restores the undone answer.
@@ -604,6 +615,7 @@ export class StudySession {
         if (gen !== this.generation || this.pendingAnswers > 0) return;
         await this.reconcile(queue, options, gen);
       } catch (error) {
+        written(saved);
         if (gen !== this.generation) return;
         // The answers queued after this one are never sent; if this one failed, it wasn't written
         // either. They leave the history, and no Undo is offered for them: it would revert an

@@ -30,6 +30,54 @@ pub async fn notes_defaults_for_adding(
     with_col(&state, move |col| col.defaults_for_adding(home_deck_id)).await
 }
 
+/// Add's unsaved draft, as `notes_draft_load` finds it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct KeptDraft {
+    /// Which opening of the profile it is from; `notes_draft_save` and `_clear` name it.
+    pub opening: u32,
+    pub draft: Option<jade_core::notes::AddDraft>,
+}
+
+/// Add's unsaved draft in this profile, marked as being restored until it is saved again. It is a
+/// file beside the collection: these three commands never wait for the collection. (QUIT-KEEPS)
+#[tauri::command]
+#[specta::specta]
+pub async fn notes_draft_load(state: State<'_, AppState>) -> Result<KeptDraft, AppError> {
+    state
+        .run_blocking(|state| {
+            state.with_draft_blocking(None, |opening, file| {
+                let draft = file.begin_restore();
+                Ok(KeptDraft { opening, draft })
+            })
+        })
+        .await
+}
+
+/// Keeps what is typed in Add. Refused when `opening` is over. (QUIT-KEEPS)
+#[tauri::command]
+#[specta::specta]
+pub async fn notes_draft_save(
+    state: State<'_, AppState>,
+    opening: u32,
+    draft: jade_core::notes::AddDraft,
+) -> Result<(), AppError> {
+    state
+        .run_blocking(move |state| {
+            state.with_draft_blocking(Some(opening), |_, file| file.save(draft))
+        })
+        .await
+}
+
+/// Removes Add's draft: the note was added or discarded. (QUIT-KEEPS)
+#[tauri::command]
+#[specta::specta]
+pub async fn notes_draft_clear(state: State<'_, AppState>, opening: u32) -> Result<(), AppError> {
+    state
+        .run_blocking(move |state| state.with_draft_blocking(Some(opening), |_, file| file.clear()))
+        .await
+}
+
 /// The note type's last normal deck, if any. (core step ADD-DEFAULTS-CORE)
 #[tauri::command]
 #[specta::specta]
