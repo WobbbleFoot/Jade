@@ -620,7 +620,7 @@ The checkbox doesn't delete the copy that an older version left in its old folde
 
 - The editor shows a formula's code. To change a formula you already have, edit the field's HTML.
 - An open Add window doesn't notice a new deck or note type. Choose **Add** again.
-- If you change the masks of the same picture in two windows, the last save wins.
+- If you change the same mask in two windows, you may get it twice.
 - Browse forgets column widths, and it forgets which tags you folded.
 - In Note Types, the preview shows your last saved version.
 - If a custom scheduling script fails, the card gets its normal schedule and Jade says nothing.

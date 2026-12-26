@@ -29,6 +29,7 @@ fn rect(left: f32, top: f32) -> OcclusionShape {
         height: 0.125,
         angle: None,
         fill: None,
+        raw: Default::default(),
     }
 }
 
@@ -49,6 +50,7 @@ fn sample(image: String, occlude_inactive: bool) -> ImageOcclusionNote {
                     ry: 0.125,
                     angle: None,
                     fill: None,
+                    raw: Default::default(),
                 }],
             },
             Occlusion {
@@ -57,6 +59,7 @@ fn sample(image: String, occlude_inactive: bool) -> ImageOcclusionNote {
                     points: vec![(0.25, 0.25), (0.75, 0.25), (0.5, 0.75)],
                     angle: None,
                     fill: None,
+                    raw: Default::default(),
                 }],
             },
         ],
@@ -293,6 +296,7 @@ fn real_anki_io_shapes_import_and_render() {
         height: 0.1,
         angle: angle.map(Into::into),
         fill: None,
+        raw: Default::default(),
     };
     let want = [
         (
@@ -305,6 +309,7 @@ fn real_anki_io_shapes_import_and_render() {
                 angle: None,
                 fs: Some(0.05),
                 fill: None,
+                raw: Default::default(),
             },
         ),
         (1, plain_rect(0.5, 0.1, Some("1250"), 0.2)),
@@ -317,6 +322,7 @@ fn real_anki_io_shapes_import_and_render() {
                 ry: 0.1,
                 angle: None,
                 fill: Some("#00ff00".into()),
+                raw: Default::default(),
             },
         ),
     ];
@@ -351,7 +357,8 @@ fn real_anki_io_shapes_import_and_render() {
     assert_eq!(rendered, json("io_shapes_cards.json"));
 
     // Saving what was read changes no shape.
-    dst.update_image_occlusion_note(nid, got.clone()).unwrap();
+    dst.update_image_occlusion_note(nid, got.clone(), None)
+        .unwrap();
     assert_eq!(dst.get_image_occlusion_note(nid).unwrap(), got);
     // `tools/parity/check_io_import.py` feeds this to real Anki.
     if let Ok(d) = std::env::var("JADE_EXPORT_DIR") {

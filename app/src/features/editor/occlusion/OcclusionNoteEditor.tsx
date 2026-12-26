@@ -4,7 +4,13 @@
  * `ImageOcclusionNote`. Default export so `OcclusionNoteEditorLazy` can `React.lazy` it.
  */
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { commands, type ImageOcclusionNote, type NoteId, type DeckId } from "../../../ipc/bindings";
+import {
+  type AppError,
+  commands,
+  type DeckId,
+  type ImageOcclusionNote,
+  type NoteId,
+} from "../../../ipc/bindings";
 import { editorMediaUrl } from "../media";
 import { Button } from "../../../design/primitives/Button";
 import { EmptyState } from "../../../design/primitives/EmptyState";
@@ -36,6 +42,16 @@ export interface OcclusionNoteEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Whether a save is on its way. Pass a stable function. */
   onSavingChange?: (saving: boolean) => void;
+}
+
+/** Whether the note's type has too few fields for image occlusion. */
+function lacksFields({ details }: AppError): boolean {
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    !Array.isArray(details) &&
+    details["reason"] === "occlusionFields"
+  );
 }
 
 export function OcclusionNoteEditor({
@@ -76,6 +92,7 @@ export function OcclusionNoteEditor({
       <div ref={root} role="alert" className="flex w-full flex-1 flex-col justify-center">
         <EmptyState
           title={S.loadFailed}
+          description={lacksFields(loaded.error) ? S.fieldsMissing : undefined}
           action={
             <Button
               onClick={() => {
@@ -140,23 +157,13 @@ function Form({
     return () => onSavingChange?.(false);
   }, [saving, onSavingChange]);
 
-  /** The note to save: a text not touched here stays as it is stored now, maybe by another window. */
-  const toSave = async (noteId: number): Promise<ImageOcclusionNote> => {
-    const now = await api.notesGetImageOcclusion(noteId);
-    if (now.status !== "ok") return note; // the save tells what is wrong
-    return {
-      ...note,
-      header: note.header === initial.header ? now.data.header : note.header,
-      backExtra: note.backExtra === initial.backExtra ? now.data.backExtra : note.backExtra,
-    };
-  };
-
   const save = async () => {
     setBusy("saving");
     try {
       const r =
         target.kind === "edit"
-          ? await api.notesUpdateImageOcclusion(target.noteId, await toSave(target.noteId))
+          ? // Core puts what was edited since `initial` on the note as it is stored by then.
+            await api.notesUpdateImageOcclusion(target.noteId, note, initial)
           : await api.notesAddImageOcclusion(note, target.deckId);
       if (r.status === "ok") {
         setBusy("saved");

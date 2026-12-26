@@ -70,6 +70,7 @@ export const OCC_STRINGS = {
   save: t("occlusion.save"),
   saving: t("occlusion.saving"),
   loadFailed: t("occlusion.loadFailed"),
+  fieldsMissing: t("occlusion.fieldsMissing"),
   saveFailed: t("occlusion.saveFailed"),
   saved: t("occlusion.saved"),
   retry: t("occlusion.retry"),

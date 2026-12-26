@@ -255,29 +255,69 @@ describe("OcclusionNoteEditor", () => {
       ...over,
     }) as OcclusionApi;
 
-  it("saving masks keeps a text that another window changed meanwhile, but not over one's own", async () => {
+  it("sends the note as it was read along, so a save only brings the edits (IO-KEEP)", async () => {
     const update = vi.fn(() => Promise.resolve({ status: "ok", data: { changes: {} } }));
-    let stored = { ...note, backExtra: "old" };
+    const raw = "rect:left=.1:top=.1:width=.2:height=.1:oi=1:lock=yes";
+    const read: ImageOcclusionNote = {
+      ...note,
+      occlusions: [
+        { ordinal: 1, shapes: [{ rect: { left: 0.1, top: 0.1, width: 0.2, height: 0.1, raw } }] },
+      ],
+    };
     renderThemed(
       <OcclusionNoteEditor
         target={{ kind: "edit", noteId: 5 }}
         api={api({
-          notesGetImageOcclusion: () => Promise.resolve({ status: "ok", data: stored }),
+          notesGetImageOcclusion: () => Promise.resolve({ status: "ok", data: read }),
           notesUpdateImageOcclusion: update as never,
         })}
         imageUrl={(f) => `/m/${f}`}
       />,
     );
-    await screen.findByRole("button", { name: /^Rectangle 1, group/ }, { timeout: 10_000 });
+    const mask = await screen.findByRole(
+      "button",
+      { name: /^Rectangle 1, group/ },
+      { timeout: 10_000 },
+    );
+    mask.focus();
+    await userEvent.keyboard("{ArrowDown}");
     await userEvent.type(screen.getByRole("textbox", { name: "Header" }), " mine");
-    stored = { ...stored, header: "theirs", backExtra: "theirs" };
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(update).toHaveBeenCalledWith(
-        5,
-        expect.objectContaining({ header: "H mine", backExtra: "theirs", occlusions: two }),
-      );
+      expect(update).toHaveBeenCalledTimes(1);
     });
+    const [id, sent, base] = update.mock.calls[0] as unknown as [
+      number,
+      ImageOcclusionNote,
+      ImageOcclusionNote,
+    ];
+    expect([id, sent.header, base]).toEqual([5, "H mine", read]);
+    // The moved shape still says what it was read from.
+    const moved = sent.occlusions[0]?.shapes[0];
+    expect(moved).toMatchObject({ rect: { left: 0.1, raw } });
+    expect(moved).not.toEqual(read.occlusions[0]?.shapes[0]);
+  });
+
+  it("says what is wrong with a note type that has too few fields", async () => {
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api({
+          notesGetImageOcclusion: () =>
+            Promise.resolve({
+              status: "error",
+              error: {
+                kind: "InvalidInput",
+                message: "x",
+                details: { reason: "occlusionFields" },
+              },
+            }),
+        })}
+      />,
+    );
+    expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
+      "needs four fields: Occlusion, Image, Header and Back Extra",
+    );
   });
 
   it("loads, edits and saves the note", async () => {
@@ -301,6 +341,7 @@ describe("OcclusionNoteEditor", () => {
     expect(update).toHaveBeenCalledWith(
       5,
       expect.objectContaining({ image: "heart.png", header: "H" }),
+      note,
     );
   });
 

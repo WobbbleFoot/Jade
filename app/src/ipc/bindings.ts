@@ -187,8 +187,8 @@ export const commands = {
 	notesAddImageOcclusion: (note: ImageOcclusionNote, deckId: DeckId, options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add_image_occlusion", { note, deckId }, options)),
 	/**  Loads an IO note for editing. (core step P12.03a) */
 	notesGetImageOcclusion: (id: NoteId, options?: InvokeOptions) => typedError<ImageOcclusionNote, AppError>(__TAURI_INVOKE("notes_get_image_occlusion", { id }, options)),
-	/**  Saves an IO note. (core step P12.03a) */
-	notesUpdateImageOcclusion: (id: NoteId, note: ImageOcclusionNote, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update_image_occlusion", { id, note }, options)),
+	/**  Saves an IO note: what was edited since `base`, the note as it was read. (core step P12.03a) */
+	notesUpdateImageOcclusion: (id: NoteId, note: ImageOcclusionNote, base: ImageOcclusionNote | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update_image_occlusion", { id, note, base }, options)),
 	/**  Generates LaTeX images. (core step P12.04) */
 	notesGenerateLatex: (noteIds: NoteId[], jobId: number, options?: InvokeOptions) => typedError<LatexOutput, AppError>(__TAURI_INVOKE("notes_generate_latex", { noteIds, jobId }, options)),
 	/**  A note type. (core step P01.06) */
@@ -1907,6 +1907,7 @@ export type OcclusionShape = ({ rect: {
 	angle?: string | null,
 	/**  CSS fill override (`fill=`); absent = default. */
 	fill?: string | null,
+	raw?: RawShape,
 } }) & { ellipse?: never; polygon?: never; text?: never } | ({ ellipse: {
 	left: number | null,
 	top: number | null,
@@ -1914,10 +1915,12 @@ export type OcclusionShape = ({ rect: {
 	ry: number | null,
 	angle?: string | null,
 	fill?: string | null,
+	raw?: RawShape,
 } }) & { polygon?: never; rect?: never; text?: never } | ({ polygon: {
 	points: ([number | null, number | null])[],
 	angle?: string | null,
 	fill?: string | null,
+	raw?: RawShape,
 } }) & { ellipse?: never; rect?: never; text?: never } | ({ text: {
 	left: number | null,
 	top: number | null,
@@ -1927,6 +1930,7 @@ export type OcclusionShape = ({ rect: {
 	/**  Font size (`fs=`), normalised to the image height. */
 	fs?: number | null,
 	fill?: string | null,
+	raw?: RawShape,
 } }) & { ellipse?: never; polygon?: never; rect?: never };
 
 /**  A user-level operation. Its label is shown in Undo/Redo menus and toasts ("Undo Answer Card"). */
@@ -2136,6 +2140,13 @@ export type QueuedCards = {
 
 /**  Answer buttons. */
 export type Rating = "again" | "hard" | "good" | "easy";
+
+/**
+ *  The text a shape was read from (after `image-occlusion:`); none for a new shape. An editor sends
+ *  it back as it got it: a save then finds the shape in the field and changes only what was edited.
+ *  It says where a shape comes from, not what it is, so it doesn't count when shapes are compared.
+ */
+export type RawShape = string | null;
 
 export type RelearnState = {
 	learning: LearnState,
@@ -2696,7 +2707,7 @@ export type MockCommandHandlers = {
     notesFindDuplicates: (args: { notetypeId: NotetypeId; fieldName: string; search: string }) => DuplicateGroup[] | Promise<DuplicateGroup[]>,
     notesAddImageOcclusion: (args: { note: ImageOcclusionNote; deckId: DeckId }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
     notesGetImageOcclusion: (args: { id: NoteId }) => ImageOcclusionNote | Promise<ImageOcclusionNote>,
-    notesUpdateImageOcclusion: (args: { id: NoteId; note: ImageOcclusionNote }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notesUpdateImageOcclusion: (args: { id: NoteId; note: ImageOcclusionNote; base: ImageOcclusionNote | null }) => OpOutput<null> | Promise<OpOutput<null>>,
     notesGenerateLatex: (args: { noteIds: NoteId[]; jobId: number }) => LatexOutput | Promise<LatexOutput>,
     notetypesGet: (args: { id: NotetypeId }) => Notetype | null | Promise<Notetype | null>,
     notetypesNames: () => NotetypeNameIdUse[] | Promise<NotetypeNameIdUse[]>,

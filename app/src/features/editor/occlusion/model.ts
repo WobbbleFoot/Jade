@@ -55,8 +55,13 @@ export function toOcclusions(items: readonly Item[]): Occlusion[] {
     .map(([ordinal, shapes]) => ({ ordinal, shapes }));
 }
 
-export function nextOrdinal(items: readonly Item[]): number {
-  return items.reduce((m, i) => Math.max(m, i.ordinal), 0) + 1;
+/** The highest group that holds only masks not shown here (core sends it empty). */
+export const highestHidden = (occlusions: readonly Occlusion[]): number =>
+  occlusions.reduce((m, o) => (o.shapes.length === 0 ? Math.max(m, o.ordinal) : m), 0);
+
+/** A group no mask has, above `taken`. */
+export function nextOrdinal(items: readonly Item[], taken = 0): number {
+  return items.reduce((m, i) => Math.max(m, i.ordinal), taken) + 1;
 }
 
 export function nextId(items: readonly Item[]): number {
@@ -238,8 +243,8 @@ export function group(items: readonly Item[], ids: readonly number[]): Item[] {
 }
 
 /** Gives every chosen item its own new ordinal. */
-export function ungroup(items: readonly Item[], ids: readonly number[]): Item[] {
-  let n = nextOrdinal(items);
+export function ungroup(items: readonly Item[], ids: readonly number[], taken = 0): Item[] {
+  let n = nextOrdinal(items, taken);
   return items.map((i) => (ids.includes(i.id) ? { ...i, ordinal: n++ } : i));
 }
 

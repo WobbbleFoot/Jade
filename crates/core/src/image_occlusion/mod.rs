@@ -2,13 +2,14 @@
 //!
 //! Owner: templates (P12.03a). Contract: master.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::cloze::image::{ImageClozeShape, parse_image_occlusions};
+use crate::cloze::image::{parse_image_cloze, stored_shapes};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ids::{DeckId, NoteId};
@@ -18,10 +19,26 @@ use crate::ops::{Op, OpOutput};
 use crate::text::{media_filename, regex};
 
 mod format;
+mod save;
 #[cfg(test)]
 mod tests;
 
-use format::{occlusions_to_text, shape_from_cloze};
+use format::shape_from_cloze;
+use save::save_occlusions;
+
+/// The text a shape was read from (after `image-occlusion:`); none for a new shape. An editor sends
+/// it back as it got it: a save then finds the shape in the field and changes only what was edited.
+/// It says where a shape comes from, not what it is, so it doesn't count when shapes are compared.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(transparent)]
+pub struct RawShape(pub Option<String>);
+
+impl PartialEq for RawShape {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
@@ -38,6 +55,8 @@ pub enum OcclusionShape {
         /// CSS fill override (`fill=`); absent = default.
         #[serde(default)]
         fill: Option<String>,
+        #[serde(default)]
+        raw: RawShape,
     },
     Ellipse {
         left: f32,
@@ -48,6 +67,8 @@ pub enum OcclusionShape {
         angle: Option<String>,
         #[serde(default)]
         fill: Option<String>,
+        #[serde(default)]
+        raw: RawShape,
     },
     Polygon {
         points: Vec<(f32, f32)>,
@@ -55,6 +76,8 @@ pub enum OcclusionShape {
         angle: Option<String>,
         #[serde(default)]
         fill: Option<String>,
+        #[serde(default)]
+        raw: RawShape,
     },
     Text {
         left: f32,
@@ -68,7 +91,29 @@ pub enum OcclusionShape {
         fs: Option<f32>,
         #[serde(default)]
         fill: Option<String>,
+        #[serde(default)]
+        raw: RawShape,
     },
+}
+
+impl OcclusionShape {
+    fn raw(&self) -> &Option<String> {
+        match self {
+            Self::Rect { raw, .. }
+            | Self::Ellipse { raw, .. }
+            | Self::Polygon { raw, .. }
+            | Self::Text { raw, .. } => &raw.0,
+        }
+    }
+
+    fn raw_mut(&mut self) -> &mut RawShape {
+        match self {
+            Self::Rect { raw, .. }
+            | Self::Ellipse { raw, .. }
+            | Self::Polygon { raw, .. }
+            | Self::Text { raw, .. } => raw,
+        }
+    }
 }
 
 /// One cloze ordinal = a group of shapes.
@@ -80,7 +125,7 @@ pub struct Occlusion {
     pub shapes: Vec<OcclusionShape>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "specta", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct ImageOcclusionNote {
@@ -104,7 +149,8 @@ impl Collection {
         self.transact(Op::AddNote, |col| {
             let notetype = col.image_occlusion_notetype()?;
             let mut stored = col.new_note(notetype.id)?;
-            fill_note(&notetype, &mut stored, &note)?;
+            let none = ImageOcclusionNote::default();
+            fill_note(&notetype, &mut stored, &note, &none)?;
             stored.tags.clone_from(&note.tags);
             col.add_note_inner(&mut stored, deck_id)
         })
@@ -116,33 +162,30 @@ impl Collection {
             .get_note(note_id)?
             .ok_or_else(|| AppError::not_found(format!("note {note_id} not found")))?;
         let notetype = self.io_notetype_of(&note)?;
-        let field = |tag| field_index(&notetype, tag).and_then(|i| note.fields.get(i));
-        let (occlusions, occlude_inactive) =
-            read_occlusions(field(TAG_OCCLUSION).map_or("", String::as_str));
-        Ok(ImageOcclusionNote {
-            image: field(TAG_IMAGE).map(|f| image_name(f)).unwrap_or_default(),
-            occlusions,
-            header: field(TAG_HEADER).cloned().unwrap_or_default(),
-            back_extra: field(TAG_BACK_EXTRA).cloned().unwrap_or_default(),
-            tags: note.tags.clone(),
-            occlude_inactive,
-        })
+        read_note(&notetype, &note)
     }
 
-    /// Saves edits to an IO note. A field whose value didn't change keeps its exact text. The tags
-    /// stay as they are stored: the mask editor doesn't show them, and `note` holds them only as
-    /// they were when it opened.
+    /// Saves edits to an IO note: what differs between `note` and `base`, the note as the editor
+    /// read it, goes on top of the note as it is stored now (NOTE-BASE; without a base, `note` is
+    /// compared with the stored one). Everything else keeps its exact text: other fields, shapes
+    /// that weren't edited, shape kinds the editor doesn't know. The tags stay as they are stored:
+    /// the mask editor doesn't show them.
     pub fn update_image_occlusion_note(
         &mut self,
         note_id: NoteId,
         note: ImageOcclusionNote,
+        base: Option<ImageOcclusionNote>,
     ) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNote, |col| {
             let mut stored = col
                 .get_note(note_id)?
                 .ok_or_else(|| AppError::not_found(format!("note {note_id} not found")))?;
             let notetype = col.io_notetype_of(&stored)?;
-            fill_note(&notetype, &mut stored, &note)?;
+            let base = match base {
+                Some(base) => base,
+                None => read_note(&notetype, &stored)?,
+            };
+            fill_note(&notetype, &mut stored, &note, &base)?;
             col.update_note_inner(&mut stored)
         })
     }
@@ -181,73 +224,106 @@ impl Collection {
     }
 }
 
-/// Field roles (`NoteFieldConfig::tag`), as in Anki's `ImageOcclusionFieldIndexes`.
-const TAG_OCCLUSION: u32 = 0;
-const TAG_IMAGE: u32 = 1;
-const TAG_HEADER: u32 = 2;
-const TAG_BACK_EXTRA: u32 = 3;
-
-/// Index of the field with role `tag`; falls back to the stock position.
-fn field_index(nt: &Notetype, tag: u32) -> Option<usize> {
-    nt.fields
-        .iter()
-        .position(|f| f.config.tag == Some(tag))
-        .or_else(|| usize::try_from(tag).ok().filter(|&i| i < nt.fields.len()))
+/// Where the Occlusion, Image, Header and Back Extra fields are. As Anki finds them
+/// (`rslib/src/image_occlusion/imagedata.rs:187-201`): by their roles (`NoteFieldConfig::tag`
+/// 0 to 3) if all four are there, else the first four fields; with fewer fields an error.
+fn field_indexes(nt: &Notetype) -> Result<[usize; 4]> {
+    let by_role =
+        [0, 1, 2, 3].map(|role| nt.fields.iter().position(|f| f.config.tag == Some(role)));
+    if let [Some(occlusion), Some(image), Some(header), Some(back_extra)] = by_role {
+        return Ok([occlusion, image, header, back_extra]);
+    }
+    if nt.fields.len() < 4 {
+        return Err(AppError::invalid_input(
+            "an image occlusion note type needs its Occlusion, Image, Header and Back Extra fields",
+        )
+        .with_details(serde_json::json!({ "reason": "occlusionFields" })));
+    }
+    Ok([0, 1, 2, 3])
 }
 
-fn fill_note(nt: &Notetype, stored: &mut Note, note: &ImageOcclusionNote) -> Result<()> {
+fn read_note(nt: &Notetype, note: &Note) -> Result<ImageOcclusionNote> {
+    let [occlusions, image, header, back_extra] =
+        field_indexes(nt)?.map(|i| note.fields.get(i).map_or("", String::as_str));
+    let (occlusions, occlude_inactive) = read_occlusions(occlusions);
+    Ok(ImageOcclusionNote {
+        image: image_name(image),
+        occlusions,
+        header: header.to_owned(),
+        back_extra: back_extra.to_owned(),
+        tags: note.tags.clone(),
+        occlude_inactive,
+    })
+}
+
+/// Writes what differs between `note` and `base` into `stored`.
+fn fill_note(
+    nt: &Notetype,
+    stored: &mut Note,
+    note: &ImageOcclusionNote,
+    base: &ImageOcclusionNote,
+) -> Result<()> {
+    let [occlusions, image, header, back_extra] = field_indexes(nt)?;
     if note.image.trim().is_empty() {
         return Err(AppError::invalid_input(
             "an image occlusion note needs an image",
         ));
     }
-    if note.occlusions.iter().all(|o| o.shapes.is_empty()) {
+    if stored.fields.len() < nt.fields.len() {
+        stored.fields.resize(nt.fields.len(), String::new());
+    }
+    let fields = &mut stored.fields;
+    if let Some(text) = save_occlusions(&fields[occlusions], base, note) {
+        fields[occlusions] = text;
+    }
+    if stored_shapes(&fields[occlusions]).is_empty() {
         return Err(AppError::invalid_input(
             "an image occlusion note needs at least one shape",
         ));
     }
-    if stored.fields.len() < nt.fields.len() {
-        stored.fields.resize(nt.fields.len(), String::new());
+    if note.image != base.image && note.image != image_name(&fields[image]) {
+        fields[image] = replace_image(&fields[image], &note.image);
     }
-    let mut set = |tag, value: &dyn Fn(&str) -> Option<String>| {
-        if let Some(i) = field_index(nt, tag)
-            && let Some(value) = value(&stored.fields[i])
-        {
-            stored.fields[i] = value;
-        }
-    };
-    // Anki writes the last shape without a `<br>`, a moved polygon with its old points and `oi`
-    // per shape; only a change of the masks may rewrite that.
-    set(TAG_OCCLUSION, &|current| {
-        let (occlusions, occlude_inactive) = read_occlusions(current);
-        (occlusions != note.occlusions || occlude_inactive != note.occlude_inactive)
-            .then(|| occlusions_to_text(&note.occlusions, note.occlude_inactive))
-    });
-    set(TAG_IMAGE, &|current| {
-        (image_name(current) != note.image).then(|| replace_image(current, &note.image))
-    });
-    set(TAG_HEADER, &|_| Some(note.header.clone()));
-    set(TAG_BACK_EXTRA, &|_| Some(note.back_extra.clone()));
+    if note.header != base.header {
+        fields[header].clone_from(&note.header);
+    }
+    if note.back_extra != base.back_extra {
+        fields[back_extra].clone_from(&note.back_extra);
+    }
     Ok(())
 }
 
-/// The Occlusion field's shapes, and whether any has `oi=1`.
+/// The Occlusion field's shapes by ordinal, and whether any has `oi=1`. A shape of a kind the
+/// editor doesn't know is not among them, as a save leaves it where it is; its ordinal is, so no new
+/// shape gets it. Its `oi` counts only if there is no other: the mode can't change it.
 fn read_occlusions(field: &str) -> (Vec<Occlusion>, bool) {
-    let mut occlude_inactive = false;
-    let occlusions = parse_image_occlusions(field)
+    let mut modes = (None, false); // Of the known shapes, if any, and of the others.
+    let mut by_ordinal: BTreeMap<u16, Vec<OcclusionShape>> = BTreeMap::new();
+    for stored in stored_shapes(field) {
+        let parsed = parse_image_cloze(stored.raw);
+        let inactive = parsed
+            .iter()
+            .flat_map(|shape| &shape.properties)
+            .any(|(name, value)| name == "oi" && value == "1");
+        let shape = parsed.as_ref().and_then(shape_from_cloze);
+        if shape.is_some() {
+            modes.0 = Some(modes.0.unwrap_or(false) || inactive);
+        } else {
+            modes.1 |= inactive;
+        }
+        for ordinal in stored.ordinals {
+            let group = by_ordinal.entry(ordinal).or_default();
+            group.extend(shape.clone().map(|mut shape| {
+                *shape.raw_mut() = RawShape(Some(stored.raw.to_owned()));
+                shape
+            }));
+        }
+    }
+    let occlusions = by_ordinal
         .into_iter()
-        .map(|(ordinal, shapes)| Occlusion {
-            ordinal,
-            shapes: shapes
-                .iter()
-                .filter_map(|s| {
-                    occlude_inactive |= is_occlude_inactive(s);
-                    shape_from_cloze(s)
-                })
-                .collect(),
-        })
+        .map(|(ordinal, shapes)| Occlusion { ordinal, shapes })
         .collect();
-    (occlusions, occlude_inactive)
+    (occlusions, modes.0.unwrap_or(modes.1))
 }
 
 /// An `<img>` tag, attribute by attribute, up to its `src` value: 1 in double quotes, 2 in
@@ -311,11 +387,4 @@ fn replace_image(field: &str, name: &str) -> String {
         }
         None => format!(r#"<img src="{escaped}">{field}"#),
     }
-}
-
-fn is_occlude_inactive(shape: &ImageClozeShape) -> bool {
-    shape
-        .properties
-        .iter()
-        .any(|(name, value)| name == "oi" && value == "1")
 }

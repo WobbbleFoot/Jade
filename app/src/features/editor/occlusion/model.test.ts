@@ -5,8 +5,10 @@ import {
   commit,
   defaultShape,
   group,
+  highestHidden,
   initHistory,
   moveShape,
+  nextOrdinal,
   pick,
   redo,
   resizeShape,
@@ -223,6 +225,16 @@ describe("occlusion model", () => {
     expect(shapeFromDrag("rect", 0.5, 0.5, 0.25, 0.1)).toEqual({
       rect: { left: 0.25, top: 0.1, width: 0.25, height: 0.4 },
     });
+  });
+
+  it("a new group is above every other one, also one whose mask isn't shown", () => {
+    const occlusions = [
+      { ordinal: 1, shapes: sample[0]?.shapes ?? [] },
+      { ordinal: 4, shapes: [] },
+    ];
+    const items = toItems(occlusions);
+    expect(nextOrdinal(items, highestHidden(occlusions))).toBe(5);
+    expect(ungroup(items, [1, 2], highestHidden(occlusions)).map((i) => i.ordinal)).toEqual([5, 6]);
   });
 
   it("groups into the lowest ordinal and ungroups into fresh ones", () => {
