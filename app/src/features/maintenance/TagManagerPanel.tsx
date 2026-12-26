@@ -309,7 +309,7 @@ function TagTree({
       actions.onToggle(row.fullName);
     else if (row.hasChildren && e.key === "ArrowRight") go(active + 1);
     else if (row.depth > 0 && e.key === "ArrowLeft")
-      go(rows.slice(0, active).findLastIndex((r) => r.depth < row.depth));
+      go(rows.slice(0, active).findLastIndex((r) => row.depth > r.depth));
     else return;
     e.preventDefault();
   };
