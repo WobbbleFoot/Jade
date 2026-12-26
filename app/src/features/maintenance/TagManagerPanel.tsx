@@ -304,9 +304,12 @@ function TagTree({
     };
     const to = targets[e.key];
     if (to !== undefined) go(to);
-    // ←/→ collapse/expand (WAI-ARIA tree pattern).
+    // ←/→ collapse/expand (WAI-ARIA tree pattern), or go to the parent / the first child.
     else if (row.hasChildren && e.key === (row.collapsed ? "ArrowRight" : "ArrowLeft"))
       actions.onToggle(row.fullName);
+    else if (row.hasChildren && e.key === "ArrowRight") go(active + 1);
+    else if (row.depth > 0 && e.key === "ArrowLeft")
+      go(rows.slice(0, active).findLastIndex((r) => r.depth < row.depth));
     else return;
     e.preventDefault();
   };

@@ -494,6 +494,24 @@ describe("Tag Manager", () => {
       expect(row(0)).toHaveAttribute("aria-expanded", "false");
     });
 
+    it("goes to the first child with → and back to the parent with ←", async () => {
+      const user = userEvent.setup();
+      const { list } = await many();
+      const sub = () => within(list).getByText("sub").closest("[role=treeitem]");
+      const parent = sub()?.previousElementSibling;
+      expect(parent).toHaveAttribute("aria-expanded", "true");
+      act(() => {
+        if (parent instanceof HTMLElement) parent.focus();
+      });
+      await user.keyboard("{ArrowRight}");
+      expect(sub()).toHaveFocus();
+      await user.keyboard("{ArrowRight}"); // no children: stays
+      expect(sub()).toHaveFocus();
+      await user.keyboard("{ArrowLeft}");
+      expect(parent).toHaveFocus();
+      expect(parent).toHaveAttribute("aria-expanded", "true");
+    });
+
     it("keeps the focused and the dragged row while others scroll away; a far drop moves the tag", async () => {
       const { list, tagsReparent } = await many();
       const data = new Map<string, string>();
