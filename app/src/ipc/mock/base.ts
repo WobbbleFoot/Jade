@@ -561,7 +561,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
   let nextJobId = 1 << 20;
 
   return {
-    appInfo: () => ({ name: APP_NAME, version: "0.1.0", coreVersion: "0.1.0", platform: "mock" }),
+    appInfo: () => ({ name: APP_NAME, version: "1.0.0", coreVersion: "1.0.0", platform: "mock" }),
     // Deep links (platform, P09.06): taking the queue empties it, as in the shell.
     appTakeDeepLinks: () => store.deepLinks.splice(0),
     // The native Undo/Redo menu labels (platform): the browser has no menu bar.

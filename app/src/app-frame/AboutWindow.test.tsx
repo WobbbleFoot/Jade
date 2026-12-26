@@ -40,7 +40,7 @@ describe("About window (A-Q8, A-P16.01)", () => {
   it("shows the legal data from the backend", async () => {
     renderWindow({ appLegal: () => LEGAL });
     expect(await screen.findByRole("heading", { level: 1, name: APP_NAME })).toBeInTheDocument();
-    expect(screen.getByText("Version 0.1.0")).toBeInTheDocument();
+    expect(screen.getByText("Version 1.0.0")).toBeInTheDocument();
     expect(screen.getByText("AGPL-3.0-or-later")).toBeInTheDocument();
     expect(screen.getByText(`Copyright © 2026 The ${APP_NAME} contributors`)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "https://example.invalid/source" })).toHaveAttribute(

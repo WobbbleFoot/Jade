@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn core_version_matches_package() {
-        assert_eq!(CORE_VERSION, "0.1.0");
+        assert_eq!(CORE_VERSION, "1.0.0");
     }
 
     fn stubbed(value: u32) -> Result<u32> {
