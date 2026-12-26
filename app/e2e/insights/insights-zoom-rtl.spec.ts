@@ -298,8 +298,15 @@ test.describe("chart direction in ar-XB", { tag: "@a11y" }, () => {
    * (the pseudo-locale keeps the English letters inside its brackets); the facts are the svg's
    * direction, whether the x labels increase, and which side of the plot the value axis is on.
    */
-  const figureFacts = (page: Page, heading: RegExp) =>
-    page.evaluate(
+  const figureFacts = async (page: Page, heading: RegExp) => {
+    // A chart is drawn once it is near the view: go there, as a reader would.
+    const figure = page
+      .locator("figure")
+      .filter({ has: page.locator("h2, h3").filter({ hasText: heading }) })
+      .first();
+    await figure.scrollIntoViewIfNeeded();
+    await expect(figure.locator('svg text[text-anchor="middle"]').first()).toBeAttached();
+    return page.evaluate(
       ({ source }) => {
         const re = new RegExp(source, "i");
         const fig = [...document.querySelectorAll("figure")].find((f) =>
@@ -325,6 +332,7 @@ test.describe("chart direction in ar-XB", { tag: "@a11y" }, () => {
       },
       { source: heading.source },
     );
+  };
 
   test("Statistics: a time chart mirrors, a histogram is laid out as in left-to-right", async ({
     page,
