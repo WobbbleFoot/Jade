@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { commands, events, type AppError, type Progress } from "../../ipc/bindings";
@@ -20,6 +20,8 @@ import { MOCK_OPTIMISED_PARAMS } from "../../ipc/mock/scenarios/options";
 
 const withApi = (over: Partial<OptionsApi>): OptionsApi => ({ ...commands, ...over });
 const TODAY = () => Promise.resolve(400);
+/** What is on screen, not the same words said to a screen reader. */
+const SHOWN = { ignore: '[role="status"]' };
 const ERR: AppError = { kind: "Internal", message: "boom" };
 
 beforeEach(() => {
@@ -332,7 +334,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     renderThemed(<DeckOptions deckId={1} today={TODAY} />);
     await user.click(await screen.findByRole("button", { name: "Tune to My Reviews" }));
     expect(await screen.findByText("Result")).toBeVisible();
-    expect(screen.getByText("Your new settings fit your history better.")).toBeVisible();
+    expect(screen.getByText("Your new settings fit your history better.", SHOWN)).toBeVisible();
     await user.click(screen.getByText("Details"));
     expect(screen.getByText("0.341")).toBeVisible();
     expect(screen.getByText("0.310")).toBeVisible();
@@ -355,7 +357,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     });
     renderThemed(<DeckOptions deckId={1} api={api} today={TODAY} />);
     await user.click(await screen.findByRole("button", { name: "Tune to My Reviews" }));
-    expect(await screen.findByText(/aren’t enough reviews/)).toBeVisible();
+    expect(await screen.findByText(/aren’t enough reviews/, SHOWN)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Use These Settings" })).toBeNull();
   });
 
@@ -385,6 +387,60 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     await user.click(await screen.findByRole("button", { name: "Check How Well It Fits" }));
     expect(await screen.findByText("Evaluation")).toBeVisible();
     expect(screen.getByText("0.341")).toBeVisible();
+  });
+
+  describe("the end of a Tune or Check run (G35)", () => {
+    const TUNE = "Tune to My Reviews";
+    const CHECK = "Check How Well It Fits";
+    const finish = async (run: string, ending: string) => {
+      const user = userEvent.setup();
+      renderThemed(<DeckOptions deckId={1} today={TODAY} />);
+      await user.click(await screen.findByRole("button", { name: run }));
+      return { user, end: await screen.findByRole("button", { name: ending }) };
+    };
+    const said = (text: string) =>
+      screen.queryAllByRole("status").filter((el) => el.textContent === text);
+
+    it.each([
+      [TUNE, "Use These Settings"],
+      [TUNE, "Discard"],
+      [CHECK, "Dismiss"],
+    ])("%s, then %s: the focus goes back to the button that started it", async (run, ending) => {
+      const { user, end } = await finish(run, ending);
+      act(() => {
+        end.focus();
+      });
+      await user.keyboard("{Enter}");
+      expect(end).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: run })).toHaveFocus();
+    });
+
+    it("the focus stays on another control that has it", async () => {
+      const { end } = await finish(TUNE, "Discard");
+      const other = screen.getByRole("textbox", { name: "Ignore reviews before" });
+      act(() => {
+        other.focus();
+      });
+      fireEvent.click(end);
+      expect(end).not.toBeInTheDocument();
+      expect(other).toHaveFocus();
+    });
+
+    it.each([
+      [TUNE, "Discard", "Your new settings fit your history better."],
+      [CHECK, "Dismiss", "The check is done. The result is below."],
+    ])("%s: a region that was already there says it is over", async (run, ending, text) => {
+      const user = userEvent.setup();
+      renderThemed(<DeckOptions deckId={1} today={TODAY} />);
+      const button = await screen.findByRole("button", { name: run });
+      const region = button.parentElement?.querySelector('[role="status"]');
+      expect(region).toBeEmptyDOMElement();
+      await user.click(button);
+      const end = await screen.findByRole("button", { name: ending });
+      expect(said(text)).toEqual([region]);
+      await user.click(end);
+      expect(region).toBeEmptyDOMElement();
+    });
   });
 
   it("rejects bad parameters inline and keeps the draft clean", async () => {
@@ -548,7 +604,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     await user.click(await screen.findByRole("button", { name: "Tune to My Reviews" }));
     expect(await screen.findByText("Result")).toBeVisible();
     // Nothing to compare with, so no verdict: a missing value is not a perfect fit.
-    expect(screen.getByText(/can’t be compared/)).toBeVisible();
+    expect(screen.getByText(/can’t be compared/, SHOWN)).toBeVisible();
     expect(screen.queryByText(/fit your history (better|about|slightly)/)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     await user.click(screen.getByText("Details"));

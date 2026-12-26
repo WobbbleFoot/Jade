@@ -112,6 +112,7 @@ export const FSRS_STRINGS = {
   },
   evaluation: {
     title: t("fsrs.evaluation.title"),
+    ready: t("fsrs.evaluation.ready"),
     dismiss: t("fsrs.evaluation.dismiss"),
   },
   reschedule: {

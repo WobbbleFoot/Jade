@@ -3,7 +3,8 @@
  * preview, parameter optimisation / evaluation as cancellable core jobs, and rescheduling.
  * All maths (training, loss, simulation) runs in the core; this file only shows results.
  */
-import { useEffect, useId, useState } from "react";
+import { type MouseEvent, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { isForAnotherCollection } from "../../app-frame/lost-edits";
 import { Button } from "../../design/primitives/Button";
 import { FormRow, FormSection } from "../../design/primitives/Field";
@@ -31,6 +32,7 @@ import {
   SIM_RETENTIONS,
 } from "./fsrsLogic";
 import { JobBar } from "./JobBar";
+import { focusIsLost } from "../study/keys";
 import { NumberOption, OptionRow, ToggleOption, useTypedText } from "./rows";
 
 import { normalOf } from "./logic";
@@ -284,6 +286,8 @@ export function FsrsOptions({
   const optimise = useJob(api);
   const [optimised, setOptimised] = useState<Optimised | null>(null);
   const [evaluation, setEvaluation] = useState<FsrsEvaluation | null>(null);
+  /** Tune or Check, whichever ran last: its result's buttons give the focus back to it. */
+  const startedBy = useRef<HTMLButtonElement>(null);
   const [toggleError, setToggleError] = useState(false);
   const presetId = c.preset?.id ?? 1;
   const normal = c.deck ? normalOf(c.deck) : null;
@@ -322,7 +326,8 @@ export function FsrsOptions({
     setTurning(null);
   };
 
-  const optimize = async () => {
+  const optimize = async (e: MouseEvent<HTMLButtonElement>) => {
+    startedBy.current = e.currentTarget;
     setOptimised(null);
     setEvaluation(null);
     const response = await optimise.run((id) => api.schedulerFsrsComputeParams(history, id));
@@ -346,16 +351,39 @@ export function FsrsOptions({
     setOptimised({ response, before: current.fit, after });
   };
 
-  const evaluate = async () => {
+  const evaluate = async (e: MouseEvent<HTMLButtonElement>) => {
+    startedBy.current = e.currentTarget;
     setOptimised(null);
     const r = await optimise.run((id) => api.schedulerFsrsEvaluate(history, inner.fsrsParams6, id));
     setEvaluation(r);
   };
 
+  /** Closes the result, and with it the button that was pressed. */
+  const closeResult = () => {
+    flushSync(() => {
+      setOptimised(null);
+      setEvaluation(null);
+    });
+    if (focusIsLost()) startedBy.current?.focus();
+  };
+
   const apply = () => {
     if (optimised) edit({ fsrsParams6: optimised.response.params });
-    setOptimised(null);
+    closeResult();
   };
+
+  /**
+   * Says that a run is over and how it went; an error or a cancel is said by the job bar. Empty
+   * while one runs, so the same words are said again after the next.
+   */
+  const finished = optimise.job.state === "ok";
+  const resultSaid = !finished
+    ? ""
+    : optimised
+      ? S.result[optimised.response.notEnoughData ? "notEnough" : fitVerdict(optimised)]
+      : evaluation
+        ? S.evaluation.ready
+        : "";
 
   const header = (
     <ToggleOption
@@ -474,13 +502,13 @@ export function FsrsOptions({
           }}
         />
       </OptionRow>
-      <div className="flex gap-2 px-3 py-2">
+      <div className="relative flex gap-2 px-3 py-2">
         <Button
           variant="secondary"
           disabled={optimise.running || !dateOk || saveFirst}
           aria-describedby={saveFirst ? saveFirstId : undefined}
-          onClick={() => {
-            void optimize();
+          onClick={(e) => {
+            void optimize(e);
           }}
         >
           {S.optimize}
@@ -489,12 +517,15 @@ export function FsrsOptions({
           variant="secondary"
           disabled={optimise.running || !dateOk || saveFirst}
           aria-describedby={saveFirst ? saveFirstId : undefined}
-          onClick={() => {
-            void evaluate();
+          onClick={(e) => {
+            void evaluate(e);
           }}
         >
           {S.evaluate}
         </Button>
+        <p role="status" className="sr-only">
+          {resultSaid}
+        </p>
       </div>
       {saveFirst && (
         <p id={saveFirstId} className="px-3 pb-2 text-ui text-label-2">
@@ -528,12 +559,7 @@ export function FsrsOptions({
                 {S.result.apply}
               </Button>
             )}
-            <Button
-              variant="plain"
-              onClick={() => {
-                setOptimised(null);
-              }}
-            >
+            <Button variant="plain" onClick={closeResult}>
               {S.result.discard}
             </Button>
           </div>
@@ -545,12 +571,7 @@ export function FsrsOptions({
           <ResultTable before={evaluation} after={undefined} />
           <p className="text-fine text-label-2">{S.result.lowerBetter}</p>
           <div>
-            <Button
-              variant="plain"
-              onClick={() => {
-                setEvaluation(null);
-              }}
-            >
+            <Button variant="plain" onClick={closeResult}>
               {S.evaluation.dismiss}
             </Button>
           </div>
