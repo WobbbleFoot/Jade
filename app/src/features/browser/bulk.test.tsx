@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { ToastViewport } from "../../design/primitives";
 import { toast } from "../../design/primitives/toast-store";
 import { renderThemed } from "../../design/testing";
+import { setLocale } from "../../i18n";
 import { commands, type OpOutput } from "../../ipc/bindings";
 import { changes, type MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
@@ -699,6 +700,23 @@ describe("bulk dialogs in the new look (AW-WORK-b2)", () => {
     renderThemed(<RepositionDialog {...base} onConfirm={noop} />);
     for (const name of [ACTIONS.repositionDialog.start, ACTIONS.repositionDialog.step]) {
       expect(screen.getByRole("textbox", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("Reposition: the stepper buttons' names come from the messages (G36)", () => {
+    const names = () => screen.getAllByRole("button", { name: /Start/ }).map((b) => b.ariaLabel);
+    const { unmount } = renderThemed(<RepositionDialog {...base} onConfirm={noop} />);
+    expect(names()).toEqual(["Decrease Start position", "Increase Start position"]);
+    unmount();
+    setLocale("xx", {
+      "browser.actions.repositionDialog.decrement": "{label} -",
+      "browser.actions.repositionDialog.increment": "{label} +",
+    });
+    try {
+      renderThemed(<RepositionDialog {...base} onConfirm={noop} />);
+      expect(names()).toEqual(["Start position -", "Start position +"]);
+    } finally {
+      setLocale("en");
     }
   });
 

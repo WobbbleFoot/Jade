@@ -4,6 +4,7 @@ import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
+import { setLocale } from "../../i18n";
 import { commands, type Note, type Notetype } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
@@ -306,6 +307,27 @@ describe("Add window", { timeout: 30_000 }, () => {
     const panel = await screen.findByRole("complementary", { name: "Preview" });
     expect(within(panel).getByText("This note will create 1 card")).toBeInTheDocument();
     expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
+  });
+
+  it("names the cards of a cloze note from the messages (G36)", async () => {
+    const shown = async (names: string[]) => {
+      const view = renderAdd();
+      await findField("Front");
+      await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Cloze" }));
+      await typeInto("Text", "{{c1::uno}} {{c2::dos}}");
+      await userEvent.keyboard("{Control>}p{/Control}");
+      for (const name of names)
+        expect(await screen.findByRole("radio", { name })).toBeInTheDocument();
+      view.unmount();
+    };
+    await shown(["Cloze 1", "Cloze 2"]);
+    setLocale("xx", { "add.previewCloze": "Gap {n}" });
+    try {
+      await shown(["Gap 1", "Gap 2"]);
+    } finally {
+      setLocale("en");
+    }
   });
 
   // Core skips a card with an empty front ("Basic (optional reversed card)" without Add Reverse).

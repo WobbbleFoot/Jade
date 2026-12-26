@@ -20,6 +20,7 @@
   "add.notetypeFailed": "That note type couldn’t be opened. Your note is unchanged.",
   "add.preview": "Preview",
   "add.previewCards": "Card",
+  "add.previewCloze": "Cloze {n}",
   "add.previewFailed": "The preview couldn’t be rendered.",
   "add.previewFrame": "Preview of {name}",
   "add.previewNone": "This note won’t create any cards yet.",

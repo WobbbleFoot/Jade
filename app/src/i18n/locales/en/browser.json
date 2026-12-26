@@ -119,6 +119,8 @@
   "browser.actions.replaceDialog.title": "Find and Replace",
   "browser.actions.reposition": "Reposition…",
   "browser.actions.repositionDialog.confirm": "Reposition",
+  "browser.actions.repositionDialog.decrement": "Decrease {label}",
+  "browser.actions.repositionDialog.increment": "Increase {label}",
   "browser.actions.repositionDialog.randomize": "Randomize order",
   "browser.actions.repositionDialog.shift": "Shift position of existing cards",
   "browser.actions.repositionDialog.start": "Start position",

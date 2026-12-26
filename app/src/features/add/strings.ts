@@ -16,6 +16,7 @@ export const STRINGS = {
   previewNone: t("add.previewNone"),
   previewFailed: t("add.previewFailed"),
   previewCards: t("add.previewCards"),
+  previewCloze: (n: number) => t("add.previewCloze", { n }),
   previewFrame: (name: string) => t("add.previewFrame", { name }),
   add: t("add.add"),
   added: t("add.added"),

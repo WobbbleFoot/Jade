@@ -95,7 +95,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
   }, [note, ord, refresh, setCard]);
   const nameFor = (o: number) =>
     notetype.config.kind === "cloze"
-      ? `Cloze ${String(o + 1)}`
+      ? STRINGS.previewCloze(o + 1)
       : (notetype.templates[o]?.name ?? "");
 
   return (
