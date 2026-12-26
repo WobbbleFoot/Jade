@@ -63,7 +63,7 @@
   "settings.backups.keepNote": "Older backups beyond these counts are deleted automatically.",
   "settings.backups.listError": "Backups couldn’t be listed.",
   "settings.backups.monthly": "Monthly backups",
-  "settings.backups.restoreNote": "To restore a backup, choose Switch Profile… › Backups › Restore…",
+  "settings.backups.restoreNote": "To restore a backup, choose Switch Profile… in the main window, then Backups › Restore…",
   "settings.backups.sectionKeep": "Keep",
   "settings.backups.sectionList": "Recent backups",
   "settings.backups.sectionSchedule": "Automatic backups",
