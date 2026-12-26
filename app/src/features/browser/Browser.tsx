@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useActionHandlers } from "../../app-frame/useActionHandlers";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -46,6 +47,7 @@ import type { ResultPages, Stale } from "./pages";
 import { type BrowserApi, buildSearch, defaultApi, loadSidebar, useBrowserTable } from "./api";
 import { ACTIONS } from "./actions-strings";
 import { useBulkActions } from "./BulkActions";
+import { focusIsLost } from "../study/keys";
 import { useCloseHold } from "../../platform/leave";
 import { Inspector } from "./Inspector";
 import { MasksSheet } from "./MasksSheet";
@@ -670,6 +672,13 @@ export function Browser({
     if (next.trim() !== "") setRecents((r) => [next, ...r.filter((x) => x !== next)].slice(0, 10));
     t.apply({ ...t.query, text: next });
   };
+  /** Show All goes with the empty or refused results: the search field takes the focus it had. */
+  const showAll = () => {
+    flushSync(() => {
+      runText("");
+    });
+    if (focusIsLost()) searchInput.current?.focus();
+  };
   /** Asked for by another window: unsaved masks ask first; the inspector keeps its own edit. */
   const runAsked = (search: string) => {
     if (!masks?.open) {
@@ -811,7 +820,7 @@ export function Browser({
           action={
             <Button
               onClick={() => {
-                if (t.search.state === "error" && t.search.invalid) runText("");
+                if (t.search.state === "error" && t.search.invalid) showAll();
                 else {
                   resetSelectionAndCursor();
                   t.retry();
@@ -894,13 +903,7 @@ export function Browser({
               description={STRINGS.table.emptyBody}
               action={
                 text !== "" ? (
-                  <Button
-                    onClick={() => {
-                      runText("");
-                    }}
-                  >
-                    {STRINGS.table.clearSearch}
-                  </Button>
+                  <Button onClick={showAll}>{STRINGS.table.clearSearch}</Button>
                 ) : undefined
               }
             />

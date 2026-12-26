@@ -1,5 +1,5 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import {
@@ -313,6 +313,48 @@ describe("Browser", { timeout: 20_000 }, () => {
     await userEvent.keyboard("{Escape}");
     expect(await screen.findByRole("grid", { name: "Cards" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  describe("the focus after Show All (G35)", () => {
+    const searched = async (reply: "nothing" | "invalid") => {
+      const api = withApi({
+        browserSearchPage: (text, ...rest) =>
+          text !== "zzz"
+            ? commands.browserSearchPage(text, ...rest)
+            : reply === "nothing"
+              ? Promise.resolve({ status: "ok" as const, data: { ids: [], total: 0 } })
+              : Promise.resolve({ status: "error" as const, error: ERR("InvalidInput") }),
+      });
+      renderThemed(<Browser api={api} initialSearch="zzz" />);
+      return screen.findByRole("button", { name: "Show All" });
+    };
+
+    it.each(["nothing", "invalid"] as const)(
+      "%s found: goes to the search field",
+      async (reply) => {
+        const button = await searched(reply);
+        act(() => {
+          button.focus();
+        });
+        await userEvent.keyboard("{Enter}");
+        expect(await screen.findByRole("grid", { name: "Cards" })).toBeInTheDocument();
+        const box = screen.getByRole("combobox", { name: "Search cards" });
+        expect(box).toHaveFocus();
+        expect(box).toHaveValue("");
+        expect(box).toHaveAttribute("aria-expanded", "false");
+      },
+    );
+
+    it("stays on another control that has it", async () => {
+      const button = await searched("nothing");
+      const other = screen.getByRole("radio", { name: "Cards" });
+      act(() => {
+        other.focus();
+      });
+      fireEvent.click(button);
+      expect(await screen.findByRole("grid", { name: "Cards" })).toBeInTheDocument();
+      expect(other).toHaveFocus();
+    });
   });
 
   it("shows the empty state", async () => {
