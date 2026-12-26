@@ -2,12 +2,22 @@
 
 use super::format::float_to_display;
 use super::*;
-use crate::cloze::image::parse_image_cloze;
+use crate::cloze::image::{parse_image_cloze, parse_image_occlusions};
 use crate::template::RenderOptions;
 use crate::time::FixedClock;
 
 fn col() -> Collection {
     Collection::new_in_memory(FixedClock::at_secs(1_710_000_000)).unwrap()
+}
+
+/// The Occlusion field of a new note with these shapes.
+fn occlusions_to_text(occlusions: &[Occlusion], occlude_inactive: bool) -> String {
+    let note = ImageOcclusionNote {
+        occlusions: occlusions.to_vec(),
+        occlude_inactive,
+        ..Default::default()
+    };
+    save_occlusions("", &ImageOcclusionNote::default(), &note).unwrap_or_default()
 }
 
 fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
@@ -24,6 +34,7 @@ fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
                         height: 0.125,
                         angle: None,
                         fill: None,
+                        raw: RawShape::default(),
                     },
                     OcclusionShape::Ellipse {
                         left: 0.2,
@@ -32,6 +43,7 @@ fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
                         ry: 0.0625,
                         angle: None,
                         fill: None,
+                        raw: RawShape::default(),
                     },
                 ],
             },
@@ -42,6 +54,7 @@ fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
                         points: vec![(0.5, 0.5), (0.75, 0.5), (0.625, 0.25)],
                         angle: None,
                         fill: None,
+                        raw: RawShape::default(),
                     },
                     OcclusionShape::Text {
                         left: 0.4,
@@ -51,6 +64,7 @@ fn sample(occlude_inactive: bool) -> ImageOcclusionNote {
                         angle: None,
                         fs: None,
                         fill: None,
+                        raw: RawShape::default(),
                     },
                 ],
             },
@@ -128,6 +142,7 @@ fn add_get_update_round_trip() {
             height: 0.1,
             angle: None,
             fill: None,
+            raw: RawShape::default(),
         }],
     });
     edited.header = "New".into();
@@ -237,11 +252,13 @@ fn negative_and_fractional_shapes_golden() {
                 height: 0.3333333,
                 angle: None,
                 fill: None,
+                raw: RawShape::default(),
             },
             OcclusionShape::Polygon {
                 points: vec![(-0.5, 0.2), (0.4, -0.1), (0.1, 0.9)],
                 angle: None,
                 fill: None,
+                raw: RawShape::default(),
             },
         ],
     }];
@@ -266,6 +283,7 @@ fn angle_fill_fs_written_in_anki_order_and_round_trip() {
                 height: 0.4,
                 angle: Some("250".into()),
                 fill: Some("#ff0000".into()),
+                raw: RawShape::default(),
             },
             OcclusionShape::Ellipse {
                 left: 0.5,
@@ -274,11 +292,13 @@ fn angle_fill_fs_written_in_anki_order_and_round_trip() {
                 ry: 0.2,
                 angle: Some("-1200".into()),
                 fill: None,
+                raw: RawShape::default(),
             },
             OcclusionShape::Polygon {
                 points: vec![(0.1, 0.1), (0.2, 0.1), (0.2, 0.2)],
                 angle: Some("9999".into()),
                 fill: Some("rgb(1\\2:3)".into()),
+                raw: RawShape::default(),
             },
             OcclusionShape::Text {
                 left: 0.3,
@@ -288,6 +308,7 @@ fn angle_fill_fs_written_in_anki_order_and_round_trip() {
                 angle: Some("100".into()),
                 fs: Some(0.05),
                 fill: Some("blue".into()),
+                raw: RawShape::default(),
             },
         ],
     }];
@@ -493,4 +514,171 @@ fn the_image_is_the_first_picture_in_the_media_folder() {
             assert_eq!(read, "heart.png", "{image}");
         }
     }
+}
+
+/// An imported Occlusion field: a kind Jade doesn't know, a property it doesn't know, `oi` on some
+/// shapes only, a shape in two groups, line ends and a note between the shapes.
+const FOREIGN: [&str; 7] = [
+    "{{c1::image-occlusion:rect:left=.10:top=.2:width=.25:height=.125:oi=1:lock=yes}}<br>\n",
+    "{{c1::image-occlusion:star:left=.3:top=.3:r=.05:oi=1}}<br>",
+    "{{c2::image-occlusion:ellipse:left=.5:top=.25:rx=.0625:ry=.125}}<br><!-- mine -->",
+    "{{c3::image-occlusion:polygon:left=.6:top=.6:points=.1,.5 .3,.5 .3,.7:oi=1}}<br>",
+    "{{c4,5::image-occlusion:rect:left=.7:top=.8:width=.1:height=.1}}<br>",
+    "{{c0::image-occlusion:text:left=.75:top=.1:text=a\\:b:scale=2.:fs=.05:oi=1}}<br>",
+    "{{c6::image-occlusion:arrow}}",
+];
+
+fn foreign(col: &mut Collection) -> NoteId {
+    let field = FOREIGN.concat();
+    add_raw(
+        col,
+        [&field, r#"<img src="heart.png">"#, "Heart", "p. 4", "c"],
+    )
+}
+
+fn shapes(note: &mut ImageOcclusionNote, ordinal: u16) -> &mut Vec<OcclusionShape> {
+    let group = note.occlusions.iter_mut().find(|o| o.ordinal == ordinal);
+    &mut group.unwrap().shapes
+}
+
+fn move_right(shape: &mut OcclusionShape, by: f32) {
+    match shape {
+        OcclusionShape::Rect { left, .. }
+        | OcclusionShape::Ellipse { left, .. }
+        | OcclusionShape::Text { left, .. } => *left += by,
+        OcclusionShape::Polygon { points, .. } => points.iter_mut().for_each(|p| p.0 += by),
+    }
+}
+
+/// Reads the note over IPC, edits it, saves it and returns the Occlusion field.
+fn edited(col: &mut Collection, id: NoteId, edit: &dyn Fn(&mut ImageOcclusionNote)) -> String {
+    let base = col.get_image_occlusion_note(id).unwrap();
+    let mut note: ImageOcclusionNote =
+        serde_json::from_str(&serde_json::to_string(&base).unwrap()).unwrap();
+    edit(&mut note);
+    col.update_image_occlusion_note(id, note).unwrap();
+    col.get_note(id).unwrap().unwrap().fields[0].clone()
+}
+
+fn with_parts(parts: &[(usize, &str)]) -> String {
+    let mut out = FOREIGN;
+    for &(i, part) in parts {
+        out[i] = part;
+    }
+    out.concat()
+}
+
+type Edit<'a> = (&'a str, &'a dyn Fn(&mut ImageOcclusionNote), String);
+
+#[test]
+fn an_edit_changes_only_the_shape_it_is_about() {
+    let moved =
+        "{{c1::image-occlusion:rect:left=.15:top=.2:width=.25:height=.125:oi=1:lock=yes}}<br>\n";
+    let cases: [Edit; 9] = [
+        (
+            "moved: its own oi and an unknown property stay",
+            &|n| move_right(&mut shapes(n, 1)[0], 0.05),
+            with_parts(&[(0, moved)]),
+        ),
+        (
+            "one without oi gets none",
+            &|n| move_right(&mut shapes(n, 2)[0], 0.1),
+            with_parts(&[(
+                2,
+                "{{c2::image-occlusion:ellipse:left=.6:top=.25:rx=.0625:ry=.125}}<br><!-- mine -->",
+            )]),
+        ),
+        (
+            "deleted",
+            &|n| shapes(n, 2).clear(),
+            with_parts(&[(2, "<!-- mine -->")]),
+        ),
+        (
+            "one deleted and its neighbour moved: no oi goes over",
+            &|n| {
+                shapes(n, 1).clear();
+                move_right(&mut shapes(n, 2)[0], 0.1);
+            },
+            with_parts(&[
+                (0, "\n"),
+                (
+                    2,
+                    "{{c2::image-occlusion:ellipse:left=.6:top=.25:rx=.0625:ry=.125}}<br><!-- mine -->",
+                ),
+            ]),
+        ),
+        (
+            "moved to another group",
+            &|n| {
+                let shape = shapes(n, 1).remove(0);
+                shapes(n, 2).push(shape);
+            },
+            with_parts(&[(
+                0,
+                "{{c2::image-occlusion:rect:left=.10:top=.2:width=.25:height=.125:oi=1:lock=yes}}<br>\n",
+            )]),
+        ),
+        (
+            "one of the two groups of a shape",
+            &|n| move_right(&mut shapes(n, 5)[0], 0.1),
+            with_parts(&[(
+                4,
+                "{{c4::image-occlusion:rect:left=.7:top=.8:width=.1:height=.1}}<br>\
+                 {{c5::image-occlusion:rect:left=.8:top=.8:width=.1:height=.1}}<br>",
+            )]),
+        ),
+        (
+            "a label's text",
+            &|n| {
+                if let OcclusionShape::Text { text, .. } = &mut shapes(n, 0)[0] {
+                    *text = "c:d".into();
+                }
+            },
+            with_parts(&[(
+                5,
+                "{{c0::image-occlusion:text:left=.75:top=.1:text=c\\:d:scale=2.:fs=.05:oi=1}}<br>",
+            )]),
+        ),
+        (
+            "a new shape goes last, in the note's mode",
+            &|n| {
+                let mut new = shapes(n, 2)[0].clone();
+                *new.raw_mut() = RawShape::default();
+                n.occlusions.push(Occlusion {
+                    ordinal: 7,
+                    shapes: vec![new],
+                });
+            },
+            FOREIGN.concat()
+                + "<br>{{c7::image-occlusion:ellipse:left=.5:top=.25:rx=.0625:ry=.125:oi=1}}<br>",
+        ),
+        (
+            "the mode, on every shape Jade knows",
+            &|n| n.occlude_inactive = false,
+            {
+                let mut parts = FOREIGN.map(|p| p.replace(":oi=1", ""));
+                parts[1] = FOREIGN[1].into();
+                parts.concat()
+            },
+        ),
+    ];
+    for (name, edit, wanted) in cases {
+        let mut col = col();
+        let id = foreign(&mut col);
+        let before = col.get_note(id).unwrap().unwrap();
+        assert_eq!(edited(&mut col, id, edit), wanted, "{name}");
+        let after = col.get_note(id).unwrap().unwrap();
+        assert_eq!(after.fields[1..], before.fields[1..], "{name}");
+    }
+}
+
+#[test]
+fn a_moved_polygon_is_written_where_it_was_drawn() {
+    let mut col = col();
+    let id = foreign(&mut col);
+    // Its stored points lag behind its left/top; the editor shows it at left/top.
+    let field = edited(&mut col, id, &|n| move_right(&mut shapes(n, 3)[0], 0.1));
+    let polygon =
+        "{{c3::image-occlusion:polygon:left=.7:top=.6:points=.7,.6 .9,.6 .9,.8:oi=1}}<br>";
+    assert_eq!(field, with_parts(&[(3, polygon)]));
 }

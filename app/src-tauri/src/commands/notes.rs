@@ -429,6 +429,7 @@ mod tests {
             height: 0.1,
             angle: None,
             fill: None,
+            raw: Default::default(),
         };
         let note = ImageOcclusionNote {
             image: "map.png".into(),

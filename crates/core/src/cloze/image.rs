@@ -5,10 +5,12 @@
 //!
 //! Shape text is `shape:name=value:name=value…`; in values, `\:` and `\\` escape `:` and `\`.
 
+#[cfg(test)]
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::ops::Range;
 
-use super::{TextOrCloze, ordinals_str, parse_text_with_clozes};
+use super::{IMAGE_OCCLUSION_PREFIX, TextOrCloze, ordinals_str, parse_text_with_clozes};
 use crate::text::encode_attribute;
 
 /// One parsed occlusion shape, properties in field order (values unescaped).
@@ -35,8 +37,40 @@ pub(crate) fn parse_image_cloze(text: &str) -> Option<ImageClozeShape> {
     })
 }
 
+/// A top-level `{{cN::image-occlusion:…}}` in a field, and where it is.
+pub(crate) struct StoredShape<'a> {
+    /// The whole cloze, braces included.
+    pub(crate) range: Range<usize>,
+    pub(crate) ordinals: Vec<u16>,
+    /// The text after `image-occlusion:`, as stored.
+    pub(crate) raw: &'a str,
+}
+
+/// The shapes of `text` in stored order. One with another cloze inside it is left out.
+pub(crate) fn stored_shapes(text: &str) -> Vec<StoredShape<'_>> {
+    parse_text_with_clozes(text)
+        .into_iter()
+        .filter_map(|node| {
+            let TextOrCloze::Cloze(cloze) = node else {
+                return None;
+            };
+            let [TextOrCloze::Text(inner)] = cloze.nodes.as_slice() else {
+                return None;
+            };
+            let raw = inner.strip_prefix(IMAGE_OCCLUSION_PREFIX)?;
+            // `inner` is a part of `text`, right after `{{cN::` and right before `}}`.
+            let start = (inner.as_ptr() as usize).checked_sub(text.as_ptr() as usize)?;
+            Some(StoredShape {
+                range: text.get(..start)?.rfind("{{c")?..start + inner.len() + 2,
+                ordinals: cloze.ordinals,
+                raw,
+            })
+        })
+        .collect()
+}
+
 /// `:name=value` (nom's `preceded(":", is_not("=")) "=" escaped_transform(…)` in Anki).
-fn parse_property(text: &str) -> Option<(&str, &str, String)> {
+pub(crate) fn parse_property(text: &str) -> Option<(&str, &str, String)> {
     let text = text.strip_prefix(':')?;
     let eq = text.find('=')?;
     if eq == 0 {
@@ -131,7 +165,9 @@ pub(super) fn render_image_occlusion(
 }
 
 /// Anki's `parse_image_occlusions`: top-level image-occlusion clozes grouped by ordinal
-/// (a `c1,2` shape belongs to both). Sorted by ordinal; Anki's order is a HashMap's.
+/// (a `c1,2` shape belongs to both). Sorted by ordinal; Anki's order is a HashMap's. The editor
+/// reads with [`stored_shapes`]; the tests hold it against this port.
+#[cfg(test)]
 pub(crate) fn parse_image_occlusions(text: &str) -> Vec<(u16, Vec<ImageClozeShape>)> {
     let mut occlusions: BTreeMap<u16, Vec<ImageClozeShape>> = BTreeMap::new();
     for node in parse_text_with_clozes(text) {
