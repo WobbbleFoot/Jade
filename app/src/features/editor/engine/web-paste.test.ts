@@ -391,3 +391,29 @@ it.each(["constructor", "valueof", "tostring", "hasownproperty"])(
     expect(pasted(`a <${tag} style="color: red">b <i>c</i></${tag}> d`)).toBe("a b <i>c</i> d");
   },
 );
+
+describe("formatting nested very deep comes in as text", () => {
+  const nest = (n: number, inner: string): string =>
+    '<span style="color:#ff0000">'.repeat(n) + inner + "</span>".repeat(n);
+
+  it("keeps the lines and stays quick", () => {
+    const lines = Array.from({ length: 50 }, (_, i) => `line ${String(i)}`);
+    const before = performance.now();
+    const html = pasted(nest(200, lines.map((line) => `<div>${line}</div>`).join("")));
+    expect(performance.now() - before).toBeLessThan(2000);
+    expect(html).not.toContain("<span");
+    for (const line of lines) expect(html).toContain(line);
+    expect(html).not.toContain("line 0line 1");
+  });
+
+  it("leaves 32 levels alone", () => {
+    expect(pasted(nest(32, "word"))).toContain("color");
+    expect(pasted(nest(33, "word"))).toBe("word");
+  });
+
+  it("doesn't count blocks", () => {
+    expect(pasted("<div>".repeat(60) + "<b>bold</b>" + "</div>".repeat(60))).toContain(
+      "<b>bold</b>",
+    );
+  });
+});

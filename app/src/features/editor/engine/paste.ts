@@ -399,6 +399,20 @@ const END = "<!--EndFragment-->";
 
 const NO_CARRIERS: ReadonlySet<string> = new Set();
 
+/** Inline elements inside each other in one paste. The editor's work grows with the square of it. */
+const INLINE_DEPTH_LIMIT = 32;
+
+/** True if inline elements are nested deeper than the limit. Blocks may be: real pages do that. */
+function nestedTooDeep(source: DocumentFragment): boolean {
+  const depths = new Map<Node | null, number>();
+  for (const el of source.querySelectorAll("*")) {
+    const depth = (depths.get(el.parentNode) ?? 0) + (isBlockElement(el) ? 0 : 1);
+    if (depth > INLINE_DEPTH_LIMIT) return true;
+    depths.set(el, depth);
+  }
+  return false;
+}
+
 /**
  * Strips pasted HTML down to basic formatting (bold, italic, lists, links, images, colours).
  * `trusted` holds the carriers the ledger vouched for (see `carrier-check.ts`).
@@ -411,17 +425,17 @@ export function cleanPasted(
   const start = html.indexOf(START);
   const end = start < 0 ? -1 : html.indexOf(END, start);
   const part = end < 0 ? html : html.slice(start + START.length, end);
-  if (reopensTooMuch(part)) {
-    // Never as one raw block, like a stored field: that would carry it past the rules here.
-    return {
-      html: plainTextToHtml(plainTextOf(part)),
-      undecided: [],
-      source: parseUnformatted(part),
-    };
-  }
+  // Never as one raw block, like a stored field: that would carry it past the rules here.
+  const asText = (): CleanedPaste => ({
+    html: plainTextToHtml(plainTextOf(part)),
+    undecided: [],
+    source: parseUnformatted(part),
+  });
+  if (reopensTooMuch(part)) return asText();
   const source = parseFragment(TABLE_PART.test(part) ? `<table>${part}</table>` : part);
   // They would be dropped with their content below. Here, so that nothing walks past one.
   for (const form of source.querySelectorAll("form")) Element.prototype.remove.call(form);
+  if (nestedTooDeep(source)) return asText();
   const run: Cleaning = { trusted, undecided: new Set() };
   const out = cleanNodes(Array.from(source.childNodes), run);
   const undecided = run.undecided.size <= LEDGER_BATCH ? [...run.undecided] : [];
