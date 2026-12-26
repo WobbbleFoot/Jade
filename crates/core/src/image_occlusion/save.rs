@@ -2,9 +2,11 @@
 //! between the note the editor read (`base`) and the one it sends is changed; every other byte
 //! stays, also of a shape that was edited: its own `oi`, properties the editor doesn't know.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use super::format::{prop, properties, shape_from_cloze, shape_text};
-use super::{ImageOcclusionNote, OcclusionShape};
-use crate::cloze::image::{parse_image_cloze, parse_property, stored_shapes};
+use super::{ImageOcclusionNote, OcclusionShape, RawShape};
+use crate::cloze::image::{StoredShape, parse_image_cloze, parse_property, stored_shapes};
 
 /// A shape under one of its ordinals.
 type Item<'a> = (u16, &'a OcclusionShape);
@@ -18,43 +20,83 @@ fn items(note: &ImageOcclusionNote) -> impl Iterator<Item = Item<'_>> {
 /// What becomes of a stored shape under one of its ordinals.
 #[derive(Clone, Copy)]
 enum Fate<'a> {
+    /// Nothing known about it here: another window's, or changed there.
+    Open,
+    /// The editor had it and left it alone.
     Stays,
     Goes,
-    Becomes(Item<'a>),
+    /// Edited; `true` if also moved to another ordinal.
+    Becomes(Item<'a>, bool),
 }
 
 /// The Occlusion field with the edits between `base` and `note`; `None` if there are none.
 ///
 /// Both sides of a change count: a shape another window added or changed stays, and one edited
-/// here that isn't in the field any more is added.
+/// here that isn't in the field any more is added. So a shape that was really moved on both sides is
+/// there twice, and one moved there and deleted here stays: which place is meant, no one knows.
 pub(super) fn save_occlusions(
     field: &str,
     base: &ImageOcclusionNote,
     note: &ImageOcclusionNote,
 ) -> Option<String> {
     let mode = (note.occlude_inactive != base.occlude_inactive).then_some(note.occlude_inactive);
-    let (edits, mut added) = diff(base, note);
+    let Diff {
+        kept,
+        edits,
+        mut added,
+    } = diff(base, note);
     if edits.is_empty() && added.is_empty() && mode.is_none() {
         return None;
     }
     let stored = stored_shapes(field);
+    let read: Vec<Option<OcclusionShape>> = stored
+        .iter()
+        .map(|s| shape_from_cloze(&parse_image_cloze(s.raw)?))
+        .collect();
+    let plain: Vec<String> = stored.iter().map(|s| with_oi(s.raw, false)).collect();
     let mut fates: Vec<Vec<Fate>> = stored
         .iter()
-        .map(|s| vec![Fate::Stays; s.ordinals.len()])
+        .map(|s| vec![Fate::Open; s.ordinals.len()])
         .collect();
-    for ((ordinal, old), new) in edits {
-        let old = text_of(old);
-        let place = stored.iter().zip(&mut fates).find_map(|(s, fates)| {
-            let i = s.ordinals.iter().position(|&o| o == ordinal)?;
-            (s.raw == old && matches!(fates[i], Fate::Stays)).then(|| &mut fates[i])
+    // Those left alone first, so that an edit of a shape doesn't take one that looks like it.
+    for (ordinal, shape) in kept {
+        let raw = text_of(shape);
+        claim(&stored, &mut fates, Some(ordinal), Fate::Stays, &|i| {
+            stored[i].raw == raw
         });
-        match (place, new) {
-            (Some(place), Some(new)) => *place = Fate::Becomes(new),
-            (Some(place), None) => *place = Fate::Goes,
-            (None, Some(new)) => added.push(new),
-            (None, None) => {}
+    }
+    // The text may have changed since the editor read it: `oi` by the mode, a number's spelling, the
+    // ordinal. The closest one is taken, all edits at one level before the next.
+    let mut open: Vec<_> = edits
+        .into_iter()
+        .map(|((ordinal, old), new)| {
+            let raw = text_of(old);
+            let fate = new.map_or(Fate::Goes, |new| Fate::Becomes(new, new.0 != ordinal));
+            (ordinal, old, with_oi(&raw, false), raw, fate)
+        })
+        .collect();
+    for level in 0..4 {
+        open.retain(|(ordinal, old, without_oi, raw, fate)| {
+            let same = |i: usize| match level {
+                0 | 3 => stored[i].raw == *raw,
+                1 => plain[i] == *without_oi,
+                _ => read[i].as_ref() == Some(*old),
+            };
+            let ordinal = (level < 3).then_some(*ordinal);
+            !claim(&stored, &mut fates, ordinal, *fate, &same)
+        });
+    }
+    for (.., fate) in open {
+        if let Fate::Becomes(new @ (ordinal, shape), _) = fate {
+            // The other window may have made the same change.
+            let same = |i: usize| read[i].as_ref() == Some(shape);
+            if !claim(&stored, &mut fates, Some(ordinal), Fate::Stays, &same) {
+                added.push(new);
+            }
         }
     }
+    let renumbered = renumbered(base, note, &stored);
+    let number = |ordinal: u16| renumbered.get(&ordinal).copied().unwrap_or(ordinal);
 
     let mut out = String::with_capacity(field.len());
     let mut end = 0;
@@ -70,7 +112,7 @@ pub(super) fn save_occlusions(
             .ordinals
             .iter()
             .zip(fates)
-            .filter_map(|(&o, fate)| matches!(fate, Fate::Stays).then_some(o))
+            .filter_map(|(&o, fate)| matches!(fate, Fate::Open | Fate::Stays).then_some(o))
             .collect();
         if stay.len() == shape.ordinals.len() && raw == shape.raw {
             out.push_str(&field[shape.range.clone()]);
@@ -81,9 +123,13 @@ pub(super) fn save_occlusions(
             let ordinals: Vec<String> = stay.iter().map(u16::to_string).collect();
             parts.push(cloze(&ordinals.join(","), &raw));
         }
-        for fate in fates {
-            if let Fate::Becomes(item) = fate {
-                parts.push(written(*item, note, mode));
+        for (&at, fate) in shape.ordinals.iter().zip(fates) {
+            if let Fate::Becomes((ordinal, edited), regrouped) = fate {
+                // On the text as it is stored now, whose `oi` it keeps.
+                let mut edited = (*edited).clone();
+                *edited.raw_mut() = RawShape(Some(shape.raw.to_owned()));
+                let ordinal = if *regrouped { number(*ordinal) } else { at };
+                parts.push(written((ordinal, &edited), note, mode));
             }
         }
         out.push_str(&parts.join("<br>"));
@@ -95,18 +141,65 @@ pub(super) fn save_occlusions(
     if !added.is_empty() && !out.is_empty() && !out.ends_with("<br>") {
         out.push_str("<br>");
     }
-    for item in added {
-        out.push_str(&written(item, note, mode));
+    for (ordinal, shape) in added {
+        out.push_str(&written((number(ordinal), shape), note, mode));
         out.push_str("<br>");
     }
     Some(out)
 }
 
-/// The base shapes that changed, with what they became (`None`: deleted), and the new shapes.
-fn diff<'a>(
-    base: &'a ImageOcclusionNote,
-    note: &'a ImageOcclusionNote,
-) -> (Vec<(Item<'a>, Option<Item<'a>>)>, Vec<Item<'a>>) {
+/// Gives the first open stored shape that `matches` (under `ordinal`, if one is asked for) its fate.
+fn claim<'a>(
+    stored: &[StoredShape],
+    fates: &mut [Vec<Fate<'a>>],
+    ordinal: Option<u16>,
+    fate: Fate<'a>,
+    matches: &dyn Fn(usize) -> bool,
+) -> bool {
+    for (i, shape) in stored.iter().enumerate() {
+        let slot = shape.ordinals.iter().zip(&mut fates[i]).find(|(o, slot)| {
+            ordinal.is_none_or(|ordinal| ordinal == **o) && matches!(slot, Fate::Open)
+        });
+        if let Some((_, slot)) = slot
+            && matches(i)
+        {
+            *slot = fate;
+            return true;
+        }
+    }
+    false
+}
+
+/// The new groups of `note` whose number another window has used meanwhile, with a free one: two
+/// groups with one number would share a card.
+fn renumbered(
+    base: &ImageOcclusionNote,
+    note: &ImageOcclusionNote,
+    stored: &[StoredShape],
+) -> BTreeMap<u16, u16> {
+    let ordinals = |note: &ImageOcclusionNote| -> BTreeSet<u16> {
+        note.occlusions.iter().map(|o| o.ordinal).collect()
+    };
+    let used: BTreeSet<u16> = stored.iter().flat_map(|s| &s.ordinals).copied().collect();
+    let (before, now) = (ordinals(base), ordinals(note));
+    let highest = used.last().max(now.last()).copied().unwrap_or(0);
+    // c0 is no card: labels share it.
+    now.iter()
+        .filter(|&o| *o != 0 && used.contains(o) && !before.contains(o))
+        .zip(highest.saturating_add(1)..=u16::MAX)
+        .map(|(&taken, free)| (taken, free))
+        .collect()
+}
+
+/// What an editor did to the shapes of a note.
+struct Diff<'a> {
+    kept: Vec<Item<'a>>,
+    /// A shape of the base and what became of it; `None`: deleted.
+    edits: Vec<(Item<'a>, Option<Item<'a>>)>,
+    added: Vec<Item<'a>>,
+}
+
+fn diff<'a>(base: &'a ImageOcclusionNote, note: &'a ImageOcclusionNote) -> Diff<'a> {
     let mut before: Vec<Option<Item>> = items(base).map(Some).collect();
     let mut take = |matches: &dyn Fn(Item) -> bool| {
         before
@@ -115,11 +208,13 @@ fn diff<'a>(
             .and_then(Option::take)
     };
     let same_raw = |a: &OcclusionShape, b: &OcclusionShape| a.raw().is_none() || a.raw() == b.raw();
-    let changed: Vec<Item> = items(note)
-        .filter(|&(ordinal, shape)| {
-            take(&|(o, old)| o == ordinal && old == shape && same_raw(shape, old)).is_none()
-        })
-        .collect();
+    let (mut kept, mut changed) = (Vec::new(), Vec::new());
+    for item @ (ordinal, shape) in items(note) {
+        match take(&|(o, old)| o == ordinal && old == shape && same_raw(shape, old)) {
+            Some(old) => kept.push(old),
+            None => changed.push(item),
+        }
+    }
     let (mut edits, mut added) = (Vec::new(), Vec::new());
     for item @ (ordinal, shape) in changed {
         let from = |old: &OcclusionShape| shape.raw().is_some() && shape.raw() == old.raw();
@@ -129,7 +224,7 @@ fn diff<'a>(
         }
     }
     edits.extend(before.into_iter().flatten().map(|old| (old, None)));
-    (edits, added)
+    Diff { kept, edits, added }
 }
 
 fn cloze(ordinals: &str, raw: &str) -> String {

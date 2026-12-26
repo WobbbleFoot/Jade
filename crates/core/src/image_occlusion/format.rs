@@ -123,12 +123,18 @@ pub(super) fn shape_text(shape: &OcclusionShape) -> String {
     format!("{kind}{properties}")
 }
 
+/// A number of a field: 0 for one that isn't finite, which JSON has no way to send.
+fn finite(text: &str) -> Option<f32> {
+    let n: f32 = text.parse().ok()?;
+    Some(if n.is_finite() { n } else { 0.0 })
+}
+
 fn number(shape: &ImageClozeShape, name: &str) -> f32 {
     shape
         .properties
         .iter()
         .find(|(n, _)| n == name)
-        .and_then(|(_, v)| v.parse().ok())
+        .and_then(|(_, v)| finite(v))
         .unwrap_or(0.0)
 }
 
@@ -198,7 +204,7 @@ pub(crate) fn shape_from_cloze(shape: &ImageClozeShape) -> Option<OcclusionShape
                     .split(' ')
                     .filter_map(|pair| {
                         let (x, y) = pair.split_once(',')?;
-                        Some((x.parse().ok()?, y.parse().ok()?))
+                        Some((finite(x)?, finite(y)?))
                     })
                     .collect(),
                 n("left"),
@@ -214,7 +220,7 @@ pub(crate) fn shape_from_cloze(shape: &ImageClozeShape) -> Option<OcclusionShape
             text: string(shape, "text").to_owned(),
             scale: n("scale"),
             angle: opt("angle"),
-            fs: opt("fs").and_then(|v| v.parse().ok()),
+            fs: opt("fs").and_then(|v| finite(&v)),
             fill: opt("fill"),
             raw: RawShape::default(),
         },

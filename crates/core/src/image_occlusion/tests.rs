@@ -879,7 +879,7 @@ fn two_masks_with_the_same_text_are_two() {
         (
             &(|n: &mut ImageOcclusionNote| move_right(&mut shapes(n, 1)[1], 0.2))
                 as &dyn Fn(&mut ImageOcclusionNote),
-            format!("{moved}{mask}"),
+            format!("{mask}{moved}"),
         ),
         (&|n| drop(shapes(n, 1).remove(0)), mask.to_owned()),
         (
@@ -962,4 +962,98 @@ fn an_empty_last_value_stays_last() {
         panic!("a label")
     };
     assert_eq!((text.as_str(), *fs), ("", Some(0.1)));
+}
+
+const RECT: &str = "{{c1::image-occlusion:rect:left=.1:top=.1:width=.1:height=.1:oi=1}}<br>";
+
+/// A sheet opened on `field` is edited and saved after another window made the field `theirs`.
+fn both_sides(field: &str, theirs: &str, edit: &dyn Fn(&mut ImageOcclusionNote)) -> String {
+    let mut col = col();
+    let id = add_raw(&mut col, [field, r#"<img src="a.png">"#, "", "", ""]);
+    let sheet = col.get_image_occlusion_note(id).unwrap();
+    let mut elsewhere = col.get_note(id).unwrap().unwrap();
+    elsewhere.fields[0] = theirs.into();
+    col.update_note(&mut elsewhere).unwrap();
+    let mut mine = sheet.clone();
+    edit(&mut mine);
+    col.update_image_occlusion_note(id, mine, Some(sheet))
+        .unwrap();
+    col.get_note(id).unwrap().unwrap().fields[0].clone()
+}
+
+#[test]
+fn a_mask_whose_text_changed_meanwhile_is_still_that_mask() {
+    let c2 = RECT.replace("{{c1", "{{c2").replace("left=.1", "left=.5");
+    let field = format!("{RECT}{c2}");
+    let moved = |text: &str| text.replacen("left=.1", "left=.2", 1);
+    let shift: &dyn Fn(&mut ImageOcclusionNote) = &|n| move_right(&mut shapes(n, 1)[0], 0.1);
+    let delete: &dyn Fn(&mut ImageOcclusionNote) = &|n| shapes(n, 1).clear();
+    // The mode was changed there, and it stays; not if it was changed here too.
+    let one = field.replace(":oi=1", "");
+    assert_eq!(both_sides(&field, &one, shift), moved(&one));
+    assert_eq!(both_sides(&field, &one, delete), c2.replace(":oi=1", ""));
+    // Another spelling of the same place.
+    let spelled = field.replacen("left=.1", "left=0.10", 1);
+    assert_eq!(both_sides(&field, &spelled, delete), c2);
+    assert_eq!(both_sides(&field, &spelled, shift), moved(&field));
+    // Another group: the edit goes there.
+    let regrouped = field.replacen("{{c1", "{{c3", 1);
+    assert_eq!(both_sides(&field, &regrouped, shift), moved(&regrouped));
+    assert_eq!(both_sides(&field, &regrouped, delete), c2);
+    // The same change on both sides is one change.
+    assert_eq!(both_sides(&field, &moved(&field), shift), moved(&field));
+    // Moved there and deleted here: it stays, as no one knows which is meant.
+    let theirs = field.replacen("left=.1", "left=.7", 1);
+    assert_eq!(both_sides(&field, &theirs, delete), theirs);
+    // An edit never takes a mask that was left alone here and looks the same.
+    let twins = format!("{RECT}{}", RECT.replace(":oi=1", ""));
+    let gone = RECT.replace(":oi=1", "");
+    assert_eq!(
+        both_sides(&twins, &gone, shift),
+        format!("{gone}{}", moved(RECT))
+    );
+}
+
+#[test]
+fn new_masks_on_both_sides_get_cards_of_their_own() {
+    let theirs = format!(
+        "{RECT}{}",
+        RECT.replace("{{c1", "{{c2").replace("left=.1", "left=.5")
+    );
+    let field = both_sides(RECT, &theirs, &|n| {
+        let new = |left| {
+            let mut shape = shapes(&mut n.clone(), 1)[0].clone();
+            *shape.raw_mut() = RawShape::default();
+            move_right(&mut shape, left);
+            shape
+        };
+        let group = |ordinal, shapes| Occlusion { ordinal, shapes };
+        let added = [group(2, vec![new(0.6), new(0.7)]), group(3, vec![new(0.8)])];
+        n.occlusions.extend(added);
+    });
+    let at = |ordinal: &str, left: &str| {
+        RECT.replace("{{c1", ordinal)
+            .replace("left=.1", &format!("left={left}"))
+    };
+    let mine = at("{{c4", ".7") + &at("{{c4", ".8") + &at("{{c3", ".9");
+    assert_eq!(field, theirs + &mine);
+}
+
+/// JSON has no NaN: it arrives as null, and a base with one could never be sent back.
+#[test]
+fn a_number_that_is_none_reads_as_zero() {
+    let mask = "{{c1::image-occlusion:rect:left=NaN:top=.1:width=inf:height=.1}}<br>\
+                {{c2::image-occlusion:polygon:left=.1:top=.1:points=.1,.1 -inf,1e99 .3,.3}}<br>\
+                {{c0::image-occlusion:text:left=.1:top=.1:text=a:scale=1:fs=NaN}}<br>";
+    let mut col = col();
+    let id = add_raw(&mut col, [mask, r#"<img src="a.png">"#, "", "", ""]);
+    let json = serde_json::to_string(&col.get_image_occlusion_note(id).unwrap()).unwrap();
+    assert!(!json.contains("null,\"top") && !json.contains("[null") && !json.contains("fs\":null"));
+    let read = || serde_json::from_str::<ImageOcclusionNote>(&json).unwrap();
+    let mut note = read();
+    move_right(&mut shapes(&mut note, 1)[0], 0.2);
+    col.update_image_occlusion_note(id, note, Some(read()))
+        .unwrap();
+    let field = col.get_note(id).unwrap().unwrap().fields[0].clone();
+    assert_eq!(field, mask.replacen("left=NaN", "left=.2", 1));
 }
