@@ -288,3 +288,92 @@ fn memory_states_wait_only_for_what_the_whole_save_changed() {
     s.col.save_deck_options(save).unwrap();
     assert!(s.col.has_pending_fsrs_recompute().unwrap());
 }
+
+/// Preset B with other steps, and the Default deck as the screen read it, unchanged.
+fn only_preset_b(s: &Setup, deck: &Deck) -> DeckOptionsSave {
+    DeckOptionsSave {
+        removed: Vec::new(),
+        presets: vec![edited(&s.col, s.b, |p| p.inner.learn_steps = vec![5.0])],
+        deck: deck.clone(),
+        base: deck.clone(),
+        subdecks: false,
+    }
+}
+
+#[test]
+fn a_preset_is_saved_though_the_deck_was_deleted_meanwhile() {
+    let mut s = setup();
+    let deck = stored(&s.col, s.other);
+    s.col
+        .remove_decks(&[s.other], crate::decks::RemoveDeckCards::Delete)
+        .unwrap();
+    let save = only_preset_b(&s, &deck);
+    save_undo_redo(&mut s.col, save);
+    let b = s.col.get_deck_config(s.b).unwrap().unwrap();
+    assert_eq!(b.inner.learn_steps, [5.0]);
+    // Its subdecks can't be linked any more.
+    let mut save = only_preset_b(&s, &deck);
+    save.subdecks = true;
+    let err = s.col.save_deck_options(save).unwrap_err();
+    assert_eq!(err.kind, AppErrorKind::NotFound);
+}
+
+#[test]
+fn a_preset_is_saved_though_the_deck_names_a_missing_one() {
+    let mut s = setup();
+    let missing = DeckConfigId(77);
+    let (name, _) = s.col.storage.get_deck(s.other).unwrap().unwrap();
+    let deck = on_preset(&stored(&s.col, s.other), missing);
+    // As a restored collection can have it.
+    s.col
+        .transact(Op::SkipUndo, |col| col.storage.put_deck(&name, &deck))
+        .unwrap();
+    let save = only_preset_b(&s, &deck);
+    save_undo_redo(&mut s.col, save);
+    let b = s.col.get_deck_config(s.b).unwrap().unwrap();
+    assert_eq!(b.inner.learn_steps, [5.0]);
+    assert_eq!(preset_of(&s.col, s.other), missing);
+}
+
+#[test]
+fn a_deck_that_leaves_a_preset_waiting_for_memory_states_goes_on_waiting() {
+    for delete in [false, true] {
+        let mut s = setup();
+        s.col.set_bool(BoolKey::Fsrs, true).unwrap();
+        s.col
+            .run_pending_fsrs_recompute(&JobContext::none())
+            .unwrap();
+        // A changes and changes back: it still waits, and to FSRS it is the same as B.
+        for retention in [0.8, 0.9] {
+            let mut a = s.col.get_deck_config(s.a).unwrap().unwrap();
+            a.inner.desired_retention = retention;
+            s.col.update_deck_config(a).unwrap();
+        }
+        let mut save = choose(&s.col, s.b);
+        if delete {
+            save.removed.push(s.a);
+        }
+        s.col.save_deck_options(save).unwrap();
+        let pending = s
+            .col
+            .get_config_json(fsrs_pending::PENDING_KEY)
+            .unwrap()
+            .unwrap();
+        let decks = pending["decks"].as_array().unwrap();
+        assert!(decks.contains(&TOP.0.into()), "delete {delete}: {pending}");
+    }
+}
+
+#[test]
+fn all_subdecks_get_the_preset_on_screen_though_the_deck_was_linked_elsewhere_meanwhile() {
+    let mut s = setup();
+    let mut save = choose(&s.col, s.a);
+    save.subdecks = true;
+    for id in [TOP, s.kid] {
+        let deck = on_preset(&stored(&s.col, id), s.b);
+        s.col.update_deck(deck).unwrap();
+    }
+    save_undo_redo(&mut s.col, save);
+    assert_eq!(preset_of(&s.col, TOP), s.a);
+    assert_eq!(preset_of(&s.col, s.kid), s.a);
+}

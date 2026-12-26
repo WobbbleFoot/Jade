@@ -1253,9 +1253,12 @@ export type DeckOptionsSave = {
 	presets: PresetSave[],
 	/**  The deck as edited. Its preset may be one of the new `presets`. */
 	deck: Deck,
-	/**  The deck as the screen read it: only what differs is saved. */
+	/**
+	 *  The deck as the screen read it: only what differs is saved. Equal to `deck`, and without
+	 *  `subdecks`, the deck may be gone.
+	 */
 	base: Deck,
-	/**  Also link every subdeck to the deck's preset. */
+	/**  Also link every subdeck, and the deck itself, to the preset in `deck`. */
 	subdecks: boolean,
 };
 

@@ -342,6 +342,16 @@ describe("something unsaved", { timeout: 30_000 }, () => {
     },
   );
 
+  it("a preset edit is saved though the deck was deleted elsewhere", async () => {
+    await open();
+    await userEvent.click(timer());
+    store.decks = store.decks.filter((d) => d.id !== JAPANESE);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(preset()).toMatchObject({ showTimer: true });
+    });
+  });
+
   it("Save to All Subdecks links the subdecks as they are now", async () => {
     const added = await commands.decksConfigAdd("Exam");
     const exam = added.status === "ok" ? added.data.output : 0;

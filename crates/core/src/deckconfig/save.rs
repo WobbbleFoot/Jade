@@ -22,9 +22,10 @@ pub struct DeckOptionsSave {
     pub presets: Vec<PresetSave>,
     /// The deck as edited. Its preset may be one of the new `presets`.
     pub deck: Deck,
-    /// The deck as the screen read it: only what differs is saved.
+    /// The deck as the screen read it: only what differs is saved. Equal to `deck`, and without
+    /// `subdecks`, the deck may be gone.
     pub base: Deck,
-    /// Also link every subdeck to the deck's preset.
+    /// Also link every subdeck, and the deck itself, to the preset in `deck`.
     pub subdecks: bool,
 }
 
@@ -100,11 +101,24 @@ impl Collection {
                 }
             }
 
-            let id = deck.id;
-            let deck = col.with_deck_edits(deck, &base)?;
-            let mut decks_changed = col.store_deck_update(deck)?;
-            if subdecks {
-                decks_changed |= col.link_subdecks(id)?;
+            // An unchanged deck is left alone, so the presets can be saved though it was deleted
+            // meanwhile or names a missing preset.
+            let mut decks_changed = false;
+            if subdecks || deck != base {
+                let id = deck.id;
+                let mut current = col.with_deck_edits(deck.clone(), &base)?;
+                // The deck and its subdecks get the preset on screen, also when the deck was
+                // linked to another one meanwhile (Anki :202-213, :243-250).
+                if subdecks
+                    && let (DeckKind::Normal(current), DeckKind::Normal(shown)) =
+                        (&mut current.kind, &deck.kind)
+                {
+                    current.config_id = shown.config_id;
+                }
+                decks_changed = col.store_deck_update(current)?;
+                if subdecks {
+                    decks_changed |= col.link_subdecks(id)?;
+                }
             }
 
             let links = col.preset_links()?;

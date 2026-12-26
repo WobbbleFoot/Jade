@@ -749,8 +749,11 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
         if (p.base && !has(p.config.id)) fail("NotFound", "preset not found");
       const [chosen, was] = [presetOf(deck), presetOf(base)];
       const isNew = presets.some((p) => p.base === null && p.config.id === chosen);
-      if (chosen !== was && !isNew && !has(chosen)) fail("NotFound", "preset not found");
-      requireDeck(store, deck.id);
+      if ((subdecks || chosen !== was) && !isNew && !has(chosen))
+        fail("NotFound", "preset not found");
+      // As in the core: an unchanged deck is left alone, also one that is gone.
+      const deckToo = subdecks || JSON.stringify(deck) !== JSON.stringify(base);
+      if (deckToo) requireDeck(store, deck.id);
 
       store.deckConfigs = store.deckConfigs.filter((c) => !removed.includes(c.id));
       store.decks = store.decks.map((d) => (removed.includes(presetOf(d)) ? onPreset(d, 1) : d));
@@ -763,11 +766,12 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
           if (p.config.id === chosen) edited = onPreset(deck, id);
         }
       }
-      storeDeck(store, edited, base);
+      if (deckToo) storeDeck(store, edited, base);
       if (subdecks) {
-        const saved = requireDeck(store, deck.id);
+        // The preset on screen, also when the deck was linked to another one meanwhile.
+        const { name } = requireDeck(store, deck.id);
         store.decks = store.decks.map((d) =>
-          d.name.startsWith(`${saved.name}::`) ? onPreset(d, presetOf(saved)) : d,
+          d.id === deck.id || d.name.startsWith(`${name}::`) ? onPreset(d, presetOf(edited)) : d,
         );
       }
       return op(store, "updateDeckConfig", null, "deckConfig", "decks", "studyQueues");
