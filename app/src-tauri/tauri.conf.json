@@ -75,7 +75,7 @@
       "deb": {
         "section": "education",
         "depends": ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good"],
-        "recommends": ["gstreamer1.0-pulseaudio | gstreamer1.0-alsa"]
+        "recommends": ["gstreamer1.0-pulseaudio | gstreamer1.0-alsa", "gstreamer1.0-tools"]
       },
       "rpm": {
         "release": "1",

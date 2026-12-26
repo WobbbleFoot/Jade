@@ -90,7 +90,7 @@ import {
   screenKind,
 } from "./screens";
 import { installPreloadIntent } from "./preload-intent";
-import { createScrollMemory } from "./scroll-memory";
+import { createScrollMemory, type ScrollSeen } from "./scroll-memory";
 import { useScrolledUnder } from "./useScrolledUnder";
 import { readCurrentDeck } from "./current-deck";
 import { deckSearch } from "../features/deck/model";
@@ -516,6 +516,7 @@ export function AppFrame({
     // The probe as this change starts: the first change after launch loads it and stays untimed,
     // even if it is in by the time the transition's update runs (§2.5).
     const probe = motion;
+    let seen: ScrollSeen | null = null;
     void changeScreen({
       direction,
       kind: screenKind(target.screen),
@@ -525,6 +526,9 @@ export function AppFrame({
       prepare: screens === undefined ? () => preloadScreen(target.screen) : undefined,
       // The screen that will show (Today for an Insights visit while it is off): it reports ready.
       ready: (ended) => expectScreenReady(routeKey(target), ended),
+      leave: () => {
+        seen = scrollMemory.look(mainRef.current);
+      },
       commit: () => {
         // The new screen goes in: the old one's wait for its heading ends. (A change that never
         // commits leaves it running: the screen on show stays.)
@@ -533,7 +537,7 @@ export function AppFrame({
         // Saved only from the entry's own screen: an entry whose screen never showed has no
         // position (the DOM is still the screen before it).
         if (rendered.current === routeKey(shown(navNow.current)))
-          scrollMemory.save(entryKey(navNow.current), mainRef.current);
+          scrollMemory.save(entryKey(navNow.current), mainRef.current, seen);
         // A navigation before React renders this state starts from it.
         navNow.current = next;
         pending.current = null;

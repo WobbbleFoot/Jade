@@ -58,6 +58,8 @@ export interface ScreenChange {
   direction: ScreenDirection;
   /** How the incoming screen enters (theme.css): a title screen rises its parts, a tool screen settles. */
   kind?: "title" | "tool" | undefined;
+  /** Runs just before the transition starts, while reading the old screen's layout is free. */
+  leave?: (() => void) | undefined;
   /** Swaps the screen (a state update; inside a transition it is flushed synchronously). */
   commit: () => void;
   /** Loads the incoming screen's code; the old screen waits for it, within the hold. */
@@ -270,6 +272,7 @@ export async function changeScreen(change: ScreenChange): Promise<void> {
     level >= 3 &&
     !root.classList.contains("reduce-motion");
   if (glide) title(from);
+  change.leave?.();
   const run: Running = { transition: null, committed: false };
   let stopTiming: ((ran: boolean) => void) | undefined;
   const transition = start(async () => {

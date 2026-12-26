@@ -8,14 +8,15 @@
  *   clears it; the pointer does the same on hover. The active datum shows in a tooltip and is
  *   announced through a polite live region (the SVG itself is aria-hidden).
  * - The data table is the accessible fallback: always in the a11y tree, visually hidden unless
- *   `showTable`.
+ *   `showTable`. On a screen its rows come with the plot, when the chart is near the view; the
+ *   title and the summary are there from the start.
  * - Width follows the container (ResizeObserver); height is fixed per chart.
  */
 import { observeResize } from "../primitives/resize";
 import {
   useCallback,
-  useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent,
@@ -35,22 +36,55 @@ export const DEFAULT_CHART_HEIGHT = 180;
 /** Gap between the crosshair point and the tooltip, in CSS px. */
 export const TOOLTIP_GAP = 8;
 
-/** Container width in CSS px, following resizes. */
-export function useElementWidth(fallback = DEFAULT_CHART_WIDTH) {
+/** How far below or above the screen's view a chart is drawn: the next one is there on a scroll. */
+const NEAR_VIEW = "50%";
+
+/**
+ * Container width in CSS px, following resizes, and whether to draw the chart yet (SMOOTH). The
+ * width is read before the first paint, so a chart is drawn once, at its size. On a screen
+ * (`[data-screen-scroller]`) it is drawn when it is in view or near it, and stays: Statistics drew
+ * all its charts, 4,500 elements, in the frame its data landed, and the browser styled all of them
+ * again at the next screen change.
+ */
+export function useChartSize(fallback = DEFAULT_CHART_WIDTH) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(fallback);
-  useEffect(() => {
+  // Nothing can be measured (a test's page): the chart is drawn at the fallback width.
+  const [drawn, setDrawn] = useState(typeof ResizeObserver === "undefined");
+  useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    const stop = observeResize([el], () => {
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
       const w = el.clientWidth;
       if (w > 0) setWidth(w);
-    });
+    };
+    measure();
+    const stop = observeResize([el], measure);
+    const scroller = el.closest("[data-screen-scroller]");
+    let near: IntersectionObserver | undefined;
+    if (
+      !scroller ||
+      typeof IntersectionObserver === "undefined" ||
+      el.getBoundingClientRect().top < scroller.getBoundingClientRect().bottom
+    ) {
+      setDrawn(true);
+    } else {
+      near = new IntersectionObserver(
+        (entries, observer) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          observer.disconnect();
+          setDrawn(true);
+        },
+        { root: scroller, rootMargin: `${NEAR_VIEW} 0px` },
+      );
+      near.observe(el);
+    }
     return () => {
       stop?.();
+      near?.disconnect();
     };
   }, []);
-  return { ref, width };
+  return { ref, width, drawn };
 }
 
 /**
@@ -202,7 +236,7 @@ export function ChartFrame({
   className,
 }: ChartFrameProps) {
   const id = useId();
-  const { ref, width } = useElementWidth();
+  const { ref, width, drawn } = useChartSize();
   const mirrored = useMirror(timeAxis);
   const { active, setActive, onKeyDown } = useChartCursor(count, steps, timeAxis);
   const tip = active === null ? null : tooltipFor(active, width);
@@ -293,7 +327,7 @@ export function ChartFrame({
           style={{ direction: mirrored ? "rtl" : "ltr" }}
           className="block overflow-visible"
         >
-          {renderPlot(width, active)}
+          {drawn && renderPlot(width, active)}
         </svg>
         {tip && (
           <div
@@ -351,7 +385,7 @@ export function ChartFrame({
             </tr>
           </thead>
           <tbody>
-            {table.rows.map((r) => (
+            {(drawn ? table.rows : []).map((r) => (
               <tr key={r.key} className="border-t border-separator">
                 {r.cells.map((cell, i) =>
                   i === 0 ? (

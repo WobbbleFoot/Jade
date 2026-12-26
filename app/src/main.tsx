@@ -58,7 +58,12 @@ async function start() {
         preload(menuPopup);
         void (async () => {
           // One at a time: each fetch ends in a task of its own, so input is handled in between.
-          for (const screen of PRELOADED) await preloadScreen(screen);
+          // Where the web view can say when it has nothing to do (WebKit can't yet), each waits for that.
+          for (const screen of PRELOADED) {
+            if (typeof requestIdleCallback === "function")
+              await new Promise((idle) => requestIdleCallback(idle, { timeout: 1000 }));
+            await preloadScreen(screen);
+          }
         })();
       }, PRELOAD_DELAY_MS);
     });

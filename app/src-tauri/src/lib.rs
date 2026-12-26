@@ -214,6 +214,8 @@ pub fn run() {
             if let Some(news) = news {
                 shell::moving::tell(app.handle(), news);
             }
+            #[cfg(target_os = "linux")]
+            shell::sound_plugins::list_later();
             // Last: from here on another launch may open or focus a window.
             shell::open::setup_finished(app.handle());
             Ok(())
