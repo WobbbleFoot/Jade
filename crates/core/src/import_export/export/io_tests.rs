@@ -357,7 +357,7 @@ fn real_anki_io_shapes_import_and_render() {
     assert_eq!(rendered, json("io_shapes_cards.json"));
 
     // Saving what was read changes no shape.
-    dst.update_image_occlusion_note(nid, got.clone()).unwrap();
+    dst.update_image_occlusion_note(nid, got.clone(), None).unwrap();
     assert_eq!(dst.get_image_occlusion_note(nid).unwrap(), got);
     // `tools/parity/check_io_import.py` feeds this to real Anki.
     if let Ok(d) = std::env::var("JADE_EXPORT_DIR") {

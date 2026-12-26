@@ -140,7 +140,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notes_find_duplicates` | notetype_id: NotetypeId, field_name: String, search: String | `Vec<DuplicateGroup>` | P02.07 | Find Duplicates. |
 | `notes_add_image_occlusion` | note: ImageOcclusionNote, deck_id: DeckId | `OpOutput<NoteId>` | P12.03a | Creates an IO note. |
 | `notes_get_image_occlusion` | id: NoteId | `ImageOcclusionNote` | P12.03a | Loads an IO note for editing. |
-| `notes_update_image_occlusion` | id: NoteId, note: ImageOcclusionNote | `OpOutput<()>` | P12.03a | Saves an IO note; `note.tags` is ignored: the stored tags stay. |
+| `notes_update_image_occlusion` | id: NoteId, note: ImageOcclusionNote, base: Option\<ImageOcclusionNote\> | `OpOutput<()>` | P12.03a | Saves what was edited in an IO note since `base`, the note as it was read (IO-KEEP); a shape's `raw` goes back as it came. `note.tags` is ignored: the stored tags stay. |
 | `notes_generate_latex` | note_ids: Vec<NoteId>, job_id: u32 | `LatexOutput` | P12.04 | Generates LaTeX images. |
 
 ### `notetypes_*` — `commands/notetypes.rs` — owner: templates

@@ -187,8 +187,8 @@ export const commands = {
 	notesAddImageOcclusion: (note: ImageOcclusionNote, deckId: DeckId, options?: InvokeOptions) => typedError<OpOutput<NoteId>, AppError>(__TAURI_INVOKE("notes_add_image_occlusion", { note, deckId }, options)),
 	/**  Loads an IO note for editing. (core step P12.03a) */
 	notesGetImageOcclusion: (id: NoteId, options?: InvokeOptions) => typedError<ImageOcclusionNote, AppError>(__TAURI_INVOKE("notes_get_image_occlusion", { id }, options)),
-	/**  Saves an IO note. (core step P12.03a) */
-	notesUpdateImageOcclusion: (id: NoteId, note: ImageOcclusionNote, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update_image_occlusion", { id, note }, options)),
+	/**  Saves an IO note: what was edited since `base`, the note as it was read. (core step P12.03a) */
+	notesUpdateImageOcclusion: (id: NoteId, note: ImageOcclusionNote, base: ImageOcclusionNote | null, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("notes_update_image_occlusion", { id, note, base }, options)),
 	/**  Generates LaTeX images. (core step P12.04) */
 	notesGenerateLatex: (noteIds: NoteId[], jobId: number, options?: InvokeOptions) => typedError<LatexOutput, AppError>(__TAURI_INVOKE("notes_generate_latex", { noteIds, jobId }, options)),
 	/**  A note type. (core step P01.06) */
@@ -2707,7 +2707,7 @@ export type MockCommandHandlers = {
     notesFindDuplicates: (args: { notetypeId: NotetypeId; fieldName: string; search: string }) => DuplicateGroup[] | Promise<DuplicateGroup[]>,
     notesAddImageOcclusion: (args: { note: ImageOcclusionNote; deckId: DeckId }) => OpOutput<NoteId> | Promise<OpOutput<NoteId>>,
     notesGetImageOcclusion: (args: { id: NoteId }) => ImageOcclusionNote | Promise<ImageOcclusionNote>,
-    notesUpdateImageOcclusion: (args: { id: NoteId; note: ImageOcclusionNote }) => OpOutput<null> | Promise<OpOutput<null>>,
+    notesUpdateImageOcclusion: (args: { id: NoteId; note: ImageOcclusionNote; base: ImageOcclusionNote | null }) => OpOutput<null> | Promise<OpOutput<null>>,
     notesGenerateLatex: (args: { noteIds: NoteId[]; jobId: number }) => LatexOutput | Promise<LatexOutput>,
     notetypesGet: (args: { id: NotetypeId }) => Notetype | null | Promise<Notetype | null>,
     notetypesNames: () => NotetypeNameIdUse[] | Promise<NotetypeNameIdUse[]>,

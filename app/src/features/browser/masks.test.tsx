@@ -212,7 +212,7 @@ describe("Edit Masks in Browse", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(t.update).toHaveBeenCalledTimes(1);
     });
-    expect(t.update).toHaveBeenCalledWith(NOTE, { ...ANKI, header: "Heart (left)" });
+    expect(t.update).toHaveBeenCalledWith(NOTE, { ...ANKI, header: "Heart (left)" }, ANKI);
     // The sheet goes, and the inspector shows the note as it is now.
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();

@@ -146,7 +146,8 @@ fn add_get_update_round_trip() {
         }],
     });
     edited.header = "New".into();
-    col.update_image_occlusion_note(id, edited.clone()).unwrap();
+    col.update_image_occlusion_note(id, edited.clone(), None)
+        .unwrap();
     assert_eq!(col.get_image_occlusion_note(id).unwrap(), edited);
     // Generation is additive: the new ordinal gets a card.
     assert_eq!(col.card_ids_of_note(id).unwrap().len(), 3);
@@ -437,7 +438,7 @@ fn an_unchanged_save_leaves_the_raw_note_alone() {
         let read = col.get_image_occlusion_note(id).unwrap();
         // Over IPC and back.
         let read = serde_json::from_str(&serde_json::to_string(&read).unwrap()).unwrap();
-        col.update_image_occlusion_note(id, read).unwrap();
+        col.update_image_occlusion_note(id, read, None).unwrap();
         assert_eq!(col.get_note(id).unwrap().unwrap(), before);
     }
 }
@@ -451,7 +452,8 @@ fn a_tag_added_while_the_masks_are_edited_stays() {
     elsewhere.tags = vec!["added".into(), "Zoo::b".into()];
     col.update_note(&mut elsewhere).unwrap();
     note.occlusions.pop();
-    col.update_image_occlusion_note(id, note.clone()).unwrap();
+    col.update_image_occlusion_note(id, note.clone(), None)
+        .unwrap();
     let after = col.get_note(id).unwrap().unwrap();
     assert_eq!(after.tags, ["added", "Zoo::b"]);
     assert_eq!(
@@ -469,7 +471,7 @@ fn saving_masks_changes_only_the_occlusion_field() {
         let before = col.get_note(id).unwrap().unwrap();
         let mut note = col.get_image_occlusion_note(id).unwrap();
         note.occlusions.pop();
-        col.update_image_occlusion_note(id, note).unwrap();
+        col.update_image_occlusion_note(id, note, None).unwrap();
         let after = col.get_note(id).unwrap().unwrap();
         assert_ne!(after.fields[0], fields[0]);
         assert_eq!(after.fields[1..], fields[1..]);
@@ -495,7 +497,7 @@ fn a_replaced_picture_keeps_the_rest_of_the_field() {
         let id = add_raw(&mut col, with_image(image));
         let mut note = col.get_image_occlusion_note(id).unwrap();
         note.image = new.into();
-        col.update_image_occlusion_note(id, note).unwrap();
+        col.update_image_occlusion_note(id, note, None).unwrap();
         assert_eq!(col.get_note(id).unwrap().unwrap().fields[1], wanted);
         assert_eq!(col.get_image_occlusion_note(id).unwrap().image, new);
     }
@@ -556,7 +558,8 @@ fn edited(col: &mut Collection, id: NoteId, edit: &dyn Fn(&mut ImageOcclusionNot
     let mut note: ImageOcclusionNote =
         serde_json::from_str(&serde_json::to_string(&base).unwrap()).unwrap();
     edit(&mut note);
-    col.update_image_occlusion_note(id, note).unwrap();
+    col.update_image_occlusion_note(id, note, Some(base))
+        .unwrap();
     col.get_note(id).unwrap().unwrap().fields[0].clone()
 }
 
@@ -681,4 +684,55 @@ fn a_moved_polygon_is_written_where_it_was_drawn() {
     let polygon =
         "{{c3::image-occlusion:polygon:left=.7:top=.6:points=.7,.6 .9,.6 .9,.8:oi=1}}<br>";
     assert_eq!(field, with_parts(&[(3, polygon)]));
+}
+
+#[test]
+fn a_save_goes_on_top_of_another_windows_change() {
+    let mut col = col();
+    let id = foreign(&mut col);
+    let base = col.get_image_occlusion_note(id).unwrap();
+    // Another window: one shape moved, one deleted, one added; header, picture and tags changed.
+    let mut theirs = base.clone();
+    move_right(&mut shapes(&mut theirs, 1)[0], 0.05);
+    shapes(&mut theirs, 2).clear();
+    theirs.occlusions.push(Occlusion {
+        ordinal: 8,
+        shapes: vec![OcclusionShape::Rect {
+            left: 0.4,
+            top: 0.4,
+            width: 0.1,
+            height: 0.1,
+            angle: None,
+            fill: None,
+            raw: RawShape::default(),
+        }],
+    });
+    (theirs.header, theirs.image) = ("theirs".into(), "lungs.png".into());
+    col.update_image_occlusion_note(id, theirs.clone(), Some(base.clone()))
+        .unwrap();
+    // This window, opened before that: the label moved, the back text changed.
+    let mut mine = base.clone();
+    move_right(&mut shapes(&mut mine, 0)[0], 0.05);
+    mine.back_extra = "mine".into();
+    col.update_image_occlusion_note(id, mine, Some(base.clone()))
+        .unwrap();
+
+    let stored = col.get_note(id).unwrap().unwrap();
+    assert!(stored.fields[0].contains("text:left=.8:top=.1:"));
+    assert!(stored.fields[0].contains("rect:left=.15:top=.2:"));
+    assert!(!stored.fields[0].contains("ellipse"));
+    assert!(stored.fields[0].contains(FOREIGN[1]));
+    assert!(stored.fields[0].contains("{{c8::image-occlusion:rect:left=.4:"));
+    assert_eq!(
+        stored.fields[1..4],
+        [r#"<img src="lungs.png">"#, "theirs", "mine"]
+    );
+
+    // A shape both moved: neither is lost, and one deleted there comes back as edited here.
+    let mut mine = base.clone();
+    move_right(&mut shapes(&mut mine, 2)[0], 0.1);
+    col.update_image_occlusion_note(id, mine, Some(base))
+        .unwrap();
+    let field = col.get_note(id).unwrap().unwrap().fields[0].clone();
+    assert!(field.contains("ellipse:left=.6:"));
 }

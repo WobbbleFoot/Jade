@@ -172,7 +172,7 @@ pub async fn notes_get_image_occlusion(
     with_col(&state, move |col| col.get_image_occlusion_note(id)).await
 }
 
-/// Saves an IO note. (core step P12.03a)
+/// Saves an IO note: what was edited since `base`, the note as it was read. (core step P12.03a)
 #[tauri::command]
 #[specta::specta]
 pub async fn notes_update_image_occlusion(
@@ -181,9 +181,10 @@ pub async fn notes_update_image_occlusion(
 
     id: jade_core::ids::NoteId,
     note: jade_core::image_occlusion::ImageOcclusionNote,
+    base: Option<jade_core::image_occlusion::ImageOcclusionNote>,
 ) -> Result<jade_core::ops::OpOutput<()>, AppError> {
     mutate(&window, &state, move |col| {
-        col.update_image_occlusion_note(id, note)
+        col.update_image_occlusion_note(id, note, base)
     })
     .await
 }
@@ -475,7 +476,7 @@ mod tests {
                 shapes: vec![rect(0.8)],
             });
             edited.header = "Asia".into();
-            with_col(&st, move |col| col.update_image_occlusion_note(id, edited))
+            with_col(&st, move |col| col.update_image_occlusion_note(id, edited, None))
                 .await
                 .unwrap();
             let got = with_col(&st, move |col| col.get_image_occlusion_note(id))

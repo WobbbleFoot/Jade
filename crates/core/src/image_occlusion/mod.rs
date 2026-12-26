@@ -165,20 +165,26 @@ impl Collection {
         read_note(&notetype, &note)
     }
 
-    /// Saves edits to an IO note: only what differs from the stored note is written. Everything else
-    /// keeps its exact text: other fields, shapes that weren't edited, shape kinds the editor
-    /// doesn't know. The tags stay as they are stored: the mask editor doesn't show them.
+    /// Saves edits to an IO note: what differs between `note` and `base`, the note as the editor
+    /// read it, goes on top of the note as it is stored now (NOTE-BASE; without a base, `note` is
+    /// compared with the stored one). Everything else keeps its exact text: other fields, shapes
+    /// that weren't edited, shape kinds the editor doesn't know. The tags stay as they are stored:
+    /// the mask editor doesn't show them.
     pub fn update_image_occlusion_note(
         &mut self,
         note_id: NoteId,
         note: ImageOcclusionNote,
+        base: Option<ImageOcclusionNote>,
     ) -> Result<OpOutput<()>> {
         self.transact(Op::UpdateNote, |col| {
             let mut stored = col
                 .get_note(note_id)?
                 .ok_or_else(|| AppError::not_found(format!("note {note_id} not found")))?;
             let notetype = col.io_notetype_of(&stored)?;
-            let base = read_note(&notetype, &stored)?;
+            let base = match base {
+                Some(base) => base,
+                None => read_note(&notetype, &stored)?,
+            };
             fill_note(&notetype, &mut stored, &note, &base)?;
             col.update_note_inner(&mut stored)
         })
