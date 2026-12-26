@@ -16,6 +16,8 @@ pub mod menu;
 pub mod moving;
 pub mod navigation;
 pub mod open;
+#[cfg(target_os = "linux")]
+pub mod sound_plugins;
 pub mod webrtc;
 #[cfg(target_os = "linux")]
 pub mod window_size;
