@@ -433,7 +433,7 @@ fn mark_changes_adds_flags_and_derived_flags_follow_tables() {
     assert!(c.cards && c.notes && c.browser_table && c.note_text && c.study_queues && c.mtime);
     assert!(!c.decks && !c.config && !c.deck_config && !c.tags && !c.notetypes);
 
-    // Answer Card updates the queue in place: no rebuild going forward, but undo rebuilds.
+    // Answer Card updates the queue in place: no rebuild going forward; its undo is reported.
     let card = col.get_cards_of_note(col_last_note(&col)).unwrap()[0].clone();
     let out = col
         .transact(Op::AnswerCard, |col| {

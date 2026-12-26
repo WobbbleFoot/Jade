@@ -97,6 +97,31 @@ describe("StudySession", () => {
     expect(t.snap().lastRating).toBeNull();
   });
 
+  // STUDY-UNDO: a learning card can come due between two answers. The card after it was on screen
+  // already and stayed, so it is the one that comes back, not the learning card.
+  it("the undone answer's card comes back, also with a learning card due before it", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.queue.splice(0, 1, fakeCard(9, "learning"), fakeCard(2));
+    t.session.undoAnswer();
+    await t.session.start();
+    expect(t.snap().current?.queued.card.id).toBe(9); // card 1 isn't in this queue: its head
+    t.queue.splice(1, 0, fakeCard(1));
+    t.session.redoAnswer();
+    t.session.undoAnswer();
+    await t.session.start();
+    await settle();
+    expect(t.snap().current?.queued.card.id).toBe(1);
+    expect(t.snap().next?.queued.card.id).toBe(9);
+    // Only that once: a later start shows the head.
+    await t.session.start();
+    expect(t.snap().current?.queued.card.id).toBe(9);
+  });
+
   it("an undone answer leaves the history; its redo puts it back; a new answer ends the redo", async () => {
     const t = setup(4);
     await t.session.start();

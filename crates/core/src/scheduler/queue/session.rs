@@ -15,7 +15,9 @@
 //!   behind the next learning card. Then the cutoff moves to the answer time. A sibling the
 //!   answer buried is taken out of the main queue in place, so the mix of new cards and reviews
 //!   made at the build holds for the whole session (QUEUE-ORDER).
-//! - **Rebuild:** when cleared (undo, ops that set `study_queues`, sync), when the study day,
+//! - **Undo and redo of an answer** put the queues back as they were, with the answered card at
+//!   the front (Anki `queue/undo.rs:33-78`), while they are the same build on the same day.
+//! - **Rebuild:** when cleared (undo of anything else but a flag, ops that set `study_queues`, sync), when the study day,
 //!   the selected deck or the preset/config stamp changes.
 //! - **Missing or changed card:** a fetched entry whose card is gone or whose mtime differs is
 //!   an error, as in Anki (NotFound / Internal); the queues are cleared so the next fetch
@@ -98,6 +100,19 @@ pub(crate) struct AnsweredCard {
     /// A finished preview sends the card home and is never requeued, even into queue 1
     /// (Anki `is_finished_preview`, mod.rs:224-228; answering/mod.rs:379-389).
     pub(crate) finished_preview: bool,
+}
+
+/// The queues around one answer, kept on its undo entry. Anki keeps the popped entry, the requeued
+/// one and the cutoff (`QueueUpdate`, queue/undo.rs:14-20); whole queues also give back the
+/// siblings the answer took out of the main queue (QUEUE-ORDER).
+#[derive(Debug)]
+pub(crate) struct AnswerQueues {
+    card: CardId,
+    /// `CollectionState::queue_builds` at the answer.
+    build: u64,
+    before: CardQueues,
+    /// Set by the undo, for the redo.
+    after: Option<CardQueues>,
 }
 
 /// Anki `maybe_requeue_learning_card` (learning.rs:72-90): the answered card goes back into the
@@ -254,6 +269,7 @@ impl Collection {
         queues.settings_stamp = self.settings_stamp()?;
         queues.missing_answered = missing_answered;
         self.state.card_queues = Some(queues);
+        self.state.queue_builds += 1;
         Ok(())
     }
 
@@ -402,6 +418,59 @@ impl Collection {
                 queues.main.retain(|entry| !buried.contains(&entry.id));
             }
         }
+    }
+
+    /// The queues as they are now, before `card` is answered, for the answer's undo entry. Call it
+    /// after `check_answer_at_top`, which applies the answers still pending.
+    pub(crate) fn queues_before_answer(&self, card: CardId) -> Option<AnswerQueues> {
+        Some(AnswerQueues {
+            card,
+            build: self.state.queue_builds,
+            before: self.state.card_queues.clone()?,
+            after: None,
+        })
+    }
+
+    /// Anki `undo_queue_change` (queue/undo.rs:32-78), once the rows are back: the undone card
+    /// goes to the front of its queue again (`push_undo_entry`), or, on redo, leaves it. False
+    /// when the queues are gone, of another build or of an earlier day (Anki
+    /// `get_or_invalidate_queues`, queue/mod.rs:255-275): the caller clears them.
+    pub(crate) fn restore_answer_queues(&mut self, saved: &mut AnswerQueues, undo: bool) -> bool {
+        let same_build = saved.build == self.state.queue_builds;
+        let today = self.timing_today().map(|t| t.days_elapsed);
+        let Some(now) = self
+            .state
+            .card_queues
+            .as_mut()
+            .filter(|q| same_build && today.as_ref().is_ok_and(|day| *day == q.current_day))
+        else {
+            return false;
+        };
+        let missing = std::mem::take(&mut now.missing_answered);
+        if undo {
+            let mut after = std::mem::replace(now, saved.before.clone());
+            // Anki's redo puts the cutoff from before the answer back too (undo.rs:70).
+            after.learning_cutoff = now.learning_cutoff;
+            for answer in &mut after.answered {
+                answer.at = now.learning_cutoff;
+            }
+            saved.after = Some(after);
+            // `push_intraday_learning` (learning.rs:133-136): first, wherever it was.
+            let learning = &mut now.intraday_learning;
+            if let Some(at) = learning.iter().position(|e| e.id == saved.card)
+                && let Some(entry) = learning.remove(at)
+            {
+                learning.push_front(entry);
+            }
+        } else if let Some(after) = saved.after.take() {
+            *now = after;
+        } else {
+            return false;
+        }
+        now.missing_answered = missing;
+        // The load balancer is built again from the cards as they are now (ANALYSIS §7).
+        now.scheduler_slot = SchedulerSlot::default();
+        true
     }
 
     pub(crate) fn get_queued_cards_inner(

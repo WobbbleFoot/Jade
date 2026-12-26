@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::collection::Collection;
 use crate::error::{AppError, Result};
 use crate::ops::{Op, OpChanges, OpOutput, UndoStatus};
+use crate::scheduler::queue::AnswerQueues;
 use crate::storage::{RowChange, Table};
 
 /// The message of the `Conflict` returned when an undo or redo is refused (`refuse_op` matched).
@@ -66,6 +67,8 @@ struct UndoEntry {
     rows: Vec<RowChange>,
     /// Its number, given by `push_undo`.
     step: u32,
+    /// Answer Card only: the study queues around it (`keep_answer_queues`).
+    queues: Option<AnswerQueues>,
 }
 
 impl UndoManager {
@@ -78,6 +81,14 @@ impl UndoManager {
             self.undo.pop_front();
         }
         step
+    }
+
+    /// Keeps the queues around the answer just committed on its entry, the latest. None: the answer
+    /// was given without queues, and its undo clears those built since.
+    pub(crate) fn keep_answer_queues(&mut self, queues: Option<AnswerQueues>) {
+        if let Some(entry) = self.undo.back_mut().filter(|e| e.op == Op::AnswerCard) {
+            entry.queues = queues;
+        }
     }
 
     fn clear(&mut self) {
@@ -109,6 +120,7 @@ impl Collection {
                 changes: changes.clone(),
                 rows,
                 step: 0,
+                queues: None,
             }));
         }
         if changes.study_queues {
@@ -190,13 +202,13 @@ impl Collection {
             return Err(AppError::conflict(NOT_LATEST)
                 .with_details(serde_json::json!({ "reason": NOT_LATEST_REASON })));
         }
-        let entry = self
+        let mut entry = self
             .state
             .undo
             .undo
             .pop_back()
             .ok_or_else(|| AppError::invalid_input("nothing to undo"))?;
-        let changes = self.replay(&entry, true)?;
+        let changes = self.replay(&mut entry, true)?;
         let op = entry.op.clone();
         self.state.undo.redo.push(entry);
         Ok(OpOutput {
@@ -219,13 +231,13 @@ impl Collection {
         {
             return Err(refused());
         }
-        let entry = self
+        let mut entry = self
             .state
             .undo
             .redo
             .pop()
             .ok_or_else(|| AppError::invalid_input("nothing to redo"))?;
-        let changes = self.replay(&entry, false)?;
+        let changes = self.replay(&mut entry, false)?;
         let op = entry.op.clone();
         let undo_step = Some(self.state.undo.push_undo(entry));
         Ok(OpOutput {
@@ -320,10 +332,11 @@ impl Collection {
     /// first) in one transaction, then bumps `col.mod`. Nothing is recorded. If replaying fails
     /// the transaction rolls back and both stacks are cleared (the history no longer matches
     /// the data).
-    fn replay(&mut self, entry: &UndoEntry, undo: bool) -> Result<OpChanges> {
+    fn replay(&mut self, entry: &mut UndoEntry, undo: bool) -> Result<OpChanges> {
         self.storage.begin_trx()?;
         let result = (|| {
-            let only_flags = entry.op == Op::SetFlag && self.cards_unchanged_since(entry, undo)?;
+            let unchanged = matches!(entry.op, Op::SetFlag | Op::AnswerCard)
+                && self.cards_unchanged_since(entry, undo)?;
             if undo {
                 for change in entry.rows.iter().rev() {
                     self.storage.restore_row(
@@ -343,25 +356,28 @@ impl Collection {
             }
             self.storage.set_modified(self.now_millis())?;
             self.storage.commit_trx()?;
-            Ok(only_flags)
+            Ok(unchanged)
         })();
-        let only_flags = match result {
-            Ok(only_flags) => only_flags,
+        let unchanged = match result {
+            Ok(unchanged) => unchanged,
             Err(err) => {
                 let _ = self.storage.rollback_trx();
                 self.clear_undo();
                 return Err(err);
             }
         };
-        // Undo restores card rows wholesale, so cached queues can never be patched in place
-        // (even for Answer Card, which updates them in place going forward). Only a flag leaves
-        // them as they are (Anki `ops.rs:168-170`).
+        // Undo restores card rows wholesale, so the cached queues are stale. Only a flag leaves them
+        // as they are (Anki `ops.rs:168-170`), and an answer puts its own back (Anki
+        // `queue/undo.rs:33-78`); it is still reported, because what the screens show has changed.
+        let only_flags = unchanged && entry.op == Op::SetFlag;
         let changes = OpChanges {
             study_queues: entry.changes.study_queues || (entry.changes.cards && !only_flags),
             mtime: true,
             ..entry.changes.clone()
         };
-        if changes.study_queues {
+        let restored = unchanged
+            && (entry.queues.as_mut()).is_some_and(|q| self.restore_answer_queues(q, undo));
+        if changes.study_queues && !restored {
             self.clear_study_queues();
         }
         Ok(changes)

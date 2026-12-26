@@ -275,6 +275,8 @@ export class StudySession {
   private unsaved = 0;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
   private readonly undone: QueuedCard[] = [];
+  /** The card whose answer was undone last: the next start shows it if the core would take it. */
+  private cameBack: CardId | null = null;
   /** The undo step of the last answer given; null until it is saved (`lastAnswerStep`). */
   private answerStep: number | null = null;
   /** Collection Undos/Redos in flight (`whileReverting`): no answer is taken while one is. */
@@ -343,6 +345,8 @@ export class StudySession {
     this.onStart?.();
     this.chain = Promise.resolve();
     this.pendingAnswers = 0;
+    const cameBack = this.cameBack;
+    this.cameBack = null;
     this.set({
       phase: "loading",
       current: null,
@@ -355,7 +359,7 @@ export class StudySession {
     try {
       const queue = await this.api.queuedCards(this.fetchLimit);
       if (gen !== this.generation) return;
-      await this.showFromQueue(queue, gen);
+      await this.showFromQueue(queue, gen, cameBack);
     } catch (error) {
       if (gen === this.generation) this.fail(error);
     }
@@ -688,12 +692,14 @@ export class StudySession {
     const undone = this.snapshot.history.at(-1);
     if (!undone) return;
     this.undone.push(undone);
+    this.cameBack = undone.card.id;
     this.set({ history: this.snapshot.history.slice(0, -1) });
   }
 
   /** The collection redid an answer: the last undone one counts again. */
   redoAnswer(): void {
     const redone = this.undone.pop();
+    this.cameBack = null;
     if (redone) this.set({ history: [...this.snapshot.history, redone] });
   }
 
@@ -885,8 +891,17 @@ export class StudySession {
     });
   }
 
-  private async showFromQueue(queue: QueuedCards, gen: number): Promise<void> {
-    const [head, following] = queue.cards;
+  /**
+   * Shows the queue's head; `first` instead when it is there and answerable. A shown card stays when
+   * a learning card comes due before it (`reconcile`), so an undone answer's card may not be the head.
+   */
+  private async showFromQueue(
+    queue: QueuedCards,
+    gen: number,
+    first: CardId | null = null,
+  ): Promise<void> {
+    const head = queue.cards.find((c) => c.card.id === first && c.answerable) ?? queue.cards[0];
+    const following = queue.cards.find((c) => c !== head);
     if (!head) {
       this.set({ phase: "done", counts: queue.counts, current: null, next: null });
       return;

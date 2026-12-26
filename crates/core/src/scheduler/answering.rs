@@ -76,6 +76,7 @@ impl Collection {
             "answer_card must not run inside an open transaction"
         );
         self.check_answer_at_top(answer.card_id)?;
+        let queues = self.queues_before_answer(answer.card_id);
         let out = self.transact(Op::AnswerCard, |col| col.answer_card_inner(answer))?;
         let (output, buried) = out.output;
         // Anki answering/mod.rs:379-389: a finished preview is not requeued.
@@ -84,6 +85,7 @@ impl Collection {
             CardState::Filtered(FilteredState::Preview(PreviewState { finished: true, .. }))
         );
         self.record_committed_answer(answer.card_id, finished_preview, &buried);
+        self.state.undo.keep_answer_queues(queues);
         Ok(OpOutput {
             output,
             changes: out.changes,
