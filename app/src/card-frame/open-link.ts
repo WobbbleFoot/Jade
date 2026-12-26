@@ -3,6 +3,7 @@
  * Web pages open at once; `mailto:` asks first (A-MAILTO-ASK); nothing else opens. The capability of
  * the main window (`capabilities/default.json`) holds the same limit.
  */
+import { currentWindowKind } from "../platform/windows";
 import { toast } from "../design/primitives/toast-store";
 import { t } from "../i18n/ns/study";
 import { requestMailLink } from "./mail-link";
@@ -25,4 +26,12 @@ export async function openCardLink(url: string): Promise<void> {
   } catch {
     toast.show({ id: "card-link", title: t("study.actions.linkFailed"), kind: "error" });
   }
+}
+
+/**
+ * The same for a card preview, in the main window only: Browse, Add and Note Types in windows of
+ * their own hold no permission to open anything, so a link does nothing there (G16).
+ */
+export function openPreviewLink(url: string): void {
+  if (currentWindowKind() === "main") void openCardLink(url);
 }

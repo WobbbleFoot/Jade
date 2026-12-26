@@ -3,6 +3,7 @@
  * fake private key port and returns a function that delivers a key on it, the only path by which a
  * frame key can reach the host.
  */
+import { mockIPC } from "@tauri-apps/api/mocks";
 import { act } from "@testing-library/react";
 
 interface FakePort {
@@ -13,7 +14,13 @@ interface FakePort {
 export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
   const win = iframe?.contentWindow;
   if (!win) throw new Error("no frame");
-  const port: FakePort = { onmessage: null, close: () => undefined };
+  let closed = false;
+  const port: FakePort = {
+    onmessage: null,
+    close: () => {
+      closed = true;
+    },
+  };
   const ready = new MessageEvent("message", { source: win, data: { v: 1, type: "ready" } });
   Object.defineProperty(ready, "ports", { value: [port] });
   act(() => {
@@ -42,8 +49,9 @@ export function connectKeyPort(iframe: HTMLIFrameElement | null | undefined) {
       port.onmessage?.({ data: { v: 1, type: "typeAnswer", value, submit: true } });
     });
   };
-  /** The user opened a link in the card (STUDY-WIRE B). */
+  /** The user opened a link in the card (STUDY-WIRE B). A closed port delivers nothing. */
   const link = (url: string) => {
+    if (closed) return;
     act(() => {
       port.onmessage?.({ data: { v: 1, type: "link:open", url } });
     });
@@ -70,6 +78,26 @@ export function forgeWindowKey(iframe: HTMLIFrameElement | null | undefined, key
           repeat: false,
         },
       }),
+    );
+  });
+}
+
+/** The links the page asks the system to open from now on (every other command answers nothing). */
+export function recordOpenedLinks(): string[] {
+  const opened: string[] = [];
+  mockIPC((cmd, args) => {
+    if (cmd === "plugin:opener|open_url") opened.push((args as { url: string }).url);
+  });
+  return opened;
+}
+
+/** What card JS can do: post a link on the window, which the host must ignore. */
+export function forgeWindowLink(iframe: HTMLIFrameElement | null | undefined, url: string) {
+  const win = iframe?.contentWindow;
+  if (!win) throw new Error("no frame");
+  act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", { source: win, data: { v: 1, type: "link:open", url } }),
     );
   });
 }

@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFrameChords } from "../../app-frame/useFrameChords";
 import { CardFrame } from "../../card-frame/CardFrame";
+import { openPreviewLink } from "../../card-frame/open-link";
 import { useAppearance } from "../../design/theme";
 import { Button } from "../../design/primitives/Button";
 import { EmptyState } from "../../design/primitives/EmptyState";
@@ -64,6 +65,7 @@ function Preview({
       title={STRINGS.inspector.previewTitle}
       className="min-h-64 w-full flex-1"
       onKey={onKey}
+      onLinkOpen={openPreviewLink}
     />
   );
 }

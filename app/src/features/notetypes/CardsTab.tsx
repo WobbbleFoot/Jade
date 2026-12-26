@@ -6,6 +6,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useFrameChords } from "../../app-frame/useFrameChords";
 import { CardFrame } from "../../card-frame/CardFrame";
+import { openPreviewLink } from "../../card-frame/open-link";
 import { Button } from "../../design/primitives/Button";
 import { Disclosure } from "../../design/primitives/Disclosure";
 import { FormField } from "../../design/primitives/Field";
@@ -353,6 +354,7 @@ function Preview({
             autoplay={false}
             title={S.preview}
             onKey={onKey}
+            onLinkOpen={openPreviewLink}
           />
         )}
       </div>
