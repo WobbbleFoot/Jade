@@ -152,6 +152,8 @@ pub(crate) struct CollectionState {
     pub(crate) fuzz: FuzzMode,
     /// Cached study queues (P05.04); invalidated by `OpChanges::study_queues`.
     pub(crate) card_queues: Option<crate::scheduler::queue::CardQueues>,
+    /// How many times the study queues were built: tells one build from the next.
+    pub(crate) queue_builds: u64,
     /// Insights aggregate cache (P18.01); keyed on revlog state, so undo/answers miss.
     pub(crate) insights_cache: crate::stats::insights_tree::InsightsCache,
     /// The last backup made in this session: "nothing changed since" compares with it.

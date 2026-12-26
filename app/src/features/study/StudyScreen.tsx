@@ -147,7 +147,8 @@ export function StudyScreen({
   // options with it (another preset chosen for the deck says `studyQueues` as well). This window's
   // answers say `studyQueues` too, and its other changes restart the session themselves, except those
   // of a sheet that opens over any screen: Import, whose new cards the end screen asks for, and Empty
-  // Cards and Find Duplicates, which may have deleted the card on show.
+  // Cards and Find Duplicates, which may have deleted the card on show. So may Check Database, also
+  // when it ends after its sheet was closed.
   // What can start a card waits until the user is here, with no other window in front and no sheet
   // open: no card's sound or answer time starts behind one. With a card on show, a change in another
   // window comes at once: the card stays, with its new intervals.
@@ -162,7 +163,8 @@ export function StudyScreen({
     if (own) {
       const deleted = op === "emptyCards" || op === "removeNotes";
       // Study's own Delete Note, with no sheet open, restarts the session itself.
-      if (done ? deleted || op === "import" : deleted && modalOpen()) afterSheet();
+      const repaired = op === "checkDatabase" && changes.studyQueues;
+      if (repaired || (done ? deleted || op === "import" : deleted && modalOpen())) afterSheet();
       return;
     }
     // Its note may have been edited there, or its note type.

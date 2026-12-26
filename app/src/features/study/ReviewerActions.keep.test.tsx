@@ -23,6 +23,8 @@ async function mount(phase: "question" | "answer") {
   let now = 1_000_000;
   const f = fakeApi(3);
   const flags: [number, Flag][] = [];
+  /** The op Undo and Redo report. */
+  const last: { op: OpOutput<null>["op"] } = { op: "setFlag" };
   const out = <T,>(output: T, op: OpOutput<T>["op"]) =>
     Promise.resolve({
       status: "ok" as const,
@@ -45,8 +47,9 @@ async function mount(phase: "question" | "answer") {
     notesGet: () => Promise.resolve({ status: "ok", data: null }),
     notesCardIds: (id) => Promise.resolve({ status: "ok", data: [id] }),
     notesRemove: () => gone("removeNotes"),
-    collectionUndo: () => out(null, "setFlag"),
+    collectionUndo: () => out(null, last.op),
     collectionRedo: () => {
+      if (last.op !== "setFlag") return out(null, last.op);
       const [head] = f.queue;
       if (head) f.queue[0] = { ...head, card: { ...head.card, flags: 3 } };
       return out(null, "setFlag");
@@ -71,6 +74,7 @@ async function mount(phase: "question" | "answer") {
     ...f,
     session,
     flags,
+    last,
     snap: session.getSnapshot,
     tick: (ms: number) => {
       now += ms;
@@ -152,6 +156,56 @@ it.each(["question", "answer"] as const)(
     expect(t.answers).toMatchObject([{ cardId: 1, rating: "good", millisecondsTaken: 7000 }]);
   },
 );
+
+it.each(["question", "answer"] as const)(
+  "undoing and redoing a mark on the %s changes nothing on screen (STUDY-UNDO)",
+  async (phase) => {
+    const t = await mount("answer");
+    act(() => {
+      t.session.answer("good");
+    });
+    await flush();
+    if (phase === "answer")
+      act(() => {
+        t.session.reveal();
+      });
+    await flush();
+    const before = t.snap();
+    const shownIn = frame();
+    const reads = t.calls.queuedCards;
+    expect(before).toMatchObject({ phase, current: { queued: { card: { id: 2 } } } });
+    await t.run("toggleMark");
+    for (const [action, op] of [
+      ["undo", "addTags"],
+      ["redo", "addTags"],
+      ["undo", "removeTagsFromNotes"],
+    ] as const) {
+      t.last.op = op;
+      await t.run(action);
+      // The same snapshot: card, side, counts, history and the last answer's colour.
+      expect(t.snap()).toBe(before);
+      expect(frame()).toBe(shownIn);
+    }
+    expect(t.calls.queuedCards).toBe(reads);
+    t.tick(3000);
+    act(() => {
+      t.session.reveal();
+      t.session.answer("good");
+    });
+    await flush();
+    expect(t.answers.at(-1)).toMatchObject({ cardId: 2, millisecondsTaken: 3000 });
+  },
+);
+
+it("undoing a mark draws a card that shows its tags again, on the side it is on", async () => {
+  const t = await mount("answer");
+  await t.run("toggleMark");
+  t.edited.set(1, "no tags");
+  t.last.op = "addTags";
+  await t.run("undo");
+  expect(t.snap()).toMatchObject({ phase: "answer", shownSeq: 1 });
+  expect(t.snap().current?.rendered.answerHtml).toContain("no tags");
+});
 
 it("undoing a flag goes to the queue's head when the shown card has left the queue", async () => {
   const t = await mount("answer");

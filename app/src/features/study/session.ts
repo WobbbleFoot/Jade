@@ -263,9 +263,9 @@ export class StudySession {
   /** Ends the wait for the next card's paint early: the user acted again (reveal, answer). */
   private hurryPaint: (() => void) | null = null;
   /**
-   * The backstop for a refused answer (not at the top, or a `Conflict`) restarts once per refusal
-   * streak: a second refusal before any answer succeeds shows the error. A successful answer or
-   * the user's `start()` re-arms it.
+   * The backstop for a refused answer (not at the top, a `Conflict`, a missing card) restarts once
+   * per refusal streak: a second refusal before any answer succeeds shows the error. A successful
+   * answer or the user's `start()` re-arms it.
    */
   private backstopArmed = true;
   /**
@@ -275,6 +275,8 @@ export class StudySession {
   private unsaved = 0;
   /** Answers undone in this session, newest last, for Redo (`undoAnswer`, `redoAnswer`). */
   private readonly undone: QueuedCard[] = [];
+  /** The card whose answer was undone last: the next start shows it if the core would take it. */
+  private cameBack: CardId | null = null;
   /** The undo step of the last answer given; null until it is saved (`lastAnswerStep`). */
   private answerStep: number | null = null;
   /** Collection Undos/Redos in flight (`whileReverting`): no answer is taken while one is. */
@@ -343,6 +345,8 @@ export class StudySession {
     this.onStart?.();
     this.chain = Promise.resolve();
     this.pendingAnswers = 0;
+    const cameBack = this.cameBack;
+    this.cameBack = null;
     this.set({
       phase: "loading",
       current: null,
@@ -355,7 +359,7 @@ export class StudySession {
     try {
       const queue = await this.api.queuedCards(this.fetchLimit);
       if (gen !== this.generation) return;
-      await this.showFromQueue(queue, gen);
+      await this.showFromQueue(queue, gen, cameBack);
     } catch (error) {
       if (gen === this.generation) this.fail(error);
     }
@@ -614,7 +618,9 @@ export class StudySession {
           });
         }
         const app = appErrorOf(error);
-        if (notAtTop(error) || (app?.kind === "Conflict" && !isForAnotherCollection(app))) {
+        // Check Database or another window removed the card: its grade has nowhere to go.
+        const gone = !saved && app?.kind === "NotFound";
+        if (gone || notAtTop(error) || (app?.kind === "Conflict" && !isForAnotherCollection(app))) {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale), or the card
           // changed and `resend` could not grade it as it is now: nothing was written, so re-read
@@ -686,12 +692,14 @@ export class StudySession {
     const undone = this.snapshot.history.at(-1);
     if (!undone) return;
     this.undone.push(undone);
+    this.cameBack = undone.card.id;
     this.set({ history: this.snapshot.history.slice(0, -1) });
   }
 
   /** The collection redid an answer: the last undone one counts again. */
   redoAnswer(): void {
     const redone = this.undone.pop();
+    this.cameBack = null;
     if (redone) this.set({ history: [...this.snapshot.history, redone] });
   }
 
@@ -883,8 +891,17 @@ export class StudySession {
     });
   }
 
-  private async showFromQueue(queue: QueuedCards, gen: number): Promise<void> {
-    const [head, following] = queue.cards;
+  /**
+   * Shows the queue's head; `first` instead when it is there and answerable. A shown card stays when
+   * a learning card comes due before it (`reconcile`), so an undone answer's card may not be the head.
+   */
+  private async showFromQueue(
+    queue: QueuedCards,
+    gen: number,
+    first: CardId | null = null,
+  ): Promise<void> {
+    const head = queue.cards.find((c) => c.card.id === first && c.answerable) ?? queue.cards[0];
+    const following = queue.cards.find((c) => c !== head);
     if (!head) {
       this.set({ phase: "done", counts: queue.counts, current: null, next: null });
       return;

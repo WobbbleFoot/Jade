@@ -10,6 +10,8 @@ pub(crate) mod gather;
 pub(crate) mod limits;
 mod session;
 
+pub(crate) use session::AnswerQueues;
+
 use serde::{Deserialize, Serialize};
 
 use crate::cards::Card;

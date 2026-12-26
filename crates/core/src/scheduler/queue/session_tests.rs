@@ -329,6 +329,122 @@ fn undo_mid_session_restores_card_and_counts() {
     assert_eq!(again.states, before.states);
 }
 
+// --- STUDY-UNDO: Undo and Redo of an answer patch the queues (Anki queue/undo.rs:33-78) ---
+
+/// The queued cards in order, with their kinds.
+fn order(f: &mut Fx) -> Vec<(CardId, QueueEntryKind)> {
+    let queued = f.col.get_queued_cards(100, false).unwrap();
+    queued.cards.iter().map(|c| (c.card.id, c.kind)).collect()
+}
+
+fn answer_next(f: &mut Fx, rating: Rating) -> CardId {
+    let card = f.next().unwrap();
+    f.clock.advance_secs(5);
+    f.answer(&card, rating);
+    card.card.id
+}
+
+/// New cards mixed with reviews: a rebuild mixes the rest afresh, so another card comes first.
+#[test]
+fn undone_answers_come_back_one_by_one_and_redo_takes_them_again() {
+    let mut f = Fx::new(4, 12);
+    let mut seen = vec![(order(&mut f), f.counts())];
+    let built = f.col.state.card_queues.as_ref().unwrap().build_time;
+    for _ in 0..7 {
+        answer_next(&mut f, Rating::Easy);
+        seen.push((order(&mut f), f.counts()));
+    }
+    for _ in 0..2 {
+        for at in (0..7).rev() {
+            f.clock.advance_secs(5);
+            // Other screens show the queues as stale; the queues themselves are kept.
+            assert!(f.col.undo().unwrap().changes.study_queues);
+            assert_eq!((order(&mut f), f.counts()), seen[at], "undo to {at}");
+        }
+        for (at, expected) in seen.iter().enumerate().skip(1) {
+            f.col.redo().unwrap();
+            assert_eq!(&(order(&mut f), f.counts()), expected, "redo to {at}");
+        }
+    }
+    let queues = f.col.state.card_queues.as_ref().unwrap();
+    assert_eq!(queues.build_time, built);
+}
+
+/// Undone before the next fetch: the answer was not yet applied to the queues.
+#[test]
+fn an_answer_undone_before_the_next_fetch_leaves_no_trace() {
+    let mut f = Fx::new(4, 12);
+    answer_next(&mut f, Rating::Easy);
+    let before = order(&mut f);
+    let id = answer_next(&mut f, Rating::Again);
+    f.col.undo().unwrap();
+    assert_eq!(order(&mut f), before);
+    f.col.redo().unwrap();
+    let after = order(&mut f);
+    assert_eq!(after.iter().filter(|(card, _)| *card == id).count(), 1);
+    assert_eq!(after[0], before[1]);
+}
+
+/// The learning cutoff goes back too, so a card that came due since stays behind the undone one
+/// (Anki `restore_cutoff`, undo.rs:37), and the redo keeps the earlier cutoff (undo.rs:70).
+#[test]
+fn undoing_a_learning_answer_puts_the_cutoff_back() {
+    let mut f = Fx::new(0, 2);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-60, 40], 2002);
+    let head = f.next().unwrap();
+    assert_eq!(head.card.id, ids[0]);
+    let (before, counts) = (order(&mut f), f.counts());
+    f.clock.advance_secs(50);
+    f.answer(&head, Rating::Again);
+    // Due at 40 s: first now that the cutoff is at 50 s.
+    assert_eq!(order(&mut f)[0].0, ids[1]);
+    f.col.undo().unwrap();
+    assert_eq!((order(&mut f), f.counts()), (before, counts));
+    f.col.redo().unwrap();
+    assert_eq!(order(&mut f)[0].1, QueueEntryKind::Review);
+}
+
+/// A learning card answered from further down comes back at the front of the learning queue
+/// (Anki `push_intraday_learning`, learning.rs:133-136).
+#[test]
+fn an_undone_learning_card_comes_back_at_the_front() {
+    let mut f = Fx::new(0, 1);
+    let deck = f.deck;
+    let ids = add_learning_cards(&mut f.col, deck, &[-90, -60], 2002);
+    let queued = f.col.get_queued_cards(5, false).unwrap();
+    assert_eq!(queued.cards[1].card.id, ids[1]);
+    f.answer(&queued.cards[1], Rating::Good);
+    f.col.undo().unwrap();
+    assert_eq!(f.next().unwrap().card.id, ids[1]);
+}
+
+/// On a new day, or with the queues rebuilt since, they are built again (Anki
+/// `get_or_invalidate_queues`, queue/mod.rs:255-275).
+#[test]
+fn undoing_an_answer_rebuilds_after_a_rollover_or_a_rebuild() {
+    for new_day in [true, false] {
+        let mut f = Fx::new(4, 12);
+        for _ in 0..3 {
+            answer_next(&mut f, Rating::Easy);
+        }
+        if new_day {
+            f.clock.advance_days(1);
+        } else {
+            f.col.clear_study_queues();
+            f.next().unwrap(); // built again, in the same second
+        }
+        f.col.undo().unwrap();
+        assert!(f.col.state.card_queues.is_none(), "new day: {new_day}");
+        let rebuilt = order(&mut f);
+        f.col.clear_study_queues();
+        assert_eq!(order(&mut f), rebuilt);
+        f.col.redo().unwrap();
+        assert!(f.col.state.card_queues.is_none(), "new day: {new_day}");
+        f.next().unwrap();
+    }
+}
+
 #[test]
 fn flagging_does_not_rebuild() {
     let mut f = Fx::new(2, 0);
@@ -2235,6 +2351,7 @@ fn a_queued_review_buried_from_learning_leaves_the_queues_with_one_preset() {
     f.answer(&other, Rating::Easy);
     let c = f.next().unwrap();
     assert_eq!((c.card.id, c.kind), (new, QueueEntryKind::Learning));
+    let with_review = queued(&mut f);
     f.answer(&c, Rating::Again);
 
     let sibling = f.col.get_card(review).unwrap().unwrap();
@@ -2244,6 +2361,14 @@ fn a_queued_review_buried_from_learning_leaves_the_queues_with_one_preset() {
     left.push(new);
     assert_eq!(queued(&mut f), left);
     assert_eq!(f.counts(), (0, 1, 2));
+
+    // STUDY-UNDO: the undo puts the buried review back in its place, in the same queues.
+    let builds = f.col.state.queue_builds;
+    f.col.undo().unwrap();
+    assert_eq!(queued(&mut f), with_review);
+    f.col.redo().unwrap();
+    assert_eq!(queued(&mut f), left);
+    assert_eq!(f.col.state.queue_builds, builds);
 }
 
 /// STUDY-WIRE C1: what Study reads for its deck options and flags, as the app gets it over IPC.

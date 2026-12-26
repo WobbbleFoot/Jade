@@ -158,6 +158,17 @@ async function ok<T>(r: Promise<Res<T>>): Promise<T> {
   return res.data;
 }
 
+/**
+ * Undoing or redoing these leaves the queue alone, as doing them does (the reference's
+ * `requires_study_queue_rebuild`, rslib/src/ops.rs): only the card on show is read again.
+ */
+const KEEPS_QUEUE: ReadonlySet<Op> = new Set<Op>([
+  "setFlag",
+  "addTags",
+  "removeTagsFromNotes",
+  "toggleMark",
+]);
+
 /** The tag that marks a note (the reference's MARKED_TAG). */
 const MARKED_TAG = "marked";
 
@@ -240,7 +251,7 @@ export async function runUndo(
   api: ReviewerActionsApi,
   which: "undo" | "redo",
   onlyStep: number | null = null,
-): Promise<ActionOutcome & { answer: boolean }> {
+): Promise<ActionOutcome & { answer: boolean; flag: boolean }> {
   const out = await ok(
     which === "undo" ? api.collectionUndo(null, onlyStep) : api.collectionRedo(null),
   );
@@ -248,10 +259,10 @@ export async function runUndo(
   return {
     message:
       which === "undo" ? STUDY_STRINGS.actions.undid(label) : STUDY_STRINGS.actions.redid(label),
-    // Undoing a flag leaves the queue alone, as setting one does; the card's flags are read again.
-    reload: out.op !== "setFlag",
+    reload: !KEEPS_QUEUE.has(out.op),
     undoStep: null,
     /** The change undone or redone was an answer (the session bar counts it again or not). */
     answer: out.op === "answerCard",
+    flag: out.op === "setFlag",
   };
 }

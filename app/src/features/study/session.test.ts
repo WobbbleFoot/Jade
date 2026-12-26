@@ -97,6 +97,31 @@ describe("StudySession", () => {
     expect(t.snap().lastRating).toBeNull();
   });
 
+  // STUDY-UNDO: a learning card can come due between two answers. The card after it was on screen
+  // already and stayed, so it is the one that comes back, not the learning card.
+  it("the undone answer's card comes back, also with a learning card due before it", async () => {
+    const t = setup(4);
+    await t.session.start();
+    await settle();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    t.queue.splice(0, 1, fakeCard(9, "learning"), fakeCard(2));
+    t.session.undoAnswer();
+    await t.session.start();
+    expect(t.snap().current?.queued.card.id).toBe(9); // card 1 isn't in this queue: its head
+    t.queue.splice(1, 0, fakeCard(1));
+    t.session.redoAnswer();
+    t.session.undoAnswer();
+    await t.session.start();
+    await settle();
+    expect(t.snap().current?.queued.card.id).toBe(1);
+    expect(t.snap().next?.queued.card.id).toBe(9);
+    // Only that once: a later start shows the head.
+    await t.session.start();
+    expect(t.snap().current?.queued.card.id).toBe(9);
+  });
+
   it("an undone answer leaves the history; its redo puts it back; a new answer ends the redo", async () => {
     const t = setup(4);
     await t.session.start();
@@ -841,6 +866,28 @@ describe("StudySession", () => {
       raw: { kind: "Db", message: "disk I/O error" },
       unsaved: 1,
     });
+  });
+
+  // STUDY-UNDO: Check Database or another window removed the card, and its grade was on its way.
+  it("an answer to a card that is gone moves on to the next card: no grade, no error screen", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    const answer = t.api.answer.bind(t.api);
+    t.api.answer = (a) =>
+      t.queue.some((c) => c.card.id === a.cardId)
+        ? answer(a)
+        : Promise.reject(new CommandError({ kind: "NotFound", message: "card 1 not found" }));
+    t.queue.shift();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap()).toMatchObject({ phase: "question", error: null, history: [] });
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers.map((a) => a.cardId)).toEqual([2]);
   });
 
   // The new one may have the same card, just as it was before the grade.
