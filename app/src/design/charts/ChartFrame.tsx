@@ -75,7 +75,7 @@ export function useChartSize(fallback = DEFAULT_CHART_WIDTH) {
           observer.disconnect();
           setDrawn(true);
         },
-        { root: scroller, rootMargin: `${NEAR_VIEW} 0px` },
+        { root: scroller, rootMargin: `${NEAR_VIEW} 0%` },
       );
       near.observe(el);
     }
