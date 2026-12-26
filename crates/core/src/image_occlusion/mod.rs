@@ -224,21 +224,22 @@ impl Collection {
     }
 }
 
-/// Where the Occlusion, Image, Header and Back Extra fields are: by their roles
-/// (`NoteFieldConfig::tag` 0 to 3), a missing one at its stock position.
+/// Where the Occlusion, Image, Header and Back Extra fields are. As Anki finds them
+/// (`rslib/src/image_occlusion/imagedata.rs:187-201`): by their roles (`NoteFieldConfig::tag`
+/// 0 to 3) if all four are there, else the first four fields; with fewer fields an error.
 fn field_indexes(nt: &Notetype) -> Result<[usize; 4]> {
-    let mut found = [0; 4];
-    for (role, index) in (0..).zip(&mut found) {
-        *index = nt
-            .fields
-            .iter()
-            .position(|f| f.config.tag == Some(role))
-            .or_else(|| usize::try_from(role).ok().filter(|&i| i < nt.fields.len()))
-            .ok_or_else(|| {
-                AppError::invalid_input("an image occlusion note type needs four fields")
-            })?;
+    let by_role =
+        [0, 1, 2, 3].map(|role| nt.fields.iter().position(|f| f.config.tag == Some(role)));
+    if let [Some(occlusion), Some(image), Some(header), Some(back_extra)] = by_role {
+        return Ok([occlusion, image, header, back_extra]);
     }
-    Ok(found)
+    if nt.fields.len() < 4 {
+        return Err(AppError::invalid_input(
+            "an image occlusion note type needs its Occlusion, Image, Header and Back Extra fields",
+        )
+        .with_details(serde_json::json!({ "reason": "occlusionFields" })));
+    }
+    Ok([0, 1, 2, 3])
 }
 
 fn read_note(nt: &Notetype, note: &Note) -> Result<ImageOcclusionNote> {

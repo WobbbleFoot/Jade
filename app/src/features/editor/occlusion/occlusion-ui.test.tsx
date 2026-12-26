@@ -298,6 +298,28 @@ describe("OcclusionNoteEditor", () => {
     expect(moved).not.toEqual(read.occlusions[0]?.shapes[0]);
   });
 
+  it("says what is wrong with a note type that has too few fields", async () => {
+    renderThemed(
+      <OcclusionNoteEditor
+        target={{ kind: "edit", noteId: 5 }}
+        api={api({
+          notesGetImageOcclusion: () =>
+            Promise.resolve({
+              status: "error",
+              error: {
+                kind: "InvalidInput",
+                message: "x",
+                details: { reason: "occlusionFields" },
+              },
+            }),
+        })}
+      />,
+    );
+    expect(await screen.findByRole("alert", {}, { timeout: 10_000 })).toHaveTextContent(
+      "needs four fields: Occlusion, Image, Header and Back Extra",
+    );
+  });
+
   it("loads, edits and saves the note", async () => {
     const update = vi.fn(() => Promise.resolve({ status: "ok", data: { changes: {} } }));
     const onSaved = vi.fn();

@@ -6,6 +6,7 @@
   "occlusion.defaultText": "Text",
   "occlusion.emptyBody": "Paste or choose a picture, then draw masks over the parts you want to learn.",
   "occlusion.emptyTitle": "Add an image to start",
+  "occlusion.fieldsMissing": "Its note type needs four fields: Occlusion, Image, Header and Back Extra. Add the missing ones to the note type, then try again.",
   "occlusion.finishPolygon": "Finish Polygon",
   "occlusion.group": "Group",
   "occlusion.groupLabel": "Group {n}",

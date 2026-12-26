@@ -736,3 +736,60 @@ fn a_save_goes_on_top_of_another_windows_change() {
     let field = col.get_note(id).unwrap().unwrap().fields[0].clone();
     assert!(field.contains("ellipse:left=.6:"));
 }
+
+/// The first `n` stock fields; `roles` replaces their roles.
+fn with_fields(col: &mut Collection, n: usize, roles: &[(usize, Option<u32>)]) -> NoteId {
+    let mut nt = col
+        .get_notetype_by_name("Image Occlusion")
+        .unwrap()
+        .unwrap();
+    for (field, role) in roles {
+        nt.fields[*field].config.tag = *role;
+    }
+    for field in &mut nt.fields {
+        field.config.prevent_deletion = false;
+    }
+    nt.fields.truncate(n);
+    col.update_notetype(nt.clone()).unwrap();
+    let mut note = col.new_note(nt.id).unwrap();
+    note.fields = [
+        "{{c1::image-occlusion:rect:left=.1:top=.1:width=.1:height=.1}}",
+        "a.png",
+        "h",
+        "b",
+        "c",
+    ][..n]
+        .iter()
+        .map(|&f| f.to_owned())
+        .collect();
+    col.add_note(&mut note, crate::ids::DeckId(1)).unwrap();
+    note.id
+}
+
+/// Anki `get_io_field_indexes` (rslib/src/image_occlusion/imagedata.rs:187-201): all four roles, or
+/// the first four fields, never a mix.
+#[test]
+fn field_roles_count_only_together() {
+    // Header's role moved to Comments (4), and Image has none: the first four fields.
+    let mut c = col();
+    let id = with_fields(&mut c, 5, &[(1, None), (2, None), (4, Some(2))]);
+    let read = c.get_image_occlusion_note(id).unwrap();
+    assert_eq!(
+        (&*read.image, &*read.header, &*read.back_extra),
+        ("a.png", "h", "b")
+    );
+    // All four are there: they count, wherever they are.
+    let mut c = col();
+    let id = with_fields(&mut c, 5, &[(2, Some(9)), (4, Some(2))]);
+    assert_eq!(c.get_image_occlusion_note(id).unwrap().header, "c");
+    // Three fields can't hold a note.
+    let mut c = col();
+    let id = with_fields(&mut c, 3, &[(1, None)]);
+    let read = c.get_image_occlusion_note(id).unwrap_err();
+    assert_eq!(read.details.unwrap()["reason"], "occlusionFields");
+    let save = c.update_image_occlusion_note(id, sample(true), None);
+    assert_eq!(
+        save.unwrap_err().details.unwrap()["reason"],
+        "occlusionFields"
+    );
+}

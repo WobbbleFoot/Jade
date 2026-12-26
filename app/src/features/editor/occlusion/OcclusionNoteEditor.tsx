@@ -4,7 +4,13 @@
  * `ImageOcclusionNote`. Default export so `OcclusionNoteEditorLazy` can `React.lazy` it.
  */
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { commands, type DeckId, type ImageOcclusionNote, type NoteId } from "../../../ipc/bindings";
+import {
+  type AppError,
+  commands,
+  type DeckId,
+  type ImageOcclusionNote,
+  type NoteId,
+} from "../../../ipc/bindings";
 import { editorMediaUrl } from "../media";
 import { Button } from "../../../design/primitives/Button";
 import { EmptyState } from "../../../design/primitives/EmptyState";
@@ -36,6 +42,16 @@ export interface OcclusionNoteEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Whether a save is on its way. Pass a stable function. */
   onSavingChange?: (saving: boolean) => void;
+}
+
+/** Whether the note's type has too few fields for image occlusion. */
+function lacksFields({ details }: AppError): boolean {
+  return (
+    typeof details === "object" &&
+    details !== null &&
+    !Array.isArray(details) &&
+    details["reason"] === "occlusionFields"
+  );
 }
 
 export function OcclusionNoteEditor({
@@ -76,6 +92,7 @@ export function OcclusionNoteEditor({
       <div ref={root} role="alert" className="flex w-full flex-1 flex-col justify-center">
         <EmptyState
           title={S.loadFailed}
+          description={lacksFields(loaded.error) ? S.fieldsMissing : undefined}
           action={
             <Button
               onClick={() => {
