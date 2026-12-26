@@ -192,7 +192,8 @@ async function closeOnceWritten(): Promise<void> {
   for (const [write] of waiting) writes.delete(write);
   updateHold();
   cancelQuit();
-  waiting[0]?.[1]();
+  // The last one: the earlier ones are written before it, or it isn't either.
+  waiting.at(-1)?.[1]();
 }
 
 /** The newest page that asks decides; with none left, and nothing to write, the window closes. */

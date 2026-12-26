@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { AddDraft } from "../../ipc/bindings";
+import { collectionEpoch } from "../../ipc/collection-epoch";
 import { closeAfter } from "../../platform/leave";
 import { withTypedTags } from "../editor/tags";
 import { type AddApi, type Draft, typed } from "./api";
@@ -28,6 +29,8 @@ const toKeep = (d: Draft, tagText: string): AddDraft => ({
 /** `hold`: leave the file alone now (a note is being added, or the user is asked about the draft). */
 export function useKeptDraft(api: AddApi, draft: Draft | null, tagText: string, hold: boolean) {
   const opening = useRef<number | null>(null);
+  /** The collection this window was on when it asked for the draft. */
+  const epoch = useRef(collectionEpoch());
   /** Whether the profile may have a draft file. */
   const kept = useRef(false);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
@@ -44,7 +47,9 @@ export function useKeptDraft(api: AddApi, draft: Draft | null, tagText: string, 
   /** A failure is for the console: Add still asks before a note is lost. */
   const run = useCallback((call: (opening: number) => ReturnType<AddApi["notesDraftClear"]>) => {
     chain.current = chain.current.then(async () => {
-      if (opening.current === null) return;
+      // The shell would refuse it, and every command of this window for a while (`ipc/invoke.ts`).
+      // The draft of a note added just before goes with the add itself (`notes_add`).
+      if (opening.current === null || epoch.current !== collectionEpoch()) return;
       try {
         const r = await call(opening.current);
         if (r.status === "error") console.warn("add: the draft file", r.error.kind);
@@ -57,6 +62,7 @@ export function useKeptDraft(api: AddApi, draft: Draft | null, tagText: string, 
 
   /** The draft left by an Add that never got to end; null when there is none. */
   const load = useCallback(async (): Promise<AddDraft | null> => {
+    epoch.current = collectionEpoch();
     const r = await api.notesDraftLoad().catch(() => null);
     if (r?.status !== "ok") return null;
     opening.current = r.data.opening;

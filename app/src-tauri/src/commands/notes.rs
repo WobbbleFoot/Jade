@@ -126,9 +126,38 @@ pub async fn notes_add(
     deck_id: jade_core::ids::DeckId,
     field_names: Vec<String>,
 ) -> Result<jade_core::ops::OpOutput<jade_core::ids::NoteId>, AppError> {
-    mutate(&window, &state, move |col| {
+    add_note(&window, &state, note, deck_id, field_names).await
+}
+
+/// The body of `notes_add` for any runtime, so a test can run it in a mock window.
+///
+/// From the Add window, the note's draft goes in the same step, while the collection is still held
+/// (QUIT-KEEPS): when the user switches profiles right then, the page can no longer remove it, and
+/// the added note would come back as a draft in the old profile.
+pub(super) async fn add_note<R: tauri::Runtime>(
+    window: &tauri::Window<R>,
+    state: &AppState,
+    note: jade_core::notes::Note,
+    deck_id: jade_core::ids::DeckId,
+    field_names: Vec<String>,
+) -> Result<jade_core::ops::OpOutput<jade_core::ids::NoteId>, AppError> {
+    use crate::commands::windows::WindowKind;
+    let state = state.pinned();
+    let drafts =
+        (window.label() == crate::shell::windows::label(WindowKind::Add)).then(|| state.clone());
+    mutate(window, &state, move |col| {
         let mut note = note;
-        col.add_note_checked(&mut note, deck_id, &field_names)
+        let out = col.add_note_checked(&mut note, deck_id, &field_names)?;
+        if let Some(state) = drafts
+            && let Err(err) = state.with_draft_blocking(None, |_, file| file.clear())
+        {
+            // The note is in: the page tries again.
+            eprintln!(
+                "could not remove the draft of an added note: {}",
+                err.message
+            );
+        }
+        Ok(out)
     })
     .await
 }
@@ -428,6 +457,68 @@ mod tests {
             let id = add(["Back", "Front"]).await.unwrap().output;
             let got = with_col(&st, move |col| col.get_note(id)).await.unwrap();
             assert!(got.is_some());
+        });
+    }
+
+    /// QUIT-KEEPS: the draft goes with the note's own add, which a profile switch can't get between.
+    #[test]
+    fn adding_from_the_add_window_removes_its_draft_and_nothing_else_does() {
+        let dir = TempDir::new("notes-add-draft");
+        let st = open(&dir);
+        let app = tauri::test::mock_builder()
+            .build(crate::app_context())
+            .unwrap();
+        tauri_specta::Builder::<tauri::test::MockRuntime>::new()
+            .events(crate::events::all())
+            .mount_events(&app);
+        let window = |label: &str| {
+            let view = crate::shell::frame_ipc::window(&app, label);
+            AsRef::<tauri::Webview<_>>::as_ref(&view).window()
+        };
+        let (add, main) = (window("add"), window("main"));
+        tauri::async_runtime::block_on(async {
+            let (nt, name) = with_col(&st, |col| {
+                let name = col.stock_notetype(StockNotetypeKind::Basic)?.name;
+                Ok((col.get_notetype_by_name(&name)?.unwrap().id, name))
+            })
+            .await
+            .unwrap();
+            let kept = || {
+                st.with_draft_blocking(None, |_, file| {
+                    let draft = file.begin_restore();
+                    Ok(draft.map(|d| file.save(d)).is_some())
+                })
+                .unwrap()
+            };
+            let draft = jade_core::notes::AddDraft {
+                notetype_id: nt,
+                notetype_name: name,
+                field_names: vec!["Front".into(), "Back".into()],
+                fields: vec!["front".into(), "back".into()],
+                tags: Vec::new(),
+                deck_id: None,
+                restoring: false,
+            };
+            st.with_draft_blocking(None, |_, file| file.save(draft))
+                .unwrap();
+            let run = |window: tauri::Window<tauri::test::MockRuntime>, first: &str| {
+                let names = vec![first.to_owned(), "Back".to_owned()];
+                let st = st.clone();
+                async move {
+                    let mut note = with_col(&st, move |col| col.new_note(nt)).await.unwrap();
+                    note.fields = vec!["front".into(), "back".into()];
+                    let deck = jade_core::ids::DeckId::DEFAULT;
+                    super::add_note(&window, &st, note, deck, names).await
+                }
+            };
+            // Refused, as the fields changed: nothing was added.
+            run(add.clone(), "Word").await.unwrap_err();
+            assert!(kept());
+            // The sample notes of the first start.
+            run(main, "Front").await.unwrap();
+            assert!(kept());
+            run(add, "Front").await.unwrap();
+            assert!(!kept());
         });
     }
 

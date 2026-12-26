@@ -791,9 +791,13 @@ export function useAddNote(api: AddApi) {
    * Adds the note, `typedTag` (the tag still being typed) included; on success starts the next one
    * (sticky fields and tags kept) and returns its output. When core refuses it because the note
    * type's fields changed (Conflict), nothing was added and the draft is now on the new fields:
-   * `"layoutChanged"`, for the user to check and add again.
+   * `"layoutChanged"`, for the user to check and add again. `onStored` runs as soon as core has the
+   * note, whether or not the next one can be read.
    */
-  const add = async (typedTag = ""): Promise<Result<OpOutput<NoteId>> | "layoutChanged" | null> => {
+  const add = async (
+    typedTag = "",
+    onStored?: () => void,
+  ): Promise<Result<OpOutput<NoteId>> | "layoutChanged" | null> => {
     if (draft?.deckId == null || adding) return null;
     setAdding(true);
     sending.current = true;
@@ -810,6 +814,7 @@ export function useAddNote(api: AddApi) {
           (await reloadLayout(draft.notetype.id));
         return moved ? "layoutChanged" : r;
       }
+      onStored?.();
       const id = r.data.output;
       setHistory((h) =>
         [{ id, label: plainLabel(draft.note.fields[0] ?? "") }, ...h].slice(0, HISTORY_LIMIT),

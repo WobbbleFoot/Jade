@@ -137,7 +137,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `notes_default_deck_for_notetype` | notetype_id: NotetypeId | `Option<DeckId>` | ADD-DEFAULTS-CORE | The note type's last normal deck, if any. |
 | `notes_get` | id: NoteId | `Option<Note>` | P01.07 | A note. |
 | `notes_card_ids` | id: NoteId | `Vec<CardId>` | P01.07 | A note's cards. |
-| `notes_add` | note: Note, deck_id: DeckId, fieldNames: string[] | `OpOutput<NoteId>` | P02.07, NOTE-ADD-LAYOUT-GUARD | Adds a note and its cards; a stale field layout is refused (Conflict). |
+| `notes_add` | note: Note, deck_id: DeckId, fieldNames: string[] | `OpOutput<NoteId>` | P02.07, NOTE-ADD-LAYOUT-GUARD | Adds a note and its cards; a stale field layout is refused (Conflict). From the Add window it also removes the draft file (QUIT-KEEPS). |
 | `notes_update` | note: Note, fieldNames: string[], base: NoteContent \| null | `OpOutput<()>` | P02.07, NOTE-UPDATE-LAYOUT-GUARD, CCR NOTE-BASE | Saves a note; a stale field layout is refused (Conflict). `base` (`{ fields, tags }`) is what the editor last read or saved: only what was edited since is saved, on top of the note as it is stored now, per field and per tag (the editor wins in a field changed on both sides). `null` writes the whole note. After a save the next base is what was sent. |
 | `notes_remove` | ids: Vec<NoteId> | `OpOutput<u32>` | P02.07 | Deletes notes. |
 | `notes_fields_check` | note: Note | `NoteFieldsState` | P02.07 | Empty/duplicate/cloze warnings. |

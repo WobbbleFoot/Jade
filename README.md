@@ -93,7 +93,7 @@ Each profile has a folder under `profiles/`:
 
 - `collection.db` holds your cards, notes, decks and review history.
 - `collection.media/` holds your pictures and sounds.
-- `add-draft.json` holds the note you are writing in the Add window, until you add or discard it.
+- `add-draft.json` holds the note you are writing in the Add window, until you add or discard it. If Jade can't read that file, it keeps it as `add-draft.unreadable-1.json`; you can delete it.
 - `backups/` holds the automatic backups. They contain no pictures or sounds.
 
 Close Jade before you copy or move any of this.

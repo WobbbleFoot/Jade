@@ -171,6 +171,43 @@ describe("closing the window in Study", () => {
     expect(win.closed).toBe(true);
   });
 
+  it("the message goes when the late write works after all", async () => {
+    const t = await study();
+    let written = (): void => undefined;
+    t.write = () => new Promise((resolve) => (written = resolve));
+    t.gradeWaits();
+    vi.useFakeTimers();
+    await close();
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_LIMIT_MS + 100));
+    const shown = () => toast.getVisible().map((m) => m.title);
+    expect(shown()).toEqual([NOT_SAVED]);
+    written();
+    await settle();
+    expect(shown()).toEqual([]);
+  });
+
+  it("the message stays when only an earlier answer is written, or the late write fails", async () => {
+    const t = await study();
+    const waiting: [() => void, (e: Error) => void][] = [];
+    t.write = () => new Promise((resolve, reject) => waiting.push([resolve, reject]));
+    act(() => {
+      t.session.reveal();
+      t.session.answer("good");
+      t.session.reveal();
+      t.session.answer("easy");
+    });
+    vi.useFakeTimers();
+    await close();
+    await act(() => vi.advanceTimersByTimeAsync(SAVE_LIMIT_MS + 100));
+    const shown = () => toast.getVisible().map((m) => m.title);
+    waiting[0]?.[0]();
+    await settle();
+    expect(shown()).toEqual([NOT_SAVED]);
+    waiting[1]?.[1](new Error("disk full"));
+    await settle();
+    expect(shown()).toEqual([NOT_SAVED]);
+  });
+
   it("closes at once with nothing to write", async () => {
     await study();
     await close();
