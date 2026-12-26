@@ -132,8 +132,10 @@ export function useReviewerActions(o: ReviewerActionOptions) {
           if (which === "undo") o.session.undoAnswer();
           else o.session.redoAnswer();
         }
-        // A flag undone or redone: the shown card stays, and its flags are read again.
-        if (!result.reload) await o.session.refreshQueue();
+        // A flag or a mark undone or redone: the shown card stays. Its flags come with the queue; a
+        // mark is a tag of its note, which the card may show.
+        if (result.flag) await o.session.refreshQueue();
+        else if (!result.reload) await o.session.refreshCurrent();
         return result;
       });
       settle(outcome);
