@@ -24,7 +24,7 @@ import {
   kindOf,
   moveShape,
   nextId,
-  highestOrdinal,
+  highestHidden,
   nextOrdinal,
   pick,
   polygonFrom,
@@ -188,7 +188,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     imageError,
   } = props;
   const [history, setHistory] = useState<History>(() => initHistory(toItems(initial)));
-  const [taken] = useState(() => highestOrdinal(initial));
+  const [taken] = useState(() => highestHidden(initial));
   const [selected, setSelected] = useState<number[]>([]);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);

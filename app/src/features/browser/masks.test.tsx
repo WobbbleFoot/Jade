@@ -332,7 +332,7 @@ describe("Edit Masks in Browse", { timeout: 30_000 }, () => {
     expect(header).toHaveValue("Heart!");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(t.update).toHaveBeenCalledWith(NOTE, { ...ANKI, header: "Heart!" });
+      expect(t.update).toHaveBeenCalledWith(NOTE, { ...ANKI, header: "Heart!" }, ANKI);
     });
   });
 

@@ -5,7 +5,7 @@ import {
   commit,
   defaultShape,
   group,
-  highestOrdinal,
+  highestHidden,
   initHistory,
   moveShape,
   nextOrdinal,
@@ -227,16 +227,14 @@ describe("occlusion model", () => {
     });
   });
 
-  it("a new group is above every group in the field, also one whose mask isn't shown", () => {
+  it("a new group is above every other one, also one whose mask isn't shown", () => {
     const occlusions = [
       { ordinal: 1, shapes: sample[0]?.shapes ?? [] },
       { ordinal: 4, shapes: [] },
     ];
     const items = toItems(occlusions);
-    expect(nextOrdinal(items, highestOrdinal(occlusions))).toBe(5);
-    expect(ungroup(items, [1, 2], highestOrdinal(occlusions)).map((i) => i.ordinal)).toEqual([
-      5, 6,
-    ]);
+    expect(nextOrdinal(items, highestHidden(occlusions))).toBe(5);
+    expect(ungroup(items, [1, 2], highestHidden(occlusions)).map((i) => i.ordinal)).toEqual([5, 6]);
   });
 
   it("groups into the lowest ordinal and ungroups into fresh ones", () => {
