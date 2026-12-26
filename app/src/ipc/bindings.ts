@@ -97,6 +97,8 @@ export const commands = {
 	decksConfigAdd: (name: string, options?: InvokeOptions) => typedError<OpOutput<DeckConfigId>, AppError>(__TAURI_INVOKE("decks_config_add", { name }, options)),
 	/**  Saves the preset options that differ from `base`, the preset as the screen read it. (core step P01.05) */
 	decksConfigUpdate: (config: DeckConfig, base: DeckConfig, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_update", { config, base }, options)),
+	/**  Saves the Deck Options screen as one operation: presets, deck and subdecks. (core step OPTIONS-ONE-SAVE) */
+	decksSaveOptions: (save: DeckOptionsSave, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_save_options", { save }, options)),
 	/**  Removes a preset (decks fall back to Default). (core step P01.05) */
 	decksConfigRemove: (id: DeckConfigId, options?: InvokeOptions) => typedError<OpOutput<null>, AppError>(__TAURI_INVOKE("decks_config_remove", { id }, options)),
 	/**  Settings window values. (core step P01.03) */
@@ -1244,6 +1246,19 @@ export type DeckMap = {
 	dueDay: number[],
 };
 
+/**  Everything one Save of the Deck Options screen writes. */
+export type DeckOptionsSave = {
+	/**  Presets to remove. Their decks go to preset 1, except `deck` when it names another one. */
+	removed: DeckConfigId[],
+	presets: PresetSave[],
+	/**  The deck as edited. Its preset may be one of the new `presets`. */
+	deck: Deck,
+	/**  The deck as the screen read it: only what differs is saved. */
+	base: Deck,
+	/**  Also link every subdeck to the deck's preset. */
+	subdecks: boolean,
+};
+
 /**  A node of the deck hierarchy (no counts; see `scheduler::queue::DeckTreeNodeWithCounts`). */
 export type DeckTreeNode = {
 	deckId: DeckId,
@@ -2061,6 +2076,14 @@ export type Preferences = {
 	backups: BackupLimits,
 };
 
+/**  A preset that a [`DeckOptionsSave`] writes. */
+export type PresetSave = {
+	/**  For a new preset, `id` only stands for it in `DeckOptionsSave::deck`; core gives the real one. */
+	config: DeckConfig,
+	/**  The preset as the screen read it: only what differs is saved. `None` for a new preset. */
+	base: DeckConfig | null,
+};
+
 /**  Filtered deck without rescheduling (ANALYSIS §18). */
 export type PreviewState = {
 	scheduledSecs: number,
@@ -2658,6 +2681,7 @@ export type MockCommandHandlers = {
     decksConfigForDeck: (args: { deckId: DeckId }) => DeckConfig | Promise<DeckConfig>,
     decksConfigAdd: (args: { name: string }) => OpOutput<DeckConfigId> | Promise<OpOutput<DeckConfigId>>,
     decksConfigUpdate: (args: { config: DeckConfig; base: DeckConfig }) => OpOutput<null> | Promise<OpOutput<null>>,
+    decksSaveOptions: (args: { save: DeckOptionsSave }) => OpOutput<null> | Promise<OpOutput<null>>,
     decksConfigRemove: (args: { id: DeckConfigId }) => OpOutput<null> | Promise<OpOutput<null>>,
     configGetPreferences: () => Preferences | Promise<Preferences>,
     configSetPreferences: (args: { prefs: Preferences; base: Preferences }) => OpOutput<null> | Promise<OpOutput<null>>,
@@ -2856,6 +2880,7 @@ export function mockCommands(handlers: Partial<MockCommandHandlers> = {}): void 
             case "decks_config_for_deck": return mockCommandHandler(mockHandlers.decksConfigForDeck, "decks_config_for_deck", args);
             case "decks_config_add": return mockCommandHandler(mockHandlers.decksConfigAdd, "decks_config_add", args);
             case "decks_config_update": return mockCommandHandler(mockHandlers.decksConfigUpdate, "decks_config_update", args);
+            case "decks_save_options": return mockCommandHandler(mockHandlers.decksSaveOptions, "decks_save_options", args);
             case "decks_config_remove": return mockCommandHandler(mockHandlers.decksConfigRemove, "decks_config_remove", args);
             case "config_get_preferences": return mockCommandHandler(mockHandlers.configGetPreferences, "config_get_preferences", args);
             case "config_set_preferences": return mockCommandHandler(mockHandlers.configSetPreferences, "config_set_preferences", args);

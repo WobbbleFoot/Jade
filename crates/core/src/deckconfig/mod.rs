@@ -5,7 +5,10 @@
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod fsrs_pending;
+mod save;
 mod update;
+
+pub use save::{DeckOptionsSave, PresetSave};
 
 pub(crate) use update::DESIRED_RETENTION_RANGE;
 
@@ -312,9 +315,19 @@ impl Collection {
     /// window meanwhile stays. Anki has no such case: its Deck Options block every other window.
     pub fn save_deck_config_edits(
         &mut self,
-        mut config: DeckConfig,
+        config: DeckConfig,
         base: &DeckConfig,
     ) -> Result<OpOutput<()>> {
+        let current = self.with_deck_config_edits(config, base)?;
+        self.update_deck_config(current)
+    }
+
+    /// The stored preset with what `config` changed from `base`.
+    fn with_deck_config_edits(
+        &self,
+        mut config: DeckConfig,
+        base: &DeckConfig,
+    ) -> Result<DeckConfig> {
         if config.id != base.id {
             return Err(AppError::invalid_input(
                 "the two versions are not one preset",
@@ -383,7 +396,7 @@ impl Collection {
             },
             config.inner, base.inner => current.inner
         );
-        self.update_deck_config(current)
+        Ok(current)
     }
 
     /// Removes a preset; its decks fall back to preset 1. Preset 1 → `InvalidInput`.
@@ -392,9 +405,7 @@ impl Collection {
     /// so only a full sync can propagate the deletion.
     pub fn remove_deck_config(&mut self, id: DeckConfigId) -> Result<OpOutput<()>> {
         if id == DeckConfigId::DEFAULT {
-            return Err(AppError::invalid_input(
-                "the Default options preset can't be removed",
-            ));
+            return Err(AppError::invalid_input(update::DEFAULT_PRESET_STAYS));
         }
         self.require_deck_config(id)?;
         self.transact_reporting(Op::RemoveDeckConfig, |col| {
@@ -436,6 +447,8 @@ impl Collection {
 // Keep tests last: the public-API snapshot stops reading a file at its first test attribute.
 #[cfg(test)]
 mod fsrs_hook_tests;
+#[cfg(test)]
+mod save_tests;
 #[cfg(test)]
 mod steps_change_tests;
 #[cfg(test)]

@@ -86,10 +86,10 @@ async function editedSteps(api: OptionsApi, deck: Deck) {
 describe("Deck options refresh", { timeout: 20_000 }, () => {
   it("Save keeps the form mounted while the options reload", async () => {
     const g = gate();
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     const deck = await firstDeck();
     const field = await editedSteps(
-      withApi({ decksConfigAll: g.decksConfigAll, decksConfigUpdate: update }),
+      withApi({ decksConfigAll: g.decksConfigAll, decksSaveOptions: update }),
       deck,
     );
     g.arm();
@@ -130,10 +130,10 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
 
   it("keeps the form, the edit and an error when the reload fails after a saved write", async () => {
     const g = gate();
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     const deck = await firstDeck();
     const field = await editedSteps(
-      withApi({ decksConfigAll: g.decksConfigAll, decksConfigUpdate: update }),
+      withApi({ decksConfigAll: g.decksConfigAll, decksSaveOptions: update }),
       deck,
     );
     g.arm();
@@ -262,41 +262,60 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
     await userEvent.click(await screen.findByRole("button", { name: "Delete Preset" }));
   }
 
-  it("Delete keeps the form mounted and drops the removed preset's edits", async () => {
+  it("Delete drops the preset's edits; the Save after it keeps the form mounted", async () => {
     const g = gate();
     const deck = await firstDeck();
-    const field = await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
-    g.arm();
+    await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
     await deleteExam();
+    await waitFor(() => {
+      expect(presetName()).not.toContain("Exam");
+    });
+    const field = screen.getByRole("textbox", { name: STEPS });
+    expect(field).toHaveValue("1m 10m");
+    // The delete itself isn't saved yet.
+    expect(unsaved()).toHaveLength(1);
+    g.arm();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(g.waiting).toBe(true);
     });
     expect(screen.queryByRole("progressbar", { name: "Loading options…" })).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: STEPS, hidden: true })).toBe(field);
+    expect(screen.getByRole("textbox", { name: STEPS })).toBe(field);
     await g.release();
     await waitFor(() => {
-      expect(screen.getByRole("combobox", { name: "Preset" })).not.toHaveTextContent("Exam");
+      expect(unsaved()).toHaveLength(0);
     });
-    expect(unsaved()).toHaveLength(0);
-    expect(screen.getByRole("textbox", { name: STEPS, hidden: true })).toHaveValue("1m 10m");
+    expect(presetName()).not.toContain("Exam");
+    expect(screen.getByRole("textbox", { name: STEPS })).toBe(field);
   });
 
-  it("Delete still drops the edits when the reload fails, and a full re-read removes the preset", async () => {
+  it("a deleted preset stays away when the reload after the Save fails, and after a re-read", async () => {
     const g = gate();
     const deck = await firstDeck();
     await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
-    g.arm();
     await deleteExam();
+    g.arm();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(g.waiting).toBe(true);
     });
     await g.release("fail");
-    // Review round 1, finding 3: a failed refresh after a landed Delete re-reads in full, so the
-    // removed preset is never left selected; the re-read here works.
+    // Review round 1, finding 3: the removed preset is never left on screen or in the list.
+    expect(await screen.findByRole("alert")).toHaveTextContent(RELOAD_FAILED);
+    const gone = async () => {
+      expect(presetName()).not.toContain("Exam");
+      await userEvent.click(screen.getByRole("combobox", { name: "Preset" }));
+      await screen.findByRole("option", { name: "Default" });
+      expect(screen.queryByRole("option", { name: "Exam" })).toBeNull();
+      await userEvent.keyboard("{Escape}");
+    };
+    await gone();
+    expect(unsaved()).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
     await waitFor(() => {
-      expect(screen.getByRole("combobox", { name: "Preset" })).not.toHaveTextContent("Exam");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     });
-    expect(document.querySelector("[data-error-kind]")).toBeNull();
+    await gone();
     expect(unsaved()).toHaveLength(0);
   });
 
@@ -334,13 +353,11 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
         message: "x",
         details: { reason: "anotherCollection" },
       };
-      const written = vi.fn(commands.decksConfigUpdate);
       const refused = vi.fn(() => Promise.resolve({ status: "error" as const, error }));
-      const reschedule = await save({ decksConfigUpdate: written, decksUpdate: refused });
+      const reschedule = await save({ decksSaveOptions: refused });
       await waitFor(() => {
         expect(refused).toHaveBeenCalledOnce();
       });
-      expect(written).toHaveBeenCalledOnce();
       await settled();
       expect(reschedule).not.toHaveBeenCalled();
     });
@@ -349,11 +366,11 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       let written = false;
       let heard = false;
       const reschedule = await save({
-        decksUpdate: (...args) => {
+        decksSaveOptions: (...args) => {
           written = true;
-          return commands.decksUpdate(...args);
+          return commands.decksSaveOptions(...args);
         },
-        // The first job after the writes is the reschedule.
+        // The first job after the write is the reschedule.
         jobsNewId: () => {
           if (written && !heard) {
             heard = true;
@@ -394,10 +411,10 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
 
     it("disables Add, Clone and Save to All Subdecks while a save runs (finding 2)", async () => {
       const g = gate();
-      const update = vi.fn(commands.decksConfigUpdate);
+      const update = vi.fn(commands.decksSaveOptions);
       const deck = await firstDeck();
       await editedSteps(
-        withApi({ decksConfigAll: g.decksConfigAll, decksConfigUpdate: update }),
+        withApi({ decksConfigAll: g.decksConfigAll, decksSaveOptions: update }),
         deck,
       );
       g.arm();
@@ -450,12 +467,12 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
 
     it("keeps the guard's Save from resending while a save runs", async () => {
       const g = gate();
-      const update = vi.fn(commands.decksConfigUpdate);
+      const update = vi.fn(commands.decksSaveOptions);
       const deck = await firstDeck();
       renderThemed(
         <DeckOptions
           deckId={deck.id}
-          api={withApi({ decksConfigAll: g.decksConfigAll, decksConfigUpdate: update })}
+          api={withApi({ decksConfigAll: g.decksConfigAll, decksSaveOptions: update })}
           onClose={() => undefined}
         />,
       );
@@ -479,39 +496,12 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       expect(update).toHaveBeenCalledOnce();
     });
 
-    it("re-reads in full after a Delete whose refresh fails (finding 3)", async () => {
-      const g = gate();
-      const deck = await firstDeck();
-      await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
-      g.arm();
-      await deleteExam();
-      await waitFor(() => {
-        expect(g.waiting).toBe(true);
-      });
-      g.arm();
-      await g.release("fail");
-      // The data on screen is known stale: the removed preset is no longer editable.
-      expect(await screen.findByText("Loading options…")).toBeInTheDocument();
-      expect(screen.queryByRole("textbox", { name: STEPS, hidden: true })).toBeNull();
-      await waitFor(() => {
-        expect(g.waiting).toBe(true);
-      });
-      await g.release("fail");
-      const retry = await screen.findByRole("button", { name: "Try Again" });
-      expect(document.querySelector("[data-error-kind]")).not.toBeNull();
-      await userEvent.click(retry);
-      await waitFor(() => {
-        expect(screen.getByRole("combobox", { name: "Preset" })).not.toHaveTextContent("Exam");
-      });
-      expect(unsaved()).toHaveLength(0);
-    });
-
     it("says the options were saved but not reloaded, and Reload recovers (finding 4)", async () => {
       const g = gate();
-      const update = vi.fn(commands.decksConfigUpdate);
+      const update = vi.fn(commands.decksSaveOptions);
       const deck = await firstDeck();
       const field = await editedSteps(
-        withApi({ decksConfigAll: g.decksConfigAll, decksConfigUpdate: update }),
+        withApi({ decksConfigAll: g.decksConfigAll, decksSaveOptions: update }),
         deck,
       );
       g.arm();
@@ -538,7 +528,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
 
     it("a Save after a failed reload neither rewrites nor reschedules (finding 4)", async () => {
       const g = gate();
-      const update = vi.fn(commands.decksConfigUpdate);
+      const update = vi.fn(commands.decksSaveOptions);
       const reschedule = vi.fn(commands.schedulerFsrsReschedule);
       const deck = await firstDeck();
       renderThemed(
@@ -547,7 +537,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
           today={() => Promise.resolve(400)}
           api={withApi({
             decksConfigAll: g.decksConfigAll,
-            decksConfigUpdate: update,
+            decksSaveOptions: update,
             schedulerFsrsReschedule: reschedule,
           })}
         />,
@@ -576,10 +566,10 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
 
     it("an edit after a failed reload saves on top of what was written", async () => {
       const g = gate();
-      const update = vi.fn(commands.decksConfigUpdate);
+      const update = vi.fn(commands.decksSaveOptions);
       const deck = await firstDeck();
       await editedSteps(
-        withApi({ decksConfigAll: g.decksConfigAll, decksConfigUpdate: update }),
+        withApi({ decksConfigAll: g.decksConfigAll, decksSaveOptions: update }),
         deck,
       );
       g.arm();
@@ -596,8 +586,8 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       await waitFor(() => {
         expect(update).toHaveBeenCalledTimes(2);
       });
-      expect(update.mock.calls[1]?.[0].inner.learnSteps).toEqual([2, 60]);
-      expect(update.mock.calls[1]?.[0].inner.relearnSteps).toEqual([5]);
+      expect(update.mock.calls[1]?.[0].presets[0]?.config.inner.learnSteps).toEqual([2, 60]);
+      expect(update.mock.calls[1]?.[0].presets[0]?.config.inner.relearnSteps).toEqual([5]);
     });
 
     it("after a landed Add with a failed reload, no second Add until Reload (finding 4)", async () => {
@@ -703,6 +693,32 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       expect(h.result.current.dirty).toBe(true);
     });
 
+    it("edits and a delete behind the error screen still count as unsaved", async () => {
+      const { g, h } = await controller();
+      await act(() => h.result.current.add("Exam"));
+      act(() => {
+        h.result.current.remove();
+      });
+      g.arm();
+      let p!: Promise<void>;
+      act(() => {
+        p = h.result.current.reload();
+      });
+      await waitFor(() => {
+        expect(g.waiting).toBe(true);
+      });
+      await act(async () => {
+        await g.release("fail");
+        await p;
+      });
+      expect(h.result.current.state.state).toBe("error");
+      expect(h.result.current.unsaved).toBe(true);
+      act(() => {
+        h.result.current.discard();
+      });
+      expect(h.result.current.unsaved).toBe(false);
+    });
+
     it("Delete keeps the deck's own unsaved limits (GAP-SCREENS G18)", async () => {
       const { h } = await controller();
       const own = () => (h.result.current.deck ? normalOf(h.result.current.deck) : null);
@@ -712,7 +728,9 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       act(() => {
         h.result.current.editDeck({ newLimit: 5, reviewLimit: 50 });
       });
-      await act(() => h.result.current.remove());
+      act(() => {
+        h.result.current.remove();
+      });
       expect(own()).toMatchObject({ newLimit: 5, reviewLimit: 50, configId: before });
       // Still unsaved, so closing asks.
       expect(h.result.current.unsaved).toBe(true);
@@ -739,7 +757,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       expect(descriptionOf(h.result.current.deck)).toBe("typed meanwhile");
     });
 
-    it("never flags unsaved changes once a Delete has landed (finding 6)", async () => {
+    it("never flags unsaved changes once the Save of a Delete has landed (finding 6)", async () => {
       const g = gate();
       const deck = await firstDeck();
       await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
@@ -758,22 +776,26 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
         characterData: true,
         attributes: true,
       });
-      g.arm();
       await deleteExam();
+      await waitFor(() => {
+        expect(presetName()).not.toContain("Exam");
+      });
+      g.arm();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => {
         expect(g.waiting).toBe(true);
       });
       await g.release();
       await waitFor(() => {
-        expect(presetName()).not.toContain("Exam");
-      });
-      await waitFor(() => {
         expect(unsaved()).toHaveLength(0);
       });
       observer.disconnect();
-      const after = frames.filter((f) => !f.preset.includes("Exam"));
-      expect(after.length).toBeGreaterThan(0);
-      expect(after.filter((f) => f.unsaved)).toEqual([]);
+      // Exam goes and never comes back; "unsaved" goes with the Save and never comes back.
+      const afterDelete = frames.slice(frames.findIndex((f) => !f.preset.includes("Exam")));
+      expect(afterDelete.filter((f) => f.preset.includes("Exam"))).toEqual([]);
+      const landed = afterDelete.findIndex((f) => !f.unsaved);
+      expect(landed).toBeGreaterThanOrEqual(0);
+      expect(afterDelete.slice(landed).filter((f) => f.unsaved)).toEqual([]);
     });
   });
 
@@ -884,7 +906,7 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       expect(name).toHaveValue("Exam");
     });
 
-    it("never shows the deleted preset once a Delete whose refresh fails has landed (item 4)", async () => {
+    it("never shows the deleted preset, also when the refresh after its Save fails (item 4)", async () => {
       const g = gate();
       const deck = await firstDeck();
       await addExam(withApi({ decksConfigAll: g.decksConfigAll }), deck);
@@ -897,8 +919,8 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
       await userEvent.clear(field);
       await userEvent.type(field, "4m{Enter}");
       expect(unsaved()).toHaveLength(1);
-      // Until the Delete lands, Exam shows with its draft; a frame with Exam and no draft is one
-      // where the Delete had landed and the removed preset was still on screen.
+      // Exam shows with its draft until it is deleted; a frame with Exam and no draft is one where
+      // the removed preset was back on screen.
       const frames: { preset: string; unsaved: boolean }[] = [];
       const observer = new MutationObserver(() => {
         frames.push({
@@ -914,21 +936,14 @@ describe("Deck options refresh", { timeout: 20_000 }, () => {
         characterData: true,
         attributes: true,
       });
-      g.arm();
       await deleteExam();
-      await waitFor(() => {
-        expect(g.waiting).toBe(true);
-      });
       g.arm();
-      await g.release("fail");
-      expect(await screen.findByText("Loading options…")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => {
         expect(g.waiting).toBe(true);
       });
-      await g.release();
-      await waitFor(() => {
-        expect(presetName()).not.toBe("");
-      });
+      await g.release("fail");
+      expect(await screen.findByRole("alert")).toHaveTextContent(RELOAD_FAILED);
       observer.disconnect();
       expect(presetName()).not.toContain("Exam");
       expect(frames.filter((f) => f.preset.includes("Exam") && !f.unsaved)).toEqual([]);

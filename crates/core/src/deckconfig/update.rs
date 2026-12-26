@@ -24,6 +24,9 @@ const MAX_DAILY_LIMIT: u32 = 9999;
 /// Name of the seeded preset 1.
 const DEFAULT_PRESET_NAME: &str = "Default";
 
+/// Why preset 1 is refused for removal.
+pub(super) const DEFAULT_PRESET_STAYS: &str = "the Default options preset can't be removed";
+
 /// Change set of a preset write. Presets in use affect limits/steps, so the queues rebuild.
 pub(super) fn preset_changes(study_queues: bool) -> OpChanges {
     OpChanges {
@@ -234,34 +237,52 @@ impl Collection {
         name: String,
         inner: DeckConfigInner,
     ) -> Result<bool> {
-        if original.name == name && original.inner == inner {
+        if !self.store_deck_config_update(original, name, inner.clone())? {
             return Ok(false);
         }
-        let recompute = fsrs_inputs_changed(&original.inner, &inner);
-        let new = DeckConfig {
-            name,
-            inner,
-            ..original.clone()
-        };
-        self.write_deck_config(new.clone())?;
         let decks = self.decks_on_preset(original.id)?;
-        self.adjust_remaining_steps(&decks, &original.inner, &new.inner)?;
-        if recompute {
+        self.adjust_remaining_steps(&decks, &original.inner, &inner)?;
+        if fsrs_inputs_changed(&original.inner, &inner) {
             // Deferred: the app runs the recompute as a job (A-HOOK-FSRS).
             self.mark_fsrs_recompute_preset(original.id)?;
         }
         Ok(true)
     }
 
-    /// Moves the preset's decks to preset 1, deletes it and bumps `col.scm`.
+    /// The preset row alone: a Deck Options save itself makes the cards follow.
+    pub(super) fn store_deck_config_update(
+        &mut self,
+        original: &DeckConfig,
+        name: String,
+        inner: DeckConfigInner,
+    ) -> Result<bool> {
+        if original.name == name && original.inner == inner {
+            return Ok(false);
+        }
+        self.write_deck_config(DeckConfig {
+            name,
+            inner,
+            ..original.clone()
+        })?;
+        Ok(true)
+    }
+
+    /// Moves the preset's decks to preset 1, deletes it and bumps `col.scm`; their cards follow.
     /// Returns how many decks moved.
     pub(super) fn remove_deck_config_inner(&mut self, id: DeckConfigId) -> Result<usize> {
         let before = self.deck_fsrs_inputs()?;
         let decks = self.decks_on_preset(id)?;
-        let moved = self.reassign_deck_config_inner(id, DeckConfigId::DEFAULT)?;
         self.adjust_steps_for_new_preset(&decks, id, DeckConfigId::DEFAULT)?;
-        self.storage.remove_deck_config(id)?;
+        let moved = self.drop_deck_config(id)?;
         self.mark_fsrs_recompute_if_changed(&before)?;
+        Ok(moved)
+    }
+
+    /// [`Self::remove_deck_config_inner`] without the cards: a Deck Options save itself makes them
+    /// follow.
+    pub(super) fn drop_deck_config(&mut self, id: DeckConfigId) -> Result<usize> {
+        let moved = self.reassign_deck_config_inner(id, DeckConfigId::DEFAULT)?;
+        self.storage.remove_deck_config(id)?;
         self.set_schema_modified()?;
         Ok(moved)
     }
@@ -296,7 +317,7 @@ impl Collection {
     /// Works out the steps left on the learning and relearning cards of `decks` (also those a
     /// filtered deck holds now) after their steps changed (ANALYSIS §6.2; Anki
     /// `adjust_remaining_steps_in_deck`, rslib/src/deckconfig/update.rs:332-362).
-    fn adjust_remaining_steps(
+    pub(super) fn adjust_remaining_steps(
         &mut self,
         decks: &[DeckId],
         old: &DeckConfigInner,
@@ -347,7 +368,7 @@ impl Collection {
 
 /// True if a change between `old` and `new` affects FSRS memory states (parameters or
 /// retention), so the preset's cards must be recomputed.
-fn fsrs_inputs_changed(old: &DeckConfigInner, new: &DeckConfigInner) -> bool {
+pub(super) fn fsrs_inputs_changed(old: &DeckConfigInner, new: &DeckConfigInner) -> bool {
     old.fsrs_params_4 != new.fsrs_params_4
         || old.fsrs_params_5 != new.fsrs_params_5
         || old.fsrs_params_6 != new.fsrs_params_6

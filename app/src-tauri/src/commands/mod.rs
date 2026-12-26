@@ -63,6 +63,7 @@ pub fn all() -> tauri_specta::Commands<tauri::Wry> {
         decks::decks_config_for_deck,
         decks::decks_config_add,
         decks::decks_config_update,
+        decks::decks_save_options,
         decks::decks_config_remove,
         config::config_get_preferences,
         config::config_set_preferences,

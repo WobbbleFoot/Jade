@@ -4,14 +4,14 @@
  * collection, and a Save under way when the switch lands writes nothing more.
  */
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SecondaryWindow } from "../../app-frame/SecondaryWindow";
 import { renderThemed } from "../../design/testing";
 import { toast } from "../../design/primitives/toast-store";
 import {
   commands,
-  type DeckConfig,
+  type DeckOptionsSave,
   type MockCommandHandlers,
   mockCommands,
 } from "../../ipc/bindings";
@@ -42,12 +42,13 @@ function backend() {
   const routed: Record<string, unknown> = {};
   for (const name of Object.keys(profiles.old.handlers) as (keyof MockCommandHandlers)[]) {
     routed[name] = async (args: unknown) => {
-      if (name === "decksConfigUpdate") {
-        written.push(`${current} preset ${String((args as { config: DeckConfig }).config.id)}`);
+      if (name === "decksSaveOptions") {
+        const { save } = args as { save: DeckOptionsSave };
+        const deck = JSON.stringify(save.deck) === JSON.stringify(save.base) ? "" : " and deck";
+        written.push(`${current} preset ${save.presets.map((p) => p.config.id).join()}${deck}`);
         if (gate) await gate;
       }
-      if (name === "decksUpdate")
-        written.push(`${current} deck ${String((args as { deck: { id: number } }).deck.id)}`);
+      if (name === "schedulerCustomScriptSet") written.push(`${current} script`);
       return (profiles[current].handlers[name] as (a: unknown) => unknown)(args);
     };
   }
@@ -120,7 +121,7 @@ describe("Deck Options across a profile switch", { timeout: 30_000 }, () => {
 
   it("says so too when the shell refused the Save, or a field was still being typed in", async () => {
     const b = backend();
-    vi.spyOn(commands, "decksConfigUpdate").mockResolvedValue({
+    vi.spyOn(commands, "decksSaveOptions").mockResolvedValue({
       status: "error",
       error: { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } },
     });
@@ -160,18 +161,21 @@ describe("Deck Options across a profile switch", { timeout: 30_000 }, () => {
     const release = b.hold();
     show();
     await typeSteps("2m 1h");
-    // Something of the deck's own too, so the Save has a second write after the preset.
+    // The script too, so the Save has a second write after the options.
+    fireEvent.change(await screen.findByRole("textbox", { name: "Scheduling script" }), {
+      target: { value: "s();" },
+    });
     await userEvent.click(screen.getByRole("radio", { name: "This deck" }));
     await userEvent.click(screen.getByRole("switch", { name: "Override: This deck" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(b.written).toEqual(["old preset 101"]);
+      expect(b.written).toEqual(["old preset 101 and deck"]);
     });
     b.switchProfile();
     await act(async () => {
       release();
       await new Promise((r) => setTimeout(r, 50));
     });
-    expect(b.written).toEqual(["old preset 101"]);
+    expect(b.written).toEqual(["old preset 101 and deck"]);
   });
 });

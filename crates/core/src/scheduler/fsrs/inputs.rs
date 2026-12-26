@@ -1,6 +1,6 @@
 //! Which decks a save changed for FSRS, and rescheduling just those (OPTIONS-WINDOW C4). Port of
 //! the comparison in Anki's `update_deck_configs_inner` (rslib/src/deckconfig/update.rs:226-316),
-//! split in two because Jade's screen writes presets and decks one by one.
+//! split in two because Jade reschedules in a job of its own, after the save.
 
 use std::collections::BTreeMap;
 

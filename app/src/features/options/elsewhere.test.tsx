@@ -260,13 +260,13 @@ describe("something unsaved", { timeout: 30_000 }, () => {
   // An edit made while a save runs leaves a draft; what that save wrote must not stay in it.
   it("after a Save with a later edit, only that edit is still a draft", async () => {
     let write: () => void = () => undefined;
-    const update: OptionsApi["decksConfigUpdate"] = async (...args) => {
+    const update: OptionsApi["decksSaveOptions"] = async (...args) => {
       await new Promise<void>((resolve) => {
         write = resolve;
       });
-      return commands.decksConfigUpdate(...args);
+      return commands.decksSaveOptions(...args);
     };
-    const api = { ...commands, decksConfigUpdate: update };
+    const api = { ...commands, decksSaveOptions: update };
     const { result } = renderHook(() => useDeckOptions(api, JAPANESE, UNKNOWN_TODAY));
     await waitFor(() => {
       expect(result.current.loaded).not.toBeNull();
@@ -299,23 +299,6 @@ describe("something unsaved", { timeout: 30_000 }, () => {
     expect(inner()).toMatchObject({ newPerDay: 50, leechThreshold: 8, showTimer: true });
   });
 
-  /** As core: a write to a preset that is gone, or a deck that names one, is NotFound. */
-  const likeCore = () => {
-    const has = (id: number) => store.deckConfigs.some((p) => p.id === id);
-    const notFound = Promise.resolve({
-      status: "error" as const,
-      error: { kind: "NotFound" as const, message: "options preset not found" },
-    });
-    const { decksConfigUpdate, decksUpdate } = commands;
-    vi.spyOn(commands, "decksConfigUpdate").mockImplementation((config, base) =>
-      has(config.id) ? decksConfigUpdate(config, base) : notFound,
-    );
-    vi.spyOn(commands, "decksUpdate").mockImplementation((d, base) => {
-      const id = "normal" in d.kind ? d.kind.normal.configId : 1;
-      const was = "normal" in base.kind ? base.kind.normal.configId : 1;
-      return id === was || has(id) ? decksUpdate(d, base) : notFound;
-    });
-  };
   const presetBox = () => screen.getByRole("combobox", { name: "Preset" });
   const addPreset = async () => {
     await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
@@ -335,7 +318,6 @@ describe("something unsaved", { timeout: 30_000 }, () => {
   it.each([true, false])(
     "a preset removed elsewhere doesn't block the rest (it had edits: %s)",
     async (edited) => {
-      likeCore();
       await open();
       // An edit in Default, then a new preset for this deck.
       await userEvent.click(timer());

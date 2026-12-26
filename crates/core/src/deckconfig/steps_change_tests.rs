@@ -1,7 +1,7 @@
 //! Cards in learning when their deck's steps change (GAP-SCHED G8, ANALYSIS §6.2 RULE). The numbers
 //! are those of Anki's own tests (rslib/src/deckconfig/update.rs, `mod test`) or worked out from
-//! `new_remaining_steps` (rslib/src/card/mod.rs:252-274); no fixture from a running Anki covers a
-//! Deck Options save.
+//! `new_remaining_steps` (rslib/src/card/mod.rs:252-274); a whole Deck Options save is replayed
+//! against a running Anki in `crates/testkit/tests/parity/deck_options.rs`.
 
 use super::*;
 use crate::cards::{Card, CardQueue, CardType};

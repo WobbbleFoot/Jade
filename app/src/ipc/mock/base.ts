@@ -469,6 +469,35 @@ function withEdits<T extends object>(edited: T, base: T, now: T): T {
   return next;
 }
 
+const presetOf = (deck: Deck) => ("normal" in deck.kind ? deck.kind.normal.configId : 1);
+
+const onPreset = (deck: Deck, configId: number): Deck =>
+  "normal" in deck.kind ? { ...deck, kind: { normal: { ...deck.kind.normal, configId } } } : deck;
+
+/** As in the core: only what the screen changed is written, never the day's counts. */
+function storeDeck(store: MockStore, deck: Deck, base: Deck) {
+  const now = requireDeck(store, deck.id);
+  const kind =
+    "normal" in deck.kind && "normal" in base.kind && "normal" in now.kind
+      ? { normal: withEdits(deck.kind.normal, base.kind.normal, now.kind.normal) }
+      : deck.kind;
+  const name = deck.name === base.name ? now.name : deck.name;
+  store.decks = store.decks.map((d) => (d.id === deck.id ? { ...now, name, kind } : d));
+}
+
+/** As in the core: only what the screen changed is written. */
+function storePreset(store: MockStore, config: DeckConfig, base: DeckConfig) {
+  store.deckConfigs = store.deckConfigs.map((c) =>
+    c.id === config.id
+      ? {
+          ...c,
+          name: config.name === base.name ? c.name : config.name,
+          inner: withEdits(config.inner, base.inner, c.inner),
+        }
+      : c,
+  );
+}
+
 /** Where the mock keeps what Settings saved (the real core stores each field in the collection). */
 const SAVED_PREFERENCES = "mock:preferences";
 
@@ -645,14 +674,7 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "addDeck", id, "decks", "studyQueues");
     },
     decksUpdate: ({ deck, base }) => {
-      const now = requireDeck(store, deck.id);
-      // As in the core: only what the screen changed is written, never the day's counts.
-      const kind =
-        "normal" in deck.kind && "normal" in base.kind && "normal" in now.kind
-          ? { normal: withEdits(deck.kind.normal, base.kind.normal, now.kind.normal) }
-          : deck.kind;
-      const name = deck.name === base.name ? now.name : deck.name;
-      store.decks = store.decks.map((d) => (d.id === deck.id ? { ...now, name, kind } : d));
+      storeDeck(store, deck, base);
       return op(store, "updateDeck", null, "decks", "studyQueues");
     },
     decksRename: ({ id, newName }) => {
@@ -715,17 +737,40 @@ export function baseHandlers(store: MockStore): MockCommandHandlers {
       return op(store, "addDeckConfig", id, "deckConfig");
     },
     decksConfigUpdate: ({ config, base }) => {
-      // As in the core: only what the screen changed is written.
-      store.deckConfigs = store.deckConfigs.map((c) =>
-        c.id === config.id
-          ? {
-              ...c,
-              name: config.name === base.name ? c.name : config.name,
-              inner: withEdits(config.inner, base.inner, c.inner),
-            }
-          : c,
-      );
+      storePreset(store, config, base);
       return op(store, "updateDeckConfig", null, "deckConfig", "studyQueues");
+    },
+    decksSaveOptions: ({ save: { removed, presets, deck, base, subdecks } }) => {
+      // Checked before anything is written: a save that fails leaves no trace.
+      if (removed.includes(1)) fail("InvalidInput", "the Default preset cannot be removed");
+      const has = (id: number) =>
+        store.deckConfigs.some((c) => c.id === id) && !removed.includes(id);
+      for (const p of presets)
+        if (p.base && !has(p.config.id)) fail("NotFound", "preset not found");
+      const [chosen, was] = [presetOf(deck), presetOf(base)];
+      const isNew = presets.some((p) => p.base === null && p.config.id === chosen);
+      if (chosen !== was && !isNew && !has(chosen)) fail("NotFound", "preset not found");
+      requireDeck(store, deck.id);
+
+      store.deckConfigs = store.deckConfigs.filter((c) => !removed.includes(c.id));
+      store.decks = store.decks.map((d) => (removed.includes(presetOf(d)) ? onPreset(d, 1) : d));
+      let edited = deck;
+      for (const p of presets) {
+        if (p.base) storePreset(store, p.config, p.base);
+        else {
+          const id = newId();
+          store.deckConfigs.push({ ...p.config, id, mtime: NOW_SECS, usn: -1 });
+          if (p.config.id === chosen) edited = onPreset(deck, id);
+        }
+      }
+      storeDeck(store, edited, base);
+      if (subdecks) {
+        const saved = requireDeck(store, deck.id);
+        store.decks = store.decks.map((d) =>
+          d.name.startsWith(`${saved.name}::`) ? onPreset(d, presetOf(saved)) : d,
+        );
+      }
+      return op(store, "updateDeckConfig", null, "deckConfig", "decks", "studyQueues");
     },
     decksConfigRemove: ({ id }) => {
       if (id === 1) fail("InvalidInput", "the Default preset cannot be removed");

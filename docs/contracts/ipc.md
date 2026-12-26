@@ -79,6 +79,7 @@ _Owner: master. Generated at P00.07 together with the stubs in `app/src-tauri/sr
 | `decks_config_for_deck` | deck_id: DeckId | `DeckConfig` | P01.05 | The preset governing a deck. |
 | `decks_config_add` | name: String | `OpOutput<DeckConfigId>` | P01.05 | Adds a preset with defaults. |
 | `decks_config_update` | config: DeckConfig, base: DeckConfig | `OpOutput<()>` | P01.05 | Saves the preset options that differ from `base` (the preset as the screen read it), then runs a pending FSRS recompute. |
+| `decks_save_options` | save: DeckOptionsSave | `OpOutput<()>` | OPTIONS-ONE-SAVE | Saves the Deck Options screen as one operation (removed presets, new and edited presets, the deck, its subdecks), then runs a pending FSRS recompute. If anything fails, nothing is saved. |
 | `decks_config_remove` | id: DeckConfigId | `OpOutput<()>` | P01.05 | Removes a preset (decks fall back to Default), then runs a pending FSRS recompute. |
 
 ### `config_*` — `commands/config.rs` — owner: core-storage
