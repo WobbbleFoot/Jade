@@ -1382,7 +1382,9 @@ export function Reviewer({
     } else if (snap.phase === "error" && focusIsLost()) {
       // What had the focus went with the card (WCAG 2.4.3). The message takes it, not Try Again:
       // the next Space of someone grading fast would press that before they read the message.
-      root.current?.querySelector<HTMLElement>("[data-study-error]")?.focus({ preventScroll: true });
+      root.current
+        ?.querySelector<HTMLElement>("[data-study-error]")
+        ?.focus({ preventScroll: true });
     }
   }, [snap.phase]);
 

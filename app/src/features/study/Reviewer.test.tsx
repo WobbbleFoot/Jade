@@ -1155,7 +1155,11 @@ describe("Reviewer", () => {
     });
 
     it.each([
-      ["goes to the message, one Tab before Try Again, when the card area that had it is gone", "[data-screen-scroller]", true],
+      [
+        "goes to the message, one Tab before Try Again, when the card area that had it is gone",
+        "[data-screen-scroller]",
+        true,
+      ],
       ["stays on another control that has it", "header button", false],
     ])("the focus %s (G35)", async (_, from, moves) => {
       const t = await mount(4);
