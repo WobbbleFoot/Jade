@@ -2,7 +2,8 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandBusContext } from "../../app-frame/useActionHandlers";
-import { connectKeyPort } from "../../card-frame/test-key-port";
+import { askedMailLink, dismissMailLink, setMailLinksAllowed } from "../../card-frame/mail-link";
+import { connectKeyPort, forgeWindowLink, recordOpenedLinks } from "../../card-frame/test-key-port";
 import { renderThemed } from "../../design/testing";
 import { errorSentence } from "../../i18n/errors";
 import { type AppError, commands, type Notetype, type Value } from "../../ipc/bindings";
@@ -1213,5 +1214,61 @@ describe("sort field change (SORTFIELD-CONFIRM-TEST)", () => {
     const saved = savedArg(update);
     expect(saved.config.sortFieldIdx).toBe(0);
     expect(saved.config.latexPre.endsWith("x")).toBe(true);
+  });
+});
+
+describe("links on the card in the preview (G16)", { timeout: 30_000 }, () => {
+  afterEach(() => {
+    act(dismissMailLink);
+    window.history.replaceState(null, "", "/");
+  });
+
+  /** The preview, drawn, and the links opened from then on. */
+  const preview = async () => {
+    renderThemed(<NotetypesManager />);
+    await userEvent.click(await screen.findByRole("tab", { name: "Cards" }));
+    const frame = await screen.findByTitle<HTMLIFrameElement>("Preview", {}, { timeout: 5000 });
+    return { frame, send: connectKeyPort(frame), opened: recordOpenedLinks() };
+  };
+
+  it("a web link the user opens goes to the browser; one a script posts doesn't", async () => {
+    const { frame, send, opened } = await preview();
+    forgeWindowLink(frame, "https://example.org/forged");
+    send.link("https://example.org/x");
+    await vi.waitFor(() => {
+      expect(opened).toEqual(["https://example.org/x"]);
+    });
+  });
+
+  it("a mail link asks first and opens nothing", async () => {
+    const { send, opened } = await preview();
+    send.link("mailto:ana@example.org");
+    expect(askedMailLink()).toBe("mailto:ana@example.org");
+    expect(opened).toEqual([]);
+  });
+
+  it("in a window of its own web links open, and nothing else does", async () => {
+    window.history.replaceState(null, "", "/?window=note-types");
+    const { frame, send, opened } = await preview();
+    setMailLinksAllowed(true); // given in Study: it must not count here
+    forgeWindowLink(frame, "https://example.org/forged");
+    for (const url of [
+      "mailto:ana@example.org",
+      "jade://deck/1",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+    ])
+      send.link(url);
+    setMailLinksAllowed(false);
+    send.link("mailto:ana@example.org");
+    expect(askedMailLink()).toBeNull();
+    send.link("http://example.org/a");
+    await vi.waitFor(() => {
+      expect(opened).toHaveLength(1);
+    });
+    send.link("https://example.org/b");
+    await vi.waitFor(() => {
+      expect(opened).toEqual(["http://example.org/a", "https://example.org/b"]);
+    });
   });
 });

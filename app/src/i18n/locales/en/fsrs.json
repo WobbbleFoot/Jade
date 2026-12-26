@@ -13,6 +13,7 @@
   "fsrs.enable.note": "Plans reviews from a model of your memory instead of fixed spacing.",
   "fsrs.evaluate": "Check How Well It Fits",
   "fsrs.evaluation.dismiss": "Dismiss",
+  "fsrs.evaluation.ready": "The check is done. The result is below.",
   "fsrs.evaluation.title": "Evaluation",
   "fsrs.failed": "That didn’t finish. Your options are unchanged.",
   "fsrs.ignoreBefore.info": "Skip old reviews, for example from before you changed how you study.",

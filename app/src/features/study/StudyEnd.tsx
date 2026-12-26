@@ -26,8 +26,12 @@ const S = STUDY_STRINGS.summary;
  */
 const FACT = `flex min-w-36 flex-col items-center gap-0.5 rounded-tall px-5 py-4 ${TILE_SURFACE}`;
 
+/**
+ * Centred by an equal space above and below. In a short window the space below stays, and the
+ * column scrolls: a message at the bottom of the window then has room under the buttons.
+ */
 const COLUMN =
-  "mx-auto flex min-h-full w-full max-w-180 flex-col items-center justify-center gap-6 px-6 py-12 text-center";
+  "mx-auto flex min-h-full w-full max-w-180 flex-col items-center gap-6 px-6 text-center before:min-h-6 before:flex-1 after:min-h-22 after:flex-1";
 
 export interface StudyEndActions {
   onKeepGoing: () => void;

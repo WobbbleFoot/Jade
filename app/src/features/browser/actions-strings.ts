@@ -89,6 +89,8 @@ export const ACTIONS = {
     randomize: t("browser.actions.repositionDialog.randomize"),
     shift: t("browser.actions.repositionDialog.shift"),
     confirm: t("browser.actions.repositionDialog.confirm"),
+    decrement: (label: string) => t("browser.actions.repositionDialog.decrement", { label }),
+    increment: (label: string) => t("browser.actions.repositionDialog.increment", { label }),
   },
   replaceDialog: {
     title: t("browser.actions.replaceDialog.title"),

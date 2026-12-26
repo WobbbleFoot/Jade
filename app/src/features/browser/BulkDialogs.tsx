@@ -331,8 +331,8 @@ export function RepositionDialog({
         value={value}
         min={min}
         max={9_999_999}
-        decrementLabel={`Decrease ${label}`}
-        incrementLabel={`Increase ${label}`}
+        decrementLabel={s.decrement(label)}
+        incrementLabel={s.increment(label)}
         onValueChange={(v) => {
           if (v !== null) set(v);
         }}

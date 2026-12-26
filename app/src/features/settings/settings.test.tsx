@@ -189,7 +189,7 @@ describe("Settings window", () => {
     expect(
       await screen.findByRole("region", { name: "Recent backups" }),
     ).toHaveAccessibleDescription(
-      "To restore a backup, choose Switch Profile… › Backups › Restore…",
+      "To restore a backup, choose Switch Profile… in the main window, then Backups › Restore…",
     );
   });
 

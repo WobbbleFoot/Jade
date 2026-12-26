@@ -7,6 +7,7 @@
 import type { Editor } from "@tiptap/core";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
+import { openPreviewLink } from "../../card-frame/open-link";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { Combobox } from "../../design/primitives/Combobox";
@@ -95,7 +96,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
   }, [note, ord, refresh, setCard]);
   const nameFor = (o: number) =>
     notetype.config.kind === "cloze"
-      ? `Cloze ${String(o + 1)}`
+      ? STRINGS.previewCloze(o + 1)
       : (notetype.templates[o]?.name ?? "");
 
   return (
@@ -133,6 +134,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
             autoplay={false}
             title={STRINGS.previewFrame(nameFor(ord))}
             className="min-h-64 w-full flex-1 rounded-md"
+            onLinkOpen={openPreviewLink}
           />
         ) : (
           <Loading label={STRINGS.loading} />
@@ -195,6 +197,8 @@ export function AddWindow({
 
   const [occlusionEdited, setOcclusionEdited] = useState(false);
   const [occlusionSaving, setOcclusionSaving] = useState(false);
+  /** The occlusion editor on show replaces one whose Save button had the focus. */
+  const [occlusionNext, setOcclusionNext] = useState(false);
   const saving = a.adding || occlusionSaving;
   const [dialogOpen, setDialogOpen] = useState(false);
   // What the user has on hand that isn't in the draft.
@@ -258,6 +262,7 @@ export function AddWindow({
 
   const pickNotetype = (id: number) => {
     const pick = () => {
+      setOcclusionNext(false);
       a.pickNotetype(id, () => {
         toast.show({ title: STRINGS.notetypeFailed, kind: "error" });
       });
@@ -440,7 +445,9 @@ export function AddWindow({
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div
             ref={fieldsRef}
-            className="mx-auto flex w-full max-w-measure flex-col gap-3 p-4"
+            // The occlusion editor's Save is the last thing in this list, not a bar: the space under
+            // it lets it scroll clear of a message at the bottom of the window.
+            className={`mx-auto flex w-full max-w-measure flex-col gap-3 p-4 ${occlusion ? "pb-28" : ""}`}
             onFocusCapture={(e) => {
               const field = e.target.closest<HTMLElement>("[data-field-index]");
               if (field) lastField.current = Number(field.dataset["fieldIndex"]);
@@ -465,8 +472,10 @@ export function AddWindow({
                   onImage={(file) => storeOcclusionImage(file, api)}
                   onDirtyChange={setOcclusionEdited}
                   onSavingChange={setOcclusionSaving}
+                  focusOnMount={occlusionNext}
                   onSaved={() => {
                     toast.show({ title: STRINGS.added, kind: "success" });
+                    setOcclusionNext(true);
                     setGeneration((g) => g + 1);
                   }}
                 />

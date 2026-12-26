@@ -108,9 +108,11 @@ describe("each window's screen only calls commands its capability allows", () =>
   const allowed = (kind: WindowKind): Set<string> => {
     const cap = JSON.parse(
       readFileSync(resolve(root, `capabilities/commands-${windowLabel(kind)}.json`), "utf8"),
-    ) as { permissions: string[] };
+    ) as { permissions: (string | object)[] };
     const out = new Set<string>();
-    for (const p of cap.permissions) for (const c of groups.get(p) ?? []) out.add(c);
+    // An entry with a scope is a plugin's permission, not one of the app's commands.
+    for (const p of cap.permissions)
+      if (typeof p === "string") for (const c of groups.get(p) ?? []) out.add(c);
     return out;
   };
   const kebab = (name: string) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -167,10 +169,12 @@ describe("static: commands used by each window's feature folders are allowed", (
     it(`${kind} (${windowLabel(kind)})`, () => {
       const cap = JSON.parse(
         readFileSync(resolve(root, `capabilities/commands-${windowLabel(kind)}.json`), "utf8"),
-      ) as { permissions: string[] };
+      ) as { permissions: (string | object)[] };
       const ok = new Set<string>();
-      for (const p of cap.permissions)
+      for (const p of cap.permissions) {
+        if (typeof p !== "string") continue; // a plugin's, with a scope
         for (const c of groups.get(p) ?? (p.startsWith("allow-") ? [p.slice(6)] : [])) ok.add(c);
+      }
       const used = new Map<string, string>();
       for (const folder of FOLDERS[kind]) {
         for (const file of sources(resolve(process.cwd(), "src/features", folder))) {

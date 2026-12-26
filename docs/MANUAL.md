@@ -614,7 +614,7 @@ The checkbox doesn't delete the copy that an older version left in its old folde
 - A card with many hundreds of formulas can hold up the window for several seconds.
 - A video in a `[sound:…]` tag plays only its sound.
 - Some decks set a colour for the text but not for the background. They can be hard to read with a dark theme. Use a light one for them.
-- Links work in Study and on Insights cards, but not in a preview.
+- Links work in Study, on Insights cards and in card previews. In a preview in a window of its own (Add, Browse or Note Types), a mail link does nothing.
 
 ### Editing and Browse
 

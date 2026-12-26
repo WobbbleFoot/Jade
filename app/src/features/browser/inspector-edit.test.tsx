@@ -31,7 +31,8 @@ import {
   createQueryClient,
   IpcQueryProvider,
 } from "../../ipc/queries";
-import { connectKeyPort } from "../../card-frame/test-key-port";
+import { askedMailLink, dismissMailLink, setMailLinksAllowed } from "../../card-frame/mail-link";
+import { connectKeyPort, forgeWindowLink, recordOpenedLinks } from "../../card-frame/test-key-port";
 import { commandBus } from "../../platform";
 import { fakeRendered } from "../study/test-fixtures";
 import { STRINGS } from "../editor/strings";
@@ -1867,5 +1868,78 @@ describe("BROWSE-EDIT v3 merge fix", { timeout: 30_000 }, () => {
     expect(field(front()).box).not.toHaveTextContent("ghost");
     const written = w.notesUpdate.mock.calls.map((c) => c[0].fields[0] ?? "");
     expect(written.some((f) => f.includes("ghost"))).toBe(false);
+  });
+});
+
+describe("links on the card in the preview (G16)", { timeout: 30_000 }, () => {
+  afterEach(() => {
+    act(dismissMailLink);
+    window.history.replaceState(null, "", "/");
+  });
+
+  /** The preview, drawn, and the links opened from then on. */
+  const preview = async () => {
+    const w = world();
+    w.api.renderCard = () => ok(fakeRendered(1));
+    const { grid, inspector } = await mount(w);
+    fireEvent.click(within(inspector).getByRole("tab", { name: "Preview" }));
+    await settle();
+    const frame = inspector.querySelector("iframe");
+    return { grid, inspector, frame, send: connectKeyPort(frame), opened: recordOpenedLinks() };
+  };
+
+  it("a web link the user opens goes to the browser; one a script posts doesn't", async () => {
+    const { frame, send, opened } = await preview();
+    forgeWindowLink(frame, "https://example.org/forged");
+    send.link("https://example.org/x");
+    await vi.waitFor(() => {
+      expect(opened).toEqual(["https://example.org/x"]);
+    });
+  });
+
+  it("a mail link asks first and opens nothing", async () => {
+    const { send, opened } = await preview();
+    send.link("mailto:ana@example.org");
+    expect(askedMailLink()).toBe("mailto:ana@example.org");
+    expect(opened).toEqual([]);
+  });
+
+  it("in a window of its own web links open, and nothing else does", async () => {
+    window.history.replaceState(null, "", "/?window=browse");
+    const { frame, send, opened } = await preview();
+    setMailLinksAllowed(true); // given in Study: it must not count here
+    forgeWindowLink(frame, "https://example.org/forged");
+    for (const url of [
+      "mailto:ana@example.org",
+      "jade://deck/1",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+    ])
+      send.link(url);
+    setMailLinksAllowed(false);
+    send.link("mailto:ana@example.org");
+    expect(askedMailLink()).toBeNull();
+    send.link("http://example.org/a");
+    await vi.waitFor(() => {
+      expect(opened).toHaveLength(1);
+    });
+    send.link("https://example.org/b");
+    await vi.waitFor(() => {
+      expect(opened).toEqual(["http://example.org/a", "https://example.org/b"]);
+    });
+  });
+
+  it("a frame that has left the screen opens nothing", async () => {
+    const { grid, inspector, frame, send, opened } = await preview();
+    fireEvent.keyDown(grid, { key: "ArrowDown" });
+    await settle();
+    const next = inspector.querySelector("iframe");
+    expect(next).not.toBe(frame);
+    const sendNext = connectKeyPort(next);
+    send.link("https://example.org/old");
+    sendNext.link("https://example.org/new");
+    await vi.waitFor(() => {
+      expect(opened).toEqual(["https://example.org/new"]);
+    });
   });
 });

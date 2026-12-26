@@ -1379,6 +1379,12 @@ export function Reviewer({
     else if (snap.phase === "question" && afterEnd.current) {
       afterEnd.current = false;
       if (focusIsLost()) scroller.current?.focus({ preventScroll: true });
+    } else if (snap.phase === "error" && focusIsLost()) {
+      // What had the focus went with the card (WCAG 2.4.3). The message takes it, not Try Again:
+      // the next Space of someone grading fast would press that before they read the message.
+      root.current
+        ?.querySelector<HTMLElement>("[data-study-error]")
+        ?.focus({ preventScroll: true });
     }
   }, [snap.phase]);
 
@@ -1531,7 +1537,13 @@ export function Reviewer({
         ))
       ) : snap.phase === "error" ? (
         // The wrapper has the box the EmptyState had, so the block stays where it was.
-        <div role="alert" className="flex min-h-full flex-1 flex-col">
+        <div
+          role="alert"
+          tabIndex={-1}
+          data-study-error=""
+          // eslint-disable-next-line jade/no-bare-outline-none -- a message, not a control: it holds the focus so that Tab goes on to Try Again
+          className="flex min-h-full flex-1 flex-col outline-none"
+        >
           <EmptyState
             title={
               snap.error?.unsaved

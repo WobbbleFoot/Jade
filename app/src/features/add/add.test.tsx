@@ -2,8 +2,11 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
 import userEvent from "@testing-library/user-event";
+import { askedMailLink, setMailLinksAllowed } from "../../card-frame/mail-link";
+import { connectKeyPort, forgeWindowLink, recordOpenedLinks } from "../../card-frame/test-key-port";
 import { toast, ToastViewport } from "../../design/primitives";
 import { renderThemed } from "../../design/testing";
+import { setLocale } from "../../i18n";
 import { commands, type Note, type Notetype } from "../../ipc/bindings";
 import type { MockStore } from "../../ipc/mock/base";
 import { installMockIpc } from "../../ipc/mock/install";
@@ -306,6 +309,27 @@ describe("Add window", { timeout: 30_000 }, () => {
     const panel = await screen.findByRole("complementary", { name: "Preview" });
     expect(within(panel).getByText("This note will create 1 card")).toBeInTheDocument();
     expect(await within(panel).findByTitle("Preview of Card 1")).toBeInTheDocument();
+  });
+
+  it("names the cards of a cloze note from the messages (G36)", async () => {
+    const shown = async (names: string[]) => {
+      const view = renderAdd();
+      await findField("Front");
+      await userEvent.click(screen.getByRole("combobox", { name: "Note type" }));
+      await userEvent.click(await screen.findByRole("option", { name: "Cloze" }));
+      await typeInto("Text", "{{c1::uno}} {{c2::dos}}");
+      await userEvent.keyboard("{Control>}p{/Control}");
+      for (const name of names)
+        expect(await screen.findByRole("radio", { name })).toBeInTheDocument();
+      view.unmount();
+    };
+    await shown(["Cloze 1", "Cloze 2"]);
+    setLocale("xx", { "add.previewCloze": "Gap {n}" });
+    try {
+      await shown(["Gap 1", "Gap 2"]);
+    } finally {
+      setLocale("en");
+    }
   });
 
   // Core skips a card with an empty front ("Basic (optional reversed card)" without Add Reverse).
@@ -1491,6 +1515,45 @@ describe("switching the note type (ADD-SWITCH-KEEPS-TEXT)", { timeout: 30_000 },
     expect(render.mock.lastCall?.[0]).toMatchObject({
       notetypeId: 1_700_000_000_002,
       fields: ["la casa", "the house"],
+    });
+  });
+});
+
+describe("links on the card in the preview (G16)", { timeout: 30_000 }, () => {
+  afterEach(() => {
+    window.history.replaceState(null, "", "/");
+  });
+
+  const preview = async () => {
+    renderAdd();
+    await typeInto("Front", "hola");
+    await userEvent.keyboard("{Control>}p{/Control}");
+    const frame = await screen.findByTitle<HTMLIFrameElement>("Preview of Card 1");
+    return { frame, send: connectKeyPort(frame), opened: recordOpenedLinks() };
+  };
+
+  it("in a window of its own web links open, and nothing else does", async () => {
+    window.history.replaceState(null, "", "/?window=add");
+    const { frame, send, opened } = await preview();
+    setMailLinksAllowed(true); // given in Study: it must not count here
+    forgeWindowLink(frame, "https://example.org/forged");
+    for (const url of [
+      "mailto:ana@example.org",
+      "jade://deck/1",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+    ])
+      send.link(url);
+    setMailLinksAllowed(false);
+    send.link("mailto:ana@example.org");
+    expect(askedMailLink()).toBeNull();
+    send.link("http://example.org/a");
+    await vi.waitFor(() => {
+      expect(opened).toHaveLength(1);
+    });
+    send.link("https://example.org/b");
+    await vi.waitFor(() => {
+      expect(opened).toEqual(["http://example.org/a", "https://example.org/b"]);
     });
   });
 });
