@@ -1154,6 +1154,29 @@ describe("Reviewer", () => {
       expect(document.querySelectorAll("[data-screen-action]")).toHaveLength(1);
     });
 
+    it.each([
+      ["goes to the message, one Tab before Try Again, when the card area that had it is gone", "[data-screen-scroller]", true],
+      ["stays on another control that has it", "header button", false],
+    ])("the focus %s (G35)", async (_, from, moves) => {
+      const t = await mount(4);
+      t.api.answer = () => Promise.reject(new CommandError({ kind: "Db", message: FULL }));
+      const had = document.querySelector<HTMLElement>(from);
+      good(t);
+      act(() => {
+        had?.focus();
+      });
+      expect(had).toHaveFocus();
+      await flush();
+      expect(moves ? screen.getByRole("alert") : had).toHaveFocus();
+      if (!moves) return;
+      // The next Space of someone grading fast doesn't press Try Again unread.
+      const user = userEvent.setup();
+      await user.keyboard(" ");
+      expect(screen.getByRole("alert")).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole("button", { name: "Try Again" })).toHaveFocus();
+    });
+
     it("Space and Enter on Details and Copy stay theirs: no grade, reveal or reload", async () => {
       const t = await lose(1);
       const user = userEvent.setup();
