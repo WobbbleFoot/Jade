@@ -12,6 +12,7 @@ import { FormField } from "../../../design/primitives/Field";
 import { Spinner } from "../../../design/primitives/Spinner";
 import { TextField } from "../../../design/primitives/TextField";
 import { useLoad } from "../../import/shared";
+import { focusIsLost } from "../../study/keys";
 import { OcclusionEditor } from "./OcclusionEditor";
 import type { ImageProblem, StoredImage } from "./host";
 import { OCC_STRINGS as S } from "./strings";
@@ -36,6 +37,8 @@ export interface OcclusionNoteEditorProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Whether a save is on its way. Pass a stable function. */
   onSavingChange?: (saving: boolean) => void;
+  /** Takes the focus once the note is there, if nothing has it (the editor before it was saved). */
+  focusOnMount?: boolean;
 }
 
 export function OcclusionNoteEditor({
@@ -46,11 +49,12 @@ export function OcclusionNoteEditor({
   onSaved,
   onDirtyChange,
   onSavingChange,
+  focusOnMount = false,
 }: OcclusionNoteEditorProps) {
   const [attempt, setAttempt] = useState(0);
   const root = useRef<HTMLDivElement>(null);
-  /** Set by Try Again: focus needs a new place once the retry has an answer. */
-  const retried = useRef(false);
+  /** Set by Try Again and `focusOnMount`: focus needs a new place once the load has an answer. */
+  const placeFocus = useRef(focusOnMount);
   // Each press is a new key, so it loads again and shows the loading state, not the old error.
   const key = `${target.kind === "edit" ? `e${String(target.noteId)}` : "add"}:${String(attempt)}`;
   const loaded = useLoad<ImageOcclusionNote>(key, async () =>
@@ -59,13 +63,12 @@ export function OcclusionNoteEditor({
       : { status: "ok", data: target.note },
   );
   const state = loaded?.state ?? "loading";
-  // The pressed button is gone by then: go to the picture, or to the new Try Again if it failed
-  // again. Focus the user has moved elsewhere meanwhile stays there.
+  // The pressed button is gone by then: go to the picture, else to the first button (Choose Image…,
+  // or the new Try Again if it failed again). Focus the user has moved elsewhere meanwhile stays there.
   useEffect(() => {
-    if (!retried.current || state === "loading") return;
-    retried.current = false;
-    const at = document.activeElement;
-    if (at !== null && at !== document.body) return;
+    if (!placeFocus.current || state === "loading") return;
+    placeFocus.current = false;
+    if (!focusIsLost()) return;
     const el = root.current;
     const next = el?.querySelector<SVGElement>("svg[tabindex]") ?? el?.querySelector("button");
     next?.focus({ preventScroll: true });
@@ -79,7 +82,7 @@ export function OcclusionNoteEditor({
           action={
             <Button
               onClick={() => {
-                retried.current = true;
+                placeFocus.current = true;
                 setAttempt(attempt + 1);
               }}
             >

@@ -40,6 +40,7 @@ import {
   type ShapeKind,
 } from "./model";
 import { DECLINED, frontModal, isEditableTarget } from "../../../platform/bus";
+import { focusIsLost } from "../../study/keys";
 import type { ImageProblem } from "./host";
 import { OCC_STRINGS as S } from "./strings";
 
@@ -204,6 +205,13 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   const modeId = useId();
   const items = history.present;
   const rootRef = useRef<HTMLDivElement>(null);
+  // The first picture replaces Choose Image…, which had the focus: the canvas takes it (WCAG 2.4.3).
+  const hadImage = useRef(imageSrc !== null);
+  useEffect(() => {
+    if (hadImage.current || imageSrc === null) return;
+    hadImage.current = true;
+    if (focusIsLost()) svgRef.current?.focus();
+  }, [imageSrc]);
 
   const apply = (next: Item[], message?: string) => {
     setHistory((h) => commit(h, next));

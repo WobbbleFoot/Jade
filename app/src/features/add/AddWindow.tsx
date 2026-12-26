@@ -195,6 +195,8 @@ export function AddWindow({
 
   const [occlusionEdited, setOcclusionEdited] = useState(false);
   const [occlusionSaving, setOcclusionSaving] = useState(false);
+  /** The occlusion editor on show replaces one whose Save button had the focus. */
+  const [occlusionNext, setOcclusionNext] = useState(false);
   const saving = a.adding || occlusionSaving;
   const [dialogOpen, setDialogOpen] = useState(false);
   // What the user has on hand that isn't in the draft.
@@ -258,6 +260,7 @@ export function AddWindow({
 
   const pickNotetype = (id: number) => {
     const pick = () => {
+      setOcclusionNext(false);
       a.pickNotetype(id, () => {
         toast.show({ title: STRINGS.notetypeFailed, kind: "error" });
       });
@@ -467,8 +470,10 @@ export function AddWindow({
                   onImage={(file) => storeOcclusionImage(file, api)}
                   onDirtyChange={setOcclusionEdited}
                   onSavingChange={setOcclusionSaving}
+                  focusOnMount={occlusionNext}
                   onSaved={() => {
                     toast.show({ title: STRINGS.added, kind: "success" });
+                    setOcclusionNext(true);
                     setGeneration((g) => g + 1);
                   }}
                 />

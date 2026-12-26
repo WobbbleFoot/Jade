@@ -381,6 +381,56 @@ describe("OcclusionNoteEditor", () => {
     expect(get).toHaveBeenCalledTimes(3);
   });
 
+  describe("the focus when the first picture arrives (G34)", () => {
+    const chosen = async () => {
+      let store: () => void = () => undefined;
+      renderThemed(
+        <OcclusionNoteEditor
+          target={{ kind: "add", deckId: 1, note: { ...note, image: "", occlusions: [] } }}
+          api={api()}
+          imageUrl={(f) => `/m/${f}`}
+          onImage={() =>
+            new Promise((resolve) => {
+              store = () => {
+                resolve({ status: "ok", filename: "cat.png" });
+              };
+            })
+          }
+        />,
+      );
+      const button = await screen.findByRole("button", { name: "Choose Image…" });
+      act(() => {
+        button.focus();
+      });
+      fireEvent.change(screen.getByLabelText("Choose Image…", { selector: "input" }), {
+        target: { files: [new File(["x"], "cat.png", { type: "image/png" })] },
+      });
+      return () => {
+        store();
+      };
+    };
+
+    it("goes from Choose Image to the canvas", async () => {
+      const store = await chosen();
+      store();
+      const canvas = await screen.findByRole("group", { name: "Image with occlusion masks" });
+      await waitFor(() => {
+        expect(canvas).toHaveFocus();
+      });
+    });
+
+    it("stays where the user has put it meanwhile", async () => {
+      const store = await chosen();
+      const header = screen.getByRole("textbox", { name: "Header" });
+      act(() => {
+        header.focus();
+      });
+      store();
+      await screen.findByRole("group", { name: "Image with occlusion masks" });
+      expect(header).toHaveFocus();
+    });
+  });
+
   it("nothing can be drawn or typed during a save; a failed one gives the note back", async () => {
     let finish: () => void = () => undefined;
     const update = () =>
