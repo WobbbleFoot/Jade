@@ -13,6 +13,7 @@ use crate::notetype::{CardTemplate, NoteField, Notetype};
 use crate::ops::Op;
 use crate::scheduler::answering::CardAnswer;
 use crate::scheduler::queue::StudyScope;
+use crate::scheduler::queue::builder::MainQueueEntry;
 use crate::scheduler::states::Rating;
 use crate::time::FixedClock;
 
@@ -443,6 +444,34 @@ fn undoing_an_answer_rebuilds_after_a_rollover_or_a_rebuild() {
         assert!(f.col.state.card_queues.is_none(), "new day: {new_day}");
         f.next().unwrap();
     }
+}
+
+/// Very long queues are not copied for the undo, which then rebuilds them.
+#[test]
+fn an_answer_in_very_long_queues_keeps_no_copy_and_its_undo_rebuilds() {
+    let mut f = Fx::new(0, 1);
+    let deck = f.deck;
+    add_learning_cards(&mut f.col, deck, &[3600], 2002);
+    let head = f.next().unwrap();
+    // Entries without cards: nothing reads a card below the head before the undo.
+    let queues = f.col.state.card_queues.as_mut().unwrap();
+    assert_eq!(queues.intraday_learning.len(), 1);
+    let filler = queues.main[0];
+    for i in 1..20_000 - 1 {
+        let id = CardId(i);
+        queues.main.push_back(MainQueueEntry { id, ..filler });
+    }
+    assert!(f.col.queues_before_answer(head.card.id).is_some());
+    let queues = f.col.state.card_queues.as_mut().unwrap();
+    let id = CardId(20_000);
+    queues.main.push_back(MainQueueEntry { id, ..filler });
+    assert!(f.col.queues_before_answer(head.card.id).is_none());
+
+    f.answer(&head, Rating::Easy);
+    f.col.undo().unwrap();
+    assert!(f.col.state.card_queues.is_none());
+    assert_eq!(f.next().unwrap().card.id, head.card.id);
+    assert_eq!(f.counts(), (0, 0, 1));
 }
 
 #[test]

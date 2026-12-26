@@ -102,6 +102,10 @@ pub(crate) struct AnsweredCard {
     pub(crate) finished_preview: bool,
 }
 
+/// The most queued cards an answer keeps a copy of for its undo. Up to `UNDO_LIMIT` copies are held
+/// and nothing else bounds a queue (deck limits are used as stored, learning cards have none).
+const MAX_KEPT_ENTRIES: usize = 20_000;
+
 /// The queues around one answer, kept on its undo entry. Anki keeps the popped entry, the requeued
 /// one and the cutoff (`QueueUpdate`, queue/undo.rs:14-20); whole queues also give back the
 /// siblings the answer took out of the main queue (QUEUE-ORDER).
@@ -421,12 +425,17 @@ impl Collection {
     }
 
     /// The queues as they are now, before `card` is answered, for the answer's undo entry. Call it
-    /// after `check_answer_at_top`, which applies the answers still pending.
+    /// after `check_answer_at_top`, which applies the answers still pending. None without queues or
+    /// with more than `MAX_KEPT_ENTRIES` cards in them: the undo then clears the queues.
     pub(crate) fn queues_before_answer(&self, card: CardId) -> Option<AnswerQueues> {
+        let queues = self.state.card_queues.as_ref()?;
+        if queues.main.len() + queues.intraday_learning.len() > MAX_KEPT_ENTRIES {
+            return None;
+        }
         Some(AnswerQueues {
             card,
             build: self.state.queue_builds,
-            before: self.state.card_queues.clone()?,
+            before: queues.clone(),
             after: None,
         })
     }
