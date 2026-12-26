@@ -7,6 +7,7 @@ import { renderThemed } from "../../design/testing";
 import { type AddDraft, commands, type Notetype } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
 import { FREE } from "../../ipc/invoke";
+import { nextCollection } from "../../ipc/collection-epoch";
 import { type FakeWindow, fakeWindow } from "../../platform/test-window";
 import { AddWindow } from "./AddWindow";
 import type { AddApi } from "./api";
@@ -181,11 +182,72 @@ describe("an Add that ended without asking", { timeout: 30_000 }, () => {
     expect(f.calls.lastIndexOf("save")).toBeLessThan(f.calls.lastIndexOf("clear"));
   });
 
-  it("a note that could not be added keeps its draft", async () => {
+  it.each([true, false])(
+    "keeps only what was typed during the add (the next note loads: %s)",
+    async (loads) => {
+      const f = files();
+      const saves: string[][] = [];
+      let finish = (): void => undefined;
+      const gate = new Promise<void>((resolve) => (finish = resolve));
+      let blank = commands.notesNew;
+      openAdd(f, {
+        notesNew: (...args) => blank(...args),
+        notesAdd: async (...args) => {
+          await gate;
+          return commands.notesAdd(...args);
+        },
+        notesDraftSave: (n, draft) => {
+          saves.push(draft.fields);
+          return f.api.notesDraftSave(n, draft);
+        },
+      });
+      await type("Front", "un gato");
+      await saved(f, "un gato");
+      if (!loads)
+        blank = () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
+      await add();
+      await type("Back", "a dog");
+      saves.length = 0;
+      act(finish);
+      await waitFor(() => {
+        expect(f.calls).toContain("clear");
+      });
+      await saved(f, "a dog");
+      expect(saves[0]).toEqual(["", "a dog"]);
+    },
+  );
+
+  it("the draft of an added note goes also when the next note can't be read", async () => {
     const f = files();
-    openAdd(f, {
-      notesAdd: () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } }),
-    });
+    let blank = commands.notesNew;
+    openAdd(f, { notesNew: (...args) => blank(...args) });
+    await type("Front", "un gato");
+    await saved(f, "un gato");
+    blank = () => Promise.resolve({ status: "error", error: { kind: "Db", message: "x" } });
+    await add();
+    await screen.findByText("The Add window couldn’t load your note types and decks.");
+    expect(f.drafts.size).toBe(0);
+  });
+
+  it("sends nothing more once the window is on another collection", async () => {
+    const f = files();
+    openAdd(f);
+    await type("Front", "late");
+    act(nextCollection);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 700)));
+    expect(f.calls).toEqual(["load"]);
+  });
+
+  it.each([
+    ["an error", { kind: "Db", message: "x" }],
+    ["changed fields", { kind: "Conflict", message: "x" }],
+    [
+      "another collection",
+      { kind: "Conflict", message: "x", details: { reason: "anotherCollection" } },
+    ],
+  ] as const)("a note that could not be added keeps its draft: %s", async (_, error) => {
+    const f = files();
+    openAdd(f, { notesAdd: () => Promise.resolve({ status: "error", error }) });
     await type("Front", "un gato");
     await saved(f, "un gato");
     await add();
@@ -193,6 +255,7 @@ describe("an Add that ended without asking", { timeout: 30_000 }, () => {
       expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
     });
     expect(f.drafts.get(1)?.fields).toEqual(["un gato", ""]);
+    expect(f.calls).not.toContain("clear");
   });
 
   it("goes when everything typed is deleted", async () => {

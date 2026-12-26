@@ -326,7 +326,7 @@ export function AddWindow({
   const add = async () => {
     if (occlusion) return;
     const sticky = a.draft?.sticky ?? [];
-    const r = await a.add(tagText);
+    const r = await a.add(tagText, kept.clear);
     if (!r) return;
     if (r === "layoutChanged") {
       toast.show({ title: STRINGS.layoutChanged, kind: "error" });
