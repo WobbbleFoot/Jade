@@ -67,6 +67,7 @@ import {
 import { useActionHandlers, useCommandBus } from "../../app-frame/useActionHandlers";
 import { ErrorDetails } from "../../i18n/ErrorDetails";
 import { type ActionHandler, DECLINED, modalOpen } from "../../platform";
+import { beforeClose, useCloseHold } from "../../platform/leave";
 import { deckPath, deckPathLead, fullDeckPath } from "./deck-path";
 import { DEFAULT_COLLAPSE_SECS, formatAnswerIntervalLong } from "./format";
 import {
@@ -1183,6 +1184,9 @@ export function Reviewer({
       }),
     [bus, flushLate],
   );
+  // Quitting or closing the window too.
+  useCloseHold();
+  useEffect(() => beforeClose(() => void flushLate()), [flushLate]);
   const limit = useTimeLimit(snap, timeLimitMins, now);
   const fullScreen = useFullScreen();
   const tts = useReviewerTts();
