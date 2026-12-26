@@ -38,8 +38,12 @@ fn escape_value(text: &str) -> String {
     text.replace('\\', "\\\\").replace(':', "\\:")
 }
 
-/// `:name=value` with the value escaped, as the editor's `k()` does.
+/// `:name=value` with the value escaped, as the editor's `k()` does. Nothing for an empty value: it
+/// reads the same, and nothing after an empty one could be read (`parse_image_cloze`).
 pub(super) fn prop(name: &str, value: &str) -> String {
+    if value.is_empty() {
+        return String::new();
+    }
     format!(":{name}={}", escape_value(value))
 }
 

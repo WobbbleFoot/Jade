@@ -476,9 +476,11 @@ mod tests {
                 shapes: vec![rect(0.8)],
             });
             edited.header = "Asia".into();
-            with_col(&st, move |col| col.update_image_occlusion_note(id, edited, None))
-                .await
-                .unwrap();
+            with_col(&st, move |col| {
+                col.update_image_occlusion_note(id, edited, None)
+            })
+            .await
+            .unwrap();
             let got = with_col(&st, move |col| col.get_image_occlusion_note(id))
                 .await
                 .unwrap();

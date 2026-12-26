@@ -24,6 +24,7 @@ import {
   kindOf,
   moveShape,
   nextId,
+  highestOrdinal,
   nextOrdinal,
   pick,
   polygonFrom,
@@ -187,6 +188,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     imageError,
   } = props;
   const [history, setHistory] = useState<History>(() => initHistory(toItems(initial)));
+  const [taken] = useState(() => highestOrdinal(initial));
   const [selected, setSelected] = useState<number[]>([]);
   const [tool, setTool] = useState<Tool>("select");
   const [zoom, setZoom] = useState(1);
@@ -218,7 +220,10 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
   };
   const add = (kind: ShapeKind, shape = defaultShape(kind, S.defaultText)) => {
     const id = nextId(items);
-    apply([...items, { id, ordinal: nextOrdinal(items), shape }], S.status.added(S.kind[kind]));
+    apply(
+      [...items, { id, ordinal: nextOrdinal(items, taken), shape }],
+      S.status.added(S.kind[kind]),
+    );
     setSelected([id]);
   };
   const remove = () => {
@@ -234,7 +239,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
     apply(group(items, selected), S.status.grouped);
   };
   const doUngroup = () => {
-    apply(ungroup(items, selected), S.status.ungrouped);
+    apply(ungroup(items, selected, taken), S.status.ungrouped);
   };
 
   // Undo and Redo from the menu, which on Linux and macOS takes the key before this page does
@@ -424,7 +429,7 @@ export function OcclusionEditor(props: OcclusionEditorProps) {
       svgRef.current?.focus();
     } else if (e.key.toLowerCase() === "g" && !mod) {
       e.preventDefault();
-      if (e.shiftKey) apply(ungroup(items, ids), S.status.ungrouped);
+      if (e.shiftKey) apply(ungroup(items, ids, taken), S.status.ungrouped);
       else apply(group(items, ids), S.status.grouped);
     }
   };

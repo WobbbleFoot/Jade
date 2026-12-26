@@ -139,7 +139,9 @@ fn cloze(ordinals: &str, raw: &str) -> String {
 /// An edited or new shape as it is stored. An edited one keeps its own `oi` unless the note's mode
 /// was changed; a new one gets the mode's.
 fn written((ordinal, shape): Item, note: &ImageOcclusionNote, mode: Option<bool>) -> String {
-    let mode = mode.or(shape.raw().is_none().then_some(note.occlude_inactive));
+    let mode = mode.or(stored_text(shape)
+        .is_none()
+        .then_some(note.occlude_inactive));
     let raw = text_of(shape);
     cloze(
         &ordinal.to_string(),
@@ -160,21 +162,36 @@ fn split(raw: &str) -> (&str, Vec<(&str, &str)>, &str) {
     (kind, parts, rest)
 }
 
+/// `parts` with `added` behind them, but before what can't be read and before an empty last value
+/// (`:fill=`), behind which nothing would be read either.
+fn joined(kind: &str, mut parts: Vec<String>, added: String, rest: &str) -> String {
+    let empty = parts.last().is_some_and(|part| part.ends_with('='));
+    parts.insert(parts.len() - usize::from(empty), added);
+    format!("{kind}{}{rest}", parts.concat())
+}
+
 fn with_oi(raw: &str, on: bool) -> String {
     let (kind, parts, rest) = split(raw);
     if on && parts.iter().any(|&(_, part)| part == ":oi=1") {
         return raw.to_owned();
     }
-    let kept: String = parts
-        .iter()
-        .filter_map(|&(name, part)| (name != "oi").then_some(part))
-        .collect();
-    format!("{kind}{kept}{}{rest}", if on { ":oi=1" } else { "" })
+    let kept = parts.iter().filter(|(name, _)| *name != "oi");
+    let kept = kept.map(|&(_, part)| part.to_owned()).collect();
+    joined(kind, kept, if on { ":oi=1" } else { "" }.into(), rest)
+}
+
+/// The text `shape` was read from. It comes back from the page, so it counts only if it makes one
+/// cloze and nothing more: text that would end the cloze early is never written.
+fn stored_text(shape: &OcclusionShape) -> Option<&str> {
+    let raw = shape.raw().as_deref()?;
+    let text = cloze("1", raw);
+    matches!(&stored_shapes(&text)[..], [one] if one.raw == raw && one.range == (0..text.len()))
+        .then_some(raw)
 }
 
 /// The text of `shape`: the one it was read from, with only the edited properties written anew.
 fn text_of(shape: &OcclusionShape) -> String {
-    let read = shape.raw().as_deref().and_then(|raw| {
+    let read = stored_text(shape).and_then(|raw| {
         let old = shape_from_cloze(&parse_image_cloze(raw)?)?;
         Some((raw, old))
     });
@@ -192,22 +209,21 @@ fn text_of(shape: &OcclusionShape) -> String {
         of.iter().find(|(n, _)| *n == name).map(|(_, v)| v.clone())
     };
     let (kind, parts, rest) = split(raw);
-    let mut out = kind.to_owned();
+    let mut out = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
     for (name, part) in parts {
         let (before, after) = (value(&old, name), value(&new, name));
         if before == after || seen.contains(&name) {
-            out.push_str(part);
+            out.push(part.to_owned());
         } else if let Some(after) = after {
-            out.push_str(&prop(name, &after));
+            out.push(prop(name, &after));
         }
         seen.push(name);
     }
-    for (name, after) in &new {
-        if !seen.contains(name) && value(&old, name).as_ref() != Some(after) {
-            out.push_str(&prop(name, after));
-        }
-    }
-    out.push_str(rest);
-    out
+    let added = new
+        .iter()
+        .filter(|(name, after)| !seen.contains(name) && value(&old, name).as_ref() != Some(after))
+        .map(|(name, after)| prop(name, after))
+        .collect();
+    joined(kind, out, added, rest)
 }

@@ -672,7 +672,55 @@ fn an_edit_changes_only_the_shape_it_is_about() {
         assert_eq!(edited(&mut col, id, edit), wanted, "{name}");
         let after = col.get_note(id).unwrap().unwrap();
         assert_eq!(after.fields[1..], before.fields[1..], "{name}");
+        // What is read back is what was sent, the mode too.
+        let read = col.get_image_occlusion_note(id).unwrap();
+        assert_eq!(
+            read.occlude_inactive,
+            name != "the mode, on every shape Jade knows",
+            "{name}"
+        );
     }
+}
+
+/// `raw` comes from the page: it is used only if it is the text of one shape.
+#[test]
+fn a_raw_text_never_ends_its_cloze_early() {
+    let mut col = col();
+    let id = foreign(&mut col);
+    let mut plain = 0;
+    for raw in [
+        "rect:left=.1}}<b>x</b>{{c9::y",
+        "rect:left=.1}}",
+        "rect:left=.1{{c9::y}}",
+        "{{c9::rect:left=.1",
+    ] {
+        let field = edited(&mut col, id, &|n| {
+            n.occlusions.push(Occlusion {
+                ordinal: 9,
+                shapes: vec![OcclusionShape::Rect {
+                    left: 0.1,
+                    top: 0.1,
+                    width: 0.1,
+                    height: 0.1,
+                    angle: None,
+                    fill: None,
+                    raw: RawShape(Some(raw.into())),
+                }],
+            });
+        });
+        plain += 1;
+        let mask = "{{c9::image-occlusion:rect:left=.1:top=.1:width=.1:height=.1:oi=1}}<br>";
+        assert_eq!(
+            field,
+            format!("{}<br>{}", FOREIGN.concat(), mask.repeat(plain))
+        );
+    }
+    // A closing mark inside a formula ends nothing: such a label is found and edited.
+    let label =
+        r"{{c0::image-occlusion:text:left=.1:top=.1:text=\\(\\frac{a}{\\sqrt{2}}\\):scale=1}}";
+    let id = add_raw(&mut col, [label, r#"<img src="a.png">"#, "", "", ""]);
+    let field = edited(&mut col, id, &|n| move_right(&mut shapes(n, 0)[0], 0.1));
+    assert_eq!(field, label.replace("left=.1", "left=.2"));
 }
 
 #[test]
@@ -792,4 +840,126 @@ fn field_roles_count_only_together() {
         save.unwrap_err().details.unwrap()["reason"],
         "occlusionFields"
     );
+}
+
+/// Two masks: the second window's, and what is asked of the save of the first.
+#[test]
+fn a_mask_added_in_another_window_stays() {
+    const C1: &str = "{{c1::image-occlusion:rect:left=.1:top=.1:width=.1:height=.1:oi=1}}<br>";
+    const C2: &str = "{{c2::image-occlusion:rect:left=.5:top=.5:width=.1:height=.1:oi=1}}<br>";
+    let image = r#"<img src="a.png">"#;
+    let c1 = |left: &str| C1.replace("left=.1", left);
+    // They added c2; here c1 was moved.
+    let mut col = col();
+    let id = add_raw(&mut col, [C1, image, "", "", ""]);
+    let sheet = col.get_image_occlusion_note(id).unwrap();
+    let save = |col: &mut Collection, theirs: &str| {
+        let mut elsewhere = col.get_note(id).unwrap().unwrap();
+        elsewhere.fields[0] = theirs.into();
+        col.update_note(&mut elsewhere).unwrap();
+        let mut mine = sheet.clone();
+        move_right(&mut shapes(&mut mine, 1)[0], 0.1);
+        col.update_image_occlusion_note(id, mine, Some(sheet.clone()))
+            .unwrap();
+        col.get_note(id).unwrap().unwrap().fields[0].clone()
+    };
+    let field = save(&mut col, &format!("{C1}{C2}"));
+    assert_eq!(field, format!("{}{C2}", c1("left=.2")));
+    // They also moved c1: neither place is lost.
+    let theirs = format!("{}{C2}", c1("left=.7"));
+    let field = save(&mut col, &theirs);
+    assert_eq!(field, format!("{theirs}{}", c1("left=.2")));
+}
+
+#[test]
+fn two_masks_with_the_same_text_are_two() {
+    let mask = "{{c1::image-occlusion:rect:left=.1:top=.1:width=.1:height=.1}}<br>";
+    let moved = mask.replace("left=.1", "left=.3");
+    for (edit, wanted) in [
+        (
+            &(|n: &mut ImageOcclusionNote| move_right(&mut shapes(n, 1)[1], 0.2))
+                as &dyn Fn(&mut ImageOcclusionNote),
+            format!("{moved}{mask}"),
+        ),
+        (&|n| drop(shapes(n, 1).remove(0)), mask.to_owned()),
+        (
+            &|n| {
+                shapes(n, 1).remove(0);
+                move_right(&mut shapes(n, 1)[0], 0.2);
+            },
+            moved.clone(),
+        ),
+    ] {
+        let mut col = col();
+        let id = add_raw(
+            &mut col,
+            [&mask.repeat(2), r#"<img src="a.png">"#, "", "", ""],
+        );
+        assert_eq!(edited(&mut col, id, edit), wanted);
+    }
+}
+
+/// A caller that drops `raw` can't say which shape it edited: the old one goes, the new one comes.
+#[test]
+fn an_edited_mask_without_its_text_replaces_the_old_one() {
+    let mut col = col();
+    let id = foreign(&mut col);
+    let field = edited(&mut col, id, &|n| {
+        let shape = &mut shapes(n, 2)[0];
+        *shape.raw_mut() = RawShape::default();
+        move_right(shape, 0.1);
+    });
+    let mask = "<br>{{c2::image-occlusion:ellipse:left=.6:top=.25:rx=.0625:ry=.125:oi=1}}<br>";
+    assert_eq!(field, with_parts(&[(2, "<!-- mine -->")]) + mask);
+}
+
+/// Hide all or hide one is about the masks Jade can change; a hidden one can't hold it back.
+#[test]
+fn the_mode_and_the_groups_with_a_shape_of_another_kind() {
+    let rect = "{{c1::image-occlusion:rect:left=.1:top=.1:width=.1:height=.1:oi=1}}<br>";
+    let star = "{{c4::image-occlusion:star:left=.3:oi=1}}";
+    let image = r#"<img src="a.png">"#;
+    let mut col = col();
+    let id = add_raw(&mut col, [&format!("{rect}{star}"), image, "", "", ""]);
+    let field = edited(&mut col, id, &|n| n.occlude_inactive = false);
+    assert_eq!(field, format!("{}{star}", rect.replace(":oi=1", "")));
+    let read = col.get_image_occlusion_note(id).unwrap();
+    assert!(!read.occlude_inactive);
+    // The star isn't shown, but its group is taken.
+    let groups: Vec<_> = read
+        .occlusions
+        .iter()
+        .map(|o| (o.ordinal, o.shapes.len()))
+        .collect();
+    assert_eq!(groups, [(1, 1), (4, 0)]);
+    // Nothing else to go by.
+    let id = add_raw(&mut col, [star, image, "", "", ""]);
+    assert!(col.get_image_occlusion_note(id).unwrap().occlude_inactive);
+}
+
+/// Nothing after an empty value is read, so nothing is written there.
+#[test]
+fn an_empty_last_value_stays_last() {
+    let mask = "{{c1::image-occlusion:text:left=.1:top=.1:text=a:scale=1:fill=}}<br>";
+    let mut col = col();
+    let id = add_raw(&mut col, [mask, r#"<img src="a.png">"#, "", "", ""]);
+    let field = edited(&mut col, id, &|n| {
+        n.occlude_inactive = true;
+        if let OcclusionShape::Text { fs, .. } = &mut shapes(n, 1)[0] {
+            *fs = Some(0.1);
+        }
+    });
+    assert_eq!(field, mask.replace(":fill=", ":fs=.1:oi=1:fill="));
+    // A label emptied here keeps what stands behind it.
+    edited(&mut col, id, &|n| {
+        if let OcclusionShape::Text { text, .. } = &mut shapes(n, 1)[0] {
+            text.clear();
+        }
+    });
+    let mut read = col.get_image_occlusion_note(id).unwrap();
+    assert!(read.occlude_inactive);
+    let OcclusionShape::Text { text, fs, .. } = &shapes(&mut read, 1)[0] else {
+        panic!("a label")
+    };
+    assert_eq!((text.as_str(), *fs), ("", Some(0.1)));
 }

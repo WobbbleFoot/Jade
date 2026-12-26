@@ -294,31 +294,36 @@ fn fill_note(
 }
 
 /// The Occlusion field's shapes by ordinal, and whether any has `oi=1`. A shape of a kind the
-/// editor doesn't know is not among them; a save leaves it where it is.
+/// editor doesn't know is not among them, as a save leaves it where it is; its ordinal is, so no new
+/// shape gets it. Its `oi` counts only if there is no other: the mode can't change it.
 fn read_occlusions(field: &str) -> (Vec<Occlusion>, bool) {
-    let mut occlude_inactive = false;
+    let mut modes = (None, false); // Of the known shapes, if any, and of the others.
     let mut by_ordinal: BTreeMap<u16, Vec<OcclusionShape>> = BTreeMap::new();
     for stored in stored_shapes(field) {
-        let Some(parsed) = parse_image_cloze(stored.raw) else {
-            continue;
-        };
-        occlude_inactive |= parsed
-            .properties
+        let parsed = parse_image_cloze(stored.raw);
+        let inactive = parsed
             .iter()
+            .flat_map(|shape| &shape.properties)
             .any(|(name, value)| name == "oi" && value == "1");
-        let Some(mut shape) = shape_from_cloze(&parsed) else {
-            continue;
-        };
-        *shape.raw_mut() = RawShape(Some(stored.raw.to_owned()));
+        let shape = parsed.as_ref().and_then(shape_from_cloze);
+        if shape.is_some() {
+            modes.0 = Some(modes.0.unwrap_or(false) || inactive);
+        } else {
+            modes.1 |= inactive;
+        }
         for ordinal in stored.ordinals {
-            by_ordinal.entry(ordinal).or_default().push(shape.clone());
+            let group = by_ordinal.entry(ordinal).or_default();
+            group.extend(shape.clone().map(|mut shape| {
+                *shape.raw_mut() = RawShape(Some(stored.raw.to_owned()));
+                shape
+            }));
         }
     }
     let occlusions = by_ordinal
         .into_iter()
         .map(|(ordinal, shapes)| Occlusion { ordinal, shapes })
         .collect();
-    (occlusions, occlude_inactive)
+    (occlusions, modes.0.unwrap_or(modes.1))
 }
 
 /// An `<img>` tag, attribute by attribute, up to its `src` value: 1 in double quotes, 2 in
