@@ -33,6 +33,13 @@ export const STRINGS = {
     discard: t("add.leave.discard"),
     keep: t("add.leave.keep"),
   },
+  /** The draft of an Add that ended while it was opening it (QUIT-KEEPS). */
+  kept: {
+    title: t("add.kept.title"),
+    body: t("add.kept.body"),
+    open: t("add.kept.open"),
+    discard: t("add.kept.discard"),
+  },
   warnings: {
     empty: t("add.warnings.empty"),
     duplicate: t("add.warnings.duplicate"),

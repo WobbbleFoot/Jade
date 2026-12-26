@@ -15,6 +15,7 @@
     "cmds-config-write",
     "cmds-render",
     "cmds-notes",
+    "cmds-add-draft",
     "cmds-editor-carriers"
   ]
 }

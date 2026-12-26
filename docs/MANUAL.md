@@ -573,6 +573,8 @@ Jade shows the digits 0 to 9 everywhere. You can also type Arabic, Persian or Be
 
 Jade itself sends nothing anywhere. It has no accounts, no ads and no tracking, and it never looks for updates. Your cards are in a folder on your computer.
 
+While you write a note in the Add window, Jade keeps it in a file in your profile's folder. The file goes when you add or discard the note, and it is never part of a backup or an export.
+
 Jade blocks pictures from websites on cards. If a deck uses one, its place stays empty. Otherwise the website could see when you study. Pictures saved in the deck show normally.
 
 A link on a card opens your browser when you click it. From then on it is an ordinary web page, and it can see your visit like any other. A mail link asks before it opens your email app.
@@ -633,14 +635,14 @@ The checkbox doesn't delete the copy that an older version left in its old folde
 
 ### On Windows
 
-- If you sign out or shut down while you are writing, Jade doesn't ask, and text you haven't saved is lost. Quit Jade first.
+- If you sign out or shut down while you are writing, Jade doesn't ask. Your note in the Add window comes back the next time you open it, except for the last second and the shapes of an image occlusion note. Other text you haven't saved is lost. Quit Jade first.
 - There is no full screen command.
 - Cards that speak can only use voices installed on your computer, not voices from the internet.
 - While you write in a field, use Ctrl+Z. **Edit > Undo** in the **Menu** button takes back the last saved change instead.
 
 ### On macOS
 
-- If you quit Jade from the Dock, sign out or shut down while you are writing, Jade doesn't ask, and text you haven't saved is lost. Quit with **Jade > Quit** first.
+- If you quit Jade from the Dock, sign out or shut down while you are writing, Jade doesn't ask. Your note in the Add window comes back the next time you open it, except for the last second and the shapes of an image occlusion note. Other text you haven't saved is lost. Quit with **Jade > Quit** first.
 
 ### What isn't tested by hand on macOS and Windows
 

@@ -110,6 +110,35 @@ fn reports_missing_unused_and_keeps_deck_assets() {
     assert_eq!(out.trash_count, 0);
 }
 
+/// QUIT-KEEPS: a picture put into Add's unsaved draft is in use, and the draft is no note.
+#[test]
+fn media_of_the_add_draft_is_not_unused() {
+    let dir = TempDir::new("draft");
+    let mut col = open(&dir);
+    let ntid = add_notetype(&mut col);
+    write(&col, "drafted.png", b"d");
+    write(&col, "unused.jpg", b"x");
+    write(&col, "second.png", b"a");
+    crate::notes::DraftFile::new(&dir.0)
+        .save(crate::notes::AddDraft {
+            notetype_id: ntid,
+            notetype_name: "Basic".into(),
+            field_names: vec!["Front".into(), "Back".into()],
+            fields: vec![
+                "<img src=\"drafted.png\">[sound:gone.mp3]".into(),
+                "<img src=\"second.png\">".into(),
+            ],
+            tags: Vec::new(),
+            deck_id: None,
+            restoring: false,
+        })
+        .unwrap();
+    let out = col.check_media(&JobContext::none()).unwrap().output;
+    assert_eq!(out.unused, vec!["unused.jpg".to_string()]);
+    assert!(out.missing.is_empty() && out.missing_media_notes.is_empty());
+    assert!(dir.0.join("collection.media/second.png").exists());
+}
+
 /// MEDIA-LATEX-UNUSED: LaTeX pictures are named by a hash of their source, not by the field, and
 /// Jade can't always draw them again, so Delete Unused must never see one that is in use.
 #[test]

@@ -16,7 +16,7 @@ import { SegmentedControl } from "../../design/primitives/SegmentedControl";
 import { keepToastsClear } from "../../design/primitives/toast-room";
 import { toast } from "../../design/primitives/toast-store";
 import { useAppearance } from "../../design/theme";
-import type { Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
+import type { AddDraft, Note, NoteFieldsState, NoteId, Notetype } from "../../ipc/bindings";
 import { toastOp } from "../../ipc/undo-offer";
 import { isForAnotherCollection, showNotSaved } from "../../app-frame/lost-edits";
 import { refuseOpFor, showUndoRefused } from "../../app-frame/undo-refusal";
@@ -31,6 +31,7 @@ import { useEditNoteSheet } from "../editor/useEditNoteSheet";
 import { isOcclusionNotetype, storeOcclusionImage } from "../editor/occlusion/host";
 import { OcclusionNoteEditorLazy } from "../editor/occlusion/OcclusionNoteEditorLazy";
 import { type AddApi, defaultApi, duplicatesSearch, typed, useAddNote } from "./api";
+import { useKeptDraft } from "./kept";
 import { STRINGS } from "./strings";
 
 const WARNING_KEYS: Readonly<Partial<Record<NoteFieldsState, keyof typeof STRINGS.warnings>>> = {
@@ -207,10 +208,46 @@ export function AddWindow({
   // are read again (it was opened again). A note being added is left alone until that is over.
   const base = a.base.state === "ok" ? a.base.data : null;
   const shownFor = useRef<typeof base>(null);
+  // The draft an earlier Add left: read once, before the first note. One that may have frozen that
+  // Add is asked about first.
+  const [suspect, setSuspect] = useState<AddDraft | null>(null);
+  const [looked, setLooked] = useState(false);
+  const asked = useRef<AddDraft | null>(null);
+  const kept = useKeptDraft(api, a.draft, tagText, saving || suspect !== null || !looked);
+  /** The question about `suspect` is answered; the alert reports that it closed after either answer. */
+  const answerSuspect = (openIt: boolean) => {
+    const draft = asked.current;
+    asked.current = null;
+    if (!draft) return;
+    setSuspect(null);
+    if (!openIt) {
+      kept.clear();
+      return;
+    }
+    // The file is left alone until the note is on screen.
+    setLooked(false);
+    void a
+      .open(() => pending.current, draft)
+      .then(() => {
+        setGeneration((g) => g + 1);
+        setLooked(true);
+      });
+  };
+  const looking = useRef<Promise<AddDraft | null> | null>(null);
   useEffect(() => {
     if (!base || saving || shownFor.current === base) return;
     shownFor.current = base;
-    void a.open(() => pending.current);
+    const first = looking.current === null;
+    looking.current ??= kept.load();
+    void looking.current.then(async (found) => {
+      const draft = first ? found : null;
+      if (draft?.restoring) {
+        asked.current = draft;
+        setSuspect(draft);
+      }
+      await a.open(() => pending.current, draft?.restoring ? null : draft);
+      if (first) setLooked(true);
+    });
     // Only for new base data, or data that waited for a save.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, saving]);
@@ -238,22 +275,41 @@ export function AddWindow({
   // Closing the window (or quitting) with a note that isn't added yet asks first.
   const leave = useLeaveGuard(
     (occlusion && occlusionEdited) || (a.draft !== null && typed(a.draft)),
-    { busy: saving },
+    {
+      busy: saving,
+      onDiscard: kept.clear,
+    },
   );
   // In every view: whatever is on screen, a close that is held must be able to ask.
   const question = (
-    <Alert
-      open={leave.open}
-      onOpenChange={(open) => {
-        if (!open) leave.keep();
-      }}
-      destructive
-      title={STRINGS.leave.title}
-      message={STRINGS.leave.body}
-      confirmLabel={STRINGS.leave.discard}
-      cancelLabel={STRINGS.leave.keep}
-      onConfirm={leave.discard}
-    />
+    <>
+      <Alert
+        open={suspect !== null && !leave.open}
+        onOpenChange={(open) => {
+          if (!open) answerSuspect(true);
+        }}
+        destructive
+        title={STRINGS.kept.title}
+        message={STRINGS.kept.body}
+        confirmLabel={STRINGS.kept.discard}
+        cancelLabel={STRINGS.kept.open}
+        onConfirm={() => {
+          answerSuspect(false);
+        }}
+      />
+      <Alert
+        open={leave.open}
+        onOpenChange={(open) => {
+          if (!open) leave.keep();
+        }}
+        destructive
+        title={STRINGS.leave.title}
+        message={STRINGS.leave.body}
+        confirmLabel={STRINGS.leave.discard}
+        cancelLabel={STRINGS.leave.keep}
+        onConfirm={leave.discard}
+      />
+    </>
   );
 
   const pickNotetype = (id: number) => {

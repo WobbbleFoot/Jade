@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use jade_core::backup::{BackupInfo, keep_closed_copy, list_backups};
 use jade_core::collection::CollectionBuilder;
 use jade_core::import_export::{NOT_PUT_BACK, undo_interrupted_restore};
+use jade_core::notes::DraftFile;
 use jade_core::time::Clock;
 use jade_core::{AppError, Collection};
 
@@ -51,6 +52,11 @@ const OPENS_AGAIN: &str = "opensAgain";
 /// `details.reason` when another collection was opened while a command waited for the one it was for.
 const ANOTHER_COLLECTION: &str = "anotherCollection";
 
+fn another_collection() -> AppError {
+    AppError::conflict("another collection was opened meanwhile")
+        .with_details(serde_json::json!({ "reason": ANOTHER_COLLECTION }))
+}
+
 /// What the lock guards.
 #[derive(Debug, Default)]
 struct Slot {
@@ -90,6 +96,9 @@ struct Inner {
     /// The number of the latest opening; 0 before the first. Only written with the slot locked, when
     /// everything else is done: whoever read it before then finds another collection.
     opening: AtomicU64,
+    /// The folder of the open profile and its opening, for what needs no collection
+    /// ([`AppState::with_draft_blocking`]). Locked after the slot, and only for a moment.
+    folder: Mutex<Option<(u64, PathBuf)>>,
 }
 
 /// Tauri-managed state: the open profile behind a `Mutex` plus the profile store. Cheap to clone.
@@ -106,6 +115,7 @@ impl AppState {
             clock,
             slot: Mutex::default(),
             opening: AtomicU64::new(0),
+            folder: Mutex::default(),
         };
         Self(Arc::new(inner), None)
     }
@@ -139,12 +149,37 @@ impl AppState {
             .ok_or_else(|| AppError::not_found("no collection is open"))?;
         // Before the first opening there was nothing to take this one for.
         if sent_to != 0 && sent_to != open.opening.number {
-            return Err(
-                AppError::conflict("another collection was opened meanwhile")
-                    .with_details(serde_json::json!({ "reason": ANOTHER_COLLECTION })),
-            );
+            return Err(another_collection());
         }
         f(open)
+    }
+
+    fn folder(&self) -> Result<MutexGuard<'_, Option<(u64, PathBuf)>>, AppError> {
+        self.0
+            .folder
+            .lock()
+            .map_err(|_| AppError::internal("folder lock poisoned by an earlier panic"))
+    }
+
+    /// Runs `f` on Add's draft file, with the number of the opening it belongs to (QUIT-KEEPS).
+    /// `opening` is the one the page got its draft for, `None` when it asks for the first time: like
+    /// [`Self::with_open`], another one is refused, so a late write never lands in the wrong
+    /// profile. It doesn't wait for the collection, which a job can hold for minutes.
+    pub fn with_draft_blocking<T>(
+        &self,
+        opening: Option<u32>,
+        f: impl FnOnce(u32, &DraftFile) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        let sent_to = opening.map_or_else(|| self.sent_to(), u64::from);
+        let folder = self.folder()?;
+        let (number, dir) = folder
+            .as_ref()
+            .ok_or_else(|| AppError::not_found("no collection is open"))?;
+        if sent_to != *number {
+            return Err(another_collection());
+        }
+        let number = u32::try_from(*number).map_err(|_| AppError::internal("too many openings"))?;
+        f(number, &DraftFile::new(dir))
     }
 
     /// A clone for the collection that is open now: it is refused any other from here on. For a
@@ -321,6 +356,7 @@ impl AppState {
         // Only decides which profile the next launch opens.
         let marked = self.0.store.mark_opened(name, self.0.clock.now_secs().0);
         log_failed("remember the open profile", marked);
+        *self.folder()? = Some((opening, self.0.store.dir(name)?));
         // Last: closing the previous one takes a backup, and its windows go on sending meanwhile.
         self.0.opening.store(opening, Ordering::Release);
         Ok(())
@@ -571,6 +607,8 @@ impl AppState {
         };
         let opening = open.opening;
         log_failed("close the profile to rename", self.close_profile(open));
+        // A draft written now would make the old folder again, or stop Windows from moving it.
+        *self.folder()? = None;
         let renamed = self.0.store.rename(old, new);
         let name = if renamed.is_ok() { new } else { old };
         let next = self
@@ -847,6 +885,55 @@ mod tests {
             assert_eq!(st.current().unwrap(), None);
             drop(guard);
         }
+    }
+
+    /// QUIT-KEEPS: Add's draft belongs to one profile, and a job that holds the collection doesn't
+    /// hold it up.
+    #[test]
+    fn a_draft_stays_with_its_profile() {
+        let dir = TempDir::new("state-draft");
+        let st = state(&dir);
+        st.open_on_launch().unwrap();
+        st.create("Ann").unwrap();
+        let draft = |text: &str| jade_core::notes::AddDraft {
+            notetype_id: jade_core::ids::NotetypeId(1),
+            notetype_name: "Basic".into(),
+            field_names: vec!["Front".into()],
+            fields: vec![text.into()],
+            tags: Vec::new(),
+            deck_id: None,
+            restoring: false,
+        };
+        let load = || {
+            st.with_draft_blocking(None, |n, file| {
+                Ok((n, file.begin_restore().map(|d| d.fields[0].clone())))
+            })
+            .unwrap()
+        };
+        let save = |n: u32, text: &str| st.with_draft_blocking(Some(n), |_, f| f.save(draft(text)));
+        let (first, none) = load();
+        assert_eq!(none, None);
+        {
+            let _busy = st.slot().unwrap();
+            save(first, "casa").unwrap();
+        }
+        st.open("Ann").unwrap();
+        // Typed before the switch, sent after it.
+        let late = save(first, "late").unwrap_err();
+        assert_eq!(late.details.unwrap()["reason"], ANOTHER_COLLECTION);
+        let (second, none) = load();
+        assert_eq!(none, None);
+        save(second, "perro").unwrap();
+        // The open profile's new name moves its draft along, and the page can go on.
+        st.rename("Ann", "Bea").unwrap();
+        save(second, "gato").unwrap();
+        assert_eq!(load(), (second, Some("gato".into())));
+        st.open(DEFAULT_PROFILE).unwrap();
+        assert_eq!(load().1, Some("casa".into()));
+        st.remove("Bea").unwrap();
+        st.create("Bea").unwrap();
+        st.open("Bea").unwrap();
+        assert_eq!(load().1, None);
     }
 
     #[test]
