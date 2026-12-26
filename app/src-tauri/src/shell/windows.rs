@@ -495,12 +495,13 @@ pub(crate) mod tests {
         assert!(seen >= 3, "capability files not found");
     }
 
-    /// STUDY-WIRE B: card links (main) and the About window's links open in the system browser. Main
-    /// also opens `mailto:`, which the page asks about first (A-MAILTO-ASK); About, web pages only.
+    /// STUDY-WIRE B: card links (main, and the windows with a card preview, G16) and the About
+    /// window's links open in the system browser. Main also opens `mailto:`, which the page asks
+    /// about first (A-MAILTO-ASK); the others, web pages only.
     /// It is the one scoped entry anywhere, so no other permission can hide in an object, and never
     /// the bare permission, which has no scope in the file to read.
     #[test]
-    fn security_only_main_and_about_open_links_web_pages_and_mail_from_main() {
+    fn security_only_main_previews_and_about_open_links_web_pages_and_mail_from_main() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
         let mut holders = Vec::new();
         for entry in std::fs::read_dir(dir).unwrap() {
@@ -510,8 +511,10 @@ pub(crate) mod tests {
             for p in cap["permissions"].as_array().unwrap() {
                 if let Some(name) = p.as_str() {
                     assert!(
-                        !name.starts_with("opener:") || name == "opener:allow-reveal-item-in-dir",
-                        "{path:?} grants {name} without a scope"
+                        !name.starts_with("opener:")
+                            || (name == "opener:allow-reveal-item-in-dir"
+                                && cap["windows"] == serde_json::json!(["main"])),
+                        "{path:?} grants {name}"
                     );
                     continue;
                 }
@@ -532,15 +535,48 @@ pub(crate) mod tests {
             }
         }
         holders.sort_by_key(Value::to_string);
-        assert_eq!(
-            holders,
-            [serde_json::json!(["about"]), serde_json::json!(["main"])]
-        );
+        let expected = ["about", "add", "browse", "main", "note-types"];
+        assert_eq!(holders, expected.map(|label| serde_json::json!([label])));
     }
 
-    /// The same through the real plugin and the real capability files: in main and About a call
-    /// reaches the plugin, whose scope refuses everything but a web page (and, in main, a mail
-    /// address); in the other windows the access control refuses it. (An allowed URL would start a
+    /// G16: all that Add, Browse and Note Types get from the opener plugin, in every file that names
+    /// them: web pages. No mail, no Show in Folder.
+    #[test]
+    fn security_preview_windows_open_web_pages_and_nothing_else() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        for label in ["add", "browse", "note-types"] {
+            let mut grants = Vec::new();
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let cap: Value =
+                    serde_json::from_str(&std::fs::read_to_string(entry.unwrap().path()).unwrap())
+                        .unwrap();
+                if cap["windows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|w| w == label)
+                {
+                    let all = cap["permissions"].as_array().unwrap().iter();
+                    grants.extend(
+                        all.filter(|p| permission_id(p).starts_with("opener:"))
+                            .cloned(),
+                    );
+                }
+            }
+            assert_eq!(
+                grants,
+                [serde_json::json!({
+                    "identifier": "opener:allow-open-url",
+                    "allow": [{ "url": "http://*" }, { "url": "https://*" }],
+                })],
+                "{label}"
+            );
+        }
+    }
+
+    /// The same through the real plugin and the real capability files: in main, the windows with a
+    /// card preview and About a call reaches the plugin, whose scope refuses everything but a web
+    /// page (and, in main, a mail address); in the other windows the access control refuses it. (An allowed URL would start a
     /// browser or a mail program, so none is opened here.)
     #[test]
     fn security_open_url_refuses_other_schemes_and_other_windows() {
@@ -566,7 +602,14 @@ pub(crate) mod tests {
                 }
                 let err = open_url_error(&w, url, &origin);
                 let by_scope = err.starts_with("Not allowed to open url");
-                let may_open = matches!(kind, WindowKind::Main | WindowKind::About);
+                let may_open = matches!(
+                    kind,
+                    WindowKind::Main
+                        | WindowKind::Add
+                        | WindowKind::Browse
+                        | WindowKind::NoteTypes
+                        | WindowKind::About
+                );
                 assert_eq!(by_scope, may_open, "{url} in {}: {err}", label(kind));
             }
         }

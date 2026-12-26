@@ -336,6 +336,27 @@ fn frame_origins_refuse_every_command() {
     }
 }
 
+/// G16: the windows with a card preview may open web pages, their card frames may not. The access
+/// control refuses a frame's own call there as in main (the same limits as in the test above).
+#[test]
+fn frame_origins_open_no_link_in_any_window() {
+    let app = app();
+    for kind in WindowKind::ALL {
+        let w = window(&app, label(kind));
+        for u in frame_urls() {
+            if u.scheme() == "http"
+                || !tauri_counts_as_local(UrlForm::current(), &u, &PROTOCOL_SCHEMES)
+            {
+                assert!(
+                    refused(&w, "plugin:opener|open_url", &u),
+                    "{u} in {}",
+                    label(kind)
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn app_origin_still_allowed_per_window() {
     let app = app();

@@ -7,6 +7,7 @@
 import type { Editor } from "@tiptap/core";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CardFrame } from "../../card-frame/CardFrame";
+import { openPreviewLink } from "../../card-frame/open-link";
 import { Button } from "../../design/primitives/Button";
 import { Alert } from "../../design/primitives/Dialog";
 import { Combobox } from "../../design/primitives/Combobox";
@@ -133,6 +134,7 @@ function Preview({ api, notetype, note }: { api: AddApi; notetype: Notetype; not
             autoplay={false}
             title={STRINGS.previewFrame(nameFor(ord))}
             className="min-h-64 w-full flex-1 rounded-md"
+            onLinkOpen={openPreviewLink}
           />
         ) : (
           <Loading label={STRINGS.loading} />

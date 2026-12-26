@@ -31,7 +31,7 @@ import {
   createQueryClient,
   IpcQueryProvider,
 } from "../../ipc/queries";
-import { askedMailLink, dismissMailLink } from "../../card-frame/mail-link";
+import { askedMailLink, dismissMailLink, setMailLinksAllowed } from "../../card-frame/mail-link";
 import { connectKeyPort, forgeWindowLink, recordOpenedLinks } from "../../card-frame/test-key-port";
 import { commandBus } from "../../platform";
 import { fakeRendered } from "../study/test-fixtures";
@@ -1904,17 +1904,29 @@ describe("links on the card in the preview (G16)", { timeout: 30_000 }, () => {
     expect(opened).toEqual([]);
   });
 
-  it("in a window of its own a link does nothing, without an error", async () => {
+  it("in a window of its own web links open, and nothing else does", async () => {
     window.history.replaceState(null, "", "/?window=browse");
-    const { send, opened } = await preview();
-    const show = vi.spyOn(toast, "show");
-    send.link("https://example.org/x");
+    const { frame, send, opened } = await preview();
+    setMailLinksAllowed(true); // given in Study: it must not count here
+    forgeWindowLink(frame, "https://example.org/forged");
+    for (const url of [
+      "mailto:ana@example.org",
+      "jade://deck/1",
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+    ])
+      send.link(url);
+    setMailLinksAllowed(false);
     send.link("mailto:ana@example.org");
-    await act(() => import("@tauri-apps/plugin-opener"));
-    expect(opened).toEqual([]);
-    expect(show).not.toHaveBeenCalled();
     expect(askedMailLink()).toBeNull();
-    show.mockRestore();
+    send.link("http://example.org/a");
+    await vi.waitFor(() => {
+      expect(opened).toHaveLength(1);
+    });
+    send.link("https://example.org/b");
+    await vi.waitFor(() => {
+      expect(opened).toEqual(["http://example.org/a", "https://example.org/b"]);
+    });
   });
 
   it("a frame that has left the screen opens nothing", async () => {
