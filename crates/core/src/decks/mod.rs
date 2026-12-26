@@ -313,6 +313,24 @@ impl Collection {
 
     /// Saves changes to an existing deck (description, limits, preset link, kind settings).
     pub fn update_deck(&mut self, deck: Deck) -> Result<OpOutput<()>> {
+        let (original_name, original, new_name) = self.check_deck_update(&deck)?;
+        self.transact_reporting(Op::UpdateDeck, |col| {
+            let before = col.fsrs_inputs_of_deck(original.id)?;
+            if let (DeckKind::Normal(old), DeckKind::Normal(new)) = (&original.kind, &deck.kind)
+                && old.config_id != new.config_id
+            {
+                col.keep_fsrs_recompute_of_deck(original.id, old.config_id)?;
+                col.adjust_steps_for_new_preset(&[original.id], old.config_id, new.config_id)?;
+            }
+            let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
+            col.mark_fsrs_recompute_if_changed(before.as_slice())?;
+            Ok(((), update::deck_changes(changed, true)))
+        })
+    }
+
+    /// The stored version of `deck` with its name, and the name to store `deck` under. Refuses
+    /// what can't be stored.
+    fn check_deck_update(&self, deck: &Deck) -> Result<(NativeDeckName, Deck, NativeDeckName)> {
         let (original_name, original) = self.require_deck(deck.id)?;
         let new_name = self.renamed_deck_name(&deck.name, &original_name)?;
         if deck.is_filtered() != original.is_filtered() {
@@ -328,18 +346,14 @@ impl Collection {
                 normal.config_id
             )));
         }
-        self.transact_reporting(Op::UpdateDeck, |col| {
-            let before = col.fsrs_inputs_of_deck(original.id)?;
-            if let (DeckKind::Normal(old), DeckKind::Normal(new)) = (&original.kind, &deck.kind)
-                && old.config_id != new.config_id
-            {
-                col.keep_fsrs_recompute_of_deck(original.id, old.config_id)?;
-                col.adjust_steps_for_new_preset(&[original.id], old.config_id, new.config_id)?;
-            }
-            let changed = col.update_deck_inner(&original_name, &original, deck, new_name)?;
-            col.mark_fsrs_recompute_if_changed(before.as_slice())?;
-            Ok(((), update::deck_changes(changed, true)))
-        })
+        Ok((original_name, original, new_name))
+    }
+
+    /// [`Self::update_deck`] inside the op of a Deck Options save, which itself makes the cards and
+    /// the memory states follow. Returns whether the deck changed.
+    pub(crate) fn store_deck_update(&mut self, deck: Deck) -> Result<bool> {
+        let (original_name, original, new_name) = self.check_deck_update(&deck)?;
+        self.update_deck_inner(&original_name, &original, deck, new_name)
     }
 
     /// [`Self::update_deck`] for a screen that read the deck as `base` a while ago: only what
@@ -348,6 +362,12 @@ impl Collection {
     /// save writes the preset and the limits onto the deck as stored
     /// (rslib/src/deckconfig/update.rs:243-250).
     pub fn save_deck_edits(&mut self, deck: Deck, base: &Deck) -> Result<OpOutput<()>> {
+        let current = self.with_deck_edits(deck, base)?;
+        self.update_deck(current)
+    }
+
+    /// The stored deck with what `deck` changed from `base`.
+    pub(crate) fn with_deck_edits(&self, deck: Deck, base: &Deck) -> Result<Deck> {
         if deck.id != base.id {
             return Err(AppError::invalid_input("the two versions are not one deck"));
         }
@@ -376,7 +396,7 @@ impl Collection {
             (edited, base, current) if edited != *base => *current = edited,
             _ => {}
         }
-        self.update_deck(current)
+        Ok(current)
     }
 
     /// Renames a deck; children move with it.

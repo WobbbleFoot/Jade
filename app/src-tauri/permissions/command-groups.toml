@@ -85,7 +85,7 @@ permissions = ["allow-decks-add", "allow-decks-remove", "allow-decks-rename", "a
 [[set]]
 identifier = "cmds-deck-config"
 description = "Deck option presets."
-permissions = ["allow-decks-config-add", "allow-decks-config-all", "allow-decks-config-for-deck", "allow-decks-config-remove", "allow-decks-config-update", "allow-decks-set-current", "allow-decks-update", "allow-scheduler-today"]
+permissions = ["allow-decks-config-add", "allow-decks-config-all", "allow-decks-config-for-deck", "allow-decks-config-remove", "allow-decks-config-update", "allow-decks-save-options", "allow-decks-set-current", "allow-decks-update", "allow-scheduler-today"]
 
 [[set]]
 identifier = "cmds-notetype-admin"

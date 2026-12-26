@@ -190,6 +190,20 @@ pub async fn decks_config_update(
     Ok(out)
 }
 
+/// Saves the Deck Options screen as one operation: presets, deck and subdecks. (core step OPTIONS-ONE-SAVE)
+#[tauri::command]
+#[specta::specta]
+pub async fn decks_save_options(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    jobs: State<'_, JobRegistry>,
+    save: jade_core::deckconfig::DeckOptionsSave,
+) -> Result<jade_core::ops::OpOutput<()>, AppError> {
+    let out = mutate(&window, &state, move |col| col.save_deck_options(save)).await?;
+    super::config::run_pending_fsrs_job(&window, &state, &jobs).await?;
+    Ok(out)
+}
+
 /// Removes a preset (decks fall back to Default). (core step P01.05)
 #[tauri::command]
 #[specta::specta]

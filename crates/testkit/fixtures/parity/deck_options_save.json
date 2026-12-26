@@ -1,0 +1,1423 @@
+{
+ "ankiVersion": "26.09.4",
+ "generator": "tools/parity/generate.py",
+ "kind": "deck_options_save",
+ "scenarios": [
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0
+     ],
+     [
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "A",
+    "edit": {
+     "A": [
+      [
+       1.0,
+       10.0,
+       1440.0
+      ],
+      [
+       5.0,
+       10.0
+      ]
+     ]
+    }
+   },
+   "name": "edit_a",
+   "output": {
+    "kid": [
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     }
+    ],
+    "top": [
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0
+     ],
+     [
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "B"
+   },
+   "name": "move_to_b",
+   "output": {
+    "kid": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ],
+    "top": [
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "B",
+    "edit": {
+     "A": [
+      [
+       1.0,
+       10.0
+      ],
+      [
+       10.0
+      ]
+     ]
+    }
+   },
+   "name": "edit_a_and_move_to_b",
+   "output": {
+    "kid": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ],
+    "top": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0
+     ],
+     [
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "B",
+    "edit": {
+     "A": [
+      [
+       1.0,
+       1440.0
+      ],
+      [
+       10.0,
+       1440.0
+      ]
+     ],
+     "B": [
+      [
+       1.0,
+       10.0,
+       1440.0
+      ],
+      [
+       5.0,
+       10.0
+      ]
+     ]
+    }
+   },
+   "name": "edit_both_and_move_to_b",
+   "output": {
+    "kid": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     }
+    ],
+    "top": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0
+     ],
+     [
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "Default",
+    "delete": [
+     "A"
+    ]
+   },
+   "name": "delete_a_and_choose_default",
+   "output": {
+    "top": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "B",
+    "delete": [
+     "A"
+    ]
+   },
+   "name": "delete_a_and_choose_b",
+   "output": {
+    "top": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0
+     ],
+     [
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "B",
+    "delete": [
+     "A"
+    ],
+    "edit": {
+     "B": [
+      [
+       1.0,
+       1440.0
+      ],
+      [
+       10.0,
+       1440.0
+      ]
+     ]
+    }
+   },
+   "name": "delete_a_edit_b_and_choose_b",
+   "output": {
+    "top": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "add": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0
+     ],
+     [
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "choose": "New",
+    "edit": {
+     "A": [
+      [
+       1.0,
+       10.0
+      ],
+      [
+       10.0
+      ]
+     ]
+    }
+   },
+   "name": "edit_a_and_move_to_a_new_one",
+   "output": {
+    "kid": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ],
+    "top": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  },
+  {
+   "input": {
+    "a": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "b": [
+     [
+      1.0,
+      10.0,
+      1440.0
+     ],
+     [
+      5.0,
+      10.0
+     ]
+    ],
+    "cards": [
+     [
+      1,
+      1
+     ],
+     [
+      1,
+      2
+     ],
+     [
+      1,
+      3
+     ],
+     [
+      1,
+      1001
+     ],
+     [
+      3,
+      1
+     ],
+     [
+      3,
+      2
+     ],
+     [
+      3,
+      3
+     ],
+     [
+      3,
+      1001
+     ]
+    ],
+    "children": true,
+    "choose": "B",
+    "edit": {
+     "A": [
+      [
+       1.0,
+       10.0
+      ],
+      [
+       10.0
+      ]
+     ]
+    }
+   },
+   "name": "edit_a_and_move_all_to_b",
+   "output": {
+    "kid": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ],
+    "top": [
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 1
+     },
+     {
+      "dueKept": true,
+      "left": 1,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 2,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 3,
+      "queue": 1,
+      "type": 3
+     },
+     {
+      "dueKept": true,
+      "left": 1001,
+      "queue": 1,
+      "type": 3
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -26,9 +26,8 @@ export const STRINGS = {
     saveFailed: t("options.window.saveFailed"),
     reloadFailed: t("options.window.reloadFailed"),
     reload: t("options.window.reload"),
-    /** What the save bar says when only part of a save went through, and which part. */
+    /** What the save bar says when not everything was saved, and what was not. */
     notes: {
-      partial: t("options.window.savePartial"),
       tooLong: t("options.window.saveScriptTooLong", { limit: SCRIPT_LIMIT_KB }),
       skipped: t("options.window.saveScriptSkipped", { limit: SCRIPT_LIMIT_KB }),
       failed: t("options.window.saveScriptFailed"),

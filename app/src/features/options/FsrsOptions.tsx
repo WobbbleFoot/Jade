@@ -294,7 +294,8 @@ export function FsrsOptions({
   const retention = normal?.desiredRetention ?? inner.desiredRetention ?? DEFAULT_RETENTION;
   // Core finds a preset's cards by the saved decks, so a newly picked preset has to be saved first
   // (the reference's FsrsOptions.svelte:205-208, :288-291).
-  const saveFirst = c.loaded !== null && normalOf(c.loaded.deck)?.configId !== normal?.configId;
+  const saveFirst =
+    c.removing || (c.loaded !== null && normalOf(c.loaded.deck)?.configId !== normal?.configId);
   const saveFirstId = useId();
 
   // What is on screen counts, saved or not. An empty date means every review.

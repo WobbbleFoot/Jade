@@ -35,11 +35,10 @@ export type OptionsApi = Pick<
   typeof commands,
   | "decksGet"
   | "decksGetAll"
-  | "decksUpdate"
+  | "decksSaveOptions"
   | "decksConfigAll"
   | "decksConfigAdd"
   | "decksConfigUpdate"
-  | "decksConfigRemove"
   | "configGetBool"
   | "configSetBool"
   | "jobsCancel"
@@ -124,11 +123,10 @@ export type ScriptLoad =
   { state: "loading" } | { state: "ok"; saved: string } | { state: "error"; error: AppError };
 
 /** Which sentence the save bar uses when a save did not write everything, and what it did not. */
-export type SaveNote =
-  "partial" | "tooLong" | "skipped" | "failed" | "changed" | "unreadable" | "gone";
+export type SaveNote = "tooLong" | "skipped" | "failed" | "changed" | "unreadable" | "gone";
 
 /**
- * What the save bar says beside the error: a note when only part of a save went through, and
+ * What the save bar says beside the error: a note when not everything was saved, and
  * whether the reschedule after a landed save failed. Cleared when the next action starts.
  */
 export interface BarNote {
@@ -138,7 +136,7 @@ export interface BarNote {
 
 const NO_NOTE: BarNote = { save: null, reschedule: false };
 
-export type Busy = null | "saving" | "adding" | "removing" | "rescheduling" | "reloading";
+export type Busy = null | "saving" | "adding" | "rescheduling" | "reloading";
 
 /** The drafts without what a write sent: only edits made since are left. */
 function withoutWritten<K, V extends object>(now: ReadonlyMap<K, V>, written: ReadonlyMap<K, V>) {
@@ -163,6 +161,24 @@ function withWrites(data: Loaded, presets: readonly DeckConfig[], decks: readonl
       const config = presetById.get(p.config.id);
       return config ? { ...p, config } : p;
     }),
+  };
+}
+
+/** `data` as it is once the presets `removed` are gone: their decks use Default, as in core. */
+function withoutPresets(data: Loaded, removed: ReadonlySet<DeckConfigId>): Loaded {
+  if (removed.size === 0) return data;
+  const relinked = (deck: Deck) =>
+    removed.has(normalOf(deck)?.configId ?? 1) ? withNormal(deck, { configId: 1 }) : deck;
+  const moved = data.presets
+    .filter((p) => removed.has(p.config.id))
+    .reduce((n, p) => n + p.useCount, 0);
+  return {
+    ...data,
+    deck: relinked(data.deck),
+    decks: data.decks.map(relinked),
+    presets: data.presets
+      .filter((p) => !removed.has(p.config.id))
+      .map((p) => (p.config.id === 1 ? { ...p, useCount: p.useCount + moved } : p)),
   };
 }
 
@@ -236,13 +252,15 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const [drafts, setDrafts] = useState<ReadonlyMap<DeckConfigId, PresetPatch>>(new Map());
   /** The edited deck settings only, so a re-read never leaves an older copy of the rest here. */
   const [deckDraft, setDeckDraft] = useState<DeckPatch | null>(null);
+  /** The presets deleted here: Save removes them, together with everything else it writes. */
+  const [removed, setRemoved] = useState<ReadonlySet<DeckConfigId>>(new Set());
   const { busy, setBusy, error, report, run } = useAction<NonNullable<Busy>>();
-  /** Each write of a preset or a deck also runs an update of the cards that is waiting. */
+  /** Each write of the options also runs an update of the cards that is waiting. */
   const recompute = useFsrsRecompute(api);
   /**
    * A write landed but the re-read after it failed: the screen shows what was written, not what
    * the collection now holds. Until a re-read succeeds the preset list may be out of date, so
-   * the actions that change it (Add, Clone, Delete, Save to All Subdecks) wait.
+   * the actions that depend on it (Add, Clone, Delete, Save to All Subdecks) wait.
    */
   const [stale, setStale] = useState(false);
   /** After Save, re-derive the due dates of the decks whose FSRS inputs changed. */
@@ -288,7 +306,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   /** Set when core rejected the script itself (too long), so its field can say so. */
   const [scriptRejected, setScriptRejected] = useState(false);
 
-  const loaded = state.state === "ok" ? state.data : null;
+  const loaded = state.state === "ok" ? withoutPresets(state.data, removed) : null;
   const deck =
     loaded === null ? null : deckDraft ? withNormal(loaded.deck, deckDraft) : loaded.deck;
   const selectedId = deck ? (normalOf(deck)?.configId ?? 1) : 1;
@@ -313,7 +331,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   /** The stored script is not the one the draft was started from: it changed under the user. */
   const changedElsewhere = scriptDirty && scriptDraft.base !== savedScript;
   const scriptOver = scriptDirty && scriptUsage(scriptText).over;
-  const otherDirty = dirtyPresets.length > 0 || deckDirty;
+  const otherDirty = dirtyPresets.length > 0 || deckDirty || removed.size > 0;
   const dirty = otherDirty || scriptDirty;
   const owing = rescheduleOnSave ? owed : null;
   /** Save has something to do: edits, or the due dates a failed reschedule left behind. */
@@ -325,7 +343,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const unsaved =
     savable ||
     unreadable.size > 0 ||
-    (loaded === null && (drafts.size > 0 || deckDraft !== null || scriptDraft !== null));
+    (loaded === null &&
+      (drafts.size > 0 || deckDraft !== null || scriptDraft !== null || removed.size > 0));
   /**
    * The Save button has nothing it may write: the only unsaved change is a script over the cap
    * (core would refuse it). With any other change, Save writes that and leaves the script.
@@ -375,6 +394,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   const reset = () => {
     setDrafts(new Map());
     setDeckDraft(null);
+    setRemoved(new Set());
     setScriptDraft(null);
     setScriptRejected(false);
     setOwed(null);
@@ -496,8 +516,9 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
   };
 
   /**
-   * Saves dirty presets and the deck; with `subdecks`, also links every subdeck to the preset.
-   * The collection-wide script goes last. Returns true when everything landed, the reschedule
+   * Saves the options as one operation of core (one Undo; if anything in it fails, nothing is
+   * saved); with `subdecks`, it also links every subdeck to the preset. The collection-wide script
+   * follows as its own. Returns true when everything landed, the reschedule
    * after it included; the bar says what did not.
    */
   const save = async (subdecks = false) => {
@@ -505,7 +526,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     // What this Save sends. Edits made while it runs are new objects and survive it.
     const sentDrafts = drafts;
     const sentDeckDraft = deckDraft;
-    const sentPresets = dirtyPresets;
+    const sentRemoved = removed;
+    let sentPresets = dirtyPresets;
     const draft = scriptDirty ? scriptDraft : null;
     // The stored script as the user last saw it. Once a re-read has shown a newer one (and the
     // field said "Saving replaces the newer script"), that is what this Save may replace.
@@ -514,18 +536,23 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     const skipScript = draft !== null && scriptOver;
     const collection = collectionEpoch();
     const closed = () => collectionEpoch() !== collection;
-    const writtenPresets: DeckConfig[] = [];
-    const writtenDecks: Deck[] = [];
+    let wrote = false;
     let sentDeck = deck;
+    /** The subdecks this Save links, as far as this screen knows. */
+    const linked: Deck[] = [];
     /** Presets that were removed elsewhere: what was edited in them can't be saved any more. */
     const gone = new Set<DeckConfigId>();
-    /** Whether `e` says that the selected preset was removed elsewhere. */
-    const selectedGone = async (e: AppError) => {
+    /** Whether `e` says that presets of this Save were removed elsewhere; they go into `gone`. */
+    const foundGone = async (e: AppError) => {
       if (e.kind !== "NotFound") return false;
       const now = await api.decksConfigAll();
-      if (now.status === "error" || now.data.some((p) => p.config.id === selectedId)) return false;
-      gone.add(selectedId);
-      return true;
+      if (now.status === "error") return false;
+      const known = new Set(now.data.map((p) => p.config.id));
+      const lost = [...sentPresets.map((p) => p.config.id), selectedId].filter(
+        (id) => !known.has(id) && !gone.has(id),
+      );
+      for (const id of lost) gone.add(id);
+      return lost.length > 0;
     };
     const out = {
       /** What FSRS read for each deck before the first write; null when due dates stay. */
@@ -542,8 +569,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
       "saving",
       clearingNote(async () => {
         setScriptRejected(false);
-        // Every write's outcome is kept here and handled after: a write that landed before a
-        // later one failed is saved, so its draft goes and it is not sent twice.
+        // Kept here and handled after: options that landed before the script failed are saved, so
+        // their drafts go and they are not sent twice.
         out.writeError = await attempt(async () => {
           // Today-only limits are for the day they are saved on, as in the reference (update.rs
           // `update_day_limit`), and it may be another day by now.
@@ -553,50 +580,38 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
             sentDeck = withNormal(deck, moveDayLimits(normalOf(deck), loaded.today, day));
           }
           if (owing) out.before = owing;
-          else if (rescheduleOnSave && (sentPresets.length > 0 || deckDirty || subdecks)) {
+          else if (rescheduleOnSave && (otherDirty || subdecks)) {
             const r = await api.schedulerFsrsInputs();
             if (r.status === "error") return r.error;
             out.before = r.data;
           }
-          for (const { config, base } of sentPresets) {
+          let toSubdecks = subdecks;
+          while (sentPresets.length > 0 || deckDirty || sentRemoved.size > 0 || toSubdecks) {
             if (closed()) return CLOSED;
-            const r = await recompute.during(() => api.decksConfigUpdate(config, base));
-            if (r.status === "ok") writtenPresets.push(config);
-            else if (r.error.kind === "NotFound") gone.add(config.id);
-            else return r.error;
-          }
-          if (closed()) return CLOSED;
-          if (deckDirty) {
-            // The rest of the deck's settings don't need the preset that is gone.
-            const keepPreset = () => {
+            const r = await recompute.during(() =>
+              api.decksSaveOptions({
+                removed: [...sentRemoved],
+                presets: sentPresets,
+                deck: sentDeck,
+                base: loaded.deck,
+                subdecks: toSubdecks,
+              }),
+            );
+            if (r.status === "ok") {
+              wrote = true;
+              if (toSubdecks) {
+                const subs = subdecksOf(loaded.deck, loaded.decks);
+                linked.push(...subs.map((d) => withNormal(d, { configId: selectedId })));
+              }
+              break;
+            }
+            // Nothing was saved. The rest doesn't need a preset that is gone: once more without it.
+            if (!(await foundGone(r.error))) return r.error;
+            sentPresets = sentPresets.filter((p) => !gone.has(p.config.id));
+            if (gone.has(selectedId)) {
               const configId = normalOf(loaded.deck)?.configId ?? 1;
               sentDeck = withNormal(sentDeck, { configId });
-            };
-            if (gone.has(selectedId)) keepPreset();
-            let r = await recompute.during(() => api.decksUpdate(sentDeck, loaded.deck));
-            if (r.status === "error" && !gone.has(selectedId) && (await selectedGone(r.error))) {
-              if (closed()) return CLOSED;
-              keepPreset();
-              r = await recompute.during(() => api.decksUpdate(sentDeck, loaded.deck));
-            }
-            if (r.status === "error") return r.error;
-            writtenDecks.push(sentDeck);
-          }
-          if (subdecks && !gone.has(selectedId)) {
-            // As they are now: a subdeck may have been added, renamed or linked elsewhere.
-            const now = await api.decksGetAll();
-            if (now.status === "error") return now.error;
-            const parent = now.data.find((d) => d.id === deck.id) ?? deck;
-            for (const d of subdecksOf(parent, now.data)) {
-              if (normalOf(d)?.configId === selectedId) continue;
-              if (closed()) return CLOSED;
-              const linked = withNormal(d, { configId: selectedId });
-              const r = await recompute.during(() => api.decksUpdate(linked, d));
-              if (r.status === "error") {
-                if (await selectedGone(r.error)) break;
-                return r.error;
-              }
-              writtenDecks.push(linked);
+              toSubdecks = false;
             }
           }
           return null;
@@ -622,14 +637,12 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
         return null;
       }),
       async () => {
-        const wroteOther = writtenPresets.length > 0 || writtenDecks.length > 0;
         // The shell refuses a write before this window hears of the other collection.
         const refused = [out.writeError, out.scriptError].some(
           (e) => e !== null && isForAnotherCollection(e),
         );
-        // Core picks the decks by what changed, also when a later write failed: the next Save no
-        // longer sees the ones that landed as changed.
-        if (out.before !== null && (wroteOther || owing !== null) && !refused && !closed()) {
+        // Core picks the decks by what changed.
+        if (out.before !== null && (wrote || owing !== null) && !refused && !closed()) {
           // Already saved; a failed reschedule is reported but keeps the saved options.
           setBusy("rescheduling");
           const e = await rescheduleChanged(out.before, closed);
@@ -646,11 +659,11 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           gone.size > 0
             ? { error: { kind: "NotFound", message: "a preset was removed" }, note: "gone" }
             : writeError !== null
-              ? { error: writeError, note: wroteOther ? "partial" : null }
+              ? { error: writeError, note: null }
               : skipScript
                 ? {
                     error: { kind: "InvalidInput", message: "script over the limit" },
-                    note: wroteOther ? "skipped" : "tooLong",
+                    note: wrote ? "skipped" : "tooLong",
                   }
                 : newer !== null
                   ? {
@@ -658,7 +671,7 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
                       note: "changed",
                     }
                   : scriptError
-                    ? { error: scriptError, note: wroteOther ? "failed" : null }
+                    ? { error: scriptError, note: wrote ? "failed" : null }
                     : unreadable.size > 0
                       ? {
                           error: { kind: "InvalidInput", message: "a field can't be read" },
@@ -697,37 +710,38 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
           });
           if (r.status === "superseded") clear();
         }
-        // Only when presets or decks reached the collection, or a preset turned out to be gone; a
+        // Only when the options reached the collection, or a preset turned out to be gone; a
         // script-only or refused save changes nothing else on screen, so nothing else is re-read.
-        if (!wroteOther && gone.size === 0) return;
+        if (!wrote && gone.size === 0) return;
         refreshScript();
-        const written = new Set(writtenPresets.map((p) => p.id));
-        const unsent = new Set(
-          sentPresets.map((p) => p.config.id).filter((id) => !written.has(id)),
-        );
-        const cleared = new Map([...sentDrafts].filter(([id]) => !unsent.has(id)));
-        const deckWritten = !deckDirty || writtenDecks.includes(sentDeck);
         // The edits stay (and the form stays mounted) until the saved options have landed; then
         // only what was written is cleared, in the same commit as the new data.
         await refresh((r) => {
           setDrafts((m) => {
-            const left = withoutWritten(m, cleared);
+            const left = wrote ? withoutWritten(m, sentDrafts) : new Map(m);
             for (const id of gone) left.delete(id);
             return left;
           });
           if (gone.has(selectedId)) setDeckDraft((d) => without(d, { configId: selectedId }));
-          if (deckWritten && sentDeckDraft) setDeckDraft((d) => without(d, sentDeckDraft));
+          if (wrote) setRemoved((now) => new Set([...now].filter((id) => !sentRemoved.has(id))));
+          if (wrote && sentDeckDraft) setDeckDraft((d) => without(d, sentDeckDraft));
           if (r.status === "ok") {
             setStale(false);
             return;
           }
           // Written but not re-read: show what was written as saved, so nothing reads as
           // unsaved, a second Save has nothing to resend, and later edits build on it.
-          setState((s) =>
-            s.state === "ok"
-              ? { state: "ok", data: withWrites(s.data, writtenPresets, writtenDecks) }
-              : s,
-          );
+          if (wrote) {
+            const presets = sentPresets.map((p) => p.config);
+            setState((s) => {
+              if (s.state !== "ok") return s;
+              const data = withWrites(withoutPresets(s.data, sentRemoved), presets, [
+                sentDeck,
+                ...linked,
+              ]);
+              return { state: "ok", data };
+            });
+          }
           setStale(true);
         });
       },
@@ -793,41 +807,19 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     );
   };
 
-  /** Removes the selected preset; decks using it fall back to Default (backend rule). */
-  const remove = async () => {
-    if (!preset || preset.id === 1) return false;
-    const id = preset.id;
-    return run(
-      "removing",
-      clearingNote(async () => {
-        const r = await recompute.during(() => api.decksConfigRemove(id));
-        return r.status === "error" ? r.error : null;
-      }),
-      async () => {
-        refreshScript();
-        // The preset is gone either way, so its edits and the selection of it go too (in the
-        // same commit as the new list, so nothing flashes as unsaved). The deck's own unsaved
-        // limits are not the preset's: they stay.
-        const drop = () => {
-          setDrafts((m) => {
-            const n = new Map(m);
-            n.delete(id);
-            return n;
-          });
-          setDeckDraft((d) => without(d, { configId: id }));
-        };
-        const r = await refresh((landed) => {
-          drop();
-          // The list on screen still has the removed preset: switch to the loading view in this
-          // same commit, so it never shows, then re-read in full (the form, or the error view
-          // with Try Again) rather than leave it editable.
-          if (landed.status === "error") setState({ state: "loading" });
-          setStale(false);
-        });
-        if (r.status === "superseded") drop();
-        if (r.status === "error") await reload();
-      },
-    );
+  /** Deletes the selected preset; its decks go to Default. It happens with the next Save. */
+  const remove = () => {
+    if (!preset || preset.id === 1 || busy !== null) return;
+    const { id } = preset;
+    setRemoved((ids) => new Set(ids).add(id));
+    // Its edits and the selection of it go too. The deck's own unsaved limits are not the
+    // preset's: they stay.
+    setDrafts((m) => {
+      const n = new Map(m);
+      n.delete(id);
+      return n;
+    });
+    setDeckDraft((d) => without(d, { configId: id }));
   };
 
   /** Try Again on the error screen: the presets and the script are both read again. */
@@ -859,6 +851,8 @@ export function useDeckOptions(api: OptionsApi, deckId: DeckId, today: TodaySour
     editInner,
     rename,
     editDeck,
+    /** Some presets are deleted here but not in the collection yet. */
+    removing: removed.size > 0,
     script: {
       load: script,
       text: scriptText,

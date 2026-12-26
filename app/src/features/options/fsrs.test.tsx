@@ -189,8 +189,8 @@ describe("FSRS section", { timeout: 20_000 }, () => {
   it("an update that a Save runs shows its bar and Cancel too (ANSWERS-UI-r1)", async () => {
     let end: () => void = () => undefined;
     const cancel = vi.fn(() => Promise.resolve({ status: "ok" as const, data: null }));
-    const decksConfigUpdate: OptionsApi["decksConfigUpdate"] = async (...args) => {
-      const r = await commands.decksConfigUpdate(...args);
+    const decksSaveOptions: OptionsApi["decksSaveOptions"] = async (...args) => {
+      const r = await commands.decksSaveOptions(...args);
       await new Promise<void>((resolve) => {
         end = resolve;
       });
@@ -200,7 +200,7 @@ describe("FSRS section", { timeout: 20_000 }, () => {
     renderThemed(
       <DeckOptions
         deckId={1}
-        api={withApi({ decksConfigUpdate, jobsCancel: cancel })}
+        api={withApi({ decksSaveOptions, jobsCancel: cancel })}
         today={TODAY}
       />,
     );
@@ -672,12 +672,12 @@ describe("Update due dates to match, and what a Save writes (OPTIONS-WINDOW-d)",
         return fn(...args);
       });
     const inputs = traced("inputs", over.schedulerFsrsInputs ?? commands.schedulerFsrsInputs);
-    const deckSave = traced("deck", commands.decksUpdate);
+    const deckSave = traced("save", commands.decksSaveOptions);
     const reschedule = traced("reschedule", commands.schedulerFsrsReschedule);
     const api = withApi({
       ...over,
       schedulerFsrsInputs: inputs,
-      decksUpdate: deckSave,
+      decksSaveOptions: deckSave,
       schedulerFsrsReschedule: reschedule,
     });
     const { result } = renderHook(() => useDeckOptions(api, 1, TODAY));
@@ -708,7 +708,7 @@ describe("Update due dates to match, and what a Save writes (OPTIONS-WINDOW-d)",
     await act(async () => {
       expect(await result.current.save()).toBe(true);
     });
-    expect(order).toEqual(["inputs", "deck", "reschedule"]);
+    expect(order).toEqual(["inputs", "save", "reschedule"]);
     expect(reschedule).toHaveBeenCalledWith(before, expect.any(Number));
     expect(await readInputs()).not.toEqual(before);
   });

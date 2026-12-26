@@ -62,12 +62,12 @@ test("Deck Options: the save shortcut saves the steps still being typed", async 
   await record(page);
   await page.keyboard.press(`${await modKey(page)}+s`);
   await expect
-    .poll(async () => (await sent(page, "decks_config_update")).length, { timeout: 10_000 })
+    .poll(async () => (await sent(page, "decks_save_options")).length, { timeout: 10_000 })
     .toBe(1);
-  const [saved] = (await sent(page, "decks_config_update")) as {
-    config: { inner: { learnSteps: number[] } };
+  const [saved] = (await sent(page, "decks_save_options")) as {
+    save: { presets: { config: { inner: { learnSteps: number[] } } }[] };
   }[];
-  expect(saved?.config.inner.learnSteps).toEqual([1, 10, 1440]);
+  expect(saved?.save.presets[0]?.config.inner.learnSteps).toEqual([1, 10, 1440]);
   await expect(steps).toBeFocused();
   await expect(page.getByText("Unsaved changes")).toHaveCount(0);
 });

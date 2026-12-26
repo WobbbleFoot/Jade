@@ -11,6 +11,7 @@ mod apkg_mtime;
 mod content;
 mod csv_first_field;
 mod csv_guid;
+mod deck_options;
 mod effects;
 mod filtered;
 mod manual;
@@ -37,6 +38,11 @@ fn answer_effects() {
 #[test]
 fn manual_ops() {
     manual::manual_ops();
+}
+
+#[test]
+fn deck_options_save() {
+    deck_options::deck_options_save();
 }
 
 #[test]

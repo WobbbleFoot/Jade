@@ -19,7 +19,7 @@ async function setUp(inner: Partial<DeckConfigInner> = {}) {
   const decks = await commands.decksGetAll();
   const deck = decks.status === "ok" ? decks.data.find((d) => "normal" in d.kind) : undefined;
   if (!deck) throw new Error("no deck");
-  const update = vi.fn(commands.decksConfigUpdate);
+  const update = vi.fn(commands.decksSaveOptions);
   const decksConfigAll: typeof commands.decksConfigAll = async () => {
     const r = await commands.decksConfigAll();
     if (r.status !== "ok" || update.mock.calls.length > 0) return r;
@@ -34,7 +34,7 @@ async function setUp(inner: Partial<DeckConfigInner> = {}) {
   renderThemed(
     <DeckOptions
       deckId={deck.id}
-      api={{ ...commands, decksConfigAll, decksConfigUpdate: update }}
+      api={{ ...commands, decksConfigAll, decksSaveOptions: update }}
     />,
   );
   await screen.findByRole("textbox", { name: "Steps for new cards" }, { timeout: 10_000 });
@@ -58,7 +58,9 @@ describe("Ctrl+S with the caret still in a field", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalledOnce();
     });
-    expect(update.mock.calls[0]?.[0].inner).toMatchObject({ [key]: [1, 10, 1440] });
+    expect(update.mock.calls[0]?.[0].presets[0]?.config.inner).toMatchObject({
+      [key]: [1, 10, 1440],
+    });
     expect(steps(name)).toHaveFocus();
     await waitFor(() => {
       expect(unsaved()).toHaveLength(0);
@@ -77,7 +79,7 @@ describe("Ctrl+S with the caret still in a field", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalledOnce();
     });
-    expect(update.mock.calls[0]?.[0].inner).toMatchObject({ learnSteps: [5] });
+    expect(update.mock.calls[0]?.[0].presets[0]?.config.inner).toMatchObject({ learnSteps: [5] });
   });
 
   it("steps that aren't valid are not saved, and stay with their message", async () => {
@@ -98,7 +100,7 @@ describe("Ctrl+S with the caret still in a field", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalledOnce();
     });
-    expect(update.mock.calls[0]?.[0].inner.fsrsParams6).toEqual(
+    expect(update.mock.calls[0]?.[0].presets[0]?.config.inner.fsrsParams6).toEqual(
       Array.from({ length: 21 }, () => 0.5),
     );
     expect(document.body).not.toHaveFocus();

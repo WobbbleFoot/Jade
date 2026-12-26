@@ -1686,6 +1686,91 @@ def scenario_learning_session(tmp: str) -> list:
 KINDS.append(("learning_session", scenario_learning_session))
 
 
+# Deck Options saves (OPTIONS-ONE-SAVE): name -> (steps of the deck's preset A, steps of preset B,
+# what the one save does). Steps are (learning, relearning); `edit` gives a preset new steps, `delete`
+# removes it, `add` makes "New" with these steps, `choose` is the preset the deck ends on, and
+# `children` is "Save to All Subdecks".
+DOS_SHORT = ([1.0, 10.0], [10.0])
+DOS_DAY = ([1.0, 10.0, 1440.0], [5.0, 10.0])
+DOS_LONG = ([1.0, 1440.0], [10.0, 1440.0])
+DOS_SCENARIOS = {
+    "edit_a": (DOS_SHORT, DOS_DAY, {"edit": {"A": DOS_DAY}, "choose": "A"}),
+    "move_to_b": (DOS_SHORT, DOS_DAY, {"choose": "B"}),
+    "edit_a_and_move_to_b": (DOS_DAY, DOS_DAY, {"edit": {"A": DOS_SHORT}, "choose": "B"}),
+    "edit_both_and_move_to_b": (DOS_DAY, DOS_SHORT, {"edit": {"A": DOS_LONG, "B": DOS_DAY}, "choose": "B"}),
+    "delete_a_and_choose_default": (DOS_DAY, DOS_SHORT, {"delete": ["A"], "choose": "Default"}),
+    "delete_a_and_choose_b": (DOS_DAY, DOS_DAY, {"delete": ["A"], "choose": "B"}),
+    "delete_a_edit_b_and_choose_b": (DOS_DAY, DOS_SHORT, {"delete": ["A"], "edit": {"B": DOS_LONG}, "choose": "B"}),
+    "edit_a_and_move_to_a_new_one": (DOS_DAY, DOS_SHORT, {"edit": {"A": DOS_SHORT}, "add": DOS_DAY, "choose": "New"}),
+    "edit_a_and_move_all_to_b": (DOS_DAY, DOS_DAY, {"edit": {"A": DOS_SHORT}, "choose": "B", "children": True}),
+}
+DOS_CARDS = [(ctype, left) for ctype in (1, 3) for left in (1, 2, 3, 1001)]
+
+
+def scenario_deck_options_save(tmp: str) -> list:
+    """Learning and relearning cards after one `update_deck_configs` call. Half the cards are in the
+    saved deck, half in its subdeck, which uses preset A too."""
+    from anki.deck_config_pb2 import UpdateDeckConfigsMode as Mode
+    from anki.decks import UpdateDeckConfigs
+
+    out = []
+    for name, (steps_a, steps_b, save) in DOS_SCENARIOS.items():
+        ctx = Ctx(tmp, f"dos_{name}")
+        col = ctx.col
+        for key, steps in (("B", steps_b), ("A", steps_a)):
+            conf = preset(ctx, "Top", key, new__delays=steps[0], lapse__delays=steps[1])
+        kid = col.decks.get(ctx.deck("Top::Kid"))
+        kid["conf"] = conf["id"]
+        col.decks.save(kid)
+        for n in range(2 * len(DOS_CARDS)):
+            ctx.add("Basic", [f"f{n}", "b"], deck="Top" if n < len(DOS_CARDS) else "Top::Kid")
+        ctx.renumber()
+        cids = col.db.list("select id from cards order by id")
+        for cid, (ctype, left) in zip(cids, DOS_CARDS * 2):
+            craft(ctx, cid, {"type": ctype, "queue": 1, "left": left, "reps": 2, "ivl": 1, "dueSecs": 0})
+        due = col.db.list("select due from cards order by id")
+
+        resp = col.decks.get_deck_configs_for_update(ctx.deck("Top"))
+        by_name = {c.config.name: c.config for c in resp.all_config}
+        if "add" in save:
+            added = type(resp.defaults)()
+            added.CopyFrom(resp.defaults)
+            added.id, added.name = 0, "New"
+            by_name["New"] = added
+            save = {**save, "edit": {**save.get("edit", {}), "New": save["add"]}}
+        for key, steps in save.get("edit", {}).items():
+            by_name[key].config.learn_steps[:] = steps[0]
+            by_name[key].config.relearn_steps[:] = steps[1]
+        chosen = save["choose"]
+        col.decks.update_deck_configs(UpdateDeckConfigs(
+            target_deck_id=ctx.deck("Top"),
+            # The chosen preset comes last, as Anki's screen sends them.
+            configs=[by_name[k] for k in save.get("edit", {}) if k != chosen] + [by_name[chosen]],
+            removed_config_ids=[by_name[k].id for k in save.get("delete", [])],
+            mode=Mode.UPDATE_DECK_CONFIGS_MODE_APPLY_TO_CHILDREN if save.get("children")
+            else Mode.UPDATE_DECK_CONFIGS_MODE_NORMAL,
+            card_state_customizer="", limits=resp.current_deck.limits, new_cards_ignore_review_limit=False,
+            fsrs=False, apply_all_parent_limits=False, fsrs_reschedule=False, fsrs_health_check=False))
+
+        rows = col.db.all("select type, queue, left, due from cards order by id")
+        cards = [{"type": t, "queue": q, "left": left, "dueKept": d == was}
+                 for (t, q, left, d), was in zip(rows, due)]
+        # Only the saved deck when the preset is deleted: where the other decks go is a known
+        # difference (Anki: the chosen preset; Jade: Default, as its question says).
+        half = len(DOS_CARDS)
+        result = {"top": cards[:half]} if "delete" in save else {"top": cards[:half], "kid": cards[half:]}
+        out.append({
+            "name": name,
+            "input": {"a": steps_a, "b": steps_b, "cards": DOS_CARDS, **DOS_SCENARIOS[name][2]},
+            "output": result,
+        })
+        ctx.close()
+    return out
+
+
+KINDS.append(("deck_options_save", scenario_deck_options_save))
+
+
 def write(out_dir: str, kind: str, scenarios: list) -> None:
     doc = {"kind": kind, "ankiVersion": anki_version, "generator": "tools/parity/generate.py", "scenarios": scenarios}
     with open(os.path.join(out_dir, f"{kind}.json"), "w", encoding="utf-8") as fh:

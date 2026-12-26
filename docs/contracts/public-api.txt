@@ -115,6 +115,7 @@ crates/core/src/dbcheck/mod.rs: pub fn empty_cards_report(&self) -> Result<Vec<E
 crates/core/src/dbcheck/mod.rs: pub fn remove_empty_cards(&mut self, card_ids: &[CardId]) -> Result<OpOutput<u32>>
 crates/core/src/deckconfig/fsrs_pending.rs: pub fn has_pending_fsrs_recompute(&self) -> Result<bool>
 crates/core/src/deckconfig/fsrs_pending.rs: pub fn run_pending_fsrs_recompute(&mut self, job: &JobContext) -> Result<OpOutput<u32>>
+crates/core/src/deckconfig/mod.rs: pub use save::{DeckOptionsSave, PresetSave};
 crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardInsertOrder { Due, Random, }
 crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardGatherPriority { Deck, DeckThenRandomNotes, LowestPosition, HighestPosition, RandomNotes, RandomCards, }
 crates/core/src/deckconfig/mod.rs: #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub enum NewCardSortOrder { Template, NoSort, TemplateThenRandom, RandomNoteThenTemplate, RandomCard, }
@@ -131,9 +132,12 @@ crates/core/src/deckconfig/mod.rs: pub fn get_deck_config(&self, id: DeckConfigI
 crates/core/src/deckconfig/mod.rs: pub fn get_deck_configs(&self) -> Result<Vec<DeckConfigWithUse>>
 crates/core/src/deckconfig/mod.rs: pub fn add_deck_config( &mut self, name: &str, inner: Option<DeckConfigInner>, ) -> Result<OpOutput<DeckConfigId>>
 crates/core/src/deckconfig/mod.rs: pub fn update_deck_config(&mut self, config: DeckConfig) -> Result<OpOutput<()>>
-crates/core/src/deckconfig/mod.rs: pub fn save_deck_config_edits( &mut self, mut config: DeckConfig, base: &DeckConfig, ) -> Result<OpOutput<()>>
+crates/core/src/deckconfig/mod.rs: pub fn save_deck_config_edits( &mut self, config: DeckConfig, base: &DeckConfig, ) -> Result<OpOutput<()>>
 crates/core/src/deckconfig/mod.rs: pub fn remove_deck_config(&mut self, id: DeckConfigId) -> Result<OpOutput<()>>
 crates/core/src/deckconfig/mod.rs: pub fn config_for_deck(&self, deck_id: DeckId) -> Result<DeckConfig>
+crates/core/src/deckconfig/save.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct DeckOptionsSave { pub removed: Vec<DeckConfigId>, pub presets: Vec<PresetSave>, pub deck: Deck, pub base: Deck, pub subdecks: bool, }
+crates/core/src/deckconfig/save.rs: #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)] #[cfg_attr(feature = "specta", derive(specta::Type))] #[serde(rename_all = "camelCase")] pub struct PresetSave { pub config: DeckConfig, pub base: Option<DeckConfig>, }
+crates/core/src/deckconfig/save.rs: pub fn save_deck_options(&mut self, save: DeckOptionsSave) -> Result<OpOutput<()>>
 crates/core/src/decks/mod.rs: pub const DECK_NAME_SEPARATOR: &str = "::";
 crates/core/src/decks/mod.rs: pub const NATIVE_DECK_NAME_SEPARATOR: char = '\x1f';
 crates/core/src/decks/mod.rs: #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)] pub struct NativeDeckName(pub String);
@@ -759,6 +763,7 @@ app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub asy
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_for_deck( state: State<'_, AppState>, deck_id: jade_core::ids::DeckId, ) -> Result<jade_core::deckconfig::DeckConfig, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_add( window: tauri::Window, state: State<'_, AppState>, name: String, ) -> Result<jade_core::ops::OpOutput<jade_core::ids::DeckConfigId>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_update( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, config: jade_core::deckconfig::DeckConfig, base: jade_core::deckconfig::DeckConfig, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
+app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_save_options( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, save: jade_core::deckconfig::DeckOptionsSave, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/decks.rs: #[tauri::command] #[specta::specta] pub async fn decks_config_remove( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, id: jade_core::ids::DeckConfigId, ) -> Result<jade_core::ops::OpOutput<()>, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_apkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, options: jade_core::import_export::ExportAnkiPackageOptions, job_id: u32, ) -> Result<u32, AppError>
 app/src-tauri/src/commands/export.rs: #[tauri::command] #[specta::specta] pub async fn export_colpkg( window: tauri::Window, state: State<'_, AppState>, jobs: State<'_, JobRegistry>, out_path: String, include_media: bool, legacy: bool, job_id: u32, ) -> Result<Vec<String>, AppError>

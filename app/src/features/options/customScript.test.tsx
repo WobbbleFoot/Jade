@@ -160,9 +160,9 @@ describe("Custom scheduling section", { timeout: 20_000 }, () => {
 
   it("saves with the keyboard shortcut and does not save when only a preset changed", async () => {
     const set = vi.fn(commands.schedulerCustomScriptSet);
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     const { field } = await open(
-      withApi({ schedulerCustomScriptSet: set, decksConfigUpdate: update }),
+      withApi({ schedulerCustomScriptSet: set, decksSaveOptions: update }),
     );
     await userEvent.click(await screen.findByRole("switch", { name: /Show answer timer/ }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -226,7 +226,7 @@ describe("Custom scheduling section", { timeout: 20_000 }, () => {
 
   it("explains a failed load, offers Try Again and leaves the script alone on a preset save", async () => {
     const set = vi.fn(commands.schedulerCustomScriptSet);
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     let calls = 0;
     const deck = await firstDeck();
     renderThemed(
@@ -237,7 +237,7 @@ describe("Custom scheduling section", { timeout: 20_000 }, () => {
           schedulerCustomScriptGet: () =>
             ++calls <= 2 ? fail() : commands.schedulerCustomScriptGet(),
           schedulerCustomScriptSet: set,
-          decksConfigUpdate: update,
+          decksSaveOptions: update,
         })}
       />,
     );
@@ -492,10 +492,10 @@ describe("Custom scheduling section, review round 1", { timeout: 20_000 }, () =>
 
   // Finding 3.
   it("a rejected script after a preset save says the options were saved and does not write them twice", async () => {
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     const set = vi.fn(() => fail());
     const { field } = await open(
-      withApi({ decksConfigUpdate: update, schedulerCustomScriptSet: set }),
+      withApi({ decksSaveOptions: update, schedulerCustomScriptSet: set }),
     );
     await userEvent.click(await screen.findByRole("switch", { name: /Show answer timer/ }));
     type(field, "s();");
@@ -514,13 +514,13 @@ describe("Custom scheduling section, review round 1", { timeout: 20_000 }, () =>
     expect(update).toHaveBeenCalledTimes(1);
   });
 
-  it("a failure after the first preset was written does not write that preset again", async () => {
+  it("a Save that failed saved nothing: the next one sends all of it again", async () => {
     await commands.decksConfigAdd("Second");
-    const update = vi.fn(commands.decksConfigUpdate);
-    let failDeck = true;
-    const decksUpdate: OptionsApi["decksUpdate"] = (d, base) =>
-      failDeck ? fail() : commands.decksUpdate(d, base);
-    await open(withApi({ decksConfigUpdate: update, decksUpdate }));
+    let failing = true;
+    const save = vi.fn<OptionsApi["decksSaveOptions"]>((sent) =>
+      failing ? fail() : commands.decksSaveOptions(sent),
+    );
+    await open(withApi({ decksSaveOptions: save }));
     await userEvent.click(await screen.findByRole("switch", { name: /Show answer timer/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Preset" }));
     await userEvent.click(await screen.findByRole("option", { name: "Second" }));
@@ -528,13 +528,15 @@ describe("Custom scheduling section, review round 1", { timeout: 20_000 }, () =>
     await waitFor(() => {
       expect(saveBar()).toHaveTextContent(/couldn.t be saved/);
     });
-    expect(update).toHaveBeenCalledTimes(1);
-    failDeck = false;
+    expect(save).toHaveBeenCalledTimes(1);
+    failing = false;
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     });
-    expect(update).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+    expect(save.mock.calls[0]?.[0].presets).toHaveLength(1);
   });
 
   // Finding 4.
@@ -571,12 +573,12 @@ describe("Custom scheduling section, review round 1", { timeout: 20_000 }, () =>
   it("a stored script already over the cap blocks only the script write", async () => {
     const stored = "y".repeat(150 * 1024);
     const set = vi.fn(commands.schedulerCustomScriptSet);
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     const { field } = await open(
       withApi({
         schedulerCustomScriptGet: () => Promise.resolve({ status: "ok", data: stored }),
         schedulerCustomScriptSet: set,
-        decksConfigUpdate: update,
+        decksSaveOptions: update,
       }),
     );
     expect(field).toHaveValue(stored);
@@ -820,16 +822,17 @@ describe("Custom scheduling section, review round 2", { timeout: 20_000 }, () =>
   });
 
   // Finding 3.
-  it("reschedules a preset that was written even when a later write fails", async () => {
+  it("a Save that fails reschedules nothing; the next one starts from the same inputs", async () => {
     const added = await commands.decksConfigAdd("Second");
     const secondId = added.status === "ok" ? added.data.output : 0;
     const deck = await firstDeck();
     const reschedule = vi.fn(okReschedule);
-    const update = vi.fn<OptionsApi["decksConfigUpdate"]>((c, base) =>
-      c.id === secondId ? fail() : commands.decksConfigUpdate(c, base),
+    let failing = true;
+    const save = vi.fn<OptionsApi["decksSaveOptions"]>((sent) =>
+      failing ? fail() : commands.decksSaveOptions(sent),
     );
     const api = withApi({
-      decksConfigUpdate: update,
+      decksSaveOptions: save,
       schedulerFsrsReschedule: reschedule as never,
     });
     const { result } = renderHook(() => useDeckOptions(api, deck.id, UNKNOWN_TODAY));
@@ -853,18 +856,20 @@ describe("Custom scheduling section, review round 2", { timeout: 20_000 }, () =>
     await act(async () => {
       expect(await result.current.save()).toBe(false);
     });
-    expect(update.mock.calls.map(([c]) => c.id)).toEqual([firstId, secondId]);
-    expect(reschedule).toHaveBeenCalledTimes(1);
-    // Core gets what FSRS read before the first write and finds the changed decks itself.
-    expect(reschedule.mock.calls[0]).toEqual([inputs, expect.any(Number)]);
-    // Said as it was: some were saved.
-    expect(result.current.saveNote).toBe("partial");
-    // The next Save does not write or reschedule the first preset again.
+    expect(reschedule).not.toHaveBeenCalled();
+    expect(result.current.saveNote).toBeNull();
+    expect(result.current.dirty).toBe(true);
+    failing = false;
     await act(async () => {
-      await result.current.save();
+      expect(await result.current.save()).toBe(true);
     });
-    expect(update.mock.calls.map(([c]) => c.id)).toEqual([firstId, secondId, secondId]);
-    expect(reschedule).toHaveBeenCalledTimes(1);
+    const sent = save.mock.calls.map(([s]) => s.presets.map((p) => p.config.id));
+    expect(sent).toEqual([
+      [firstId, secondId],
+      [firstId, secondId],
+    ]);
+    // Core gets what FSRS read before the write and finds the changed decks itself.
+    expect(reschedule.mock.calls).toEqual([[inputs, expect.any(Number)]]);
   });
 
   // Finding 4.
@@ -989,17 +994,22 @@ describe("Custom scheduling section, review round 2", { timeout: 20_000 }, () =>
   });
 
   // Finding 7.
-  it("says some changes were saved when a later write failed", async () => {
+  it("says the options weren't saved when the save fails, and doesn't write the script", async () => {
     await commands.decksConfigAdd("Second");
-    await open(withApi({ decksUpdate: () => fail() }));
+    const set = vi.fn(commands.schedulerCustomScriptSet);
+    const { field } = await open(
+      withApi({ decksSaveOptions: () => fail(), schedulerCustomScriptSet: set }),
+    );
+    type(field, "s();");
     await userEvent.click(await screen.findByRole("switch", { name: /Show answer timer/ }));
     await userEvent.click(screen.getByRole("combobox", { name: "Preset" }));
     await userEvent.click(await screen.findByRole("option", { name: "Second" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(saveBar()).toHaveTextContent(/Some of your changes were saved/);
+      expect(saveBar()).toHaveTextContent(STRINGS.window.saveFailed);
     });
-    expect(saveBar()).toHaveTextContent(/couldn.t be saved/);
+    expect(set).not.toHaveBeenCalled();
+    expect(unsaved()).toHaveLength(1);
   });
 
   // Finding 8.

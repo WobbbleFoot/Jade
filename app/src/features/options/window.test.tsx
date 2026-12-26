@@ -91,7 +91,7 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
 
   it("unsaved edits: asks; Cancel stays and drops a quit; Don't Save closes, nothing saved", async () => {
     const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     const before = (await timer()).getAttribute("aria-checked");
     await userEvent.click(await timer());
@@ -126,7 +126,7 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
 
   it("Save writes the edits, then closes", async () => {
     const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await userEvent.click(await timer());
     await close();
@@ -138,7 +138,7 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
 
   it("a failed Save stays, keeps the edits, says so and drops a quit", async () => {
     const cancelQuit = vi.spyOn(commands, "windowsCancelQuit");
-    vi.spyOn(commands, "decksConfigUpdate").mockResolvedValue(failed);
+    vi.spyOn(commands, "decksSaveOptions").mockResolvedValue(failed);
     await openWindow();
     await userEvent.click(await timer());
     await close();
@@ -156,8 +156,8 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
     const gate = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const real = commands.decksConfigUpdate;
-    vi.spyOn(commands, "decksConfigUpdate").mockImplementation(async (...args) => {
+    const real = commands.decksSaveOptions;
+    vi.spyOn(commands, "decksSaveOptions").mockImplementation(async (...args) => {
       await gate;
       return real(...args);
     });
@@ -177,8 +177,8 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
     const gate = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    const real = commands.decksConfigUpdate;
-    vi.spyOn(commands, "decksConfigUpdate").mockImplementation(async (...args) => {
+    const real = commands.decksSaveOptions;
+    vi.spyOn(commands, "decksSaveOptions").mockImplementation(async (...args) => {
       await gate;
       return real(...args);
     });
@@ -196,24 +196,20 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
     expect(cancelQuit).not.toHaveBeenCalled();
   });
 
-  it("asks on the error screen too, for edits kept behind it", async () => {
+  it("a delete that waits for its Save counts: asks, and Don't Save keeps the preset", async () => {
+    const added = await commands.decksConfigAdd("Exam");
+    const exam = added.status === "ok" ? added.data.output : 0;
+    const save = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
-    await userEvent.click(await timer());
-    await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Add Preset…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add Preset" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-    await waitFor(() => {
-      expect(screen.getByRole("combobox", { name: "Preset" })).not.toHaveTextContent("Default");
-    });
-    // The preset goes, but the options can't be read again.
-    vi.spyOn(commands, "decksGetAll").mockResolvedValue(failed);
+    await userEvent.click(screen.getByRole("combobox", { name: "Preset" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Exam" }));
     await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete Preset…" }));
     await userEvent.click(await screen.findByRole("button", { name: "Delete Preset" }));
-    await screen.findByRole("button", { name: "Try Again" });
+    await waitFor(() => {
+      expect(screen.getByRole("combobox", { name: "Preset" })).toHaveTextContent("Default");
+    });
     await close();
-    expect(within(await question()).getByRole("button", { name: "Save" })).toBeDisabled();
     await answer("Cancel");
     await waitFor(() => {
       expect(asking()).toBeNull();
@@ -222,11 +218,13 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
     await close();
     await answer("Don’t Save");
     await closed();
+    expect(save).not.toHaveBeenCalled();
+    expect(store.deckConfigs.map((p) => p.id)).toContain(exam);
   });
 
   // These fields commit when they lose focus, which closing doesn't do by itself.
   it("steps typed but not left yet count: asks, and Save writes them", async () => {
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await userEvent.clear(await steps());
     await userEvent.type(await steps(), "7m");
@@ -243,7 +241,7 @@ describe("closing the Deck Options window", { timeout: 30_000 }, () => {
     await close();
     await answer("Save");
     await closed();
-    expect(update.mock.calls[0]?.[0].inner.learnSteps).toEqual([7]);
+    expect(update.mock.calls[0]?.[0].presets[0]?.config.inner.learnSteps).toEqual([7]);
   });
 
   // Core stores 32-bit numbers, which the fields show rounded: only typing may change them.
@@ -297,7 +295,7 @@ describe("a Save whose due dates fail", { timeout: 30_000 }, () => {
 
   it("from the question: stays and says so; the next Save tries again, then it closes", async () => {
     const { state, reschedule, before } = await retentionChanged();
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await close();
     await answer("Save");
     expect(await message()).toBeInTheDocument();
@@ -350,7 +348,7 @@ describe("a Save whose due dates fail", { timeout: 30_000 }, () => {
 
 describe("text that can't be read", { timeout: 30_000 }, () => {
   it("steps: closing asks; Save stays and says why; Don't Save closes", async () => {
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await userEvent.clear(await steps());
     await userEvent.type(await steps(), "1m 15m 1 h");
@@ -368,7 +366,7 @@ describe("text that can't be read", { timeout: 30_000 }, () => {
   });
 
   it("another edit is saved, the text stays and still counts", async () => {
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await userEvent.type(await steps(), " h");
     await userEvent.click(await timer());
@@ -410,27 +408,27 @@ describe("leaving a number field", { timeout: 30_000 }, () => {
   });
 
   it("rounds a typed one", async () => {
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await userEvent.clear(await modifier());
     await userEvent.type(await modifier(), "1.238");
     await close();
     await answer("Save");
     await closed();
-    expect(update.mock.calls[0]?.[0].inner.intervalMultiplier).toBe(1.24);
+    expect(update.mock.calls[0]?.[0].presets[0]?.config.inner.intervalMultiplier).toBe(1.24);
   });
 });
 
 describe("Ctrl+S with the caret still in the field", { timeout: 30_000 }, () => {
   it("saves the steps just typed, and the caret stays", async () => {
-    const update = vi.spyOn(commands, "decksConfigUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await userEvent.type(await steps(), " 2d");
     await userEvent.keyboard("{Control>}s{/Control}");
     await waitFor(() => {
       expect(update).toHaveBeenCalledOnce();
     });
-    expect(update.mock.calls[0]?.[0].inner.learnSteps).toEqual([1, 10, 2880]);
+    expect(update.mock.calls[0]?.[0].presets[0]?.config.inner.learnSteps).toEqual([1, 10, 2880]);
     expect(await steps()).toHaveFocus();
   });
 });
@@ -469,7 +467,7 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
   });
 
   it("nothing changed: switches, and Save then writes the new deck only", async () => {
-    const update = vi.spyOn(commands, "decksUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await openFor(B);
     await heading("Biology");
@@ -479,7 +477,7 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalled();
     });
-    expect(update.mock.calls.map(([deck]) => deck.id)).toEqual([B]);
+    expect(update.mock.calls.map(([save]) => save.deck.id)).toEqual([B]);
   });
 
   it("no deck named: the current deck", async () => {
@@ -490,7 +488,7 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
   });
 
   it("unsaved edits: Cancel stays, Don't Save switches and writes nothing", async () => {
-    const update = vi.spyOn(commands, "decksUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await overrideDeck();
     await openFor(B);
@@ -512,22 +510,22 @@ describe("opening Deck Options for another deck", { timeout: 30_000 }, () => {
   });
 
   it("unsaved edits: Save writes the old deck, then switches", async () => {
-    const update = vi.spyOn(commands, "decksUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await overrideDeck();
     await openFor(B);
     await answer("Save");
     await heading("Biology");
-    expect(update.mock.calls.map(([deck]) => deck.id)).toEqual([A]);
+    expect(update.mock.calls.map(([save]) => save.deck.id)).toEqual([A]);
     await overrideDeck();
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(update.mock.calls.map(([deck]) => deck.id)).toEqual([A, B]);
+      expect(update.mock.calls.map(([save]) => save.deck.id)).toEqual([A, B]);
     });
   });
 
   it("a failed Save stays on the old deck", async () => {
-    vi.spyOn(commands, "decksUpdate").mockResolvedValue(failed);
+    vi.spyOn(commands, "decksSaveOptions").mockResolvedValue(failed);
     await openWindow();
     await overrideDeck();
     await openFor(B);
@@ -676,7 +674,7 @@ describe("today-only limits in the window", { timeout: 30_000 }, () => {
   });
 
   it("the day can't be read: nothing is saved and the edits stay", async () => {
-    const update = vi.spyOn(commands, "decksUpdate");
+    const update = vi.spyOn(commands, "decksSaveOptions");
     await openWindow();
     await tab("Today only");
     await userEvent.click(override());

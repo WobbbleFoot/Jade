@@ -1,10 +1,10 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderThemed } from "../../design/testing";
 import { commands, type AppError, type Deck, type DeckConfig } from "../../ipc/bindings";
 import { installMockIpc } from "../../ipc/mock/install";
-import type { OptionsApi } from "./api";
+import { type OptionsApi, UNKNOWN_TODAY, useDeckOptions } from "./api";
 import { DeckOptions } from "./DeckOptions";
 import {
   formatStep,
@@ -13,6 +13,7 @@ import {
   stepExceedsGraduating,
   subdecksOf,
   uniquePresetName,
+  withNormal,
 } from "./logic";
 
 const ERR: AppError = { kind: "Db", message: "boom" };
@@ -113,9 +114,9 @@ describe("Deck options", { timeout: 20_000 }, () => {
       answerAction: "answerHard",
       waitForAudio: false,
     } as const;
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     const api = withApi({
-      decksConfigUpdate: update,
+      decksSaveOptions: update,
       decksConfigAll: async () => {
         const all = await commands.decksConfigAll();
         if (all.status !== "ok") return all;
@@ -138,7 +139,10 @@ describe("Deck options", { timeout: 20_000 }, () => {
     await waitFor(() => {
       expect(update).toHaveBeenCalledOnce();
     });
-    expect(update.mock.calls[0]?.[0].inner).toMatchObject({ ...auto, showTimer: true });
+    expect(update.mock.calls[0]?.[0].presets[0]?.config.inner).toMatchObject({
+      ...auto,
+      showTimer: true,
+    });
   });
 
   it("shows loading, then an error with retry", async () => {
@@ -156,9 +160,9 @@ describe("Deck options", { timeout: 20_000 }, () => {
   });
 
   it("edits learning steps with inline validation and saves with ⌘S", async () => {
-    const update = vi.fn(commands.decksConfigUpdate);
+    const update = vi.fn(commands.decksSaveOptions);
     const deck = await firstDeck();
-    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigUpdate: update })} />);
+    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksSaveOptions: update })} />);
     const field = await screen.findByRole("textbox", { name: "Steps for new cards" });
     expect(field).toHaveValue("1m 10m");
     expect(screen.getByText("1m 10m → first review 1 day later")).toBeInTheDocument();
@@ -176,16 +180,15 @@ describe("Deck options", { timeout: 20_000 }, () => {
     ).toHaveLength(1);
     await userEvent.keyboard("{Control>}s{/Control}");
     await waitFor(() => {
-      expect(update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          inner: expect.objectContaining({ learnSteps: [2, 60, 1440] }) as unknown,
-        }),
-        // The preset as it was read: core saves only what differs.
-        expect.objectContaining({
-          inner: expect.objectContaining({ learnSteps: [1, 10] }) as unknown,
-        }),
-      );
+      expect(update).toHaveBeenCalledOnce();
     });
+    expect(update.mock.calls[0]?.[0].presets).toMatchObject([
+      {
+        config: { inner: { learnSteps: [2, 60, 1440] } },
+        // The preset as it was read: core saves only what differs.
+        base: { inner: { learnSteps: [1, 10] } },
+      },
+    ]);
     await waitFor(() => {
       expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
     });
@@ -248,7 +251,7 @@ describe("Deck options", { timeout: 20_000 }, () => {
 
   it("keeps edits and explains a failed save", async () => {
     const deck = await firstDeck();
-    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigUpdate: fail })} />);
+    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksSaveOptions: fail })} />);
     await userEvent.click(
       await screen.findByRole("switch", { name: /Hide other new cards of the same note/ }),
     );
@@ -261,9 +264,15 @@ describe("Deck options", { timeout: 20_000 }, () => {
   });
 
   it("this-deck and today-only limit overrides", async () => {
-    const decksUpdate = vi.fn(commands.decksUpdate);
+    const saveOptions = vi.fn(commands.decksSaveOptions);
     const deck = await firstDeck();
-    renderThemed(<DeckOptions deckId={deck.id} today={TODAY} api={withApi({ decksUpdate })} />);
+    renderThemed(
+      <DeckOptions
+        deckId={deck.id}
+        today={TODAY}
+        api={withApi({ decksSaveOptions: saveOptions })}
+      />,
+    );
     await userEvent.click(await screen.findByRole("radio", { name: "Today only" }));
     const toggle = screen.getByRole("switch", { name: "Override: Today only" });
     await userEvent.click(toggle);
@@ -272,9 +281,9 @@ describe("Deck options", { timeout: 20_000 }, () => {
     await userEvent.click(screen.getByRole("switch", { name: "Override: This deck" }));
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(decksUpdate).toHaveBeenCalled();
+      expect(saveOptions).toHaveBeenCalled();
     });
-    const saved = decksUpdate.mock.calls[0]?.[0];
+    const saved = saveOptions.mock.calls[0]?.[0].deck;
     const normal = saved && "normal" in saved.kind ? saved.kind.normal : null;
     expect(normal?.newLimitToday).toEqual({ limit: 21, today: 400 });
     expect(normal?.newLimit).toBe(20);
@@ -289,16 +298,10 @@ describe("Deck options", { timeout: 20_000 }, () => {
     );
   });
 
-  it("adds, renames and deletes presets", async () => {
+  it("adds presets", async () => {
     const add = vi.fn(commands.decksConfigAdd);
-    const remove = vi.fn(commands.decksConfigRemove);
     const deck = await firstDeck();
-    renderThemed(
-      <DeckOptions
-        deckId={deck.id}
-        api={withApi({ decksConfigAdd: add, decksConfigRemove: remove })}
-      />,
-    );
+    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksConfigAdd: add })} />);
     await userEvent.click(await screen.findByRole("button", { name: "Preset actions" }));
     expect(screen.getByRole("menuitem", { name: "Delete Preset…" })).toHaveAttribute(
       "aria-disabled",
@@ -314,12 +317,101 @@ describe("Deck options", { timeout: 20_000 }, () => {
       expect(add).toHaveBeenCalledWith("Exam");
     });
     expect(await screen.findByRole("combobox", { name: "Preset" })).toHaveTextContent("Exam");
+  });
+
+  it("deletes a preset with the next Save", async () => {
+    const save = vi.fn(commands.decksSaveOptions);
+    const deck = await firstDeck();
+    const added = await commands.decksConfigAdd("Exam");
+    const id = added.status === "ok" ? added.data.output : 0;
+    renderThemed(<DeckOptions deckId={deck.id} api={withApi({ decksSaveOptions: save })} />);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Preset" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Exam" }));
     await userEvent.click(screen.getByRole("button", { name: "Preset actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Delete Preset…" }));
     await userEvent.click(await screen.findByRole("button", { name: "Delete Preset" }));
     await waitFor(() => {
-      expect(remove).toHaveBeenCalled();
+      expect(screen.getByRole("combobox", { name: "Preset" })).not.toHaveTextContent("Exam");
     });
+    // The collection still has it: a delete is part of the next Save.
+    const exam = async () => {
+      const all = await commands.decksConfigAll();
+      return all.status === "ok" ? all.data.find((p) => p.config.name === "Exam") : undefined;
+    };
+    expect(await exam()).toBeDefined();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => {
+      expect(screen.queryByText("Unsaved changes")).toBeNull();
+    });
+    expect(save.mock.calls.map(([sent]) => sent.removed)).toEqual([[id]]);
+    expect(await exam()).toBeUndefined();
+  });
+
+  it("one Save sends the edits, a delete, the new choice and the subdecks as one command", async () => {
+    const added = [await commands.decksConfigAdd("Old"), await commands.decksConfigAdd("Third")];
+    const [old = 0, third = 0] = added.map((r) => (r.status === "ok" ? r.data.output : 0));
+    const first = await firstDeck();
+    const linked = withNormal(first, { configId: old });
+    await commands.decksUpdate(linked, first);
+    const save = vi.fn(commands.decksSaveOptions);
+    const api = withApi({ decksSaveOptions: save });
+    const { result } = renderHook(() => useDeckOptions(api, first.id, UNKNOWN_TODAY));
+    await waitFor(() => {
+      expect(result.current.preset?.id).toBe(old);
+    });
+    const used = result.current.loaded?.presets.find((p) => p.config.id === 1)?.useCount ?? 0;
+    // Deleted: its decks count for Default, and its edits are gone with it.
+    act(() => {
+      result.current.editInner({ newPerDay: 99 });
+    });
+    act(() => {
+      result.current.remove();
+    });
+    expect(result.current.preset?.id).toBe(1);
+    expect(result.current.useCount).toBe(used + 1);
+    expect(result.current.unsaved).toBe(true);
+    act(() => {
+      result.current.editInner({ newPerDay: 7 });
+    });
+    act(() => {
+      result.current.select(third);
+    });
+    await act(async () => {
+      expect(await result.current.save(true)).toBe(true);
+    });
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]?.[0]).toMatchObject({
+      removed: [old],
+      presets: [{ config: { id: 1, inner: { newPerDay: 7 } } }],
+      deck: { id: first.id, kind: { normal: { configId: third } } },
+      subdecks: true,
+    });
+    expect(result.current.preset?.id).toBe(third);
+    expect(result.current.unsaved).toBe(false);
+  });
+
+  it("Don't Save brings a deleted preset back", async () => {
+    const added = await commands.decksConfigAdd("Old");
+    const old = added.status === "ok" ? added.data.output : 0;
+    const deck = await firstDeck();
+    const { result } = renderHook(() => useDeckOptions(commands, deck.id, UNKNOWN_TODAY));
+    await waitFor(() => {
+      expect(result.current.loaded).not.toBeNull();
+    });
+    act(() => {
+      result.current.select(old);
+    });
+    act(() => {
+      result.current.remove();
+    });
+    const names = () => result.current.loaded?.presets.map((p) => p.config.name);
+    expect(names()).not.toContain("Old");
+    act(() => {
+      result.current.discard();
+    });
+    expect(names()).toContain("Old");
+    expect(result.current.unsaved).toBe(false);
   });
 
   it("guards unsaved changes on close", async () => {

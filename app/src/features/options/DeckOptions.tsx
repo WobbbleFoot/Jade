@@ -301,9 +301,7 @@ function PresetBar({
         message={s.removeBody(c.useCount)}
         confirmLabel={s.removeConfirm}
         cancelLabel={s.cancel}
-        onConfirm={async () => {
-          await c.remove();
-        }}
+        onConfirm={c.remove}
       />
 
       {onClose && (
