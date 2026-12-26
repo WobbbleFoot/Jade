@@ -440,7 +440,9 @@ export function AddWindow({
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div
             ref={fieldsRef}
-            className="mx-auto flex w-full max-w-measure flex-col gap-3 p-4"
+            // The occlusion editor's Save is the last thing in this list, not a bar: the space under
+            // it lets it scroll clear of a message at the bottom of the window.
+            className={`mx-auto flex w-full max-w-measure flex-col gap-3 p-4 ${occlusion ? "pb-28" : ""}`}
             onFocusCapture={(e) => {
               const field = e.target.closest<HTMLElement>("[data-field-index]");
               if (field) lastField.current = Number(field.dataset["fieldIndex"]);
