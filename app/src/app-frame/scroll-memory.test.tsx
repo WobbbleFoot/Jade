@@ -473,6 +473,30 @@ describe("createScrollMemory", () => {
     expect(back.scroller.scrollTop).toBe(600);
   });
 
+  it("saves the position looked at before the transition, without reading the old page again (SMOOTH)", () => {
+    const memory = createScrollMemory(10);
+    const left = page(10);
+    left.scroller.scrollTop = 600;
+    const seen = memory.look(left.page);
+    const read = vi.spyOn(left.scroller, "scrollTop", "get");
+    memory.save(1, left.page, seen);
+    expect(read).not.toHaveBeenCalled();
+    const back = page(10);
+    memory.restore(1, back.page);
+    expect(back.scroller.scrollTop).toBe(600);
+  });
+
+  it("reads the position itself when the one looked at is another screen's", () => {
+    const memory = createScrollMemory(10);
+    const seen = memory.look(page(10).page);
+    const left = page(10);
+    left.scroller.scrollTop = 400;
+    memory.save(1, left.page, seen);
+    const back = page(10);
+    memory.restore(1, back.page);
+    expect(back.scroller.scrollTop).toBe(400);
+  });
+
   it("dispatches SCROLL_RESTORED on the restored scroller after the offset is written (§2.5 Scroll)", () => {
     const memory = createScrollMemory(10);
     const left = page(10);

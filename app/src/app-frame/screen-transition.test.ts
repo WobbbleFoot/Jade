@@ -115,6 +115,19 @@ describe("changeScreen", () => {
     await runs[0]?.done;
   });
 
+  it("runs `leave` before the transition starts, and not for an instant swap (SMOOTH)", async () => {
+    const runs = installFakeApi();
+    const leave = vi.fn(() => {
+      expect(runs).toHaveLength(0);
+    });
+    await changeScreen({ direction: "forward", leave, commit: vi.fn() });
+    expect(runs).toHaveLength(1);
+    expect(leave).toHaveBeenCalledTimes(1);
+    await runs[0]?.done;
+    await changeScreen({ direction: "forward", leave, commit: vi.fn(), level: () => 0 });
+    expect(leave).toHaveBeenCalledTimes(1);
+  });
+
   it("marks the incoming screen's kind on <html>, and an instant swap clears both marks", async () => {
     const runs = installFakeApi();
     await changeScreen({ direction: "forward", kind: "tool", commit: vi.fn() });

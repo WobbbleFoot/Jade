@@ -51,12 +51,25 @@ interface Saved {
   placed?: { scroller: HTMLElement; top: number } | undefined;
 }
 
+/** Where a scroller was when it was looked at. */
+export interface ScrollSeen {
+  scroller: HTMLElement;
+  top: number;
+}
+
 export interface ScrollMemory {
   /**
    * At a screen change's commit: saves the page's scroller position under `entry`, ends a restore
    * still in progress, and watches the page until the next restore for the user taking over.
+   * `seen` is the position `look` read just before; without it, it is read here.
    */
-  save: (entry: number, page: HTMLElement | null) => void;
+  save: (entry: number, page: HTMLElement | null, seen?: ScrollSeen | null) => void;
+  /**
+   * Reads the page's scroller position for a `save` moments later. A transition makes the whole old
+   * page's layout stale, and reading it after that lays all of it out again just before it goes
+   * (Statistics: over 100 ms, with painting paused).
+   */
+  look: (page: HTMLElement | null) => ScrollSeen | null;
   /**
    * Brings the page's scroller back to `entry`'s saved position, if it has one, unless the user
    * took over the page since the last save.
@@ -69,14 +82,19 @@ export interface ScrollMemory {
 const screenScroller = (page: HTMLElement) => page.querySelector<HTMLElement>(SCREEN_SCROLLER);
 const nameOf = (scroller: HTMLElement) => scroller.dataset["screenScroller"] ?? "";
 
+const look = (page: HTMLElement | null): ScrollSeen | null => {
+  const scroller = page ? screenScroller(page) : null;
+  return scroller && { scroller, top: scroller.scrollTop };
+};
+
 /**
  * True while `scroller` shows `position` unmoved by the user: the same scroller name, still where
  * the restore left it, or at the top if the restore hasn't placed this scroller (not run yet).
  */
-function untouched(position: Saved, scroller: HTMLElement): boolean {
+function untouched(position: Saved, { scroller, top }: ScrollSeen): boolean {
   if (nameOf(scroller) !== position.name) return false;
   const left = position.placed?.scroller === scroller ? position.placed.top : 0;
-  return Math.abs(scroller.scrollTop - left) < 1;
+  return Math.abs(top - left) < 1;
 }
 
 /**
@@ -115,19 +133,21 @@ export function createScrollMemory(limit: number, capMs = RESTORE_CAP_MS): Scrol
   };
   return {
     cancel,
-    save: (entry, page) => {
+    look,
+    save: (entry, page, seen) => {
       cancel();
       const scroller = page ? screenScroller(page) : null;
       if (page) watch = watchTakeOver(page, scroller);
       if (!scroller) return;
+      const now = seen?.scroller === scroller ? seen : { scroller, top: scroller.scrollTop };
       const previous = saved.get(entry);
       saved.delete(entry);
       // A restore the user didn't take over keeps its target (see the header).
       saved.set(
         entry,
-        previous && untouched(previous, scroller)
+        previous && untouched(previous, now)
           ? { name: previous.name, top: previous.top }
-          : { name: nameOf(scroller), top: scroller.scrollTop },
+          : { name: nameOf(scroller), top: now.top },
       );
       // A Map iterates in insertion order: the first key is the least recently saved.
       for (const old of saved.keys()) {
