@@ -843,6 +843,28 @@ describe("StudySession", () => {
     });
   });
 
+  // STUDY-UNDO: Check Database or another window removed the card, and its grade was on its way.
+  it("an answer to a card that is gone moves on to the next card: no grade, no error screen", async () => {
+    const t = setup(3);
+    await t.session.start();
+    await settle();
+    const answer = t.api.answer.bind(t.api);
+    t.api.answer = (a) =>
+      t.queue.some((c) => c.card.id === a.cardId)
+        ? answer(a)
+        : Promise.reject(new CommandError({ kind: "NotFound", message: "card 1 not found" }));
+    t.queue.shift();
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.snap()).toMatchObject({ phase: "question", error: null, history: [] });
+    expect(t.snap().current?.queued.card.id).toBe(2);
+    t.session.reveal();
+    t.session.answer("good");
+    await settle();
+    expect(t.answers.map((a) => a.cardId)).toEqual([2]);
+  });
+
   // The new one may have the same card, just as it was before the grade.
   describe("when another collection was opened meanwhile", () => {
     beforeEach(() => {

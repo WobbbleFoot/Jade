@@ -263,9 +263,9 @@ export class StudySession {
   /** Ends the wait for the next card's paint early: the user acted again (reveal, answer). */
   private hurryPaint: (() => void) | null = null;
   /**
-   * The backstop for a refused answer (not at the top, or a `Conflict`) restarts once per refusal
-   * streak: a second refusal before any answer succeeds shows the error. A successful answer or
-   * the user's `start()` re-arms it.
+   * The backstop for a refused answer (not at the top, a `Conflict`, a missing card) restarts once
+   * per refusal streak: a second refusal before any answer succeeds shows the error. A successful
+   * answer or the user's `start()` re-arms it.
    */
   private backstopArmed = true;
   /**
@@ -614,7 +614,9 @@ export class StudySession {
           });
         }
         const app = appErrorOf(error);
-        if (notAtTop(error) || (app?.kind === "Conflict" && !isForAnotherCollection(app))) {
+        // Check Database or another window removed the card: its grade has nowhere to go.
+        const gone = !saved && app?.kind === "NotFound";
+        if (gone || notAtTop(error) || (app?.kind === "Conflict" && !isForAnotherCollection(app))) {
           // A rebuild put another card ahead of the one answered, or dropped it from the queues,
           // after `reconcile` last read them (so its `answerable` flag was stale), or the card
           // changed and `resend` could not grade it as it is now: nothing was written, so re-read

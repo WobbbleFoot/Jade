@@ -216,7 +216,7 @@ describe("Deck options saved while studying", { timeout: 30_000 }, () => {
   });
 
   // STUDY-SEAMS J5: the blank card's own hint sends the user to Empty Cards, a sheet over Study.
-  it.each(["emptyCards", "removeNotes"] as const)(
+  it.each(["emptyCards", "removeNotes", "checkDatabase"] as const)(
     "a card deleted in a sheet over Study (%s) leaves once the sheet is closed, unanswered",
     async (op) => {
       const t = await mount();
@@ -234,6 +234,24 @@ describe("Deck options saved while studying", { timeout: 30_000 }, () => {
       expect(t.sent.map((a) => a.cardId)).toEqual([2]);
     },
   );
+
+  // STUDY-UNDO: the check may end after its sheet was closed.
+  it.each([
+    ["Check Database here, its sheet closed", "main", "checkDatabase"],
+    ["Check Database in another window", "browse", "checkDatabase"],
+    ["another window", "browse", "removeNotes"],
+  ] as const)("a card removed by %s leaves unanswered", async (_who, from, op) => {
+    const t = await mount();
+    await t.user.keyboard(" ");
+    await good(8);
+    t.queue.shift();
+    await tell({ cards: true, notes: true, studyQueues: true }, from, op);
+    expect(await screen.findByRole("button", { name: /Show Answer/ })).toBeEnabled();
+    await t.user.keyboard(" ");
+    await t.user.keyboard("3");
+    await settled();
+    expect(t.sent.map((a) => a.cardId)).toEqual([2]);
+  });
 
   it("Study's own Delete Note restarts the session itself: its event reads nothing more", async () => {
     const t = await mount();
